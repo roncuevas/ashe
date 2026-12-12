@@ -1,0 +1,12 @@
+[package]
+name = "ashe-parser"
+version = "0.1.0"
+edition.workspace = true
+
+[dependencies]
+ashe-ast = { path = "../ashe-ast" }
+ashe-lexer = { path = "../ashe-lexer" }
+
+[lib]
+name = "ashe_parser"
+path = "src/lib.rs"
