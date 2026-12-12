@@ -186,7 +186,8 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         if self.check(TokenKind::Const) || self.check(TokenKind::Var) {
             return self.binding().map(Statement::Binding);
         }
-        if self.take(TokenKind::Return) {
+        if self.check(TokenKind::Return) {
+            let return_token = self.advance();
             let value = if self.check(TokenKind::RightBrace)
                 || self.check(TokenKind::Const)
                 || self.check(TokenKind::Var)
@@ -196,7 +197,16 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             } else {
                 Some(self.expression(0)?)
             };
-            return Ok(Statement::Return(value));
+            let end = value
+                .as_ref()
+                .map_or(return_token.span.end, |expression| expression.span.end);
+            return Ok(Statement::Return {
+                value,
+                span: Span {
+                    start: return_token.span.start,
+                    end,
+                },
+            });
         }
         self.expression(0).map(Statement::Expression)
     }
@@ -474,7 +484,11 @@ mod tests {
     fn parses_precedence_and_calls() {
         let program = parse("fn calculate(x: Int) -> Int { return 1 + 2 * square(x) }")
             .expect("function should parse");
-        let Statement::Return(Some(expression)) = &program.functions[0].body.statements[0] else {
+        let Statement::Return {
+            value: Some(expression),
+            ..
+        } = &program.functions[0].body.statements[0]
+        else {
             panic!("expected return expression");
         };
         let ExpressionKind::Binary {

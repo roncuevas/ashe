@@ -1,0 +1,14 @@
+[package]
+name = "ashe-semantics"
+version = "0.1.0"
+edition.workspace = true
+
+[dependencies]
+ashe-ast = { path = "../ashe-ast" }
+
+[dev-dependencies]
+ashe-parser = { path = "../ashe-parser" }
+
+[lib]
+name = "ashe_semantics"
+path = "src/lib.rs"

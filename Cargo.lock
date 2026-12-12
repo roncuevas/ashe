@@ -17,3 +17,11 @@ dependencies = [
  "ashe-ast",
  "ashe-lexer",
 ]
+
+[[package]]
+name = "ashe-semantics"
+version = "0.1.0"
+dependencies = [
+ "ashe-ast",
+ "ashe-parser",
+]

@@ -1,7 +1,7 @@
 //! Backend-independent syntax tree for the initial Ashe language slice.
 
 /// A half-open byte range in a source file.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Span {
     pub start: usize,
     pub end: usize,
@@ -44,7 +44,10 @@ pub struct Block {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Statement {
     Binding(BindingDecl),
-    Return(Option<Expression>),
+    Return {
+        value: Option<Expression>,
+        span: Span,
+    },
     Expression(Expression),
 }
 

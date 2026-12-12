@@ -1,5 +1,10 @@
 [workspace]
-members = ["crates/ashe-ast", "crates/ashe-lexer", "crates/ashe-parser"]
+members = [
+    "crates/ashe-ast",
+    "crates/ashe-lexer",
+    "crates/ashe-parser",
+    "crates/ashe-semantics",
+]
 resolver = "3"
 
 [workspace.package]
