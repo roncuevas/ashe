@@ -7,6 +7,14 @@ name = "ashe-ast"
 version = "0.1.0"
 
 [[package]]
+name = "ashe-cli"
+version = "0.1.0"
+dependencies = [
+ "ashe-parser",
+ "ashe-semantics",
+]
+
+[[package]]
 name = "ashe-lexer"
 version = "0.1.0"
 

@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/ashe-ast",
+    "crates/ashe-cli",
     "crates/ashe-lexer",
     "crates/ashe-parser",
     "crates/ashe-semantics",
