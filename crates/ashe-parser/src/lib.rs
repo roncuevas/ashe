@@ -3,8 +3,8 @@
 use std::fmt;
 
 use ashe_ast::{
-    BinaryOperator, BindingDecl, Block, Expression, ExpressionKind, FunctionDecl, Parameter,
-    Program, Span, Statement, TypeName, UnaryOperator,
+    Assignment, BinaryOperator, BindingDecl, Block, Expression, ExpressionKind, FunctionDecl,
+    Parameter, Program, Span, Statement, TypeName, UnaryOperator,
 };
 use ashe_lexer::{LexError, Token, TokenKind, lex};
 
@@ -185,6 +185,23 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
     fn statement(&mut self) -> Result<Statement, ParseError> {
         if self.check(TokenKind::Const) || self.check(TokenKind::Var) {
             return self.binding().map(Statement::Binding);
+        }
+        if self.check(TokenKind::Identifier) && self.check_next(TokenKind::Equal) {
+            let (name, start, target_end) = self.identifier("assignment target")?;
+            self.expect(TokenKind::Equal, "`=` in assignment")?;
+            let value = self.expression(0)?;
+            return Ok(Statement::Assignment(Assignment {
+                name,
+                target_span: Span {
+                    start,
+                    end: target_end,
+                },
+                span: Span {
+                    start,
+                    end: value.span.end,
+                },
+                value,
+            }));
         }
         if self.check(TokenKind::Return) {
             let return_token = self.advance();
@@ -425,6 +442,12 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         self.current_token().kind == kind
     }
 
+    fn check_next(&self, kind: TokenKind) -> bool {
+        self.tokens
+            .get(self.current + 1)
+            .is_some_and(|token| token.kind == kind)
+    }
+
     fn take(&mut self, kind: TokenKind) -> bool {
         if self.check(kind) {
             self.advance();
@@ -506,6 +529,16 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn parses_simple_variable_reassignment() {
+        let program = parse("fn main() { var attempts = 0 attempts = attempts + 1 }")
+            .expect("assignment should parse");
+        let Statement::Assignment(assignment) = &program.functions[0].body.statements[1] else {
+            panic!("expected assignment statement");
+        };
+        assert_eq!(assignment.name, "attempts");
     }
 
     #[test]

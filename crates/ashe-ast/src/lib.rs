@@ -44,11 +44,20 @@ pub struct Block {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Statement {
     Binding(BindingDecl),
+    Assignment(Assignment),
     Return {
         value: Option<Expression>,
         span: Span,
     },
     Expression(Expression),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Assignment {
+    pub name: String,
+    pub target_span: Span,
+    pub value: Expression,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

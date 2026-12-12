@@ -56,6 +56,7 @@ pub enum SemanticErrorKind {
         expected: Type,
         actual: Type,
     },
+    ImmutableAssignment(String),
     InvalidOperands {
         operator: String,
         left: Type,
@@ -90,6 +91,12 @@ struct Signature {
     parameter_types: Vec<Option<Type>>,
     has_return_annotation: bool,
     return_type: Option<Type>,
+}
+
+#[derive(Clone, Copy)]
+struct LocalBinding {
+    type_: Option<Type>,
+    mutable: bool,
 }
 
 struct Analyzer<'source, 'program> {
@@ -174,7 +181,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     parameter.span,
                 );
             } else {
-                symbols.insert(parameter.name.clone(), *parameter_type);
+                symbols.insert(
+                    parameter.name.clone(),
+                    LocalBinding {
+                        type_: *parameter_type,
+                        mutable: false,
+                    },
+                );
             }
         }
 
@@ -196,7 +209,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     fn check_statement(
         &mut self,
         statement: &Statement,
-        symbols: &mut HashMap<String, Option<Type>>,
+        symbols: &mut HashMap<String, LocalBinding>,
         signature: &Signature,
     ) {
         match statement {
@@ -229,7 +242,38 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 } else {
                     // Keep a name with an invalid type in scope to avoid noisy
                     // unknown-name errors after its original type error.
-                    symbols.insert(binding.name.clone(), binding_type);
+                    symbols.insert(
+                        binding.name.clone(),
+                        LocalBinding {
+                            type_: binding_type,
+                            mutable: binding.mutable,
+                        },
+                    );
+                }
+            }
+            Statement::Assignment(assignment) => {
+                let actual = self.expression_type(&assignment.value, symbols);
+                match symbols.get(&assignment.name).copied() {
+                    Some(binding) => {
+                        if !binding.mutable {
+                            self.error(
+                                SemanticErrorKind::ImmutableAssignment(assignment.name.clone()),
+                                assignment.target_span,
+                            );
+                        }
+                        if let (Some(expected), Some(actual)) = (binding.type_, actual)
+                            && expected != actual
+                        {
+                            self.error(
+                                SemanticErrorKind::TypeMismatch { expected, actual },
+                                assignment.value.span,
+                            );
+                        }
+                    }
+                    None => self.error(
+                        SemanticErrorKind::UnknownName(assignment.name.clone()),
+                        assignment.target_span,
+                    ),
                 }
             }
             Statement::Return { value, span } => match value {
@@ -260,12 +304,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     fn expression_type(
         &mut self,
         expression: &Expression,
-        symbols: &HashMap<String, Option<Type>>,
+        symbols: &HashMap<String, LocalBinding>,
     ) -> Option<Type> {
         let result = match &expression.kind {
             ExpressionKind::Identifier(name) => match symbols.get(name) {
-                Some(Some(type_)) => Some(*type_),
-                Some(None) => None,
+                Some(binding) => binding.type_,
                 None => {
                     self.error(
                         SemanticErrorKind::UnknownName(name.clone()),
@@ -341,7 +384,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         callee: &Expression,
         arguments: &[Expression],
         call_span: Span,
-        symbols: &HashMap<String, Option<Type>>,
+        symbols: &HashMap<String, LocalBinding>,
     ) -> Option<Type> {
         let ExpressionKind::Identifier(name) = &callee.kind else {
             self.expression_type(callee, symbols);
@@ -353,7 +396,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         };
 
         if symbols.contains_key(name) {
-            if symbols.get(name).is_some_and(Option::is_some) {
+            if symbols
+                .get(name)
+                .is_some_and(|binding| binding.type_.is_some())
+            {
                 self.error(SemanticErrorKind::NotCallable, callee.span);
             }
             return None;
@@ -571,6 +617,29 @@ mod tests {
             errors
                 .iter()
                 .any(|error| matches!(error.kind, SemanticErrorKind::MissingReturn))
+        );
+    }
+
+    #[test]
+    fn validates_assignment_mutability_and_type() {
+        let source = "fn main() { const fixed = 1 var attempts = 0 attempts = attempts + 1 fixed = 2 attempts = \"bad\" missing = 3 }";
+        let errors = analyze_source(source).expect_err("invalid assignments should fail");
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::ImmutableAssignment(_)))
+        );
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::TypeMismatch {
+                expected: Type::Int,
+                actual: Type::String
+            }
+        )));
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::UnknownName(_)))
         );
     }
 
