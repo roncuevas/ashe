@@ -162,9 +162,16 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
     }
 
     fn type_name(&mut self) -> Result<TypeName, ParseError> {
-        let (name, start, end) = self.identifier("type name")?;
+        let (name, start, mut end) = self.identifier("type name")?;
+        let optional = if self.take(TokenKind::QuestionMark) {
+            end = self.previous_token().span.end;
+            true
+        } else {
+            false
+        };
         Ok(TypeName {
             name,
+            optional,
             span: Span { start, end },
         })
     }
@@ -185,6 +192,12 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
     fn statement(&mut self) -> Result<Statement, ParseError> {
         if self.check(TokenKind::Const) || self.check(TokenKind::Var) {
             return self.binding().map(Statement::Binding);
+        }
+        if self.check(TokenKind::If) {
+            return self.if_statement();
+        }
+        if self.check(TokenKind::While) {
+            return self.while_statement();
         }
         if self.check(TokenKind::Identifier) && self.check_next(TokenKind::Equal) {
             let (name, start, target_end) = self.identifier("assignment target")?;
@@ -209,6 +222,8 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 || self.check(TokenKind::Const)
                 || self.check(TokenKind::Var)
                 || self.check(TokenKind::Return)
+                || self.check(TokenKind::If)
+                || self.check(TokenKind::While)
             {
                 None
             } else {
@@ -226,6 +241,72 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             });
         }
         self.expression(0).map(Statement::Expression)
+    }
+
+    fn if_statement(&mut self) -> Result<Statement, ParseError> {
+        let if_token = self.expect(TokenKind::If, "`if`")?;
+        if self.take(TokenKind::Let) {
+            let (name, target_start, target_end) = self.identifier("optional binding name")?;
+            self.expect(TokenKind::Equal, "`=` in optional binding")?;
+            let value = self.expression(0)?;
+            let then_block = self.block()?;
+            let else_block = self.else_block()?;
+            let end = else_block
+                .as_ref()
+                .map_or(then_block.span.end, |block| block.span.end);
+            return Ok(Statement::IfLet {
+                name,
+                target_span: Span {
+                    start: target_start,
+                    end: target_end,
+                },
+                value,
+                then_block,
+                else_block,
+                span: Span {
+                    start: if_token.span.start,
+                    end,
+                },
+            });
+        }
+
+        let condition = self.expression(0)?;
+        let then_block = self.block()?;
+        let else_block = self.else_block()?;
+        let end = else_block
+            .as_ref()
+            .map_or(then_block.span.end, |block| block.span.end);
+        Ok(Statement::If {
+            condition,
+            then_block,
+            else_block,
+            span: Span {
+                start: if_token.span.start,
+                end,
+            },
+        })
+    }
+
+    fn else_block(&mut self) -> Result<Option<Block>, ParseError> {
+        if self.take(TokenKind::Else) {
+            self.block().map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn while_statement(&mut self) -> Result<Statement, ParseError> {
+        let while_token = self.expect(TokenKind::While, "`while`")?;
+        let condition = self.expression(0)?;
+        let body = self.block()?;
+        Ok(Statement::While {
+            condition,
+            span: Span {
+                start: while_token.span.start,
+                end: body.span.end,
+            },
+            body,
+        })
     }
 
     fn binding(&mut self) -> Result<BindingDecl, ParseError> {
@@ -258,6 +339,26 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         loop {
             if self.check(TokenKind::LeftParen) && minimum_binding_power <= 7 {
                 left = self.call(left)?;
+                continue;
+            }
+
+            if self.check(TokenKind::NilCoalescing) {
+                if minimum_binding_power > 0 {
+                    break;
+                }
+                self.advance();
+                let fallback = self.expression(0)?;
+                let span = Span {
+                    start: left.span.start,
+                    end: fallback.span.end,
+                };
+                left = Expression {
+                    kind: ExpressionKind::NilCoalescing {
+                        optional: Box::new(left),
+                        fallback: Box::new(fallback),
+                    },
+                    span,
+                };
                 continue;
             }
 
@@ -469,6 +570,10 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         self.tokens[self.current]
     }
 
+    fn previous_token(&self) -> Token {
+        self.tokens[self.current - 1]
+    }
+
     fn token_text(&self, span: ashe_lexer::Span) -> &str {
         &self.source[span.start..span.end]
     }
@@ -539,6 +644,30 @@ mod tests {
             panic!("expected assignment statement");
         };
         assert_eq!(assignment.name, "attempts");
+    }
+
+    #[test]
+    fn parses_optional_types_coalescing_and_control_flow() {
+        let program = parse("fn main() { const label: String? = nil const name = label ?? \"guest\" if let value = label { print(value) } else { while false { print(name) } } }").expect("new v0.1 syntax should parse");
+        let Statement::Binding(optional) = &program.functions[0].body.statements[0] else {
+            panic!("expected optional binding");
+        };
+        assert!(optional.type_annotation.as_ref().expect("type").optional);
+        assert!(matches!(
+            optional.initializer.kind,
+            ExpressionKind::NilLiteral
+        ));
+        let Statement::Binding(coalesced) = &program.functions[0].body.statements[1] else {
+            panic!("expected binding");
+        };
+        assert!(matches!(
+            coalesced.initializer.kind,
+            ExpressionKind::NilCoalescing { .. }
+        ));
+        assert!(matches!(
+            program.functions[0].body.statements[2],
+            Statement::IfLet { .. }
+        ));
     }
 
     #[test]

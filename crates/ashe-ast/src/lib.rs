@@ -32,6 +32,7 @@ pub struct Parameter {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TypeName {
     pub name: String,
+    pub optional: bool,
     pub span: Span,
 }
 
@@ -47,6 +48,25 @@ pub enum Statement {
     Assignment(Assignment),
     Return {
         value: Option<Expression>,
+        span: Span,
+    },
+    If {
+        condition: Expression,
+        then_block: Block,
+        else_block: Option<Block>,
+        span: Span,
+    },
+    IfLet {
+        name: String,
+        target_span: Span,
+        value: Expression,
+        then_block: Block,
+        else_block: Option<Block>,
+        span: Span,
+    },
+    While {
+        condition: Expression,
+        body: Block,
         span: Span,
     },
     Expression(Expression),
@@ -83,6 +103,10 @@ pub enum ExpressionKind {
     StringLiteral(String),
     BooleanLiteral(bool),
     NilLiteral,
+    NilCoalescing {
+        optional: Box<Expression>,
+        fallback: Box<Expression>,
+    },
     Unary {
         operator: UnaryOperator,
         operand: Box<Expression>,

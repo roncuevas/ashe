@@ -14,6 +14,10 @@ pub enum TokenKind {
     Const,
     Var,
     Return,
+    If,
+    Let,
+    Else,
+    While,
     True,
     False,
     Nil,
@@ -29,6 +33,8 @@ pub enum TokenKind {
     Comma,
     Dot,
     Equal,
+    QuestionMark,
+    NilCoalescing,
     Plus,
     Minus,
     Star,
@@ -113,6 +119,12 @@ impl<'source> Lexer<'source> {
                     ',' => self.single(TokenKind::Comma, start),
                     '.' => self.single(TokenKind::Dot, start),
                     '=' => self.single(TokenKind::Equal, start),
+                    '?' if self.peek_next() == Some('?') => {
+                        self.advance();
+                        self.advance();
+                        self.push(TokenKind::NilCoalescing, start);
+                    }
+                    '?' => self.single(TokenKind::QuestionMark, start),
                     '+' => self.single(TokenKind::Plus, start),
                     '*' => self.single(TokenKind::Star, start),
                     '/' => self.single(TokenKind::Slash, start),
@@ -167,6 +179,10 @@ impl<'source> Lexer<'source> {
             "const" => TokenKind::Const,
             "var" => TokenKind::Var,
             "return" => TokenKind::Return,
+            "if" => TokenKind::If,
+            "let" => TokenKind::Let,
+            "else" => TokenKind::Else,
+            "while" => TokenKind::While,
             "true" => TokenKind::True,
             "false" => TokenKind::False,
             "nil" => TokenKind::Nil,
