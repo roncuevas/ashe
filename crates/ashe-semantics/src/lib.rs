@@ -9,13 +9,14 @@ use ashe_ast::{
 };
 
 /// The primitive types checked in the current v0.1 implementation slice.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Type {
     Int,
     Float64,
     Bool,
     Char,
     String,
+    Optional(Box<Type>),
     Unit,
 }
 
@@ -27,7 +28,7 @@ pub struct Analysis {
 
 impl Analysis {
     pub fn type_of(&self, expression: &Expression) -> Option<Type> {
-        self.expression_types.get(&expression.span).copied()
+        self.expression_types.get(&expression.span).cloned()
     }
 }
 
@@ -63,6 +64,7 @@ pub enum SemanticErrorKind {
         right: Option<Type>,
     },
     CannotInferNil,
+    ExpectedOptional,
     ReturnTypeRequired,
     MissingReturnValue,
     MissingReturn,
@@ -93,7 +95,7 @@ struct Signature {
     return_type: Option<Type>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct LocalBinding {
     type_: Option<Type>,
     mutable: bool,
@@ -184,7 +186,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 symbols.insert(
                     parameter.name.clone(),
                     LocalBinding {
-                        type_: *parameter_type,
+                        type_: parameter_type.clone(),
                         mutable: false,
                     },
                 );
@@ -214,16 +216,20 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     ) {
         match statement {
             Statement::Binding(binding) => {
-                let inferred = self.expression_type(&binding.initializer, symbols);
                 let declared = binding
                     .type_annotation
                     .as_ref()
                     .and_then(|type_name| self.resolve_type(type_name));
+                let inferred =
+                    self.expression_type_expected(&binding.initializer, symbols, declared.as_ref());
                 let binding_type = match (declared, inferred) {
                     (Some(expected), Some(actual)) => {
                         if expected != actual {
                             self.error(
-                                SemanticErrorKind::TypeMismatch { expected, actual },
+                                SemanticErrorKind::TypeMismatch {
+                                    expected: expected.clone(),
+                                    actual,
+                                },
                                 binding.initializer.span,
                             );
                         }
@@ -253,7 +259,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
             Statement::Assignment(assignment) => {
                 let actual = self.expression_type(&assignment.value, symbols);
-                match symbols.get(&assignment.name).copied() {
+                match symbols.get(&assignment.name).cloned() {
                     Some(binding) => {
                         if !binding.mutable {
                             self.error(
@@ -278,10 +284,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
             Statement::Return { value, span } => match value {
                 Some(expression) => {
-                    let actual = self.expression_type(expression, symbols);
+                    let actual = self.expression_type_expected(
+                        expression,
+                        symbols,
+                        signature.return_type.as_ref(),
+                    );
                     if !signature.has_return_annotation {
                         self.error(SemanticErrorKind::ReturnTypeRequired, expression.span);
-                    } else if let (Some(expected), Some(actual)) = (signature.return_type, actual)
+                    } else if let (Some(expected), Some(actual)) =
+                        (signature.return_type.clone(), actual)
                         && expected != actual
                     {
                         self.error(
@@ -295,9 +306,90 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 }
                 None => {}
             },
+            Statement::If {
+                condition,
+                then_block,
+                else_block,
+                ..
+            } => {
+                self.check_condition(condition, symbols);
+                let mut then_symbols = symbols.clone();
+                for statement in &then_block.statements {
+                    self.check_statement(statement, &mut then_symbols, signature);
+                }
+                if let Some(block) = else_block {
+                    let mut else_symbols = symbols.clone();
+                    for statement in &block.statements {
+                        self.check_statement(statement, &mut else_symbols, signature);
+                    }
+                }
+            }
+            Statement::IfLet {
+                name,
+                target_span: _,
+                value,
+                then_block,
+                else_block,
+                ..
+            } => {
+                let value_type = self.expression_type(value, symbols);
+                let unwrapped = match value_type {
+                    Some(Type::Optional(inner)) => Some(*inner),
+                    Some(actual) => {
+                        self.error(SemanticErrorKind::ExpectedOptional, value.span);
+                        let _ = actual;
+                        None
+                    }
+                    None => None,
+                };
+                let mut then_symbols = symbols.clone();
+                then_symbols.insert(
+                    name.clone(),
+                    LocalBinding {
+                        type_: unwrapped,
+                        mutable: false,
+                    },
+                );
+                for statement in &then_block.statements {
+                    self.check_statement(statement, &mut then_symbols, signature);
+                }
+                if let Some(block) = else_block {
+                    let mut else_symbols = symbols.clone();
+                    for statement in &block.statements {
+                        self.check_statement(statement, &mut else_symbols, signature);
+                    }
+                }
+            }
+            Statement::While {
+                condition, body, ..
+            } => {
+                self.check_condition(condition, symbols);
+                let mut body_symbols = symbols.clone();
+                for statement in &body.statements {
+                    self.check_statement(statement, &mut body_symbols, signature);
+                }
+            }
             Statement::Expression(expression) => {
                 self.expression_type(expression, symbols);
             }
+        }
+    }
+
+    fn check_condition(
+        &mut self,
+        expression: &Expression,
+        symbols: &HashMap<String, LocalBinding>,
+    ) {
+        if let Some(actual) = self.expression_type(expression, symbols)
+            && actual != Type::Bool
+        {
+            self.error(
+                SemanticErrorKind::TypeMismatch {
+                    expected: Type::Bool,
+                    actual,
+                },
+                expression.span,
+            );
         }
     }
 
@@ -306,9 +398,18 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         expression: &Expression,
         symbols: &HashMap<String, LocalBinding>,
     ) -> Option<Type> {
+        self.expression_type_expected(expression, symbols, None)
+    }
+
+    fn expression_type_expected(
+        &mut self,
+        expression: &Expression,
+        symbols: &HashMap<String, LocalBinding>,
+        expected: Option<&Type>,
+    ) -> Option<Type> {
         let result = match &expression.kind {
             ExpressionKind::Identifier(name) => match symbols.get(name) {
-                Some(binding) => binding.type_,
+                Some(binding) => binding.type_.clone(),
                 None => {
                     self.error(
                         SemanticErrorKind::UnknownName(name.clone()),
@@ -321,13 +422,35 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             ExpressionKind::FloatLiteral(_) => Some(Type::Float64),
             ExpressionKind::StringLiteral(_) => Some(Type::String),
             ExpressionKind::BooleanLiteral(_) => Some(Type::Bool),
-            ExpressionKind::NilLiteral => {
-                self.error(SemanticErrorKind::CannotInferNil, expression.span);
-                None
+            ExpressionKind::NilLiteral => match expected {
+                Some(Type::Optional(inner)) => Some(Type::Optional(inner.clone())),
+                _ => {
+                    self.error(SemanticErrorKind::CannotInferNil, expression.span);
+                    None
+                }
+            },
+            ExpressionKind::NilCoalescing { optional, fallback } => {
+                let left = self.expression_type(optional, symbols);
+                let right = self.expression_type(fallback, symbols);
+                match (left, right.clone()) {
+                    (Some(Type::Optional(inner)), Some(right)) if *inner == right => Some(right),
+                    (Some(actual), _) => {
+                        self.error(
+                            SemanticErrorKind::InvalidOperands {
+                                operator: "??".into(),
+                                left: actual,
+                                right,
+                            },
+                            expression.span,
+                        );
+                        None
+                    }
+                    _ => None,
+                }
             }
             ExpressionKind::Unary { operator, operand } => {
                 let operand_type = self.expression_type(operand, symbols)?;
-                if is_numeric(operand_type) {
+                if is_numeric(&operand_type) {
                     Some(operand_type)
                 } else {
                     self.error(
@@ -350,7 +473,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 let right_type = self.expression_type(right, symbols);
                 match (left_type, right_type) {
                     (Some(left_type), Some(right_type))
-                        if left_type == right_type && is_numeric(left_type) =>
+                        if left_type == right_type && is_numeric(&left_type) =>
                     {
                         Some(left_type)
                     }
@@ -373,8 +496,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
         };
 
-        if let Some(type_) = result {
-            self.expression_types.insert(expression.span, type_);
+        if let Some(type_) = &result {
+            self.expression_types.insert(expression.span, type_.clone());
         }
         result
     }
@@ -445,13 +568,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
 
         for (argument, expected) in arguments.iter().zip(&signature.parameter_types) {
-            let actual = self.expression_type(argument, symbols);
+            let actual = self.expression_type_expected(argument, symbols, expected.as_ref());
             if let (Some(expected), Some(actual)) = (expected, actual)
-                && *expected != actual
+                && expected != &actual
             {
                 self.error(
                     SemanticErrorKind::TypeMismatch {
-                        expected: *expected,
+                        expected: expected.clone(),
                         actual,
                     },
                     argument.span,
@@ -481,7 +604,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 type_name.span,
             );
         }
-        type_
+        type_.map(|type_| {
+            if type_name.optional {
+                Type::Optional(Box::new(type_))
+            } else {
+                type_
+            }
+        })
     }
 
     fn error(&mut self, kind: SemanticErrorKind, span: Span) {
@@ -500,7 +629,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 }
 
-fn is_numeric(type_: Type) -> bool {
+fn is_numeric(type_: &Type) -> bool {
     matches!(type_, Type::Int | Type::Float64)
 }
 
@@ -552,6 +681,39 @@ mod tests {
             panic!("expected sum binding");
         };
         assert_eq!(analysis.type_of(&sum.initializer), Some(Type::Int));
+    }
+
+    #[test]
+    fn checks_optional_binding_coalescing_and_control_flow_scopes() {
+        let source = "fn main() { const maybe: String? = nil const label = maybe ?? \"guest\" if let name = maybe { print(name) } else { print(label) } while false { const local = 1 } }";
+        let program = parse(source).expect("program parses");
+        analyze(source, &program).expect("optionals and control flow type check");
+    }
+
+    #[test]
+    fn rejects_non_bool_conditions_and_non_optional_if_let_values() {
+        let errors = analyze_source("fn main() { if 1 { } if let name = true { } }")
+            .expect_err("invalid conditions");
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::TypeMismatch {
+                expected: Type::Bool,
+                ..
+            }
+        )));
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::ExpectedOptional))
+        );
+    }
+
+    #[test]
+    fn limits_optional_binding_name_to_true_branch() {
+        let errors = analyze_source("fn main() { const maybe: String? = nil if let value = maybe { print(value) } print(value) }").expect_err("binding should be scoped to branch");
+        assert!(errors.iter().any(
+            |error| matches!(error.kind, SemanticErrorKind::UnknownName(ref name) if name == "value")
+        ));
     }
 
     #[test]

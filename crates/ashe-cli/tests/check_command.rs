@@ -55,6 +55,29 @@ fn checks_a_valid_program() {
 }
 
 #[test]
+fn checks_optional_values_and_control_flow() {
+    let source = SourceFile::new(
+        r#"fn main() {
+    const nickname: String? = nil
+    const displayName = nickname ?? "Guest"
+    if let name = nickname {
+        print(name)
+    } else {
+        print(displayName)
+    }
+    while false {
+        print(displayName)
+    }
+}"#,
+    );
+    let output = run_check(source.path());
+
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Checked"));
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn reports_lexical_errors_with_the_path_and_location() {
     let source = SourceFile::new("fn main() {\n  §\n}");
     let output = run_check(source.path());
