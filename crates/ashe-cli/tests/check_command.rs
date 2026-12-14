@@ -1895,6 +1895,34 @@ fn releases_array_temporaries_after_reading_their_count() {
 }
 
 #[test]
+fn releases_owned_string_arguments_when_later_argument_throws() {
+    let source = SourceFile::new(
+        r#"fn makeText(value: Int) -> String { return "value=\(value)" }
+fn fail() throws BoundsError -> Int { return try [0][4] }
+fn combine(text: String, value: Int) -> String { return text }
+fn main() {
+    do { print(try combine(makeText(7), fail())) } catch error { print(error) }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run call with a string argument before a throwing argument");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "array index out of bounds\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn releases_earlier_owned_call_arguments_when_a_later_argument_throws() {
     let source = SourceFile::new(
         r#"fn makeValues() -> Array<Int> { return [10, 20] }
