@@ -14,7 +14,7 @@ Verified user environment:
 - Homebrew LLVM path observed: `/opt/homebrew/Cellar/llvm@22/22.1.8/bin`.
 - VS Code and IntelliJ IDEA Ultimate available.
 - Codex is intended as the primary coding agent.
-- The current worktree passes formatting, all 153 workspace tests, Clippy with warnings denied, and `git diff --check` natively on macOS ARM64. CLI integration tests verify wildcard enum dispatch, nested-loop and do-while control, source line tables, bundle replacement, byte-identical repeated executables and DWARF, matching executable/dSYM UUIDs, and native generic functions.
+- The current worktree passes formatting, all 154 workspace tests, Clippy with warnings denied, and `git diff --check` natively on macOS ARM64. CLI integration tests verify wildcard enum dispatch, nested-loop and do-while control, source line tables, bundle replacement, byte-identical repeated executables and DWARF, matching executable/dSYM UUIDs, and native generic functions.
 
 ### Fedora
 - Fedora 44 x86_64 container passes formatting, all 153 workspace tests, and Clippy with warnings denied under x86_64 emulation on Docker Desktop hosted by an ARM64 Mac. The current check used Rust/Cargo 1.100.1, Clang 22.1.8, and Git 2.56.1. This does not verify native x86_64 hardware or a Fedora host.
