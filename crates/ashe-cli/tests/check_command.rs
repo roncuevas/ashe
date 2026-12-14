@@ -1638,6 +1638,43 @@ fn runs_read_only_arrays_and_reports_catchable_bounds_errors() {
 }
 
 #[test]
+fn retains_array_storage_when_copying_nested_value_types() {
+    let source = SourceFile::new(
+        r#"struct Box { items: Array<Int> }
+enum Envelope { case box(Box) }
+fn echo(value: Box) -> Box { return value }
+fn main() {
+    const original = Box(items: [10, 20])
+    const alias = original
+    const pair = (alias, original)
+    const optional: Box? = alias
+    const selected = optional ?? original
+    const returned = echo(selected)
+    const envelope = Envelope.box(returned)
+    var replaceable = original
+    replaceable = alias
+    if let unwrapped = optional { print(unwrapped.items.count) } else { print(0) }
+    switch envelope { case .box(value) { print(value.items.count) } }
+    print(pair.0.items.count)
+    print(replaceable.items.count)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run array value-copy program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "2\n2\n2\n2\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn returns_heap_backed_arrays_through_functions_and_compound_values() {
     let source = SourceFile::new(
         r#"enum Packet { case values(Array<Int>) }

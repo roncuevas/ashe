@@ -1456,6 +1456,14 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 let payload = self.expression(payload);
                 self.optional_some(payload, &expression.type_)
             }
+            ExpressionKind::Retain(value) => {
+                let value = self.expression(value);
+                self.retain_owned_value(&value.type_, &value.operand);
+                Value {
+                    type_: value.type_,
+                    operand: value.operand,
+                }
+            }
             ExpressionKind::NilCoalescing { optional, fallback } => {
                 self.nil_coalescing(expression, optional, fallback)
             }
@@ -1727,6 +1735,147 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         Value {
             type_: expression.type_.clone(),
             operand: aggregate,
+        }
+    }
+
+    fn retain_owned_value(&mut self, type_: &Type, operand: &str) {
+        let Some(llvm_type) = llvm_type(type_) else {
+            return;
+        };
+        let storage = self.stack_slot(&llvm_type);
+        let _ = writeln!(self.output, "  store {llvm_type} {operand}, ptr {storage}");
+        self.retain_owned_value_at(type_, &storage);
+    }
+
+    fn retain_owned_value_at(&mut self, type_: &Type, storage: &str) {
+        match type_ {
+            Type::Array(_) => {
+                let data_slot = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {data_slot} = getelementptr {{ ptr, i64 }}, ptr {storage}, i32 0, i32 0"
+                );
+                let data = self.temp();
+                let _ = writeln!(self.output, "  {data} = load ptr, ptr {data_slot}");
+                let _ = writeln!(self.output, "  call void @ashe_array_retain(ptr {data})");
+            }
+            Type::Optional(inner) => {
+                let optional_type = llvm_type(type_).expect("optional has LLVM type");
+                let flag_slot = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {flag_slot} = getelementptr {optional_type}, ptr {storage}, i32 0, i32 0"
+                );
+                let flag = self.temp();
+                let _ = writeln!(self.output, "  {flag} = load i1, ptr {flag_slot}");
+                let some_label = self.label("retain.optional.some");
+                let merge_label = self.label("retain.optional.end");
+                let _ = writeln!(
+                    self.output,
+                    "  br i1 {flag}, label %{some_label}, label %{merge_label}"
+                );
+                self.terminated = true;
+                self.start_block(&some_label);
+                let payload_slot = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {payload_slot} = getelementptr {optional_type}, ptr {storage}, i32 0, i32 1"
+                );
+                self.retain_owned_value_at(inner, &payload_slot);
+                if !self.terminated {
+                    let _ = writeln!(self.output, "  br label %{merge_label}");
+                    self.terminated = true;
+                }
+                self.start_block(&merge_label);
+            }
+            Type::Tuple(elements) => {
+                let aggregate_type = llvm_type(type_).expect("tuple has LLVM type");
+                for (index, element_type) in elements.iter().enumerate() {
+                    let field = self.temp();
+                    let _ = writeln!(
+                        self.output,
+                        "  {field} = getelementptr {aggregate_type}, ptr {storage}, i32 0, i32 {index}"
+                    );
+                    self.retain_owned_value_at(element_type, &field);
+                }
+            }
+            Type::Struct(name) => {
+                let Some(structure) = self.module.structs.get(name).cloned() else {
+                    return;
+                };
+                for (index, field_type) in structure.fields.iter().enumerate() {
+                    let field = self.temp();
+                    let _ = writeln!(
+                        self.output,
+                        "  {field} = getelementptr %ashe.struct.{name}, ptr {storage}, i32 0, i32 {index}"
+                    );
+                    self.retain_owned_value_at(&field_type.type_, &field);
+                }
+            }
+            Type::Enum(name) => {
+                let Some(enum_) = self.module.enums.get(name).cloned() else {
+                    return;
+                };
+                let tag_slot = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {tag_slot} = getelementptr %ashe.enum.{name}, ptr {storage}, i32 0, i32 0"
+                );
+                let tag = self.temp();
+                let _ = writeln!(self.output, "  {tag} = load i32, ptr {tag_slot}");
+                let merge_label = self.label("retain.enum.end");
+                let cases = enum_
+                    .cases
+                    .iter()
+                    .enumerate()
+                    .map(|(index, _)| {
+                        format!("i32 {index}, label %{}", self.label("retain.enum.case"))
+                    })
+                    .collect::<Vec<_>>();
+                let case_labels = cases
+                    .iter()
+                    .map(|case| {
+                        case.split_once("label %")
+                            .expect("generated switch case has a label")
+                            .1
+                            .to_owned()
+                    })
+                    .collect::<Vec<_>>();
+                let _ = writeln!(
+                    self.output,
+                    "  switch i32 {tag}, label %{merge_label} [ {} ]",
+                    cases.join(" ")
+                );
+                self.terminated = true;
+                for (case_index, (case, label)) in enum_.cases.iter().zip(case_labels).enumerate() {
+                    self.start_block(&label);
+                    for (payload_index, payload_type) in case.payload_types.iter().enumerate() {
+                        let payload_slot = self.temp();
+                        let _ = writeln!(
+                            self.output,
+                            "  {payload_slot} = getelementptr %ashe.enum.{name}, ptr {storage}, i32 0, i32 1, i32 {case_index}, i32 {payload_index}"
+                        );
+                        self.retain_owned_value_at(payload_type, &payload_slot);
+                    }
+                    if !self.terminated {
+                        let _ = writeln!(self.output, "  br label %{merge_label}");
+                        self.terminated = true;
+                    }
+                }
+                self.start_block(&merge_label);
+            }
+            Type::Int
+            | Type::Float64
+            | Type::Bool
+            | Type::Char
+            | Type::String
+            | Type::Unit
+            | Type::OverflowError
+            | Type::DivisionError
+            | Type::ConversionError
+            | Type::BoundsError
+            | Type::Error
+            | Type::TypeParameter(_) => {}
         }
     }
 

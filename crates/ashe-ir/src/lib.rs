@@ -20,56 +20,60 @@ pub struct Program {
 
 impl Program {
     pub fn contains_owned_array_storage(&self, type_: &Type) -> bool {
-        self.contains_owned_array_storage_inner(type_, &mut std::collections::HashSet::new())
+        type_contains_owned_array_storage(
+            type_,
+            &self.enums,
+            &self.structs,
+            &mut std::collections::HashSet::new(),
+        )
     }
+}
 
-    fn contains_owned_array_storage_inner(
-        &self,
-        type_: &Type,
-        visiting: &mut std::collections::HashSet<String>,
-    ) -> bool {
-        match type_ {
-            Type::Array(_) => true,
-            Type::Optional(inner) => self.contains_owned_array_storage_inner(inner, visiting),
-            Type::Tuple(elements) => elements
+fn type_contains_owned_array_storage(
+    type_: &Type,
+    enums: &[Enum],
+    structs: &[Struct],
+    visiting: &mut std::collections::HashSet<String>,
+) -> bool {
+    match type_ {
+        Type::Array(_) => true,
+        Type::Optional(inner) => type_contains_owned_array_storage(inner, enums, structs, visiting),
+        Type::Tuple(elements) => elements
+            .iter()
+            .any(|element| type_contains_owned_array_storage(element, enums, structs, visiting)),
+        Type::Struct(name) => {
+            if !visiting.insert(name.clone()) {
+                return false;
+            }
+            let contains = structs
                 .iter()
-                .any(|element| self.contains_owned_array_storage_inner(element, visiting)),
-            Type::Struct(name) => {
-                if !visiting.insert(name.clone()) {
-                    return false;
-                }
-                let contains = self
-                    .structs
-                    .iter()
-                    .find(|structure| structure.name == *name)
-                    .is_some_and(|structure| {
-                        structure.fields.iter().any(|field| {
-                            self.contains_owned_array_storage_inner(&field.type_, visiting)
-                        })
-                    });
-                visiting.remove(name);
-                contains
-            }
-            Type::Enum(name) => {
-                if !visiting.insert(name.clone()) {
-                    return false;
-                }
-                let contains = self
-                    .enums
-                    .iter()
-                    .find(|enum_| enum_.name == *name)
-                    .is_some_and(|enum_| {
-                        enum_.cases.iter().any(|case| {
-                            case.payload_types.iter().any(|payload| {
-                                self.contains_owned_array_storage_inner(payload, visiting)
-                            })
-                        })
-                    });
-                visiting.remove(name);
-                contains
-            }
-            _ => false,
+                .find(|structure| structure.name == *name)
+                .is_some_and(|structure| {
+                    structure.fields.iter().any(|field| {
+                        type_contains_owned_array_storage(&field.type_, enums, structs, visiting)
+                    })
+                });
+            visiting.remove(name);
+            contains
         }
+        Type::Enum(name) => {
+            if !visiting.insert(name.clone()) {
+                return false;
+            }
+            let contains = enums
+                .iter()
+                .find(|enum_| enum_.name == *name)
+                .is_some_and(|enum_| {
+                    enum_.cases.iter().any(|case| {
+                        case.payload_types.iter().any(|payload| {
+                            type_contains_owned_array_storage(payload, enums, structs, visiting)
+                        })
+                    })
+                });
+            visiting.remove(name);
+            contains
+        }
+        _ => false,
     }
 }
 
@@ -259,6 +263,7 @@ pub enum ExpressionKind {
         optional: Box<Expression>,
         fallback: Box<Expression>,
     },
+    Retain(Box<Expression>),
     StructLiteral {
         name: String,
         fields: Vec<(String, Expression)>,
@@ -428,11 +433,13 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
         }
     }
     if lowerer.errors.is_empty() {
-        Ok(Program {
+        let mut ir = Program {
             enums: lowerer.enums.clone(),
             structs,
             functions,
-        })
+        };
+        insert_array_retains(&mut ir);
+        Ok(ir)
     } else {
         Err(lowerer.errors)
     }
@@ -986,6 +993,180 @@ impl Lowerer<'_> {
     }
 }
 
+fn insert_array_retains(program: &mut Program) {
+    let Program {
+        enums,
+        structs,
+        functions,
+    } = program;
+    for function in functions {
+        insert_statement_retains(&mut function.body, enums, structs);
+    }
+}
+
+fn insert_statement_retains(statements: &mut [Statement], enums: &[Enum], structs: &[Struct]) {
+    for statement in statements {
+        match statement {
+            Statement::Binding { value, .. }
+            | Statement::TupleBinding { value, .. }
+            | Statement::Assignment { value, .. } => {
+                insert_expression_retains(value, enums, structs);
+                retain_if_borrowed(value, enums, structs);
+            }
+            Statement::Return { value, .. } => {
+                if let Some(value) = value {
+                    insert_expression_retains(value, enums, structs);
+                    retain_if_borrowed(value, enums, structs);
+                }
+            }
+            Statement::If {
+                condition,
+                then_body,
+                else_body,
+                ..
+            } => {
+                insert_expression_retains(condition, enums, structs);
+                insert_statement_retains(then_body, enums, structs);
+                if let Some(else_body) = else_body {
+                    insert_statement_retains(else_body, enums, structs);
+                }
+            }
+            Statement::IfLet {
+                optional,
+                then_body,
+                else_body,
+                ..
+            } => {
+                insert_expression_retains(optional, enums, structs);
+                retain_if_borrowed(optional, enums, structs);
+                insert_statement_retains(then_body, enums, structs);
+                if let Some(else_body) = else_body {
+                    insert_statement_retains(else_body, enums, structs);
+                }
+            }
+            Statement::While {
+                condition, body, ..
+            } => {
+                insert_expression_retains(condition, enums, structs);
+                insert_statement_retains(body, enums, structs);
+            }
+            Statement::DoWhile {
+                body, condition, ..
+            } => {
+                insert_statement_retains(body, enums, structs);
+                insert_expression_retains(condition, enums, structs);
+            }
+            Statement::ForInRange {
+                start, end, body, ..
+            } => {
+                insert_expression_retains(start, enums, structs);
+                insert_expression_retains(end, enums, structs);
+                insert_statement_retains(body, enums, structs);
+            }
+            Statement::DoCatch {
+                body, catch_body, ..
+            } => {
+                insert_statement_retains(body, enums, structs);
+                insert_statement_retains(catch_body, enums, structs);
+            }
+            Statement::Expression(expression) => {
+                insert_expression_retains(expression, enums, structs)
+            }
+            Statement::Switch { value, cases, .. } => {
+                insert_expression_retains(value, enums, structs);
+                retain_if_borrowed(value, enums, structs);
+                for case in cases {
+                    insert_statement_retains(&mut case.body, enums, structs);
+                }
+            }
+            Statement::Break { .. } | Statement::Continue { .. } => {}
+        }
+    }
+}
+
+fn insert_expression_retains(expression: &mut Expression, enums: &[Enum], structs: &[Struct]) {
+    match &mut expression.kind {
+        ExpressionKind::StringInterpolation(parts) => {
+            for part in parts {
+                if let StringPart::Interpolation(value) = part {
+                    insert_expression_retains(value, enums, structs);
+                }
+            }
+        }
+        ExpressionKind::OptionalSome(value) => {
+            insert_expression_retains(value, enums, structs);
+            retain_if_borrowed(value, enums, structs);
+        }
+        ExpressionKind::Retain(value) => {
+            insert_expression_retains(value, enums, structs);
+        }
+        ExpressionKind::NilCoalescing { optional, fallback } => {
+            insert_expression_retains(optional, enums, structs);
+            insert_expression_retains(fallback, enums, structs);
+            retain_if_borrowed(optional, enums, structs);
+            retain_if_borrowed(fallback, enums, structs);
+        }
+        ExpressionKind::StructLiteral { fields, .. } => {
+            for (_, value) in fields {
+                insert_expression_retains(value, enums, structs);
+                retain_if_borrowed(value, enums, structs);
+            }
+        }
+        ExpressionKind::Unary { operand, .. } | ExpressionKind::Try(operand) => {
+            insert_expression_retains(operand, enums, structs)
+        }
+        ExpressionKind::Binary { left, right, .. } => {
+            insert_expression_retains(left, enums, structs);
+            insert_expression_retains(right, enums, structs);
+        }
+        ExpressionKind::Call { arguments, .. } => {
+            for argument in arguments {
+                insert_expression_retains(argument, enums, structs);
+            }
+        }
+        ExpressionKind::ArrayLiteral(values)
+        | ExpressionKind::TupleLiteral(values)
+        | ExpressionKind::EnumCase {
+            payloads: values, ..
+        } => {
+            for value in values {
+                insert_expression_retains(value, enums, structs);
+                retain_if_borrowed(value, enums, structs);
+            }
+        }
+        ExpressionKind::Subscript { target, index } => {
+            insert_expression_retains(target, enums, structs);
+            insert_expression_retains(index, enums, structs);
+        }
+        ExpressionKind::MemberAccess { target, .. } => {
+            insert_expression_retains(target, enums, structs)
+        }
+        ExpressionKind::Identifier(_)
+        | ExpressionKind::IntegerLiteral(_)
+        | ExpressionKind::FloatLiteral(_)
+        | ExpressionKind::CharacterLiteral(_)
+        | ExpressionKind::StringLiteral(_)
+        | ExpressionKind::BooleanLiteral(_)
+        | ExpressionKind::NilLiteral => {}
+    }
+}
+
+fn retain_if_borrowed(expression: &mut Expression, enums: &[Enum], structs: &[Struct]) {
+    if expression.ownership != ValueOwnership::Borrowed
+        || !type_contains_owned_array_storage(
+            &expression.type_,
+            enums,
+            structs,
+            &mut std::collections::HashSet::new(),
+        )
+    {
+        return;
+    }
+    let value = Box::new(expression.clone());
+    expression.kind = ExpressionKind::Retain(value);
+    expression.ownership = ValueOwnership::Owned;
+}
+
 fn lower_binding_pattern(pattern: &AstBindingPattern) -> BindingPattern {
     match pattern {
         AstBindingPattern::Name { name, .. } => BindingPattern::Name(name.clone()),
@@ -1112,7 +1293,8 @@ mod tests {
         else {
             panic!("expected returned parameter");
         };
-        assert_eq!(returned.ownership, ValueOwnership::Borrowed);
+        assert_eq!(returned.ownership, ValueOwnership::Owned);
+        assert!(matches!(returned.kind, ExpressionKind::Retain(_)));
 
         let [
             Statement::Binding { value: literal, .. },
@@ -1124,10 +1306,64 @@ mod tests {
             panic!("expected four bindings");
         };
         assert_eq!(literal.ownership, ValueOwnership::Owned);
-        assert_eq!(alias.ownership, ValueOwnership::Borrowed);
+        assert_eq!(alias.ownership, ValueOwnership::Owned);
+        assert!(matches!(alias.kind, ExpressionKind::Retain(_)));
         assert_eq!(call.ownership, ValueOwnership::Owned);
         assert_eq!(tuple.ownership, ValueOwnership::Owned);
-        assert!(matches!(tuple.kind, ExpressionKind::TupleLiteral(_)));
+        let ExpressionKind::TupleLiteral(elements) = &tuple.kind else {
+            panic!("expected tuple literal");
+        };
+        assert!(
+            elements
+                .iter()
+                .all(|element| matches!(element.kind, ExpressionKind::Retain(_)))
+        );
+    }
+
+    #[test]
+    fn retains_borrowed_array_storage_inside_optional_and_struct_copies() {
+        let source = "struct Box { values: Array<Int> } fn echo(value: Box) -> Box { return value } fn main() { const original = Box(values: [1]) const alias = original const optional: Box? = alias const selected = optional ?? alias const returned = echo(alias) }";
+        let ast = parse(source).expect("source parses");
+        let analysis = analyze(source, &ast).expect("source type checks");
+        let ir = lower(&ast, &analysis).expect("typed source lowers");
+        let [echo, main] = ir.functions.as_slice() else {
+            panic!("expected two functions");
+        };
+        let Statement::Return {
+            value: Some(value), ..
+        } = &echo.body[0]
+        else {
+            panic!("expected a returned value");
+        };
+        assert!(matches!(value.kind, ExpressionKind::Retain(_)));
+
+        let [
+            Statement::Binding { .. },
+            Statement::Binding { value: alias, .. },
+            Statement::Binding {
+                value: optional, ..
+            },
+            Statement::Binding {
+                value: selected, ..
+            },
+            Statement::Binding {
+                value: returned, ..
+            },
+        ] = main.body.as_slice()
+        else {
+            panic!("expected five bindings");
+        };
+        assert!(matches!(alias.kind, ExpressionKind::Retain(_)));
+        let ExpressionKind::OptionalSome(inner) = &optional.kind else {
+            panic!("expected optional injection");
+        };
+        assert!(matches!(inner.kind, ExpressionKind::Retain(_)));
+        let ExpressionKind::NilCoalescing { optional, fallback } = &selected.kind else {
+            panic!("expected nil coalescing expression");
+        };
+        assert!(matches!(optional.kind, ExpressionKind::Retain(_)));
+        assert!(matches!(fallback.kind, ExpressionKind::Retain(_)));
+        assert!(matches!(returned.kind, ExpressionKind::Call { .. }));
     }
 
     #[test]
