@@ -1,6 +1,6 @@
 # Ashe — Project Context
 
-**Status:** early design / implementation preparation
+**Status:** early native compiler prototype; see `docs/STATUS.md` for verified support and gaps
 **Current target:** Ashe v0.1
 **Compiler implementation language:** Rust Edition 2024
 **Code generation backend:** LLVM 22.x (planned)
@@ -8,10 +8,11 @@
 **Project language name:** Ashe (provisional; trademark/domain/project-name checks remain outstanding)
 
 Ashe is a general-purpose compiled programming language intended to combine:
-- Swift-like readability and approachable syntax.
+- Ruby-inspired expressiveness and readability with Swift-like clarity and ergonomics.
 - Rust-inspired memory safety and ownership/borrowing.
 - Native performance through LLVM.
 - A future interoperability layer, especially for Swift/iOS and Kotlin/Android.
+- AI-native tooling and source design that reduce development effort while preserving readability and safety.
 
 This repository context is the source of truth for the current design. Read `docs/STATUS.md` first. Decisions explicitly marked **confirmed** should be treated as current project decisions. Items marked **proposal** or **open** must not be silently treated as finalized.
 
@@ -22,6 +23,12 @@ This repository context is the source of truth for the current design. Read `doc
 3. Compile natively on macOS and Fedora.
 4. Establish a clear language specification before implementing each feature.
 5. Keep advanced language features and mobile bindings in the architecture, but do not attempt to implement everything in v0.1.
+
+## Current implementation
+
+The workspace currently includes an AST, lexer, parser, semantic checker, typed core IR, LLVM text emitter, and the `ashe check`, `ashe build`, and `ashe run` commands. The native backend is an early tested subset driven by the installed `clang`; unsupported expressions produce diagnostics. See [`docs/STATUS.md`](docs/STATUS.md) for confirmed behavior and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the proposed release sequence.
+
+Compiler errors can be requested as structured JSON with `ashe check <source-file> --diagnostics json`; see [`docs/CLI.md`](docs/CLI.md) for the diagnostic schema.
 
 ## Suggested first milestone
 
@@ -49,6 +56,8 @@ ashe test
 
 - `docs/STATUS.md` — confirmed decisions, proposals, open questions, and current status.
 - `docs/VISION.md` — project goals and non-goals.
+- `docs/AI_NATIVE_DESIGN.md` — AI-native design goals and evaluation principles.
+- `docs/DIAGNOSTICS.md` — machine-readable diagnostic schema and code registry.
 - `docs/LANGUAGE_OVERVIEW.md` — current language design.
 - `docs/V0.1_SCOPE.md` — proposed first release scope.
 - `docs/SYNTAX.md` — syntax examples and conventions.

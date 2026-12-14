@@ -1,0 +1,33 @@
+# Machine-Readable Diagnostics
+
+Append `--diagnostics json` to `ashe check`, `ashe build`, or `ashe run`. Failed compiler commands write one JSON envelope to stderr; successful commands emit no diagnostic envelope. The process exit code remains authoritative for success or failure. `run` preserves the compiled program's stdout.
+
+Schema version 1 has this shape:
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "check",
+  "success": false,
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "semantic.unknown_name",
+      "message": "...",
+      "file": "main.ashe",
+      "range": { "start": 28, "end": 35 },
+      "location": { "line": 2, "column": 19 }
+    }
+  ]
+}
+```
+
+Ranges are half-open UTF-8 byte offsets. Locations are one-based; columns count Unicode scalar values. Either location field is `null` when the failure has no source span. Diagnostic codes are the stable machine-facing contract; messages are for display and may change. Add new codes without reusing existing ones.
+
+## Code Registry
+
+- Lexer: `lexer.unexpected_character`, `lexer.unterminated_string`, `lexer.unterminated_character`.
+- Parser: `parser.unexpected_token`, `parser.expected_expression`, `parser.invalid_string_escape`, `parser.invalid_character_literal`, `parser.invalid_interpolation`, `parser.nested_interpolation`.
+- Semantics: `semantic.missing_entry_point`, `semantic.invalid_entry_point`, `semantic.unknown_type`, `semantic.duplicate_function`, `semantic.duplicate_name`, `semantic.unknown_name`, `semantic.unknown_function`, `semantic.argument_count`, `semantic.type_mismatch`, `semantic.immutable_assignment`, `semantic.invalid_operands`, `semantic.cannot_infer_nil`, `semantic.cannot_infer_array`, `semantic.expected_optional`, `semantic.return_type_required`, `semantic.missing_return_value`, `semantic.missing_return`, `semantic.not_callable`, `semantic.integer_overflow`, `semantic.integer_division_by_zero`, `semantic.missing_try`, `semantic.unnecessary_try`, `semantic.unhandled_error`, `semantic.unsupported_thrown_type`, `semantic.array_return_requires_owned_storage`.
+- IR and codegen: `ir.missing_expression_type`, `ir.unsupported_type`, `ir.unsupported_callee`, `codegen.unsupported_type`, `codegen.unsupported_expression`, `codegen.unsupported_statement`, `codegen.invalid_literal`.
+- Toolchain/runtime: `io.source_file`, `io.write_temporary_ir`, `io.move_compiled_output`, `native.clang_unavailable`, `native.clang_failed`, `runtime.launch_failed`.

@@ -32,6 +32,10 @@ Native object / executable
 
 The frontend and language semantics must remain independent of LLVM.
 
+## Current implementation
+
+The workspace has `ashe-ast`, `ashe-lexer`, `ashe-parser`, `ashe-semantics`, `ashe-ir`, `ashe-codegen-llvm`, and `ashe-cli`. The codegen crate currently writes textual LLVM IR; the CLI asks `clang` to compile and link it. This prototype uses no Rust LLVM binding. Native compilation has been verified on macOS Apple Silicon only; verify Fedora before claiming cross-platform support.
+
 ## Planned Cargo workspace
 
 ```text
@@ -92,9 +96,9 @@ This is a proposed initial decomposition. Adjust crate boundaries if implementat
 
 ### `ashe-codegen-llvm`
 - Convert Ashe IR to LLVM IR.
-- Handle target triples and data layouts.
-- Run LLVM optimization and emit object code.
-- Isolate Inkwell/LLVM-specific types here.
+- Currently emit textual LLVM IR for a tested initial subset.
+- The CLI currently invokes `clang` for native assembly/linking.
+- Target triples, data layouts, optimization, and object emission are future work.
 
 ### `ashe-runtime`
 - Runtime support required by generated programs.

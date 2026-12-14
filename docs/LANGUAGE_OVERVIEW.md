@@ -23,7 +23,7 @@ fn start() {
 }
 ```
 
-The exact validation rules for entry points remain to be specified.
+`fn main()` with no parameters, return type, or thrown error is the only supported entry point in v0.1. `@main` remains a future proposal.
 
 ## Bindings
 
@@ -57,17 +57,17 @@ Intended types:
 - `Float32`, `Float64`
 - `Float` as an intended alias for `Float64`
 
-The exact width of platform-sized `Int` and `UInt`, overflow behavior, literal typing, and numeric conversion rules remain to be specified.
+The v0.1 compiler supports target-sized `Int` (currently represented as 64-bit on supported hosts) and `Float64`. Integer literals infer `Int`; fractional literals infer `Float64`; integer arithmetic is checked. Integer division truncates toward zero and can raise `DivisionError`; `Float64` division follows IEEE 754. Other fixed-width types remain planned. See `STATUS.md` for the current conversion and overflow rules.
 
 ## Other primitive types
 
 ```ashe
 const enabled: Bool = true
-const initial: Char = "A"
+const initial: Char = 'A'
 const title: String = "Ashe"
 ```
 
-`Bool` has `true` and `false`. `Char` is intended to represent a Unicode character. `String` is Unicode text. The exact Unicode representation and indexing model remain open.
+`Bool` has `true` and `false`. `Char` represents exactly one Unicode scalar; `String` stores UTF-8 text. The current indexing and normalization rules are in `STATUS.md`.
 
 ## Collections
 
@@ -81,6 +81,8 @@ const users: Dictionary<Int, String> = [
 ```
 
 Collection mutability, literal inference, iteration semantics, and ownership behavior need detailed specification.
+
+The current native compiler implements a provisional read-only subset for `Array<T>`: homogeneous array literals, `.count`, and checked integer indexing. Element types are inferred for nonempty literals; an empty literal needs an annotation such as `const values: Array<Int> = []`. Indexing can throw `BoundsError`, so it must be handled with `try` and `do/catch` or propagated from a matching `throws` function. Functions cannot currently return arrays because literal storage is stack-backed. Array element mutation, `Set`, and `Dictionary` remain unimplemented.
 
 ## Optionals
 
@@ -117,6 +119,8 @@ for number in 0..<10 {
 while isRunning {
     process()
 }
+
+The provisional v0.1 compiler supports `for` only over `Int` ranges using `..<` or `...`; the iteration binding is immutable and local to the loop body. Collection iteration, `break`, and `continue` are deferred.
 
 do {
     process()

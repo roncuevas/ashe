@@ -1,11 +1,18 @@
 # Ashe CLI
 
-The current executable provides a frontend-only validation command:
+The current compiler commands are:
 
 ```sh
-cargo run -p ashe-cli -- check path/to/program.ashe
+ashe check <source-file>
+ashe build <source-file> [-o <output-file>]
+ashe run <source-file>
+ashe check <source-file> --diagnostics json
 ```
 
-`ashe check <path>` reads UTF-8 source, parses it, and runs the semantic checker. It prints a success line when the source is valid and path/line/column diagnostics otherwise. Exit status is `0` for a valid program, `1` for source or file errors, and `2` for invalid command usage. The path does not need a particular extension.
+`check` runs lexing, parsing, and semantic analysis. `build` lowers the checked program through Ashe IR, emits LLVM IR, and invokes `clang` to create a native executable. By default, the output path is the source path without its extension. `-o` selects a different path. Compilation writes a staging file beside the requested output and renames it after a successful link.
 
-This command does not execute programs or generate native code. Interpreter and LLVM code generation remain future decisions.
+`run` builds into a temporary executable, runs it, and removes it. It returns the program's exit status. `build` and `run` require a compatible `clang` on `PATH`; frontend-only `check` does not require LLVM.
+
+The native backend is an early subset. It supports checked integer overflow and division errors with propagation and catching, IEEE `Float64` division, explicit numeric conversions, interpolated strings as values or direct `print` arguments, and a provisional read-only `Array<T>` implementation with checked subscripting and catchable `BoundsError`. Array storage is stack-backed, so functions cannot return arrays; element mutation and other collection types are not implemented. Generated string allocations are released when the program entry point returns, so repeated interpolation in a long-running loop retains those temporary strings until exit. Other unsupported operations produce a code-generation diagnostic rather than silently changing their language semantics.
+
+Append `--diagnostics json` after the source path to emit compiler failures as one JSON object on stderr. The schema, code registry, and span conventions are documented in [`DIAGNOSTICS.md`](DIAGNOSTICS.md). Successful `check` and `build` commands remain silent in this mode and are indicated by their exit status. `run` keeps the program's stdout unchanged.

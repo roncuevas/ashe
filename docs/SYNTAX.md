@@ -19,6 +19,22 @@ var attempts = 0
 attempts = attempts + 1
 ```
 
+## Comparisons
+
+```ashe
+if age >= 18 {
+    print("Adult")
+}
+
+if name == "Ashe" {
+    print("Hello")
+}
+```
+
+The compiler implements `==`, `!=`, `<`, `<=`, `>`, and `>=`. Comparisons return `Bool`; arithmetic binds more tightly than comparisons. See `SEMANTICS.md` for supported operand types.
+
+Integer `/` truncates toward zero and requires `try` when its result is not known at compile time. A zero divisor or quotient overflow raises `DivisionError`; a constant zero divisor is diagnosed during compilation. `Float64` `/` follows IEEE 754 and does not throw.
+
 ## Function declarations
 
 ```ashe
@@ -41,7 +57,7 @@ Hello,
 """
 ```
 
-Ordinary double-quoted strings are single-line. Triple-quoted strings may span lines. Interpolation accepts v0.1 expressions with `\(...)`; interpolated strings cannot be nested. Supported escapes are `\n`, `\r`, `\t`, `\\`, and `\"`; unknown escapes are errors.
+Ordinary double-quoted strings are single-line. Triple-quoted strings may span lines and preserve all content between their delimiters, including indentation and boundary newlines. Interpolation accepts v0.1 expressions with `\(...)`; interpolated strings cannot be nested. Supported escapes are `\n`, `\r`, `\t`, `\\`, and `\"`; unknown escapes are errors.
 
 `Char` contains one Unicode scalar and uses single-quoted literals. Supported escapes are `\n`, `\r`, `\t`, `\\`, and `\'`, for example `'A'` or `'\n'`. After escape processing, a `Char` literal must contain exactly one scalar.
 
@@ -71,10 +87,12 @@ for index in 0..<10 {
     print(index)
 }
 
-const finalDigits = 0...9
+for digit in 0...9 {
+    print(digit)
+}
 ```
 
-Both endpoints are `Int`. Strided ranges are deferred beyond v0.1.
+The v0.1 compiler provisionally supports these forms only in `for` loops. Endpoints are evaluated once, left to right, and must be `Int`. The loop variable is immutable and scoped to the body. Half-open ranges omit the upper bound; closed ranges include it. Standalone range values, collection iteration, strided ranges, `break`, and `continue` remain deferred.
 
 ## Closures
 
@@ -100,7 +118,7 @@ do {
 
 Each function declares one error type with `throws`; group multiple failure cases in an error enum. Use `try` to propagate an error or handle it with `do/catch`. Exact catch patterns and the position of `throws` in a function signature remain open.
 
-Constant arithmetic overflow is diagnosed during compilation. Runtime overflow raises the typed `OverflowError`.
+Constant arithmetic overflow and constant integer division by zero are diagnosed during compilation. Runtime integer overflow raises `OverflowError`; integer division by zero or an unrepresentable quotient raises `DivisionError`. Both errors must be propagated or caught.
 
 ## Imports
 

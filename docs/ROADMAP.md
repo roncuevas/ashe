@@ -1,68 +1,63 @@
 # Roadmap
 
-This roadmap is intentionally incremental. Reorder based on technical findings, but do not skip validation.
+This is a proposed order of work, not a delivery schedule. Keep each milestone small, tested, and supported by a written language rule. The current compiler can build and run an initial native subset on macOS; passing `ashe check` alone does not guarantee the backend supports every accepted construct.
 
-## Phase 0 — Environment and repository
-- [x] Decide Rust Edition 2024.
-- [x] Verify macOS Apple Silicon Rust/Cargo.
-- [x] Install and verify macOS LLVM/Clang 22.1.8.
-- [ ] Verify Fedora 44 Rust/Cargo/LLVM/Clang and CPU architecture.
-- [ ] Create Git repository and Cargo workspace.
-- [ ] Add formatting/lint/test conventions.
-- [ ] Add CI for macOS and Linux.
+## Current implementation
 
-## Phase 1 — Lexer
-- [ ] Define token inventory.
-- [ ] Define source spans and diagnostics.
-- [ ] Implement identifiers and keywords.
-- [ ] Implement integer/floating literals.
-- [ ] Implement string literals and interpolation tokenization.
-- [ ] Implement punctuation/operators.
-- [ ] Add unit and error tests.
+- Cargo workspace in Rust Edition 2024 with AST, lexer, parser, semantics, CLI, typed IR, and LLVM text-emitter crates.
+- Lexer/parser and semantic checker support a tested slice of functions, primitive values (including Unicode scalar character literals), optional types and interpolation, control flow, type checking, and the v0.1 `fn main()` entry-point shape.
+- `ashe check <file>`, `ashe build <file> [-o output]`, and `ashe run <file>` are implemented. Build emits LLVM IR and calls `clang`; no LLVM binding dependency is used.
+- The documented `main`/`print` sample runs natively on macOS, including interpolation, multiline strings, optional binding/coalescing, and UTF-8 output for `Char` values. Constant `Int` overflow is diagnosed at compile time; runtime overflow and invalid `Float64`-to-`Int` conversion are checked and propagate or are caught with typed errors. Interpolated strings work as values and in direct `print` calls.
+- Integer division truncates toward zero and uses catchable `DivisionError` for zero divisors and unrepresentable quotients; constant zero division is diagnosed at compile time. `Float64` division uses IEEE 754.
+- A provisional read-only `Array<T>` subset is parsed, type-checked, lowered, and run natively: homogeneous literals, typed empty literals, `.count`, and bounds-checked indexing with `BoundsError` propagation/catching. Array-returning functions are rejected until storage can safely outlive the creating stack frame.
+- Comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=` are parsed and lowered; native tests cover integer, floating-point, Boolean, character, and string equality plus mutable comparison-driven loops.
+- Functions with declared return values are checked for fallthrough; exhaustive `if`, `if let`, and `do/catch` return paths compile to native code, while loops are not assumed to run.
+- Integer `for` range loops support half-open `..<` and inclusive `...` bounds with scoped immutable iteration variables. Collection iteration and `break`/`continue` remain deferred.
+- macOS Apple Silicon with LLVM/Clang 22.1.8 is verified. A macOS 15 and Fedora 44 CI workflow is configured, but neither remote job has run yet; Fedora remains unverified.
 
-## Phase 2 — Parser and AST
-- [ ] Define grammar for v0.1 subset.
-- [ ] Parse function declarations and parameters.
-- [ ] Parse blocks and bindings.
-- [ ] Parse expressions and calls.
-- [ ] Parse return statements.
-- [ ] Add parser recovery and diagnostics.
+## Proposed release sequence
 
-## Phase 3 — Semantic analysis
-- [ ] Scope and symbol resolution.
-- [ ] Primitive types.
-- [ ] Type inference for simple bindings.
-- [ ] Type checking for functions and calls.
-- [ ] Mutability checks.
-- [ ] Entry point validation.
+These version labels are planning only. They do not commit dates, guarantees, or a stable feature set.
 
-## Phase 4 — LLVM backend
-- [ ] Verify LLVM 22 compatibility on both hosts.
-- [ ] Select and pin Inkwell version/features or alternative binding.
-- [ ] Define target triple/data layout handling.
-- [ ] Lower minimal typed AST to Ashe IR.
-- [ ] Lower Ashe IR to LLVM IR.
-- [ ] Generate native object/executable.
-- [ ] Implement or link `print` runtime support.
+### v0.1 — Compiler Foundation
+- Complete and specify a small executable subset: entry point, core types, functions, bindings, and diagnostics.
+- Define a backend-independent Ashe IR and lower the supported frontend subset into it.
+- Generate and run native executables on macOS and Fedora, including the minimal `print` runtime.
+- Implement and test half-open and inclusive integer-range `for` loops as the initial iteration form.
+- Add end-to-end positive and negative compiler tests and CI for both platforms.
 
-## Phase 5 — language growth
-- [ ] `if` / `else`
-- [ ] loops
-- [ ] arrays and collection operations
-- [ ] optional types
-- [ ] switch and patterns
-- [ ] protocols and generics
-- [ ] ownership/borrowing checker
-- [ ] closures and capture rules
-- [ ] extensions
-- [ ] error handling
-- [ ] modules and package manager
-- [ ] concurrency runtime
+### v0.2 — Core Language
+- Grow the useful value model with structs, enums, tuples, collections, and pattern matching.
+- Add protocols and generics only with explicit type-checking and monomorphization rules.
+- Finalize property, initializer, subscript, conversion, and operator rules before implementing them.
+- Resolve the release placement of optionals and collections: current design decisions include v0.1 optional syntax, while this proposed sequence groups broader support in v0.2.
 
-## Phase 6 — interoperability
-- [ ] Stable ABI design.
-- [ ] C exports/imports.
-- [ ] Swift wrapper generation.
-- [ ] XCFramework packaging.
-- [ ] Android native targets.
-- [ ] JNI and Kotlin wrappers.
+### v0.3 — Memory Safety
+- Specify and implement ownership, borrowing, lifetimes, deterministic destruction, and `Copyable` behavior.
+- Decide shared class/reference ownership and cycle handling; do not assume a garbage collector or universal Copy-on-Write.
+- Test dangling-reference prevention and safe foreign-memory boundaries.
+
+### v0.4 — Runtime
+- Add error propagation and handling, then asynchronous tasks, actors, threads, and parallel execution as independently specified slices.
+- Separate the minimal runtime needed by v0.1 executables from this later concurrency/runtime milestone.
+
+### v0.5 — Ecosystem
+- Build standard library modules and package resolution around actual language/runtime needs.
+- Add `ashe test`, formatter, linter, documentation generation, and package publishing incrementally.
+- Treat queues, networking, filesystem, time, processes, and security as library modules, not compiler features.
+
+### v0.6 — Interoperability
+- Establish and test a C ABI first, then add C/C++ integration, Swift/XCFramework, and Kotlin/JNI adapters.
+- Define error, async, and ownership mapping at each boundary.
+
+### v1.0 — Stable Language
+- Publish a complete specification, compatibility policy, stable ABI policy, migration guidance, and production-ready tooling.
+
+## Cross-cutting engineering work
+
+- Verify Fedora 44 CPU architecture and Rust/Cargo/LLVM/Clang versions.
+- Select and pin an LLVM integration that works on both target hosts; derive target triple and data layout from the requested target.
+- Add CI, debug symbols, useful diagnostics, and reproducible debug/release builds before claiming platform support.
+- Defer incremental compilation, LTO, cross-compilation, debugger, macros, and advanced optimization until the basic native pipeline is reliable.
+- Expand the initial stable-code JSON diagnostics, then develop deterministic formatting, tokenizer-informed evaluation, and context-generation tooling as tested features rather than assuming these capabilities from the AI-native design principles.
+- Revisit temporary string allocation lifetimes when the ownership/borrowing runtime is implemented; the v0.1 backend currently releases generated strings at process exit.

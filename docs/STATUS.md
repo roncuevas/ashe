@@ -2,10 +2,16 @@
 
 This document distinguishes confirmed decisions from proposals and unanswered questions.
 
+## Current implementation snapshot
+
+The repository now has a working first native compilation path on macOS: `ashe check`, `ashe build`, and `ashe run` pass source through the AST, semantic analysis, typed Ashe IR, textual LLVM IR, and `clang`. End-to-end tests cover interpolation as stored/returned values and direct `print` arguments, readable `true`/`false` output, multiline strings, optional values, UTF-8 output for `Char` parameters and bindings, checked integer overflow and division, numeric conversions with catchable `ConversionError`, catchable `DivisionError`, comparison-driven mutable `while` loops, primitive/string comparisons, half-open and inclusive integer-range `for` loops, functions returning through exhaustive `if`, `if let`, and `do/catch` branches, and a provisional read-only `Array<T>` slice with checked indexing and catchable `BoundsError`. The CLI can emit schema-versioned JSON diagnostics with stable codes via `--diagnostics json`. A macOS 15 and Fedora 44 CI workflow runs formatting, workspace tests, and Clippy; its remote results are pending. The backend remains an early subset. Fedora is not yet tested. Features documented as language decisions are not automatically implemented. See `docs/ROADMAP.md` for the proposed, non-binding version sequence.
+
 ## Confirmed project decisions
 
 ### Identity and purpose
 - The language and ecosystem are provisionally named **Ashe**.
+- Ashe is AI-native by design: prioritize human-readable code and predictable semantics while reducing the full cost of AI-assisted development. Follow [`AI_NATIVE_DESIGN.md`](AI_NATIVE_DESIGN.md) when evaluating syntax and tooling proposals; these principles do not imply unimplemented features.
+- Syntax draws on Ruby's expressiveness and readability, Swift's clarity and ergonomics, and Rust's safety and performance. These are influences, not compatibility guarantees.
 - CLI command: `ashe`.
 - Proposed source extension: `.ashe`.
 - Ashe is intended as a general-purpose language, not only a mobile shared-logic language.
@@ -33,11 +39,12 @@ This document distinguishes confirmed decisions from proposals and unanswered qu
 - `return` is used in ordinary multi-statement functions.
 - Single-expression functions may use `=` and infer the result type.
 - Throwing functions declare one error type with `throws`; callers use `try` to propagate errors or handle them in `do/catch`. Multiple failure cases are grouped in an error enum.
-- `print()` is the standard console output function.
+- `print()` is the standard console output function; it renders Booleans as `true` or `false` both directly and in string interpolation.
 - v0.1 uses only `fn main()` as its entry-point form, with no parameters and no return value; `@main` is out of scope.
 - Numeric type family includes `Int`, `UInt`, fixed-width signed/unsigned integers, `Float32`, and `Float64`; `Float` is intended as an alias of `Float64`.
 - `Int` and `UInt` are pointer-sized for the compilation target.
-- Integer arithmetic is checked. Constant overflow is a compile-time diagnostic; runtime overflow raises the typed `OverflowError`, which must be caught or propagated.
+- Integer arithmetic is checked. Constant overflow is a compile-time diagnostic; runtime overflow raises the typed `OverflowError`, which must be caught or propagated. The initial native backend implements and integration-tests propagation and catching.
+- Integer division truncates toward zero. Division by zero is a compile-time error for constant operands; otherwise it, and an unrepresentable quotient, raise catchable or propagatable `DivisionError`. `Float64` division follows IEEE 754 and does not throw.
 - Integer literals infer `Int`, fractional literals infer `Float64`, and implicit numeric conversions are not allowed. Explicit conversions use the destination type as a constructor, such as `Float64(value)`.
 - Converting `Float64` to `Int` with `Int(value)` raises `ConversionError` if the value is fractional or out of range.
 - Explicit `Float64(value)` conversion from an integer uses IEEE 754 round-to-nearest, ties-to-even.
@@ -47,8 +54,8 @@ This document distinguishes confirmed decisions from proposals and unanswered qu
 - Multiline strings use triple quotes (`"""..."""`); ordinary double-quoted strings are single-line. Interpolation uses `\(expression)` and accepts any v0.1 expression, but interpolated strings cannot be nested. Recognized escapes are `\n`, `\r`, `\t`, `\\`, and `\"`; unknown escapes are rejected.
 - Strings use UTF-8 storage, do not support integer subscripting, and iterate by Unicode scalar `Char` values. Equality compares the exact Unicode scalar sequence without automatic normalization.
 - Collections selected: `Array<T>`, `Set<T>`, and `Dictionary<K, V>`. They are value types; `var` permits mutation and `const` does not. The copying strategy is deferred.
-- v0.1 optionals include `T?`, `nil`, `??`, and `if let name = value { ... }` with an optional `else` branch. The bound name is visible only in the true branch; optional chaining is deferred.
-- Control flow includes `if`, `else`, `for`, `while`, `do while`, and `switch`; v0.1 includes only `if`/`else` and `while`.
+- v0.1 optionals include `T?`, `nil`, `??`, and `if let name = value { ... }` with an optional `else` branch. A value of type `T` can be safely lifted to `T?` where an optional is expected; this does not permit implicit numeric conversion. The bound name is visible only in the true branch; optional chaining is deferred.
+- Intended control flow includes `if`, `else`, `for`, `while`, `do while`, and `switch`; the v0.1 compiler implements `if`/`else`, `while`, and provisional `for` loops over integer ranges. Collection iteration, `do while`, and `switch` remain deferred.
 - Conditions require `Bool`; there is no implicit truthiness.
 - Integer ranges use `a..<b` for a half-open range and `a...b` for an inclusive range; both endpoints are `Int`. Strided ranges are deferred.
 - `switch` should have Swift-like pattern matching, exhaustive checking, and no mandatory `break`.
@@ -119,12 +126,13 @@ Desired CLI commands include:
 
 ## Proposals, not finalized
 - LLVM 22.x as the common initial LLVM line; macOS has LLVM 22.1.8 installed. Fedora needs verification.
-- Inkwell as LLVM binding; exact crate version/features are not locked.
-- Initial crate layout in `README.md` / compiler architecture.
+- Final LLVM integration/link strategy; the prototype emits textual LLVM IR and calls `clang`, with no Rust LLVM binding dependency.
+- Final crate boundaries and LLVM integration strategy.
 - Exact v0.1 feature list and implementation order.
 - Exact syntax for closure capture modifiers.
 - Exact syntax and behavior of `extension`.
 - Exact runtime `OverflowError` reporting details.
+- Exact comparison operand rules beyond the provisional primitive subset.
 - Conversion range/failure rules for fixed-width integers and floating-point special values.
 - Grapheme-cluster operations for strings.
 - Whether WASM is a future target.
@@ -150,9 +158,7 @@ Desired CLI commands include:
 - Must verify `llvm-config --version`, `llvm-config --host-target`, `rustc --version`, `cargo --version`, and `git --version`.
 
 ## Immediate next actions
-1. Verify Fedora toolchain and architecture.
-2. Create root Cargo workspace and crates.
-3. Add a minimal CI/test workflow for macOS and Linux.
-4. Design token inventory and lexer behavior.
-5. Implement lexer with unit tests.
-6. Only then proceed to parser and AST.
+1. Run the configured macOS/Fedora CI and verify Fedora's actual architecture and LLVM/Clang versions; local Fedora verification is pending because no Fedora host is available.
+2. Validate the LLVM text + Clang strategy on Fedora and document minimum toolchain requirements.
+3. Add Debug/Release configuration and debug symbols after the native pipeline is stable.
+4. Expand features only as end-to-end tested slices.
