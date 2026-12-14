@@ -60,6 +60,13 @@ fn duplicate(user: copy User) {
 - The first mutation slice is provisionally limited to replacing an existing element through a mutable `var` root. Array length does not change in that slice; growth operations can be added through the standard library later. Bounds failures use the existing `BoundsError` model and must follow `try`/`throws` handling on every exit path.
 - This direction draws on Swift `Array`'s documented copy-on-write implementation, Rust `Vec`'s owned allocation and deep `Clone`, and Mojo's explicit copy/move lifecycle concepts. Ashe keeps the value behavior visible and leaves the optimization internal.
 
+### Array lifecycle implementation boundary
+- Keep ownership decisions in typed Ashe IR, independent of LLVM. The IR must make array-containing copies, ownership transfers, and drops explicit so the backend cannot infer different semantics from syntax.
+- Retain array buffers at every value-copy boundary, including bindings, tuple destructuring, aggregate construction/member access, call results, and returns. A borrowed parameter stays borrowed unless its value escapes.
+- Release owned values at lexical scope exit, at each loop back-edge, and while unwinding `try`/`throws` or `do/catch` paths. Drop recursively through arrays, tuples, structs, optionals, and enum payloads.
+- Before a subscript write, check uniqueness. If shared, allocate a detached buffer and update only the mutable root; then replace the element. Bounds errors must unwind the same owned values as other throwing operations.
+- Keep element replacement as the first mutation slice. Do not enable it until lifetime tests cover copies, nested aggregates, returned arrays, branch exits, loop iterations, and handled/propagated errors.
+
 ## Not yet decided
 - Exact lifetime annotation syntax.
 - Atomic reference counting and cross-thread array sharing; revisit before enabling concurrent array access.
