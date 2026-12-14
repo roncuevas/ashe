@@ -43,7 +43,7 @@ The initial `for` implementation is limited to integer ranges. Whether range val
 
 ## Core language questions
 - Enum cases, payload syntax, and recursive type rules.
-- Tuple syntax, structural typing rules, and destructuring patterns.
+- Tuple labels and destructuring patterns; initial positional structural rules are documented in `SEMANTICS.md`.
 - Operator precedence/associativity table and whether user-defined operators or overloads are allowed.
 - Computed property, initializer/deinitializer, and subscript semantics.
 - Type aliases, inference boundaries, and generic type representation.

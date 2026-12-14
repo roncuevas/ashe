@@ -84,6 +84,10 @@ Collection mutability, literal inference, iteration semantics, and ownership beh
 
 The current native compiler implements a provisional read-only subset for `Array<T>`: homogeneous array literals, `.count`, and checked integer indexing. Element types are inferred for nonempty literals; an empty literal needs an annotation such as `const values: Array<Int> = []`. Indexing can throw `BoundsError`, so it must be handled with `try` and `do/catch` or propagated from a matching `throws` function. Functions cannot currently return arrays because literal storage is stack-backed. Array element mutation, `Set`, and `Dictionary` remain unimplemented.
 
+## Tuples
+
+Tuples are ordered, heterogeneous value types with structural types. A tuple has at least two elements; parentheses without a comma group a single expression. Use zero-based member access such as `pair.0`. The initial native implementation supports tuple inference and annotations, function parameters and returns, optionals, array elements, and formatted printing. Tuple elements are read-only in this slice; named labels and destructuring are deferred.
+
 ## Optionals
 
 ```ashe

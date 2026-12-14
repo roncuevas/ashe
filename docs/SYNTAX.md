@@ -19,6 +19,22 @@ var attempts = 0
 attempts = attempts + 1
 ```
 
+## Tuples
+
+Tuples group at least two ordered values, which may have different types. Parentheses around one expression only group it; a comma creates a tuple. A trailing comma is allowed after two or more elements.
+
+```ashe
+const response = (200, "OK")
+print(response.0)
+print(response.1)
+
+fn swap(pair: (Int, String)) -> (String, Int) {
+    return (pair.1, pair.0)
+}
+```
+
+Tuple types are structural: `(Int, String)` describes the same type wherever that element sequence appears. Access uses a zero-based compile-time index. Elements are read-only in this initial slice; `var` can replace the whole tuple, while member mutation, labels, and destructuring remain deferred.
+
 ## Comparisons
 
 ```ashe
