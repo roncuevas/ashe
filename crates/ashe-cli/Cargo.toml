@@ -4,6 +4,9 @@ version = "0.1.0"
 edition.workspace = true
 
 [dependencies]
+ashe-codegen-llvm = { path = "../ashe-codegen-llvm" }
+ashe-ir = { path = "../ashe-ir" }
+ashe-lexer = { path = "../ashe-lexer" }
 ashe-parser = { path = "../ashe-parser" }
 ashe-semantics = { path = "../ashe-semantics" }
 
