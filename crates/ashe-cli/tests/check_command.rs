@@ -354,6 +354,107 @@ fn main() {
 }
 
 #[test]
+fn compiles_positional_tuples_as_structural_value_types() {
+    let source = SourceFile::new(
+        r#"fn swap(pair: (Int, String)) -> (String, Int) {
+    return (pair.1, pair.0)
+}
+
+fn optionalize(pair: (String?, Int)) -> (String?, Int) {
+    return pair
+}
+
+fn main() {
+    const original = (42, "Ashe")
+    print(original)
+    const reversed = swap(original)
+    const text = "reversed: \(reversed)"
+    print(text)
+    print(reversed.0)
+    print(reversed.1)
+
+    const optional: (Int, String)? = nil
+    const fallback = optional ?? (0, "none")
+    print(fallback.0)
+    print(fallback.1)
+    const lifted = optionalize(("value", 3))
+    if let value = lifted.0 {
+        print(value)
+    }
+    const optionalWords: Array<String?> = ["first", nil]
+    print(optionalWords)
+    const pairs = [(1, "one"), (2, "two")]
+    print(pairs)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run tuple value program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "(42, Ashe)\nreversed: (Ashe, 42)\nAshe\n42\n0\nnone\nvalue\n[first, nil]\n[(1, one), (2, two)]\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn rejects_invalid_tuple_arity_types_and_element_indices() {
+    for (source_text, expected_code) in [
+        (
+            "fn main() { const pair = (1, \"one\") print(pair.2) }",
+            "semantic.invalid_operands",
+        ),
+        (
+            "fn accept(pair: (Int, String)) {} fn main() { accept((1, true)) }",
+            "semantic.type_mismatch",
+        ),
+        (
+            "fn accept(pair: (Int, String)) {} fn main() { accept((1, \"two\", true)) }",
+            "semantic.invalid_operands",
+        ),
+        (
+            "fn main() { const invalid = (1,) }",
+            "parser.expected_expression",
+        ),
+        (
+            "fn accept(value: (Int,)) {} fn main() {}",
+            "parser.unexpected_token",
+        ),
+        (
+            "fn accept(value: (Int?)?) {} fn main() {}",
+            "parser.unexpected_token",
+        ),
+        (
+            "fn make() -> (Int, Array<Int>) { return (1, [2]) } fn main() {}",
+            "semantic.array_return_requires_owned_storage",
+        ),
+    ] {
+        let source = SourceFile::new(source_text);
+        let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+            .arg("check")
+            .arg(source.path())
+            .arg("--diagnostics")
+            .arg("json")
+            .output()
+            .expect("check invalid tuple program");
+        assert_eq!(output.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(&format!("\"code\":\"{expected_code}\"")),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
 fn executes_mutable_while_and_if_else_control_flow() {
     let source = SourceFile::new(
         r#"fn main() {

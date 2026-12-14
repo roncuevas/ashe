@@ -6,7 +6,7 @@ pub use ashe_ast::Span;
 use ashe_ast::{
     BinaryOperator as AstBinaryOperator, Expression as AstExpression,
     ExpressionKind as AstExpressionKind, FunctionDecl as AstFunction, Program as AstProgram,
-    Statement as AstStatement, StringPart as AstStringPart, TypeName,
+    Statement as AstStatement, StringPart as AstStringPart, TypeName, TypeNameKind,
     UnaryOperator as AstUnaryOperator,
 };
 use ashe_semantics::{Analysis, Type as SemanticType};
@@ -48,6 +48,7 @@ pub enum Type {
     BoundsError,
     Error,
     Array(Box<Type>),
+    Tuple(Vec<Type>),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -140,6 +141,7 @@ pub enum ExpressionKind {
     },
     Try(Box<Expression>),
     ArrayLiteral(Vec<Expression>),
+    TupleLiteral(Vec<Expression>),
     Subscript {
         target: Box<Expression>,
         index: Box<Expression>,
@@ -260,28 +262,36 @@ impl Lowerer<'_> {
     }
 
     fn type_name(&mut self, type_name: &TypeName) -> Type {
-        let base = match type_name.name.as_str() {
-            "Int" => Some(Type::Int),
-            "Float" | "Float64" => Some(Type::Float64),
-            "Bool" => Some(Type::Bool),
-            "Char" => Some(Type::Char),
-            "String" => Some(Type::String),
-            "OverflowError" => Some(Type::OverflowError),
-            "DivisionError" => Some(Type::DivisionError),
-            "ConversionError" => Some(Type::ConversionError),
-            "BoundsError" => Some(Type::BoundsError),
-            "Array" if type_name.arguments.len() == 1 => {
-                let inner = self.type_name(&type_name.arguments[0]);
-                Some(Type::Array(Box::new(inner)))
-            }
-            _ => None,
+        let base = match &type_name.kind {
+            TypeNameKind::Tuple(elements) => Some(Type::Tuple(
+                elements
+                    .iter()
+                    .map(|element| self.type_name(element))
+                    .collect(),
+            )),
+            TypeNameKind::Named { name, arguments } => match name.as_str() {
+                "Int" => Some(Type::Int),
+                "Float" | "Float64" => Some(Type::Float64),
+                "Bool" => Some(Type::Bool),
+                "Char" => Some(Type::Char),
+                "String" => Some(Type::String),
+                "OverflowError" => Some(Type::OverflowError),
+                "DivisionError" => Some(Type::DivisionError),
+                "ConversionError" => Some(Type::ConversionError),
+                "BoundsError" => Some(Type::BoundsError),
+                "Array" if arguments.len() == 1 => {
+                    let inner = self.type_name(&arguments[0]);
+                    Some(Type::Array(Box::new(inner)))
+                }
+                _ => None,
+            },
         };
         match base {
             Some(type_) if type_name.optional => Type::Optional(Box::new(type_)),
             Some(type_) => type_,
             None => {
                 self.errors.push(LoweringError {
-                    kind: LoweringErrorKind::UnsupportedType(type_name.name.clone()),
+                    kind: LoweringErrorKind::UnsupportedType(format!("{type_name:?}")),
                     span: type_name.span,
                 });
                 Type::Unit
@@ -426,14 +436,8 @@ impl Lowerer<'_> {
     }
 
     fn expression(&mut self, expression: &AstExpression) -> Expression {
-        let kind = if self.analysis.type_of(expression) == Some(SemanticType::Int)
-            && let Some(value) = self.analysis.constant_integers.get(&expression.span)
-        {
-            ExpressionKind::IntegerLiteral(value.to_string())
-        } else {
-            self.expression_kind(&expression.kind)
-        };
-        let type_ = match self.analysis.type_of(expression) {
+        let semantic_type = self.analysis.type_of(expression);
+        let type_ = match semantic_type.clone() {
             Some(type_) => from_semantic_type(type_),
             None => {
                 self.errors.push(LoweringError {
@@ -443,6 +447,13 @@ impl Lowerer<'_> {
                 Type::Unit
             }
         };
+        let kind = if semantic_type == Some(SemanticType::Int)
+            && let Some(value) = self.analysis.constant_integers.get(&expression.span)
+        {
+            ExpressionKind::IntegerLiteral(value.to_string())
+        } else {
+            self.expression_kind(&expression.kind, &type_)
+        };
         Expression {
             kind,
             type_,
@@ -450,7 +461,7 @@ impl Lowerer<'_> {
         }
     }
 
-    fn expression_kind(&mut self, kind: &AstExpressionKind) -> ExpressionKind {
+    fn expression_kind(&mut self, kind: &AstExpressionKind, type_: &Type) -> ExpressionKind {
         match kind {
             AstExpressionKind::Identifier(name) => ExpressionKind::Identifier(name.clone()),
             AstExpressionKind::IntegerLiteral(value) => {
@@ -527,12 +538,8 @@ impl Lowerer<'_> {
             AstExpressionKind::Try(expression) => {
                 ExpressionKind::Try(Box::new(self.expression(expression)))
             }
-            AstExpressionKind::ArrayLiteral(elements) => ExpressionKind::ArrayLiteral(
-                elements
-                    .iter()
-                    .map(|element| self.expression(element))
-                    .collect(),
-            ),
+            AstExpressionKind::ArrayLiteral(elements) => self.array_literal(elements, type_),
+            AstExpressionKind::TupleLiteral(elements) => self.tuple_literal(elements, type_),
             AstExpressionKind::Subscript { target, index } => ExpressionKind::Subscript {
                 target: Box::new(self.expression(target)),
                 index: Box::new(self.expression(index)),
@@ -542,6 +549,54 @@ impl Lowerer<'_> {
                 member: member.clone(),
             },
         }
+    }
+
+    fn array_literal(&mut self, elements: &[AstExpression], type_: &Type) -> ExpressionKind {
+        let Type::Array(element_type) = type_ else {
+            return ExpressionKind::ArrayLiteral(
+                elements.iter().map(|e| self.expression(e)).collect(),
+            );
+        };
+        ExpressionKind::ArrayLiteral(
+            elements
+                .iter()
+                .map(|element| {
+                    let value = self.expression(element);
+                    Self::coerce_optional(value, element_type)
+                })
+                .collect(),
+        )
+    }
+
+    fn tuple_literal(&mut self, elements: &[AstExpression], type_: &Type) -> ExpressionKind {
+        let Type::Tuple(element_types) = type_ else {
+            return ExpressionKind::TupleLiteral(
+                elements.iter().map(|e| self.expression(e)).collect(),
+            );
+        };
+        ExpressionKind::TupleLiteral(
+            elements
+                .iter()
+                .zip(element_types)
+                .map(|(element, expected)| {
+                    let value = self.expression(element);
+                    Self::coerce_optional(value, expected)
+                })
+                .collect(),
+        )
+    }
+
+    fn coerce_optional(value: Expression, expected: &Type) -> Expression {
+        if let Type::Optional(inner) = expected
+            && inner.as_ref() == &value.type_
+        {
+            return Expression {
+                kind: ExpressionKind::OptionalSome(Box::new(value.clone())),
+                type_: expected.clone(),
+                span: value.span,
+            };
+        }
+        value
     }
 }
 
@@ -558,6 +613,9 @@ fn from_semantic_type(type_: SemanticType) -> Type {
         SemanticType::BoundsError => Type::BoundsError,
         SemanticType::Error => Type::Error,
         SemanticType::Array(inner) => Type::Array(Box::new(from_semantic_type(*inner))),
+        SemanticType::Tuple(elements) => {
+            Type::Tuple(elements.into_iter().map(from_semantic_type).collect())
+        }
         SemanticType::Optional(inner) => Type::Optional(Box::new(from_semantic_type(*inner))),
         SemanticType::Unit => Type::Unit,
     }

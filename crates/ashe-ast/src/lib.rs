@@ -32,10 +32,18 @@ pub struct Parameter {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TypeName {
-    pub name: String,
-    pub arguments: Vec<TypeName>,
+    pub kind: TypeNameKind,
     pub optional: bool,
     pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TypeNameKind {
+    Named {
+        name: String,
+        arguments: Vec<TypeName>,
+    },
+    Tuple(Vec<TypeName>),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -140,6 +148,7 @@ pub enum ExpressionKind {
     },
     Try(Box<Expression>),
     ArrayLiteral(Vec<Expression>),
+    TupleLiteral(Vec<Expression>),
     Subscript {
         target: Box<Expression>,
         index: Box<Expression>,

@@ -698,32 +698,67 @@ impl<'a, 'module> FunctionEmitter<'a, 'module> {
             }
             ExpressionKind::Try(inner) => self.expression(inner),
             ExpressionKind::ArrayLiteral(elements) => self.array_literal(expression, elements),
+            ExpressionKind::TupleLiteral(elements) => self.tuple_literal(expression, elements),
             ExpressionKind::Subscript { target, index } => {
                 self.subscript(expression, target, index)
             }
             ExpressionKind::MemberAccess { target, member } => {
-                let array = self.expression(target);
-                if member != "count" || !matches!(array.type_, Type::Array(_)) {
-                    self.report(
-                        CodegenErrorKind::UnsupportedExpression("unsupported member access"),
-                        expression.span,
-                    );
-                    return Value {
-                        type_: expression.type_.clone(),
-                        operand: "0".to_owned(),
-                    };
-                }
-                let aggregate_type =
-                    llvm_type(&array.type_).expect("array has LLVM representation");
-                let count = self.temp();
-                let _ = writeln!(
-                    self.output,
-                    "  {count} = extractvalue {aggregate_type} {}, 1",
-                    array.operand
-                );
-                Value {
-                    type_: Type::Int,
-                    operand: count,
+                let base = self.expression(target);
+                match &base.type_ {
+                    Type::Array(_) if member == "count" => {
+                        let aggregate_type =
+                            llvm_type(&base.type_).expect("array has an LLVM representation");
+                        let count = self.temp();
+                        let _ = writeln!(
+                            self.output,
+                            "  {count} = extractvalue {aggregate_type} {}, 1",
+                            base.operand
+                        );
+                        Value {
+                            type_: Type::Int,
+                            operand: count,
+                        }
+                    }
+                    Type::Tuple(elements) => {
+                        let Some(index) = member
+                            .parse::<usize>()
+                            .ok()
+                            .filter(|index| *index < elements.len())
+                        else {
+                            self.report(
+                                CodegenErrorKind::UnsupportedExpression(
+                                    "invalid tuple element index",
+                                ),
+                                expression.span,
+                            );
+                            return Value {
+                                type_: expression.type_.clone(),
+                                operand: "undef".to_owned(),
+                            };
+                        };
+                        let aggregate_type =
+                            llvm_type(&base.type_).expect("tuple has an LLVM representation");
+                        let element = self.temp();
+                        let _ = writeln!(
+                            self.output,
+                            "  {element} = extractvalue {aggregate_type} {}, {index}",
+                            base.operand
+                        );
+                        Value {
+                            type_: elements[index].clone(),
+                            operand: element,
+                        }
+                    }
+                    _ => {
+                        self.report(
+                            CodegenErrorKind::UnsupportedExpression("unsupported member access"),
+                            expression.span,
+                        );
+                        Value {
+                            type_: expression.type_.clone(),
+                            operand: "undef".to_owned(),
+                        }
+                    }
                 }
             }
             ExpressionKind::Unary { operator, operand } => {
@@ -828,6 +863,50 @@ impl<'a, 'module> FunctionEmitter<'a, 'module> {
             "  {aggregate} = insertvalue {aggregate_type} {pointer}, i64 {}, 1",
             elements.len()
         );
+        Value {
+            type_: expression.type_.clone(),
+            operand: aggregate,
+        }
+    }
+
+    fn tuple_literal(&mut self, expression: &Expression, elements: &[Expression]) -> Value {
+        let Type::Tuple(element_types) = &expression.type_ else {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression("tuple literal has no tuple type"),
+                expression.span,
+            );
+            return Value {
+                type_: expression.type_.clone(),
+                operand: "undef".to_owned(),
+            };
+        };
+        if element_types.len() != elements.len() {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression("tuple literal has an invalid arity"),
+                expression.span,
+            );
+            return Value {
+                type_: expression.type_.clone(),
+                operand: "undef".to_owned(),
+            };
+        }
+        let aggregate_type = llvm_type(&expression.type_).expect("tuple has an LLVM type");
+        let mut aggregate = "poison".to_owned();
+        for (index, (element, element_type)) in elements.iter().zip(element_types).enumerate() {
+            let value = self.expression(element);
+            if &value.type_ != element_type {
+                self.report(CodegenErrorKind::UnsupportedType(value.type_), element.span);
+                continue;
+            }
+            let next = self.temp();
+            let element_llvm_type = llvm_type(element_type).expect("tuple element has LLVM type");
+            let _ = writeln!(
+                self.output,
+                "  {next} = insertvalue {aggregate_type} {aggregate}, {element_llvm_type} {}, {index}",
+                value.operand
+            );
+            aggregate = next;
+        }
         Value {
             type_: expression.type_.clone(),
             operand: aggregate,
@@ -1391,6 +1470,15 @@ impl<'a, 'module> FunctionEmitter<'a, 'module> {
 
     fn emit_print(&mut self, argument: &Expression, span: Span) {
         let value = self.expression(argument);
+        if matches!(
+            &value.type_,
+            Type::Array(_) | Type::Tuple(_) | Type::Optional(_)
+        ) {
+            if let Some(string) = self.string_value(value, span) {
+                self.emit_printf("%s\n", "ptr", &string);
+            }
+            return;
+        }
         let (format, ty, operand) = match value.type_ {
             Type::String
             | Type::OverflowError
@@ -1564,6 +1652,7 @@ impl<'a, 'module> FunctionEmitter<'a, 'module> {
                 );
                 Some(string)
             }
+            Type::Tuple(elements) => self.tuple_string_value(value.operand, &elements, span),
             Type::Array(inner) => self.array_string_value(value.operand, &inner, span),
             Type::Optional(inner) => self.optional_string_value(value.operand, &inner, span),
             unsupported => {
@@ -1571,6 +1660,39 @@ impl<'a, 'module> FunctionEmitter<'a, 'module> {
                 None
             }
         }
+    }
+
+    fn tuple_string_value(
+        &mut self,
+        tuple: String,
+        element_types: &[Type],
+        span: Span,
+    ) -> Option<String> {
+        let tuple_type = Type::Tuple(element_types.to_vec());
+        let llvm_tuple_type = llvm_type(&tuple_type).expect("tuple has an LLVM representation");
+        let mut format = String::from("(");
+        let mut arguments = Vec::with_capacity(element_types.len());
+        for (index, element_type) in element_types.iter().enumerate() {
+            if index > 0 {
+                format.push_str(", ");
+            }
+            let element = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {element} = extractvalue {llvm_tuple_type} {tuple}, {index}"
+            );
+            let string = self.string_value(
+                Value {
+                    type_: element_type.clone(),
+                    operand: element,
+                },
+                span,
+            )?;
+            format.push_str("%s");
+            arguments.push(("ptr".to_owned(), string));
+        }
+        format.push(')');
+        Some(self.emit_asprintf(&format, &arguments))
     }
 
     fn array_string_value(
@@ -2258,6 +2380,14 @@ fn llvm_type(type_: &Type) -> Option<String> {
         | Type::BoundsError
         | Type::Error => Some("ptr".to_owned()),
         Type::Array(_) => Some("{ ptr, i64 }".to_owned()),
+        Type::Tuple(elements) => Some(format!(
+            "{{ {} }}",
+            elements
+                .iter()
+                .map(llvm_type)
+                .collect::<Option<Vec<_>>>()?
+                .join(", ")
+        )),
         Type::Unit => Some("void".to_owned()),
         Type::Optional(inner) => Some(format!("{{ i1, {} }}", llvm_type(inner)?)),
     }

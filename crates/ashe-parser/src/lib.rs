@@ -4,7 +4,7 @@ use std::fmt;
 
 use ashe_ast::{
     Assignment, BinaryOperator, BindingDecl, Block, Expression, ExpressionKind, FunctionDecl,
-    Parameter, Program, Span, Statement, StringPart, TypeName, UnaryOperator,
+    Parameter, Program, Span, Statement, StringPart, TypeName, TypeNameKind, UnaryOperator,
 };
 use ashe_lexer::{LexError, Token, TokenKind, lex};
 
@@ -194,6 +194,9 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
     }
 
     fn type_name(&mut self) -> Result<TypeName, ParseError> {
+        if self.check(TokenKind::LeftParen) {
+            return self.tuple_type_name();
+        }
         let (name, start, mut end) = self.identifier("type name")?;
         let mut arguments = Vec::new();
         if self.take(TokenKind::Less) {
@@ -215,11 +218,67 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             false
         };
         Ok(TypeName {
-            name,
-            arguments,
+            kind: TypeNameKind::Named { name, arguments },
             optional,
             span: Span { start, end },
         })
+    }
+
+    fn tuple_type_name(&mut self) -> Result<TypeName, ParseError> {
+        let start = self.advance().span.start;
+        let mut elements = vec![self.type_name()?];
+        let mut is_tuple = false;
+        if self.take(TokenKind::Comma) {
+            is_tuple = true;
+            loop {
+                if self.check(TokenKind::RightParen) {
+                    break;
+                }
+                elements.push(self.type_name()?);
+                if !self.take(TokenKind::Comma) {
+                    break;
+                }
+            }
+        }
+        if is_tuple && elements.len() < 2 {
+            return Err(self.error(ParseErrorKind::UnexpectedToken {
+                expected: "a second tuple element type",
+                found: self.current_token().kind,
+            }));
+        }
+        let end = self
+            .expect(TokenKind::RightParen, "`)` after tuple type")?
+            .span
+            .end;
+        let optional = self.take(TokenKind::QuestionMark);
+        let end = if optional {
+            self.previous_token().span.end
+        } else {
+            end
+        };
+        if is_tuple {
+            Ok(TypeName {
+                kind: TypeNameKind::Tuple(elements),
+                optional,
+                span: Span { start, end },
+            })
+        } else {
+            let mut grouped = elements.pop().expect("grouped type exists");
+            if optional && grouped.optional {
+                return Err(self.error_at(
+                    ParseErrorKind::UnexpectedToken {
+                        expected: "a non-optional grouped type",
+                        found: TokenKind::QuestionMark,
+                    },
+                    ast_span(self.previous_token().span),
+                ));
+            }
+            grouped.span = Span { start, end };
+            if optional {
+                grouped.optional = true;
+            }
+            Ok(grouped)
+        }
     }
 
     fn block(&mut self) -> Result<Block, ParseError> {
@@ -460,7 +519,14 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             }
 
             if minimum_binding_power <= 8 && self.take(TokenKind::Dot) {
-                let (member, _, end) = self.identifier("member name after `.`")?;
+                let (member, end) = if self.check(TokenKind::IntegerLiteral) {
+                    let token = self.advance();
+                    (self.token_text(token.span).to_owned(), token.span.end)
+                } else {
+                    let (member, _, end) =
+                        self.identifier("member name or tuple index after `.`")?;
+                    (member, end)
+                };
                 left = Expression {
                     span: Span {
                         start: left.span.start,
@@ -561,10 +627,33 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             }
             TokenKind::LeftParen => {
                 let start = self.advance().span.start;
-                let mut expression = self.expression(0)?;
-                let end = self.expect(TokenKind::RightParen, "`)`")?.span.end;
-                expression.span = Span { start, end };
-                Ok(expression)
+                let mut elements = vec![self.expression(0)?];
+                if self.take(TokenKind::Comma) {
+                    while !self.check(TokenKind::RightParen) {
+                        elements.push(self.expression(0)?);
+                        if !self.take(TokenKind::Comma) {
+                            break;
+                        }
+                    }
+                    if elements.len() < 2 {
+                        return Err(self.error(ParseErrorKind::ExpectedExpression {
+                            found: self.current_token().kind,
+                        }));
+                    }
+                    let end = self
+                        .expect(TokenKind::RightParen, "`)` after tuple elements")?
+                        .span
+                        .end;
+                    Ok(Expression {
+                        kind: ExpressionKind::TupleLiteral(elements),
+                        span: Span { start, end },
+                    })
+                } else {
+                    let end = self.expect(TokenKind::RightParen, "`)`")?.span.end;
+                    let mut expression = elements.pop().expect("parenthesized expression exists");
+                    expression.span = Span { start, end };
+                    Ok(expression)
+                }
             }
             TokenKind::LeftBracket => self.array_literal(),
             TokenKind::Plus | TokenKind::Minus => {
@@ -968,7 +1057,7 @@ fn ast_span(span: ashe_lexer::Span) -> Span {
 
 #[cfg(test)]
 mod tests {
-    use ashe_ast::{BinaryOperator, ExpressionKind, Statement, StringPart};
+    use ashe_ast::{BinaryOperator, ExpressionKind, Statement, StringPart, TypeNameKind};
 
     use super::{FrontendError, ParseErrorKind, parse};
 
@@ -985,7 +1074,10 @@ mod tests {
         let Statement::Binding(version) = &main.body.statements[1] else {
             panic!("expected version binding");
         };
-        assert_eq!(version.type_annotation.as_ref().unwrap().name, "Float64");
+        assert!(matches!(
+            &version.type_annotation.as_ref().unwrap().kind,
+            TypeNameKind::Named { name, .. } if name == "Float64"
+        ));
     }
 
     #[test]
@@ -1039,10 +1131,10 @@ mod tests {
             "fn add(left: Int, right: Int) throws OverflowError -> Int { return try left + right } fn main() { do { const value = try add(1, 2) } catch error { print(error) } }",
         )
         .expect("typed error-handling syntax should parse");
-        assert_eq!(
-            program.functions[0].throws_type.as_ref().unwrap().name,
-            "OverflowError"
-        );
+        assert!(matches!(
+            &program.functions[0].throws_type.as_ref().unwrap().kind,
+            TypeNameKind::Named { name, .. } if name == "OverflowError"
+        ));
         let Statement::Return {
             value: Some(value), ..
         } = &program.functions[0].body.statements[0]
@@ -1225,9 +1317,15 @@ mod tests {
             panic!("expected array binding")
         };
         let ty = binding.type_annotation.as_ref().expect("annotated type");
-        assert_eq!(ty.name, "Array");
-        assert_eq!(ty.arguments.len(), 1);
-        assert_eq!(ty.arguments[0].name, "Int");
+        let TypeNameKind::Named { name, arguments } = &ty.kind else {
+            panic!("expected named generic type")
+        };
+        assert_eq!(name, "Array");
+        assert_eq!(arguments.len(), 1);
+        assert!(matches!(
+            &arguments[0].kind,
+            TypeNameKind::Named { name, .. } if name == "Int"
+        ));
         assert!(matches!(
             binding.initializer.kind,
             ExpressionKind::ArrayLiteral(_)
@@ -1242,6 +1340,38 @@ mod tests {
             arguments[0].kind,
             ExpressionKind::Subscript { .. }
         ));
+    }
+
+    #[test]
+    fn parses_positional_tuple_types_literals_and_member_access() {
+        let program = parse(
+            "fn echo(pair: (Int, String)) -> (Int, String) { return pair } fn main() { const pair: (Int, String) = (42, \"Ashe\",) print(pair.0) print(pair.1) }",
+        )
+        .expect("tuple syntax should parse");
+        let function = &program.functions[0];
+        assert!(matches!(
+            &function.parameters[0].type_name.kind,
+            TypeNameKind::Tuple(elements) if elements.len() == 2
+        ));
+        let Statement::Binding(binding) = &program.functions[1].body.statements[0] else {
+            panic!("expected tuple binding")
+        };
+        assert!(matches!(
+            binding.initializer.kind,
+            ExpressionKind::TupleLiteral(_)
+        ));
+        for statement in &program.functions[1].body.statements[1..] {
+            let Statement::Expression(call) = statement else {
+                panic!("expected print call")
+            };
+            let ExpressionKind::Call { arguments, .. } = &call.kind else {
+                panic!("expected call expression")
+            };
+            assert!(matches!(
+                arguments[0].kind,
+                ExpressionKind::MemberAccess { ref member, .. } if member == "0" || member == "1"
+            ));
+        }
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::fmt;
 
 use ashe_ast::{
     BinaryOperator, Expression, ExpressionKind, FunctionDecl, Program, Span, Statement, StringPart,
-    TypeName, UnaryOperator,
+    TypeName, TypeNameKind, UnaryOperator,
 };
 
 /// The primitive types checked in the current v0.1 implementation slice.
@@ -22,6 +22,7 @@ pub enum Type {
     BoundsError,
     Error,
     Array(Box<Type>),
+    Tuple(Vec<Type>),
     Optional(Box<Type>),
     Unit,
 }
@@ -198,6 +199,16 @@ impl fmt::Display for Type {
             Type::Error => formatter.write_str("Error"),
             Type::Optional(inner) => write!(formatter, "{inner}?"),
             Type::Array(inner) => write!(formatter, "Array<{inner}>"),
+            Type::Tuple(elements) => {
+                formatter.write_str("(")?;
+                for (index, element) in elements.iter().enumerate() {
+                    if index > 0 {
+                        formatter.write_str(", ")?;
+                    }
+                    write!(formatter, "{element}")?;
+                }
+                formatter.write_str(")")
+            }
             Type::Unit => formatter.write_str("Unit"),
         }
     }
@@ -744,6 +755,67 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 Some(Type::String)
             }
             ExpressionKind::BooleanLiteral(_) => Some(Type::Bool),
+            ExpressionKind::TupleLiteral(elements) => {
+                let expected_tuple = match expected {
+                    Some(Type::Tuple(expected)) => Some(expected.as_slice()),
+                    _ => None,
+                };
+                let arity_matches =
+                    expected_tuple.is_none_or(|expected| expected.len() == elements.len());
+                if let Some(expected) = expected_tuple
+                    && !arity_matches
+                {
+                    self.error(
+                        SemanticErrorKind::InvalidOperands {
+                            operator: "tuple arity".into(),
+                            left: Type::Tuple(expected.to_vec()),
+                            right: None,
+                        },
+                        expression.span,
+                    );
+                }
+                let mut types = Vec::with_capacity(elements.len());
+                for (index, element) in elements.iter().enumerate() {
+                    let expected_element = expected_tuple.and_then(|expected| expected.get(index));
+                    if let Some(actual) =
+                        self.expression_type_expected(element, symbols, expected_element)
+                    {
+                        if let Some(expected) = expected_element
+                            && !is_assignable(expected, &actual)
+                        {
+                            self.error(
+                                SemanticErrorKind::TypeMismatch {
+                                    expected: expected.clone(),
+                                    actual,
+                                },
+                                element.span,
+                            );
+                            types.push(expected.clone());
+                        } else if actual == Type::Unit {
+                            self.error(
+                                SemanticErrorKind::InvalidOperands {
+                                    operator: "tuple element".into(),
+                                    left: Type::Unit,
+                                    right: None,
+                                },
+                                element.span,
+                            );
+                            types.push(actual);
+                        } else if let Some(expected) = expected_element {
+                            types.push(expected.clone());
+                        } else {
+                            types.push(actual);
+                        }
+                    }
+                }
+                if !arity_matches {
+                    expected.cloned()
+                } else if types.len() == elements.len() {
+                    Some(Type::Tuple(types))
+                } else {
+                    None
+                }
+            }
             ExpressionKind::NilLiteral => match expected {
                 Some(Type::Optional(inner)) => Some(Type::Optional(inner.clone())),
                 _ => {
@@ -890,7 +962,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         self.expression_type_expected(element, symbols, element_type.as_ref())
                     {
                         match &element_type {
-                            Some(previous) if previous != &actual => self.error(
+                            Some(previous) if !is_assignable(previous, &actual) => self.error(
                                 SemanticErrorKind::TypeMismatch {
                                     expected: previous.clone(),
                                     actual,
@@ -943,6 +1015,21 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             ExpressionKind::MemberAccess { target, member } => {
                 match self.expression_type(target, symbols) {
                     Some(Type::Array(_)) if member == "count" => Some(Type::Int),
+                    Some(Type::Tuple(elements)) => member
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|index| elements.get(index).cloned())
+                        .or_else(|| {
+                            self.error(
+                                SemanticErrorKind::InvalidOperands {
+                                    operator: format!(".{member}"),
+                                    left: Type::Tuple(elements),
+                                    right: None,
+                                },
+                                expression.span,
+                            );
+                            None
+                        }),
                     Some(actual) => {
                         self.error(
                             SemanticErrorKind::InvalidOperands {
@@ -1169,35 +1256,44 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             | ExpressionKind::StringLiteral(_)
             | ExpressionKind::BooleanLiteral(_)
             | ExpressionKind::NilLiteral => None,
-            ExpressionKind::ArrayLiteral(elements) => elements
-                .iter()
-                .find_map(|element| self.error_type_of_expression(element)),
+            ExpressionKind::ArrayLiteral(elements) | ExpressionKind::TupleLiteral(elements) => {
+                elements
+                    .iter()
+                    .find_map(|element| self.error_type_of_expression(element))
+            }
             ExpressionKind::MemberAccess { target, .. } => self.error_type_of_expression(target),
         }
     }
 
     fn resolve_type(&mut self, type_name: &TypeName) -> Option<Type> {
-        let type_ = match type_name.name.as_str() {
-            "Int" => Some(Type::Int),
-            "Float" | "Float64" => Some(Type::Float64),
-            "Bool" => Some(Type::Bool),
-            "Char" => Some(Type::Char),
-            "String" => Some(Type::String),
-            "OverflowError" => Some(Type::OverflowError),
-            "DivisionError" => Some(Type::DivisionError),
-            "ConversionError" => Some(Type::ConversionError),
-            "BoundsError" => Some(Type::BoundsError),
-            "Array" if type_name.arguments.len() == 1 => self
-                .resolve_type(&type_name.arguments[0])
-                .map(|inner| Type::Array(Box::new(inner))),
-            _ => None,
+        let type_ = match &type_name.kind {
+            TypeNameKind::Tuple(elements) => elements
+                .iter()
+                .map(|element| self.resolve_type(element))
+                .collect::<Option<Vec<_>>>()
+                .map(Type::Tuple),
+            TypeNameKind::Named { name, arguments } => {
+                let type_ = match name.as_str() {
+                    "Int" => Some(Type::Int),
+                    "Float" | "Float64" => Some(Type::Float64),
+                    "Bool" => Some(Type::Bool),
+                    "Char" => Some(Type::Char),
+                    "String" => Some(Type::String),
+                    "OverflowError" => Some(Type::OverflowError),
+                    "DivisionError" => Some(Type::DivisionError),
+                    "ConversionError" => Some(Type::ConversionError),
+                    "BoundsError" => Some(Type::BoundsError),
+                    "Array" if arguments.len() == 1 => self
+                        .resolve_type(&arguments[0])
+                        .map(|inner| Type::Array(Box::new(inner))),
+                    _ => None,
+                };
+                if type_.is_none() {
+                    self.error(SemanticErrorKind::UnknownType(name.clone()), type_name.span);
+                }
+                type_
+            }
         };
-        if type_.is_none() {
-            self.error(
-                SemanticErrorKind::UnknownType(type_name.name.clone()),
-                type_name.span,
-            );
-        }
         type_.map(|type_| {
             if type_name.optional {
                 Type::Optional(Box::new(type_))
@@ -1342,7 +1438,9 @@ fn expression_children(expression: &Expression) -> Vec<&Expression> {
         ExpressionKind::Call { callee, arguments } => std::iter::once(callee.as_ref())
             .chain(arguments.iter())
             .collect(),
-        ExpressionKind::ArrayLiteral(elements) => elements.iter().collect(),
+        ExpressionKind::ArrayLiteral(elements) | ExpressionKind::TupleLiteral(elements) => {
+            elements.iter().collect()
+        }
         ExpressionKind::Subscript { target, index } => vec![target, index],
         ExpressionKind::MemberAccess { target, .. } => vec![target],
         ExpressionKind::Identifier(_)
@@ -1423,6 +1521,7 @@ fn is_assignable(expected: &Type, actual: &Type) -> bool {
 fn contains_array(type_: &Type) -> bool {
     match type_ {
         Type::Array(_) => true,
+        Type::Tuple(elements) => elements.iter().any(contains_array),
         Type::Optional(inner) => contains_array(inner),
         _ => false,
     }
