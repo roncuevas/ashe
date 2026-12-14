@@ -10,6 +10,13 @@ You are working on **Ashe**, an experimental compiled language. Read these files
 
 For compiler reuse, performance, tokenizer, or AI-facing tooling work, also read [`docs/AGENT_OPTIMIZATION.md`](docs/AGENT_OPTIMIZATION.md), consult [`docs/reuse-decisions.md`](docs/reuse-decisions.md), and use [`benchmarks/README.md`](benchmarks/README.md) for benchmark commands and interpretation. Its reuse-first constraints apply to implementation choices; measurements must support optimization claims.
 
+## Documentation map
+- Product direction: [`docs/VISION.md`](docs/VISION.md), [`docs/AI_NATIVE_DESIGN.md`](docs/AI_NATIVE_DESIGN.md), and [`docs/ROADMAP.md`](docs/ROADMAP.md).
+- Language rules: [`docs/LANGUAGE_OVERVIEW.md`](docs/LANGUAGE_OVERVIEW.md), [`docs/SYNTAX.md`](docs/SYNTAX.md), [`docs/SEMANTICS.md`](docs/SEMANTICS.md), [`docs/LEXER.md`](docs/LEXER.md), and [`docs/PARSER.md`](docs/PARSER.md).
+- Compiler and tools: [`docs/COMPILER_ARCHITECTURE.md`](docs/COMPILER_ARCHITECTURE.md), [`docs/CLI.md`](docs/CLI.md), and [`docs/DIAGNOSTICS.md`](docs/DIAGNOSTICS.md).
+- Runtime and boundaries: [`docs/MEMORY_MODEL.md`](docs/MEMORY_MODEL.md), [`docs/CONCURRENCY.md`](docs/CONCURRENCY.md), [`docs/PLATFORMS.md`](docs/PLATFORMS.md), [`docs/INTEROPERABILITY.md`](docs/INTEROPERABILITY.md), and [`docs/PACKAGES_AND_MODULES.md`](docs/PACKAGES_AND_MODULES.md).
+- Scope and status: [`docs/STATUS.md`](docs/STATUS.md), [`docs/V0.1_SCOPE.md`](docs/V0.1_SCOPE.md), and [`docs/OPEN_QUESTIONS.md`](docs/OPEN_QUESTIONS.md).
+
 ## How to work
 - Work incrementally. Do not generate the entire compiler in one pass.
 - Prefer compiling, tested vertical slices over speculative scaffolding.
