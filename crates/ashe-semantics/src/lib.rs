@@ -89,6 +89,7 @@ pub enum SemanticErrorKind {
         expected: usize,
         actual: usize,
     },
+    ForInRequiresArray(Type),
     UnknownName(String),
     UnknownFunction(String),
     ArgumentCount {
@@ -183,6 +184,9 @@ impl SemanticError {
             }
             SemanticErrorKind::TuplePatternArity { expected, actual } => {
                 format!("tuple binding pattern has {expected} elements, but the value has {actual}")
+            }
+            SemanticErrorKind::ForInRequiresArray(actual) => {
+                format!("array iteration requires an Array value, found {actual}")
             }
             SemanticErrorKind::UnknownName(name) => format!("unknown name `{name}`"),
             SemanticErrorKind::UnknownFunction(name) => format!("unknown function `{name}`"),
@@ -1383,6 +1387,39 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     name.clone(),
                     LocalBinding {
                         type_: Some(Type::Int),
+                        mutable: false,
+                        constant_integer: None,
+                    },
+                );
+                self.loop_depth += 1;
+                for statement in &body.statements {
+                    self.check_statement(statement, &mut body_symbols, signature);
+                }
+                self.loop_depth -= 1;
+                clear_mutable_constants(symbols);
+            }
+            Statement::ForInArray {
+                name,
+                collection,
+                body,
+                ..
+            } => {
+                let collection_type = self.expression_type(collection, symbols);
+                let Some(collection_type) = collection_type else {
+                    return;
+                };
+                let Type::Array(element_type) = collection_type else {
+                    self.error(
+                        SemanticErrorKind::ForInRequiresArray(collection_type),
+                        collection.span,
+                    );
+                    return;
+                };
+                let mut body_symbols = symbols.clone();
+                body_symbols.insert(
+                    name.clone(),
+                    LocalBinding {
+                        type_: Some(*element_type),
                         mutable: false,
                         constant_integer: None,
                     },
@@ -2958,6 +2995,7 @@ fn statement_definitely_returns(statement: &Statement) -> bool {
         | Statement::IfLet { .. }
         | Statement::While { .. }
         | Statement::ForInRange { .. }
+        | Statement::ForInArray { .. }
         | Statement::Break { .. }
         | Statement::Continue { .. }
         | Statement::Expression(_) => false,
@@ -3901,6 +3939,33 @@ mod tests {
                 ..
             }
         )));
+    }
+
+    #[test]
+    fn array_loop_variables_are_typed_immutable_and_scoped() {
+        analyze_source("fn main() { const values = [1, 2] for value in values { print(value) } }")
+            .expect("array elements should be available in the loop body");
+
+        for (source, expected) in [
+            (
+                "fn main() { const values = [1] for value in values { value = 2 } }",
+                SemanticErrorKind::ImmutableAssignment("value".into()),
+            ),
+            (
+                "fn main() { for value in 1 { print(value) } }",
+                SemanticErrorKind::ForInRequiresArray(Type::Int),
+            ),
+            (
+                "fn main() { const values = [1] for value in values { print(value) } print(value) }",
+                SemanticErrorKind::UnknownName("value".into()),
+            ),
+        ] {
+            let errors = analyze_source(source).expect_err("invalid array iteration should fail");
+            assert!(
+                errors.iter().any(|error| error.kind == expected),
+                "expected {expected:?} in {errors:?}"
+            );
+        }
     }
 
     #[test]

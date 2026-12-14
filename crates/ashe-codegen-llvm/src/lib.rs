@@ -306,7 +306,8 @@ fn collect_statement_locations(
         }
         Statement::While { body, .. }
         | Statement::DoWhile { body, .. }
-        | Statement::ForInRange { body, .. } => {
+        | Statement::ForInRange { body, .. }
+        | Statement::ForInArray { body, .. } => {
             collect_nested_locations(body, function_name, scope_id, source, nodes, locations);
         }
         Statement::DoCatch {
@@ -369,6 +370,7 @@ fn statement_span(statement: &Statement) -> Span {
         | Statement::While { span, .. }
         | Statement::DoWhile { span, .. }
         | Statement::ForInRange { span, .. }
+        | Statement::ForInArray { span, .. }
         | Statement::Break { span }
         | Statement::Continue { span }
         | Statement::Drop { span, .. }
@@ -1344,6 +1346,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 body,
                 span,
             } => self.emit_for_in_range(name, start, end, *inclusive, body, *span),
+            Statement::ForInArray {
+                name,
+                collection,
+                snapshot_binding,
+                body,
+                span,
+            } => self.emit_for_in_array(name, collection, snapshot_binding, body, *span),
             Statement::Break { span } => {
                 if let Some(target) = self.loop_targets.last() {
                     let _ = writeln!(self.output, "  br label %{}", target.break_label);
@@ -5017,6 +5026,121 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
         self.locals = outer_locals;
         self.start_block(&end_label);
+    }
+
+    fn emit_for_in_array(
+        &mut self,
+        name: &str,
+        collection: &Expression,
+        snapshot_binding: &str,
+        body: &[Statement],
+        span: Span,
+    ) {
+        let snapshot = self.expression(collection);
+        let Type::Array(element_type) = &snapshot.type_ else {
+            self.report(
+                CodegenErrorKind::UnsupportedStatement("for-in source is not an array"),
+                span,
+            );
+            return;
+        };
+        let element_type = (**element_type).clone();
+        let array_type = llvm_type(&snapshot.type_).expect("array has an LLVM representation");
+        let snapshot_slot = self.stack_slot(&array_type);
+        let _ = writeln!(
+            self.output,
+            "  store {array_type} {}, ptr {snapshot_slot}",
+            snapshot.operand
+        );
+        let outer_locals = self.locals.clone();
+        let snapshot_local = Local {
+            type_: snapshot.type_.clone(),
+            pointer: snapshot_slot,
+        };
+        self.locals
+            .insert(snapshot_binding.to_owned(), snapshot_local.clone());
+        self.binding_locals
+            .insert((snapshot_binding.to_owned(), span), snapshot_local);
+
+        let data = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {data} = extractvalue {array_type} {}, 0",
+            snapshot.operand
+        );
+        let length = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {length} = extractvalue {array_type} {}, 1",
+            snapshot.operand
+        );
+        let index_slot = self.stack_slot("i64");
+        let _ = writeln!(self.output, "  store i64 0, ptr {index_slot}");
+        let condition_label = self.label("for.array.cond");
+        let body_label = self.label("for.array.body");
+        let next_label = self.label("for.array.next");
+        let end_label = self.label("for.array.end");
+        let _ = writeln!(self.output, "  br label %{condition_label}");
+        self.terminated = true;
+
+        self.start_block(&condition_label);
+        let index = self.temp();
+        let _ = writeln!(self.output, "  {index} = load i64, ptr {index_slot}");
+        let in_range = self.temp();
+        let _ = writeln!(self.output, "  {in_range} = icmp ult i64 {index}, {length}");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {in_range}, label %{body_label}, label %{end_label}"
+        );
+        self.terminated = true;
+
+        self.start_block(&body_label);
+        let element_pointer = self.temp();
+        let element_llvm = llvm_type(&element_type).expect("array element has an LLVM type");
+        let _ = writeln!(
+            self.output,
+            "  {element_pointer} = getelementptr {element_llvm}, ptr {data}, i64 {index}"
+        );
+        self.locals.insert(
+            name.to_owned(),
+            Local {
+                type_: element_type,
+                pointer: element_pointer,
+            },
+        );
+        self.loop_targets.push(LoopTarget {
+            break_label: end_label.clone(),
+            continue_label: next_label.clone(),
+        });
+        for statement in body {
+            self.statement(statement);
+        }
+        self.loop_targets.pop();
+        if !self.terminated {
+            let _ = writeln!(self.output, "  br label %{next_label}");
+            self.terminated = true;
+        }
+
+        self.start_block(&next_label);
+        let current_index = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {current_index} = load i64, ptr {index_slot}"
+        );
+        let next_index = self.temp();
+        let _ = writeln!(self.output, "  {next_index} = add i64 {current_index}, 1");
+        let _ = writeln!(self.output, "  store i64 {next_index}, ptr {index_slot}");
+        let _ = writeln!(self.output, "  br label %{condition_label}");
+        self.terminated = true;
+
+        self.start_block(&end_label);
+        self.emit_drop_binding(&DropBinding {
+            name: snapshot_binding.to_owned(),
+            type_: snapshot.type_.clone(),
+            span,
+            path: Vec::new(),
+        });
+        self.locals = outer_locals;
     }
 
     fn temp(&mut self) -> String {

@@ -451,7 +451,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             return self.while_statement();
         }
         if self.check(TokenKind::For) {
-            return self.for_in_range_statement();
+            return self.for_in_statement();
         }
         if self.check(TokenKind::Break) {
             let token = self.advance();
@@ -588,31 +588,47 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         })
     }
 
-    fn for_in_range_statement(&mut self) -> Result<Statement, ParseError> {
+    fn for_in_statement(&mut self) -> Result<Statement, ParseError> {
         let for_token = self.expect(TokenKind::For, "`for`")?;
         let name = self.expect_identifier("loop variable")?;
         self.expect(TokenKind::In, "`in` after loop variable")?;
         let start = self.expression(0)?;
-        let inclusive = if self.take(TokenKind::RangeHalfOpen) {
-            false
+        let range = if self.take(TokenKind::RangeHalfOpen) {
+            Some(false)
         } else if self.take(TokenKind::RangeClosed) {
-            true
+            Some(true)
         } else {
-            return Err(self.unexpected("`..<` or `...` in range loop"));
+            None
         };
-        let end = self.expression(0)?;
-        let body = self.block()?;
-        Ok(Statement::ForInRange {
-            name,
-            start,
-            end,
-            inclusive,
-            span: Span {
-                start: for_token.span.start,
-                end: body.span.end,
-            },
-            body,
-        })
+        match range {
+            Some(inclusive) => {
+                let end = self.expression(0)?;
+                let body = self.block()?;
+                Ok(Statement::ForInRange {
+                    name,
+                    start,
+                    end,
+                    inclusive,
+                    span: Span {
+                        start: for_token.span.start,
+                        end: body.span.end,
+                    },
+                    body,
+                })
+            }
+            None => {
+                let body = self.block()?;
+                Ok(Statement::ForInArray {
+                    name,
+                    collection: start,
+                    span: Span {
+                        start: for_token.span.start,
+                        end: body.span.end,
+                    },
+                    body,
+                })
+            }
+        }
     }
 
     fn do_catch_statement(&mut self) -> Result<Statement, ParseError> {
@@ -1960,6 +1976,28 @@ mod tests {
             panic!("expected inclusive range loop")
         };
         assert!(inclusive);
+    }
+
+    #[test]
+    fn parses_array_iteration_alongside_range_loops() {
+        let program = parse(
+            "fn main() { for value in values { print(value) } for index in 0..<2 { print(index) } }",
+        )
+        .expect("array and range loops should parse");
+        let Statement::ForInArray {
+            name, collection, ..
+        } = &program.functions[0].body.statements[0]
+        else {
+            panic!("expected array iteration")
+        };
+        assert_eq!(name, "value");
+        assert!(
+            matches!(collection.kind, ExpressionKind::Identifier(ref value) if value == "values")
+        );
+        assert!(matches!(
+            program.functions[0].body.statements[1],
+            Statement::ForInRange { .. }
+        ));
     }
 
     #[test]

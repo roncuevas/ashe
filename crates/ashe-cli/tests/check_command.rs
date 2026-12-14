@@ -2293,6 +2293,68 @@ fn main() {
 }
 
 #[test]
+fn array_iteration_uses_a_stable_snapshot_and_cleans_loop_owners() {
+    let source = SourceFile::new(
+        r#"fn first(values: Array<Array<Int>>) -> Array<Int> {
+    for value in values { return value }
+    return []
+}
+fn makeValues() -> Array<Int> { print("source") return [12, 13] }
+fn fail(divisor: Int) throws DivisionError -> Int { return try (1 / divisor) }
+fn main() {
+    const values = [1, 2, 3]
+    var sum = 0
+    for value in values {
+        do { try sum = sum + value } catch error { print(error) }
+    }
+    print(sum)
+
+    var changed = [1, 2, 3]
+    for value in changed {
+        print(value)
+        if value == 2 { changed.append(4) }
+    }
+    print(changed)
+
+    const empty: Array<Int> = []
+    for value in empty { print(value) }
+
+    for value in [5, 6, 7] {
+        if value == 5 { continue }
+        if value == 6 { break }
+        print(value)
+    }
+
+    print(first([[8, 9]]))
+    for value in makeValues() { print(value) }
+    for value in [10] {
+        do { const ignored = try fail(0) } catch error { print(error) }
+        print(value)
+    }
+    do {
+        for value in [11] { const ignored = try fail(0) }
+    } catch error { print(error) }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run array iteration program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "6\n1\n2\n3\n[1, 2, 3, 4]\n[8, 9]\nsource\n12\n13\ndivision by zero\n10\ndivision by zero\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn reports_machine_readable_semantic_diagnostics() {
     for (source, expected_code) in [
         (
@@ -2316,6 +2378,10 @@ fn reports_machine_readable_semantic_diagnostics() {
             "semantic.cannot_infer_array",
         ),
         ("fn main() { break }", "semantic.loop_control_outside_loop"),
+        (
+            "fn main() { for value in 1 { print(value) } }",
+            "semantic.for_in_requires_array",
+        ),
         (
             "fn main() { const values = [1] print(values[0]) }",
             "semantic.missing_try",

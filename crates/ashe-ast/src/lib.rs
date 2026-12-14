@@ -141,6 +141,12 @@ pub enum Statement {
         body: Block,
         span: Span,
     },
+    ForInArray {
+        name: String,
+        collection: Expression,
+        body: Block,
+        span: Span,
+    },
     Break {
         span: Span,
     },

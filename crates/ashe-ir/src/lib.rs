@@ -198,6 +198,13 @@ pub enum Statement {
         body: Vec<Statement>,
         span: Span,
     },
+    ForInArray {
+        name: String,
+        collection: Expression,
+        snapshot_binding: String,
+        body: Vec<Statement>,
+        span: Span,
+    },
     Break {
         span: Span,
     },
@@ -733,6 +740,22 @@ impl Lowerer<'_> {
                     .collect(),
                 span: *span,
             },
+            AstStatement::ForInArray {
+                name,
+                collection,
+                body,
+                span,
+            } => Statement::ForInArray {
+                name: name.clone(),
+                collection: self.expression(collection),
+                snapshot_binding: format!("\0ashe.for.array.{}", span.start),
+                body: body
+                    .statements
+                    .iter()
+                    .map(|statement| self.statement(statement))
+                    .collect(),
+                span: *span,
+            },
             AstStatement::Break { span } => Statement::Break { span: *span },
             AstStatement::Continue { span } => Statement::Continue { span: *span },
             AstStatement::DoCatch {
@@ -1141,6 +1164,13 @@ fn insert_statement_retains(statements: &mut [Statement], enums: &[Enum], struct
                 insert_expression_retains(end, enums, structs);
                 insert_statement_retains(body, enums, structs);
             }
+            Statement::ForInArray {
+                collection, body, ..
+            } => {
+                insert_expression_retains(collection, enums, structs);
+                retain_if_borrowed(collection, enums, structs);
+                insert_statement_retains(body, enums, structs);
+            }
             Statement::DoCatch {
                 body, catch_body, ..
             } => {
@@ -1260,7 +1290,7 @@ struct OwnedBinding {
 
 #[derive(Clone, Default)]
 struct DropContext {
-    loop_depths: Vec<usize>,
+    loop_depths: Vec<(usize, usize)>,
     catch_depths: Vec<usize>,
 }
 
@@ -1443,7 +1473,7 @@ fn rewrite_owned_scope(
             } => {
                 annotate_error_drops(&mut condition, &active, error_cleanup_depth);
                 let mut loop_context = context.clone();
-                loop_context.loop_depths.push(active.len());
+                loop_context.loop_depths.push((active.len(), active.len()));
                 let body = rewrite_owned_scope(
                     body,
                     active.clone(),
@@ -1465,7 +1495,7 @@ fn rewrite_owned_scope(
             } => {
                 annotate_error_drops(&mut condition, &active, error_cleanup_depth);
                 let mut loop_context = context.clone();
-                loop_context.loop_depths.push(active.len());
+                loop_context.loop_depths.push((active.len(), active.len()));
                 let body = rewrite_owned_scope(
                     body,
                     active.clone(),
@@ -1491,7 +1521,7 @@ fn rewrite_owned_scope(
                 annotate_error_drops(&mut start, &active, error_cleanup_depth);
                 annotate_error_drops(&mut end, &active, error_cleanup_depth);
                 let mut loop_context = context.clone();
-                loop_context.loop_depths.push(active.len());
+                loop_context.loop_depths.push((active.len(), active.len()));
                 let body = rewrite_owned_scope(
                     body,
                     active.clone(),
@@ -1509,15 +1539,50 @@ fn rewrite_owned_scope(
                     span,
                 });
             }
+            Statement::ForInArray {
+                name,
+                mut collection,
+                snapshot_binding,
+                body,
+                span,
+            } => {
+                annotate_error_drops(&mut collection, &active, error_cleanup_depth);
+                let mut loop_active = active.clone();
+                loop_active.push(OwnedBinding {
+                    name: snapshot_binding.clone(),
+                    type_: collection.type_.clone(),
+                    span,
+                });
+                let loop_scope_start = loop_active.len();
+                let mut loop_context = context.clone();
+                loop_context
+                    .loop_depths
+                    .push((loop_scope_start, loop_scope_start));
+                let body = rewrite_owned_scope(
+                    body,
+                    loop_active,
+                    loop_scope_start,
+                    &loop_context,
+                    enums,
+                    structs,
+                );
+                rewritten.push(Statement::ForInArray {
+                    name,
+                    collection,
+                    snapshot_binding,
+                    body,
+                    span,
+                });
+            }
             Statement::Break { span } => {
-                if let Some(depth) = context.loop_depths.last() {
-                    rewritten.extend(drop_bindings(&active, *depth));
+                if let Some((break_depth, _)) = context.loop_depths.last() {
+                    rewritten.extend(drop_bindings(&active, *break_depth));
                 }
                 rewritten.push(Statement::Break { span });
             }
             Statement::Continue { span } => {
-                if let Some(depth) = context.loop_depths.last() {
-                    rewritten.extend(drop_bindings(&active, *depth));
+                if let Some((_, continue_depth)) = context.loop_depths.last() {
+                    rewritten.extend(drop_bindings(&active, *continue_depth));
                 }
                 rewritten.push(Statement::Continue { span });
             }

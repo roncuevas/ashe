@@ -77,6 +77,7 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::DuplicateName(_) => "semantic.duplicate_name",
                 SemanticErrorKind::TuplePatternRequiresTuple(_)
                 | SemanticErrorKind::TuplePatternArity { .. } => "semantic.invalid_tuple_pattern",
+                SemanticErrorKind::ForInRequiresArray(_) => "semantic.for_in_requires_array",
                 SemanticErrorKind::UnknownName(_) => "semantic.unknown_name",
                 SemanticErrorKind::UnknownFunction(_) => "semantic.unknown_function",
                 SemanticErrorKind::ArgumentCount { .. } => "semantic.argument_count",
