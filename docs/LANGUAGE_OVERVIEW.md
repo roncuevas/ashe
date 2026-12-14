@@ -82,7 +82,7 @@ const users: Dictionary<Int, String> = [
 
 Collection mutability, literal inference, iteration semantics, and ownership behavior need detailed specification.
 
-The current native compiler implements a provisional read-only subset for `Array<T>`: homogeneous array literals, `.count`, and checked integer indexing. Element types are inferred for nonempty literals; an empty literal needs an annotation such as `const values: Array<Int> = []`. Indexing can throw `BoundsError`, so it must be handled with `try` and `do/catch` or propagated from a matching `throws` function. Array storage is heap allocated and tracked until `main` returns, so functions may return arrays. Arrays remain read-only; copy-on-write, element mutation, and collection methods are unimplemented. Arrays allocated inside loops remain live until process exit.
+The current native compiler implements a provisional read-only subset for `Array<T>`: homogeneous array literals, `.count`, and checked integer indexing. Element types are inferred for nonempty literals; an empty literal needs an annotation such as `const values: Array<Int> = []`. Indexing can throw `BoundsError`, so it must be handled with `try` and `do/catch` or propagated from a matching `throws` function. Owned local arrays are released at normal scope exits and on error routes; array storage also remains tracked until `main` returns as a safety net for temporaries and unfinished ownership cases. Arrays remain read-only; copy-on-write, element mutation, and collection methods are unimplemented.
 
 ## Structs
 
