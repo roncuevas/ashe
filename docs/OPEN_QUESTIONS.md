@@ -39,7 +39,7 @@ This is a provisional direction with an initial implementation. Arrays use heap-
 
 The initial comparison subset supports equality for matching primitive scalar/string types and payload-free enums, plus ordering for matching numeric types. Equality for payload enums and user-defined types, and equality/ordering for optionals and collections, remain open and are not inferred from conformance protocols yet.
 
-The initial `for` implementation is limited to integer ranges. Do-while provisionally executes its body before checking a Bool condition in the outer scope. Unlabeled `break` and `continue` target the innermost loop; labels remain deferred. Whether range values become first-class types and how collection iteration behaves remain open.
+The initial `for` implementation supports integer ranges and a provisional array loop. Array iteration evaluates its source once, retains a value snapshot, and lends immutable elements to the body; changing the original array detaches from that snapshot. Iteration over strings, sets, dictionaries, and user-defined sequences remains open. Do-while provisionally executes its body before checking a Bool condition in the outer scope. Unlabeled `break` and `continue` target the innermost loop; labels remain deferred. Whether range values become first-class types remains open.
 
 ## Scope questions
 - Which language features must be in v0.1 versus later releases?

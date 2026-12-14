@@ -82,7 +82,7 @@ const users: Dictionary<Int, String> = [
 
 Collection mutability, literal inference, iteration semantics, and ownership behavior need detailed specification.
 
-The current native compiler implements a provisional `Array<T>` subset: homogeneous literals, `.count`, checked integer indexing, replacement, and `values.append(value)` through a mutable local root. Write replacement with `try values[index] = replacement`; negative and out-of-range indices raise `BoundsError`. Append grows hidden capacity geometrically and detaches shared storage, so copies keep independent values. Handle bounds errors with `do/catch` or propagate them from a matching `throws` function. Owned local arrays are released at normal scope exits and on error routes; process tracking remains a safety net for unfinished temporary expression ownership. Collection iteration and other collection types are deferred.
+The current native compiler implements a provisional `Array<T>` subset: homogeneous literals, `.count`, checked integer indexing, replacement, and `values.append(value)` through a mutable local root. Write replacement with `try values[index] = replacement`; negative and out-of-range indices raise `BoundsError`. Append grows hidden capacity geometrically and detaches shared storage, so copies keep independent values. Handle bounds errors with `do/catch` or propagate them from a matching `throws` function. Owned local arrays are released at normal scope exits and on error routes; process tracking remains a safety net for unfinished temporary expression ownership. Iteration over non-array collections is deferred.
 
 ## Structs
 
@@ -148,7 +148,7 @@ while isRunning {
     process()
 }
 
-The v0.1 slice supports `for` over `Int` ranges using `..<` or `...`; the iteration binding is immutable and local to the loop body. A provisional v0.2 slice adds `do { ... } while condition`, which checks a `Bool` after the body runs once, plus unlabeled `break` and `continue` for the innermost loop. Collection iteration remains deferred.
+The v0.1 slice supports `for` over `Int` ranges using `..<` or `...`; the iteration binding is immutable and local to the loop body. A provisional v0.2 slice also supports `for value in values` for arrays. It iterates an immutable borrowed view of a retained snapshot; changing the original array in the body does not change which elements the loop visits. Other collection types remain deferred. The v0.2 control-flow slice adds `do { ... } while condition`, which checks a `Bool` after the body runs once, plus unlabeled `break` and `continue` for the innermost loop.
 
 do {
     process()
