@@ -1,0 +1,22 @@
+// Apply the default coupon after summing each line.
+fn subtotal(lines: Array<(Float64, Int)>) throws BoundsError -> Float64 {
+    var total = 0.0
+    for index in 0..<lines.count {
+        const line = try lines[index]
+        total = total + line.0 * Float64(line.1)
+    }
+    return total
+}
+
+fn main() {
+    const lines: Array<(Float64, Int)> = [(19.5, 2), (4.75, 3), (8.0, 1)]
+    const coupon: Float64? = nil
+    do {
+        const beforeDiscount = try subtotal(lines)
+        const total = beforeDiscount - (coupon ?? 5.0)
+        print("subtotal=\(beforeDiscount)")
+        print("total=\(total)")
+    } catch error {
+        print(error)
+    }
+}

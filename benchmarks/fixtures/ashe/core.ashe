@@ -1,0 +1,29 @@
+enum Direction {
+    case north
+    case south
+    case east
+    case west
+}
+
+fn opposite(direction: Direction) -> Direction {
+    switch direction {
+    case .north { return Direction.south }
+    case .south { return Direction.north }
+    case .east { return Direction.west }
+    case .west { return Direction.east }
+    }
+}
+
+fn main() {
+    const position: (Int, Int) = (12, 7)
+    const direction = opposite(Direction.east)
+    const label: String? = "sample"
+    print(label ?? "empty")
+    print("position: \(position.0), \(position.1)")
+    switch direction {
+    case .north { print("north") }
+    case .south { print("south") }
+    case .east { print("east") }
+    case .west { print("west") }
+    }
+}

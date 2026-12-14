@@ -1,0 +1,11 @@
+fn divide(left: Int, right: Int) throws DivisionError -> Int {
+    return try left / right
+}
+
+fn main() {
+    do {
+        print(try divide(21, 3))
+    } catch error {
+        print(error)
+    }
+}

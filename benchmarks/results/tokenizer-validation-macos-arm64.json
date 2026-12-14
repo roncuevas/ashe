@@ -1,0 +1,468 @@
+{
+  "captured_at_utc": "2026-12-14T08:33:33.986031+00:00",
+  "languages": [
+    {
+      "available": true,
+      "language": "ashe",
+      "tool_version": "version unavailable; binary sha256=2e16e3f9ae07ec8250f78e1f77a1fae3f79c3b737c2e0cc18bff3885e9bc3d19",
+      "variants": [
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ashe/invoice.canonical-commented.ashe",
+          "source_sha256": "514f702ae72d81a969d2df0bd6375a4b940a727a08fd751e3f2a37e80deadd38",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "canonical-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ashe/invoice.canonical.ashe",
+          "source_sha256": "630d5066b4ddda3120d7e2d5bb9dfc4823e072d7112c92b9f03279df3134a07c",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "canonical"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ashe/invoice.compact-commented.ashe",
+          "source_sha256": "9a113fbf7f8df53506a9f0b6b2c360d13c5d12d3072f200870ace2d5235d82f4",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "compact-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ashe/invoice.compact.ashe",
+          "source_sha256": "7c5644154320243141d015ecdedbe4882bfb690f8c1f805c3fdac77ebfe43861",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "compact"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ashe/summary.canonical-commented.ashe",
+          "source_sha256": "70b306ffe76a4b3ea9d8cdb84f738cee5018a4c07375f74f3a0538464d4b7d33",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "canonical-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ashe/summary.canonical.ashe",
+          "source_sha256": "c59a6ab37bd92a1d1a20df3dfb8fac8a713bf1575bc0430fe393112b902bae9d",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "canonical"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ashe/summary.compact-commented.ashe",
+          "source_sha256": "6eb40591d0028f9b7c7c1da881ebea3828d590d954c2f65047b53a9a2f10df4b",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "compact-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ashe/summary.compact.ashe",
+          "source_sha256": "830bcb589dab3da6692dc719b8d7e633b6a63582ef81b6219142baf411591666",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "compact"
+        }
+      ]
+    },
+    {
+      "available": false,
+      "language": "julia",
+      "skip_reason": "julia is not installed"
+    },
+    {
+      "available": false,
+      "language": "kotlin",
+      "skip_reason": "kotlinc is not installed"
+    },
+    {
+      "available": false,
+      "language": "lua",
+      "skip_reason": "lua is not installed"
+    },
+    {
+      "available": true,
+      "language": "python",
+      "tool_version": "Python 3.14.7",
+      "variants": [
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/python/invoice.canonical-commented.py",
+          "source_sha256": "5cade05bac5791dfb1f743a41cfde0341536f086f3c42a88df987c10eabfec96",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "canonical-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/python/invoice.canonical.py",
+          "source_sha256": "902a6652c20eb1f8ed8848c024aca04e7dcd9536bdea0978ad4ba43315b0cb0f",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "canonical"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/python/invoice.compact-commented.py",
+          "source_sha256": "f9765cf775c58753bf3da9f2ce1e4d8a32cd9427132629c1e1d0e3fdb5ff5afb",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "compact-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/python/invoice.compact.py",
+          "source_sha256": "c25d4660c71944b235584ad2b764c6a9a23a74ed07ca3f9f109424633b356e57",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "compact"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/python/summary.canonical-commented.py",
+          "source_sha256": "13ef055aac36cc994a2b457e87cff8f9750b81571795047998e547b37cb9ea14",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "canonical-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/python/summary.canonical.py",
+          "source_sha256": "204c255c165f8c755c76ffe8875e484995c34296a1d83edb5f8326956edb5405",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "canonical"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/python/summary.compact-commented.py",
+          "source_sha256": "a455225e27428d15daa54900a1bf16d671c146fb50627ae61b702ba43c73fb18",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "compact-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/python/summary.compact.py",
+          "source_sha256": "82bc5acd73b12b31b862076a63bc30f69b359bc41d60054a7e0ff9c407d55588",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "compact"
+        }
+      ]
+    },
+    {
+      "available": true,
+      "language": "ruby",
+      "tool_version": "ruby 2.6.10p210 (2022-04-12 revision 67958) [universal.arm64e-darwin26]",
+      "variants": [
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ruby/invoice.canonical-commented.rb",
+          "source_sha256": "5673cf4a86348dd3c6fe2e6209f1be0adcdd7bb18325cf20299645713d4b2126",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "canonical-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ruby/invoice.canonical.rb",
+          "source_sha256": "07792d0a0427db85ef8b3c19661c50602b43105f485e8fecbf72e7e17de154a1",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "canonical"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ruby/invoice.compact-commented.rb",
+          "source_sha256": "e73b90d26668a9d3eeaffb0e94de4fbbcd066cabef72f13f3a08bcc69d07f2e6",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "compact-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ruby/invoice.compact.rb",
+          "source_sha256": "801958d9422c674dabade5acadd9a6f195f8485bdd8ad7ef77bc3588ecd9193c",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "compact"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ruby/summary.canonical-commented.rb",
+          "source_sha256": "96e6d8b393b88e63165327a8c4a62283a97fbcd212efd2fc7de0971002750286",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "canonical-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ruby/summary.canonical.rb",
+          "source_sha256": "45290616cd023593ffd32cea8f995df9d5c12dc7ad382b6fa544234d6cb7b307",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "canonical"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ruby/summary.compact-commented.rb",
+          "source_sha256": "81e6dc5029f39da295a60034eb1f054f3d2a71b71a4c78b8a1a9db7a7319d675",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "compact-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ruby/summary.compact.rb",
+          "source_sha256": "0b8ad5e56622650e3b8a2b734c3da7efafaba9b0a09453e9135e00e99fd8e402",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "compact"
+        }
+      ]
+    },
+    {
+      "available": true,
+      "language": "rust",
+      "tool_version": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+      "variants": [
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/rust/invoice.canonical-commented.rs",
+          "source_sha256": "85011262e78b54e92269d0a20e53b182473a18fb539eb2a4c2f177b91f85143c",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "canonical-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/rust/invoice.canonical.rs",
+          "source_sha256": "ebade3866411962c66f22cfa0f942b74a2f7612fb369ebc24a11474f1838bbba",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "canonical"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/rust/invoice.compact-commented.rs",
+          "source_sha256": "0ade03cdfc7fad0feb089b575478b4caedf3fb570ec457bcd6a535889b4c7d69",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "compact-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/rust/invoice.compact.rs",
+          "source_sha256": "6fc4289f0cfd5a603a3dfb08bea9b5bd93fa48411ef2e7037f40c9c866e3a3df",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "compact"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/rust/summary.canonical-commented.rs",
+          "source_sha256": "bd79efbc75a84a44f60f3b486091df576df32b6576393e16b95d0a4c5710b80a",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "canonical-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/rust/summary.canonical.rs",
+          "source_sha256": "7c531d1f5a450f8c82f852129a22420019d2cf8e01d26a9d5636ff9e514744c3",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "canonical"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/rust/summary.compact-commented.rs",
+          "source_sha256": "3fee0a6dc7f1abe15ed8cc52c8932f29c73dc78e4bc1f1bb77ef4b5da7608a7c",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "compact-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/rust/summary.compact.rs",
+          "source_sha256": "08eadf82825156412630aa80d9d6588d5c9711c3126dff2b632811975a713e09",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "compact"
+        }
+      ]
+    },
+    {
+      "available": true,
+      "language": "swift",
+      "tool_version": "Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)",
+      "variants": [
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/swift/invoice.canonical-commented.swift",
+          "source_sha256": "4b1d38a207dc925bd7f87ba8ffbb34312f34b167aa4d65d1c100cde8fd449a0e",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "canonical-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/swift/invoice.canonical.swift",
+          "source_sha256": "e6c8e3f6e9ea9d7114a9c1d42eff5ea32ac047a0b9b93e09d64375852fe9e01c",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "canonical"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/swift/invoice.compact-commented.swift",
+          "source_sha256": "506c238d5679992314b27f88edb52975a7eae989d7943fe474d437d4d1bec427",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "compact-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/swift/invoice.compact.swift",
+          "source_sha256": "ef4f07a39c69f9f6e1119bd1b20147b471892875a6bdf3c5e8e255f9dbc0b4fa",
+          "stderr": "",
+          "stdout": "subtotal=61.25\ntotal=56.25\n",
+          "task": "invoice",
+          "variant": "compact"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/swift/summary.canonical-commented.swift",
+          "source_sha256": "e60e26351ebf7278b367a9791e33e7104e3a3fc496876a551b5635b0217a0292",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "canonical-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/swift/summary.canonical.swift",
+          "source_sha256": "1b7750351e06442e5aceaa4b22665bd130c556352cdabd947998756dbc0744f1",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "canonical"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/swift/summary.compact-commented.swift",
+          "source_sha256": "375764e4d78e59c6d581193cd1b63a772c24560068c00d1b99ceed255efb9138",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "compact-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/swift/summary.compact.swift",
+          "source_sha256": "114d26d8e14458dd116607c499b8bd3071dde384a484171e29db306dfe4f2493",
+          "stderr": "",
+          "stdout": "total=53.25\n",
+          "task": "summary",
+          "variant": "compact"
+        }
+      ]
+    }
+  ],
+  "machine": "arm64",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "schema_version": 2,
+  "tasks": {
+    "invoice": {
+      "description": "sum line-item tuples and apply an optional coupon fallback",
+      "expected_stdout": "subtotal=61.25\ntotal=56.25\n"
+    },
+    "summary": {
+      "description": "calculate two line totals and print their sum",
+      "expected_stdout": "total=53.25\n"
+    }
+  }
+}
