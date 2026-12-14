@@ -4,7 +4,7 @@ use std::fmt;
 
 use ashe_ast::{
     Assignment, BinaryOperator, BindingDecl, Block, Expression, ExpressionKind, FunctionDecl,
-    Parameter, Program, Span, Statement, TypeName, UnaryOperator,
+    Parameter, Program, Span, Statement, StringPart, TypeName, UnaryOperator,
 };
 use ashe_lexer::{LexError, Token, TokenKind, lex};
 
@@ -62,6 +62,10 @@ pub enum ParseErrorKind {
     ExpectedExpression {
         found: TokenKind,
     },
+    InvalidStringEscape(char),
+    InvalidCharacterLiteral,
+    InvalidInterpolation,
+    NestedInterpolation,
 }
 
 impl fmt::Display for ParseError {
@@ -77,6 +81,26 @@ impl fmt::Display for ParseError {
                 "{}:{}: expected an expression, found {found:?}",
                 self.line, self.column
             ),
+            ParseErrorKind::InvalidStringEscape(character) => write!(
+                formatter,
+                "{}:{}: unknown string escape \\{character}",
+                self.line, self.column
+            ),
+            ParseErrorKind::InvalidCharacterLiteral => write!(
+                formatter,
+                "{}:{}: character literal must contain exactly one Unicode scalar",
+                self.line, self.column
+            ),
+            ParseErrorKind::InvalidInterpolation => write!(
+                formatter,
+                "{}:{}: invalid string interpolation",
+                self.line, self.column
+            ),
+            ParseErrorKind::NestedInterpolation => write!(
+                formatter,
+                "{}:{}: nested string interpolation is not supported",
+                self.line, self.column
+            ),
         }
     }
 }
@@ -87,6 +111,7 @@ struct Parser<'source, 'tokens> {
     source: &'source str,
     tokens: &'tokens [Token],
     current: usize,
+    interpolation_depth: usize,
 }
 
 impl<'source, 'tokens> Parser<'source, 'tokens> {
@@ -95,6 +120,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             source,
             tokens,
             current: 0,
+            interpolation_depth: 0,
         }
     }
 
@@ -129,6 +155,11 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         }
         self.expect(TokenKind::RightParen, "`)`")?;
 
+        let throws_type = if self.take(TokenKind::Throws) {
+            Some(self.type_name()?)
+        } else {
+            None
+        };
         let return_type = if self.take(TokenKind::Arrow) {
             Some(self.type_name()?)
         } else {
@@ -139,6 +170,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             name,
             parameters,
             return_type,
+            throws_type,
             span: Span {
                 start,
                 end: body.span.end,
@@ -163,6 +195,19 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
 
     fn type_name(&mut self) -> Result<TypeName, ParseError> {
         let (name, start, mut end) = self.identifier("type name")?;
+        let mut arguments = Vec::new();
+        if self.take(TokenKind::Less) {
+            loop {
+                arguments.push(self.type_name()?);
+                if !self.take(TokenKind::Comma) {
+                    break;
+                }
+            }
+            end = self
+                .expect(TokenKind::Greater, "`>` after generic arguments")?
+                .span
+                .end;
+        }
         let optional = if self.take(TokenKind::QuestionMark) {
             end = self.previous_token().span.end;
             true
@@ -171,6 +216,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         };
         Ok(TypeName {
             name,
+            arguments,
             optional,
             span: Span { start, end },
         })
@@ -199,6 +245,12 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         if self.check(TokenKind::While) {
             return self.while_statement();
         }
+        if self.check(TokenKind::For) {
+            return self.for_in_range_statement();
+        }
+        if self.check(TokenKind::Do) {
+            return self.do_catch_statement();
+        }
         if self.check(TokenKind::Identifier) && self.check_next(TokenKind::Equal) {
             let (name, start, target_end) = self.identifier("assignment target")?;
             self.expect(TokenKind::Equal, "`=` in assignment")?;
@@ -224,6 +276,8 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 || self.check(TokenKind::Return)
                 || self.check(TokenKind::If)
                 || self.check(TokenKind::While)
+                || self.check(TokenKind::For)
+                || self.check(TokenKind::Do)
             {
                 None
             } else {
@@ -309,6 +363,50 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         })
     }
 
+    fn for_in_range_statement(&mut self) -> Result<Statement, ParseError> {
+        let for_token = self.expect(TokenKind::For, "`for`")?;
+        let name = self.expect_identifier("loop variable")?;
+        self.expect(TokenKind::In, "`in` after loop variable")?;
+        let start = self.expression(0)?;
+        let inclusive = if self.take(TokenKind::RangeHalfOpen) {
+            false
+        } else if self.take(TokenKind::RangeClosed) {
+            true
+        } else {
+            return Err(self.unexpected("`..<` or `...` in range loop"));
+        };
+        let end = self.expression(0)?;
+        let body = self.block()?;
+        Ok(Statement::ForInRange {
+            name,
+            start,
+            end,
+            inclusive,
+            span: Span {
+                start: for_token.span.start,
+                end: body.span.end,
+            },
+            body,
+        })
+    }
+
+    fn do_catch_statement(&mut self) -> Result<Statement, ParseError> {
+        let do_token = self.expect(TokenKind::Do, "`do`")?;
+        let body = self.block()?;
+        self.expect(TokenKind::Catch, "`catch` after `do` block")?;
+        let (error_name, _, _) = self.identifier("catch binding")?;
+        let catch_body = self.block()?;
+        Ok(Statement::DoCatch {
+            span: Span {
+                start: do_token.span.start,
+                end: catch_body.span.end,
+            },
+            body,
+            error_name,
+            catch_body,
+        })
+    }
+
     fn binding(&mut self) -> Result<BindingDecl, ParseError> {
         let binding_token = self.advance();
         let start = binding_token.span.start;
@@ -337,8 +435,42 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         let mut left = self.prefix_expression()?;
 
         loop {
-            if self.check(TokenKind::LeftParen) && minimum_binding_power <= 7 {
+            if self.check(TokenKind::LeftParen) && minimum_binding_power <= 8 {
                 left = self.call(left)?;
+                continue;
+            }
+
+            if minimum_binding_power <= 8 && self.take(TokenKind::LeftBracket) {
+                let index = self.expression(0)?;
+                let end = self
+                    .expect(TokenKind::RightBracket, "`]` after array index")?
+                    .span
+                    .end;
+                left = Expression {
+                    span: Span {
+                        start: left.span.start,
+                        end,
+                    },
+                    kind: ExpressionKind::Subscript {
+                        target: Box::new(left),
+                        index: Box::new(index),
+                    },
+                };
+                continue;
+            }
+
+            if minimum_binding_power <= 8 && self.take(TokenKind::Dot) {
+                let (member, _, end) = self.identifier("member name after `.`")?;
+                left = Expression {
+                    span: Span {
+                        start: left.span.start,
+                        end,
+                    },
+                    kind: ExpressionKind::MemberAccess {
+                        target: Box::new(left),
+                        member,
+                    },
+                };
                 continue;
             }
 
@@ -400,7 +532,19 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             }
             TokenKind::IntegerLiteral => self.literal(ExpressionKind::IntegerLiteral),
             TokenKind::FloatLiteral => self.literal(ExpressionKind::FloatLiteral),
-            TokenKind::StringLiteral => self.literal(ExpressionKind::StringLiteral),
+            TokenKind::StringLiteral => self.string_literal(),
+            TokenKind::CharacterLiteral => self.character_literal(),
+            TokenKind::Try => {
+                self.advance();
+                let expression = self.expression(0)?;
+                Ok(Expression {
+                    span: Span {
+                        start: token.span.start,
+                        end: expression.span.end,
+                    },
+                    kind: ExpressionKind::Try(Box::new(expression)),
+                })
+            }
             TokenKind::True | TokenKind::False => {
                 self.advance();
                 Ok(Expression {
@@ -422,13 +566,14 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 expression.span = Span { start, end };
                 Ok(expression)
             }
+            TokenKind::LeftBracket => self.array_literal(),
             TokenKind::Plus | TokenKind::Minus => {
                 let operator = if self.advance().kind == TokenKind::Plus {
                     UnaryOperator::Positive
                 } else {
                     UnaryOperator::Negative
                 };
-                let operand = self.expression(5)?;
+                let operand = self.expression(7)?;
                 Ok(Expression {
                     span: Span {
                         start: token.span.start,
@@ -453,6 +598,208 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             kind: constructor(self.token_text(token.span).to_owned()),
             span: ast_span(token.span),
         })
+    }
+
+    fn string_literal(&mut self) -> Result<Expression, ParseError> {
+        let token = self.advance();
+        let delimiter_width = if self.token_text(token.span).starts_with("\"\"\"") {
+            3
+        } else {
+            1
+        };
+        let content_start = token.span.start + delimiter_width;
+        let content_end = token.span.end - delimiter_width;
+        let mut cursor = content_start;
+        let mut text = String::new();
+        let mut parts = Vec::new();
+
+        while cursor < content_end {
+            let character = self.source[cursor..content_end]
+                .chars()
+                .next()
+                .expect("nonempty string slice");
+            if character != '\\' {
+                text.push(character);
+                cursor += character.len_utf8();
+                continue;
+            }
+
+            let escape_start = cursor;
+            cursor += 1;
+            let escaped = self.source[cursor..content_end]
+                .chars()
+                .next()
+                .ok_or_else(|| {
+                    self.error_at(
+                        ParseErrorKind::InvalidInterpolation,
+                        Span {
+                            start: escape_start,
+                            end: cursor,
+                        },
+                    )
+                })?;
+            cursor += escaped.len_utf8();
+            match escaped {
+                '(' => {
+                    if self.interpolation_depth > 0 {
+                        return Err(self.error_at(
+                            ParseErrorKind::NestedInterpolation,
+                            Span {
+                                start: escape_start,
+                                end: cursor,
+                            },
+                        ));
+                    }
+                    if !text.is_empty() {
+                        parts.push(StringPart::Text(std::mem::take(&mut text)));
+                    }
+                    let expression_start = cursor;
+                    let expression_end = self
+                        .interpolation_end(expression_start, content_end)
+                        .ok_or_else(|| {
+                            self.error_at(
+                                ParseErrorKind::InvalidInterpolation,
+                                Span {
+                                    start: escape_start,
+                                    end: content_end,
+                                },
+                            )
+                        })?;
+                    let expression =
+                        self.parse_interpolation_expression(expression_start, expression_end)?;
+                    parts.push(StringPart::Interpolation(expression));
+                    cursor = expression_end + 1;
+                }
+                'n' => text.push('\n'),
+                'r' => text.push('\r'),
+                't' => text.push('\t'),
+                '\\' => text.push('\\'),
+                '"' => text.push('"'),
+                other => {
+                    return Err(self.error_at(
+                        ParseErrorKind::InvalidStringEscape(other),
+                        Span {
+                            start: escape_start,
+                            end: cursor,
+                        },
+                    ));
+                }
+            }
+        }
+
+        let kind = if parts.is_empty() {
+            ExpressionKind::StringLiteral(text)
+        } else {
+            if !text.is_empty() {
+                parts.push(StringPart::Text(text));
+            }
+            ExpressionKind::StringInterpolation(parts)
+        };
+        Ok(Expression {
+            kind,
+            span: ast_span(token.span),
+        })
+    }
+
+    fn character_literal(&mut self) -> Result<Expression, ParseError> {
+        let token = self.advance();
+        let content = &self.source[token.span.start + 1..token.span.end - 1];
+        let mut characters = content.chars();
+        let character = match characters.next() {
+            Some('\\') => match characters.next() {
+                Some('n') => Some('\n'),
+                Some('r') => Some('\r'),
+                Some('t') => Some('\t'),
+                Some('\\') => Some('\\'),
+                Some('\'') => Some('\''),
+                _ => None,
+            },
+            Some(character) => Some(character),
+            None => None,
+        };
+        if characters.next().is_some() || character.is_none() {
+            return Err(self.error_at(
+                ParseErrorKind::InvalidCharacterLiteral,
+                ast_span(token.span),
+            ));
+        }
+        Ok(Expression {
+            kind: ExpressionKind::CharacterLiteral(character.expect("checked above")),
+            span: ast_span(token.span),
+        })
+    }
+
+    fn interpolation_end(&self, start: usize, end: usize) -> Option<usize> {
+        let mut cursor = start;
+        let mut depth = 1usize;
+        let mut inside_string = false;
+        let mut escaped = false;
+        let mut string_delimiter_width = 1usize;
+        while cursor < end {
+            let character = self.source[cursor..end].chars().next()?;
+            let width = character.len_utf8();
+            if inside_string {
+                if escaped {
+                    escaped = false;
+                } else if character == '\\' {
+                    escaped = true;
+                } else if self.source[cursor..end].starts_with(&"\"".repeat(string_delimiter_width))
+                {
+                    inside_string = false;
+                    cursor += string_delimiter_width;
+                    continue;
+                }
+            } else {
+                match character {
+                    '"' => {
+                        inside_string = true;
+                        string_delimiter_width = if self.source[cursor..end].starts_with("\"\"\"") {
+                            3
+                        } else {
+                            1
+                        };
+                        cursor += string_delimiter_width;
+                        continue;
+                    }
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return Some(cursor);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            cursor += width;
+        }
+        None
+    }
+
+    fn parse_interpolation_expression(
+        &self,
+        start: usize,
+        end: usize,
+    ) -> Result<Expression, ParseError> {
+        let fragment = &self.source[start..end];
+        let mut tokens = lex(fragment).map_err(|_| {
+            self.error_at(ParseErrorKind::InvalidInterpolation, Span { start, end })
+        })?;
+        for token in &mut tokens {
+            token.span.start += start;
+            token.span.end += start;
+        }
+        let mut parser = Parser {
+            source: self.source,
+            tokens: &tokens,
+            current: 0,
+            interpolation_depth: self.interpolation_depth + 1,
+        };
+        let expression = parser.expression(0)?;
+        if !parser.check(TokenKind::Eof) {
+            return Err(parser.unexpected("end of interpolation expression"));
+        }
+        Ok(expression)
     }
 
     fn call(&mut self, callee: Expression) -> Result<Expression, ParseError> {
@@ -482,12 +829,42 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         })
     }
 
+    fn array_literal(&mut self) -> Result<Expression, ParseError> {
+        let start = self.advance().span.start;
+        let mut elements = Vec::new();
+        if !self.check(TokenKind::RightBracket) {
+            loop {
+                elements.push(self.expression(0)?);
+                if !self.take(TokenKind::Comma) {
+                    break;
+                }
+                if self.check(TokenKind::RightBracket) {
+                    break;
+                }
+            }
+        }
+        let end = self
+            .expect(TokenKind::RightBracket, "`]` after array elements")?
+            .span
+            .end;
+        Ok(Expression {
+            kind: ExpressionKind::ArrayLiteral(elements),
+            span: Span { start, end },
+        })
+    }
+
     fn binary_operator(&self) -> Option<(BinaryOperator, u8, u8)> {
         match self.current_token().kind {
-            TokenKind::Plus => Some((BinaryOperator::Add, 1, 2)),
-            TokenKind::Minus => Some((BinaryOperator::Subtract, 1, 2)),
-            TokenKind::Star => Some((BinaryOperator::Multiply, 3, 4)),
-            TokenKind::Slash => Some((BinaryOperator::Divide, 3, 4)),
+            TokenKind::EqualEqual => Some((BinaryOperator::Equal, 0, 1)),
+            TokenKind::NotEqual => Some((BinaryOperator::NotEqual, 0, 1)),
+            TokenKind::Less => Some((BinaryOperator::Less, 2, 3)),
+            TokenKind::LessEqual => Some((BinaryOperator::LessEqual, 2, 3)),
+            TokenKind::Greater => Some((BinaryOperator::Greater, 2, 3)),
+            TokenKind::GreaterEqual => Some((BinaryOperator::GreaterEqual, 2, 3)),
+            TokenKind::Plus => Some((BinaryOperator::Add, 4, 5)),
+            TokenKind::Minus => Some((BinaryOperator::Subtract, 4, 5)),
+            TokenKind::Star => Some((BinaryOperator::Multiply, 6, 7)),
+            TokenKind::Slash => Some((BinaryOperator::Divide, 6, 7)),
             _ => None,
         }
     }
@@ -524,7 +901,10 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
     }
 
     fn error(&self, kind: ParseErrorKind) -> ParseError {
-        let span = ast_span(self.current_token().span);
+        self.error_at(kind, ast_span(self.current_token().span))
+    }
+
+    fn error_at(&self, kind: ParseErrorKind, span: Span) -> ParseError {
         let prefix = &self.source[..span.start];
         let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
         let column = prefix
@@ -588,14 +968,14 @@ fn ast_span(span: ashe_lexer::Span) -> Span {
 
 #[cfg(test)]
 mod tests {
-    use ashe_ast::{BinaryOperator, ExpressionKind, Statement};
+    use ashe_ast::{BinaryOperator, ExpressionKind, Statement, StringPart};
 
     use super::{FrontendError, ParseErrorKind, parse};
 
     #[test]
     fn parses_the_initial_program_shape() {
         let program = parse(
-            "fn main() {\n    const language = \"Ashe\"\n    const version: Float64 = 0.1\n    print(\"Hello, \\\\(language)!\")\n    print(version)\n}",
+            "fn main() {\n    const language = \"Ashe\"\n    const version: Float64 = 0.1\n    print(\"Hello, \\(language)!\")\n    print(version)\n}",
         )
         .expect("sample program should parse");
         assert_eq!(program.functions.len(), 1);
@@ -637,6 +1017,46 @@ mod tests {
     }
 
     #[test]
+    fn comparisons_bind_below_arithmetic() {
+        let program = parse("fn main() { const result = 1 + 2 * 3 >= 7 }")
+            .expect("comparison expression should parse");
+        let Statement::Binding(binding) = &program.functions[0].body.statements[0] else {
+            panic!("expected binding")
+        };
+        let ExpressionKind::Binary { left, operator, .. } = &binding.initializer.kind else {
+            panic!("expected comparison")
+        };
+        assert_eq!(*operator, BinaryOperator::GreaterEqual);
+        let ExpressionKind::Binary { operator, .. } = &left.kind else {
+            panic!("expected addition on comparison left side")
+        };
+        assert_eq!(*operator, BinaryOperator::Add);
+    }
+
+    #[test]
+    fn parses_typed_throwing_functions_try_and_do_catch() {
+        let program = parse(
+            "fn add(left: Int, right: Int) throws OverflowError -> Int { return try left + right } fn main() { do { const value = try add(1, 2) } catch error { print(error) } }",
+        )
+        .expect("typed error-handling syntax should parse");
+        assert_eq!(
+            program.functions[0].throws_type.as_ref().unwrap().name,
+            "OverflowError"
+        );
+        let Statement::Return {
+            value: Some(value), ..
+        } = &program.functions[0].body.statements[0]
+        else {
+            panic!("expected return expression");
+        };
+        assert!(matches!(value.kind, ExpressionKind::Try(_)));
+        let Statement::DoCatch { error_name, .. } = &program.functions[1].body.statements[0] else {
+            panic!("expected do/catch statement");
+        };
+        assert_eq!(error_name, "error");
+    }
+
+    #[test]
     fn parses_simple_variable_reassignment() {
         let program = parse("fn main() { var attempts = 0 attempts = attempts + 1 }")
             .expect("assignment should parse");
@@ -671,6 +1091,111 @@ mod tests {
     }
 
     #[test]
+    fn parses_interpolated_strings_and_decodes_escapes() {
+        let program = parse(r#"fn main() { print("Hello, \(uppercase("Ashe"))!\n") }"#)
+            .expect("interpolation expression should parse");
+        let Statement::Expression(call) = &program.functions[0].body.statements[0] else {
+            panic!("expected print call");
+        };
+        let ExpressionKind::Call { arguments, .. } = &call.kind else {
+            panic!("expected call expression");
+        };
+        let ExpressionKind::StringInterpolation(parts) = &arguments[0].kind else {
+            panic!("expected interpolated string");
+        };
+        assert!(matches!(&parts[0], StringPart::Text(text) if text == "Hello, "));
+        let StringPart::Interpolation(expression) = &parts[1] else {
+            panic!("expected interpolation expression");
+        };
+        assert!(matches!(expression.kind, ExpressionKind::Call { .. }));
+        assert!(matches!(&parts[2], StringPart::Text(text) if text == "!\n"));
+    }
+
+    #[test]
+    fn parses_multiline_strings_and_preserves_content() {
+        let program = parse("fn main() { print(\"\"\"first\n  second\\n\\(1)\"\"\") }")
+            .expect("triple-quoted string should parse");
+        let Statement::Expression(call) = &program.functions[0].body.statements[0] else {
+            panic!("expected print call");
+        };
+        let ExpressionKind::Call { arguments, .. } = &call.kind else {
+            panic!("expected call expression");
+        };
+        let ExpressionKind::StringInterpolation(parts) = &arguments[0].kind else {
+            panic!("expected interpolation");
+        };
+        assert!(matches!(&parts[0], StringPart::Text(text) if text == "first\n  second\n"));
+        assert!(matches!(parts[1], StringPart::Interpolation(_)));
+    }
+
+    #[test]
+    fn parses_single_scalar_character_literals_and_escapes() {
+        let program = parse(r"fn main() { print('ñ') print('\n') }")
+            .expect("character literals should parse");
+        let Statement::Expression(first) = &program.functions[0].body.statements[0] else {
+            panic!("expected print expression");
+        };
+        let ExpressionKind::Call { arguments, .. } = &first.kind else {
+            panic!("expected call");
+        };
+        assert!(matches!(
+            arguments[0].kind,
+            ExpressionKind::CharacterLiteral('ñ')
+        ));
+
+        let Statement::Expression(second) = &program.functions[0].body.statements[1] else {
+            panic!("expected print expression");
+        };
+        let ExpressionKind::Call { arguments, .. } = &second.kind else {
+            panic!("expected call");
+        };
+        assert!(matches!(
+            arguments[0].kind,
+            ExpressionKind::CharacterLiteral('\n')
+        ));
+    }
+
+    #[test]
+    fn rejects_character_literals_with_invalid_scalar_count_or_escape() {
+        for source in [
+            "fn main() { print('') }",
+            "fn main() { print('ab') }",
+            r"fn main() { print('\q') }",
+        ] {
+            assert!(matches!(
+                parse(source),
+                Err(FrontendError::Syntax(super::ParseError {
+                    kind: ParseErrorKind::InvalidCharacterLiteral,
+                    ..
+                }))
+            ));
+        }
+    }
+
+    #[test]
+    fn rejects_unknown_escapes_and_nested_interpolation() {
+        let unknown =
+            parse(r#"fn main() { print("bad\q") }"#).expect_err("unknown escape should fail");
+        assert!(matches!(
+            unknown,
+            FrontendError::Syntax(super::ParseError {
+                kind: ParseErrorKind::InvalidStringEscape('q'),
+                ..
+            })
+        ));
+
+        let nested = parse(r#"fn main() { print("\(wrap("nested \(value)"))") }"#)
+            .expect_err("nested interpolation is unsupported");
+        assert!(matches!(
+            nested,
+            FrontendError::Syntax(super::ParseError {
+                kind: ParseErrorKind::NestedInterpolation,
+                ..
+            })
+        ));
+    }
+
+    #[test]
     fn reports_syntax_errors_with_a_source_location() {
         let error = parse("fn main() {\n  const value = }\n").expect_err("missing expression");
         let FrontendError::Syntax(error) = error else {
@@ -687,5 +1212,62 @@ mod tests {
     fn preserves_lexer_errors_as_frontend_errors() {
         let error = parse("fn main() { § }").expect_err("invalid character");
         assert!(matches!(error, FrontendError::Lexical(_)));
+    }
+
+    #[test]
+    fn parses_generic_array_types_literals_members_and_subscripts() {
+        let program = parse(
+            "fn main() { const values: Array<Int> = [1, 2] print(values.count) print(values[0]) }",
+        )
+        .expect("array syntax should parse");
+        assert_eq!(program.functions[0].body.statements.len(), 3);
+        let Statement::Binding(binding) = &program.functions[0].body.statements[0] else {
+            panic!("expected array binding")
+        };
+        let ty = binding.type_annotation.as_ref().expect("annotated type");
+        assert_eq!(ty.name, "Array");
+        assert_eq!(ty.arguments.len(), 1);
+        assert_eq!(ty.arguments[0].name, "Int");
+        assert!(matches!(
+            binding.initializer.kind,
+            ExpressionKind::ArrayLiteral(_)
+        ));
+        let Statement::Expression(call) = &program.functions[0].body.statements[2] else {
+            panic!("expected print call")
+        };
+        let ExpressionKind::Call { arguments, .. } = &call.kind else {
+            panic!("expected call")
+        };
+        assert!(matches!(
+            arguments[0].kind,
+            ExpressionKind::Subscript { .. }
+        ));
+    }
+
+    #[test]
+    fn parses_half_open_and_inclusive_range_loops() {
+        let program = parse(
+            "fn main() { for index in 0..<3 { print(index) } for index in 3...5 { print(index) } }",
+        )
+        .expect("range loops should parse");
+        let Statement::ForInRange {
+            name,
+            start,
+            end,
+            inclusive,
+            ..
+        } = &program.functions[0].body.statements[0]
+        else {
+            panic!("expected half-open range loop")
+        };
+        assert_eq!(name, "index");
+        assert!(matches!(start.kind, ExpressionKind::IntegerLiteral(ref value) if value == "0"));
+        assert!(matches!(end.kind, ExpressionKind::IntegerLiteral(ref value) if value == "3"));
+        assert!(!inclusive);
+        let Statement::ForInRange { inclusive, .. } = &program.functions[0].body.statements[1]
+        else {
+            panic!("expected inclusive range loop")
+        };
+        assert!(inclusive);
     }
 }

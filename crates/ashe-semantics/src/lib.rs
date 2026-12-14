@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::fmt;
 
 use ashe_ast::{
-    BinaryOperator, Expression, ExpressionKind, FunctionDecl, Program, Span, Statement, TypeName,
-    UnaryOperator,
+    BinaryOperator, Expression, ExpressionKind, FunctionDecl, Program, Span, Statement, StringPart,
+    TypeName, UnaryOperator,
 };
 
 /// The primitive types checked in the current v0.1 implementation slice.
@@ -16,6 +16,12 @@ pub enum Type {
     Bool,
     Char,
     String,
+    OverflowError,
+    DivisionError,
+    ConversionError,
+    BoundsError,
+    Error,
+    Array(Box<Type>),
     Optional(Box<Type>),
     Unit,
 }
@@ -24,6 +30,7 @@ pub enum Type {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Analysis {
     pub expression_types: HashMap<Span, Type>,
+    pub constant_integers: HashMap<Span, i64>,
 }
 
 impl Analysis {
@@ -43,6 +50,8 @@ pub struct SemanticError {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SemanticErrorKind {
+    MissingEntryPoint,
+    InvalidEntryPoint(&'static str),
     UnknownType(String),
     DuplicateFunction(String),
     DuplicateName(String),
@@ -64,20 +73,133 @@ pub enum SemanticErrorKind {
         right: Option<Type>,
     },
     CannotInferNil,
+    CannotInferArray,
     ExpectedOptional,
     ReturnTypeRequired,
     MissingReturnValue,
     MissingReturn,
     NotCallable,
+    IntegerOverflow,
+    IntegerDivisionByZero,
+    MissingTry,
+    UnnecessaryTry,
+    UnhandledError(Type),
+    UnsupportedThrownType(Type),
+    ArrayReturnRequiresOwnedStorage,
 }
 
 impl fmt::Display for SemanticError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "{}:{}: semantic error: {:?}",
-            self.line, self.column, self.kind
+            "{}:{}: semantic error: {}",
+            self.line,
+            self.column,
+            self.message()
         )
+    }
+}
+
+impl SemanticError {
+    pub fn message(&self) -> String {
+        match &self.kind {
+            SemanticErrorKind::MissingEntryPoint => "program must define `fn main()`".to_owned(),
+            SemanticErrorKind::InvalidEntryPoint(reason) => (*reason).to_owned(),
+            SemanticErrorKind::UnknownType(name) => format!("unknown type `{name}`"),
+            SemanticErrorKind::DuplicateFunction(name) => {
+                format!("function `{name}` is declared more than once")
+            }
+            SemanticErrorKind::DuplicateName(name) => {
+                format!("name `{name}` is already declared in this scope")
+            }
+            SemanticErrorKind::UnknownName(name) => format!("unknown name `{name}`"),
+            SemanticErrorKind::UnknownFunction(name) => format!("unknown function `{name}`"),
+            SemanticErrorKind::ArgumentCount {
+                function,
+                expected,
+                actual,
+            } => format!(
+                "function `{function}` expects {expected} argument(s), but received {actual}"
+            ),
+            SemanticErrorKind::TypeMismatch { expected, actual } => {
+                format!("expected type {expected}, found {actual}")
+            }
+            SemanticErrorKind::ImmutableAssignment(name) => {
+                format!("cannot assign to immutable binding `{name}`")
+            }
+            SemanticErrorKind::InvalidOperands {
+                operator,
+                left,
+                right,
+            } => match right {
+                Some(right) => {
+                    format!("operator `{operator}` cannot be applied to {left} and {right}")
+                }
+                None => format!("operator `{operator}` cannot be applied to {left}"),
+            },
+            SemanticErrorKind::CannotInferNil => {
+                "cannot infer the type of `nil`; add an optional type annotation".to_owned()
+            }
+            SemanticErrorKind::CannotInferArray => {
+                "cannot infer the element type of an empty array; add an `Array<T>` annotation"
+                    .to_owned()
+            }
+            SemanticErrorKind::ExpectedOptional => {
+                "expected an optional value for this operation".to_owned()
+            }
+            SemanticErrorKind::ReturnTypeRequired => {
+                "this function needs an explicit return type".to_owned()
+            }
+            SemanticErrorKind::MissingReturnValue => {
+                "this return statement needs a value".to_owned()
+            }
+            SemanticErrorKind::MissingReturn => "not all paths return a value".to_owned(),
+            SemanticErrorKind::NotCallable => {
+                "this value cannot be called as a function".to_owned()
+            }
+            SemanticErrorKind::IntegerOverflow => {
+                "integer overflow in constant expression".to_owned()
+            }
+            SemanticErrorKind::IntegerDivisionByZero => {
+                "division by zero in constant expression".to_owned()
+            }
+            SemanticErrorKind::MissingTry => {
+                "this operation can fail; handle it with `try`".to_owned()
+            }
+            SemanticErrorKind::UnnecessaryTry => {
+                "`try` is only valid on an operation that can fail".to_owned()
+            }
+            SemanticErrorKind::UnhandledError(error) => {
+                format!("error `{error}` must be caught or declared with `throws`")
+            }
+            SemanticErrorKind::UnsupportedThrownType(error) => {
+                format!("`throws {error}` is not supported in this compiler version")
+            }
+            SemanticErrorKind::ArrayReturnRequiresOwnedStorage => {
+                "returning an array is not supported until owned array storage is implemented"
+                    .to_owned()
+            }
+        }
+    }
+}
+
+impl fmt::Display for Type {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Type::Int => formatter.write_str("Int"),
+            Type::Float64 => formatter.write_str("Float64"),
+            Type::Bool => formatter.write_str("Bool"),
+            Type::Char => formatter.write_str("Char"),
+            Type::String => formatter.write_str("String"),
+            Type::OverflowError => formatter.write_str("OverflowError"),
+            Type::DivisionError => formatter.write_str("DivisionError"),
+            Type::ConversionError => formatter.write_str("ConversionError"),
+            Type::BoundsError => formatter.write_str("BoundsError"),
+            Type::Error => formatter.write_str("Error"),
+            Type::Optional(inner) => write!(formatter, "{inner}?"),
+            Type::Array(inner) => write!(formatter, "Array<{inner}>"),
+            Type::Unit => formatter.write_str("Unit"),
+        }
     }
 }
 
@@ -93,12 +215,14 @@ struct Signature {
     parameter_types: Vec<Option<Type>>,
     has_return_annotation: bool,
     return_type: Option<Type>,
+    throws_type: Option<Type>,
 }
 
 #[derive(Clone)]
 struct LocalBinding {
     type_: Option<Type>,
     mutable: bool,
+    constant_integer: Option<i128>,
 }
 
 struct Analyzer<'source, 'program> {
@@ -108,6 +232,10 @@ struct Analyzer<'source, 'program> {
     function_signatures: Vec<Signature>,
     errors: Vec<SemanticError>,
     expression_types: HashMap<Span, Type>,
+    constant_integers: HashMap<Span, i64>,
+    current_function_throws: Option<Type>,
+    caught_errors: Vec<Type>,
+    try_depth: usize,
 }
 
 impl<'source, 'program> Analyzer<'source, 'program> {
@@ -119,11 +247,16 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             function_signatures: Vec::new(),
             errors: Vec::new(),
             expression_types: HashMap::new(),
+            constant_integers: HashMap::new(),
+            current_function_throws: None,
+            caught_errors: Vec::new(),
+            try_depth: 0,
         }
     }
 
     fn run(mut self) -> Result<Analysis, Vec<SemanticError>> {
         self.collect_signatures();
+        self.validate_entry_point();
         for (function, signature) in self
             .program
             .functions
@@ -136,9 +269,46 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         if self.errors.is_empty() {
             Ok(Analysis {
                 expression_types: self.expression_types,
+                constant_integers: self.constant_integers,
             })
         } else {
             Err(self.errors)
+        }
+    }
+
+    fn validate_entry_point(&mut self) {
+        let entry_points = self
+            .program
+            .functions
+            .iter()
+            .filter(|function| function.name == "main")
+            .collect::<Vec<_>>();
+        match entry_points.as_slice() {
+            [] => self.error(SemanticErrorKind::MissingEntryPoint, self.program.span),
+            [main] => {
+                if !main.parameters.is_empty() {
+                    self.error(
+                        SemanticErrorKind::InvalidEntryPoint("`main` must not declare parameters"),
+                        main.span,
+                    );
+                }
+                if main.return_type.is_some() {
+                    self.error(
+                        SemanticErrorKind::InvalidEntryPoint(
+                            "`main` must not declare a return type",
+                        ),
+                        main.span,
+                    );
+                }
+                if main.throws_type.is_some() {
+                    self.error(
+                        SemanticErrorKind::InvalidEntryPoint("`main` cannot throw errors"),
+                        main.span,
+                    );
+                }
+            }
+            // Duplicate function diagnostics are emitted while collecting signatures.
+            _ => {}
         }
     }
 
@@ -153,10 +323,35 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 .return_type
                 .as_ref()
                 .and_then(|type_name| self.resolve_type(type_name));
+            if return_type.as_ref().is_some_and(contains_array) {
+                self.error(
+                    SemanticErrorKind::ArrayReturnRequiresOwnedStorage,
+                    function.span,
+                );
+            }
+            let throws_type = function
+                .throws_type
+                .as_ref()
+                .and_then(|type_name| self.resolve_type(type_name));
+            let throws_type = match throws_type {
+                Some(Type::OverflowError) => Some(Type::OverflowError),
+                Some(Type::DivisionError) => Some(Type::DivisionError),
+                Some(Type::ConversionError) => Some(Type::ConversionError),
+                Some(Type::BoundsError) => Some(Type::BoundsError),
+                Some(type_) => {
+                    self.error(
+                        SemanticErrorKind::UnsupportedThrownType(type_),
+                        function.span,
+                    );
+                    None
+                }
+                None => None,
+            };
             let signature = Signature {
                 parameter_types,
                 has_return_annotation: function.return_type.is_some(),
                 return_type,
+                throws_type,
             };
 
             if self.signatures.contains_key(&function.name) {
@@ -173,6 +368,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 
     fn check_function(&mut self, function: &FunctionDecl, signature: &Signature) {
+        self.current_function_throws = signature.throws_type.clone();
         let mut symbols = HashMap::new();
         for (parameter, parameter_type) in
             function.parameters.iter().zip(&signature.parameter_types)
@@ -188,6 +384,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     LocalBinding {
                         type_: parameter_type.clone(),
                         mutable: false,
+                        constant_integer: None,
                     },
                 );
             }
@@ -199,10 +396,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
         if signature.has_return_annotation
             && signature.return_type.is_some()
-            && !matches!(
-                function.body.statements.last(),
-                Some(Statement::Return { value: Some(_), .. })
-            )
+            && !block_definitely_returns(&function.body)
         {
             self.error(SemanticErrorKind::MissingReturn, function.body.span);
         }
@@ -222,9 +416,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     .and_then(|type_name| self.resolve_type(type_name));
                 let inferred =
                     self.expression_type_expected(&binding.initializer, symbols, declared.as_ref());
+                self.check_constant_overflows(&binding.initializer, symbols);
                 let binding_type = match (declared, inferred) {
                     (Some(expected), Some(actual)) => {
-                        if expected != actual {
+                        if !is_assignable(&expected, &actual) {
                             self.error(
                                 SemanticErrorKind::TypeMismatch {
                                     expected: expected.clone(),
@@ -246,6 +441,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         binding.span,
                     );
                 } else {
+                    let constant_integer = if binding_type == Some(Type::Int) {
+                        const_integer_value(&binding.initializer, symbols)
+                            .ok()
+                            .flatten()
+                    } else {
+                        None
+                    };
                     // Keep a name with an invalid type in scope to avoid noisy
                     // unknown-name errors after its original type error.
                     symbols.insert(
@@ -253,35 +455,47 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         LocalBinding {
                             type_: binding_type,
                             mutable: binding.mutable,
+                            constant_integer,
                         },
                     );
                 }
             }
-            Statement::Assignment(assignment) => {
-                let actual = self.expression_type(&assignment.value, symbols);
-                match symbols.get(&assignment.name).cloned() {
-                    Some(binding) => {
-                        if !binding.mutable {
-                            self.error(
-                                SemanticErrorKind::ImmutableAssignment(assignment.name.clone()),
-                                assignment.target_span,
-                            );
-                        }
-                        if let (Some(expected), Some(actual)) = (binding.type_, actual)
-                            && expected != actual
-                        {
-                            self.error(
-                                SemanticErrorKind::TypeMismatch { expected, actual },
-                                assignment.value.span,
-                            );
+            Statement::Assignment(assignment) => match symbols.get(&assignment.name).cloned() {
+                Some(binding) => {
+                    let actual = self.expression_type_expected(
+                        &assignment.value,
+                        symbols,
+                        binding.type_.as_ref(),
+                    );
+                    self.check_constant_overflows(&assignment.value, symbols);
+                    if !binding.mutable {
+                        self.error(
+                            SemanticErrorKind::ImmutableAssignment(assignment.name.clone()),
+                            assignment.target_span,
+                        );
+                    }
+                    if let (Some(expected), Some(actual)) = (binding.type_.clone(), actual)
+                        && !is_assignable(&expected, &actual)
+                    {
+                        self.error(
+                            SemanticErrorKind::TypeMismatch { expected, actual },
+                            assignment.value.span,
+                        );
+                    }
+                    if binding.mutable && binding.type_ == Some(Type::Int) {
+                        let constant_integer = const_integer_value(&assignment.value, symbols)
+                            .ok()
+                            .flatten();
+                        if let Some(updated) = symbols.get_mut(&assignment.name) {
+                            updated.constant_integer = constant_integer;
                         }
                     }
-                    None => self.error(
-                        SemanticErrorKind::UnknownName(assignment.name.clone()),
-                        assignment.target_span,
-                    ),
                 }
-            }
+                None => self.error(
+                    SemanticErrorKind::UnknownName(assignment.name.clone()),
+                    assignment.target_span,
+                ),
+            },
             Statement::Return { value, span } => match value {
                 Some(expression) => {
                     let actual = self.expression_type_expected(
@@ -289,11 +503,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         symbols,
                         signature.return_type.as_ref(),
                     );
+                    self.check_constant_overflows(expression, symbols);
                     if !signature.has_return_annotation {
                         self.error(SemanticErrorKind::ReturnTypeRequired, expression.span);
                     } else if let (Some(expected), Some(actual)) =
                         (signature.return_type.clone(), actual)
-                        && expected != actual
+                        && !is_assignable(&expected, &actual)
                     {
                         self.error(
                             SemanticErrorKind::TypeMismatch { expected, actual },
@@ -323,6 +538,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         self.check_statement(statement, &mut else_symbols, signature);
                     }
                 }
+                clear_mutable_constants(symbols);
             }
             Statement::IfLet {
                 name,
@@ -333,6 +549,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 ..
             } => {
                 let value_type = self.expression_type(value, symbols);
+                self.check_constant_overflows(value, symbols);
                 let unwrapped = match value_type {
                     Some(Type::Optional(inner)) => Some(*inner),
                     Some(actual) => {
@@ -348,6 +565,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     LocalBinding {
                         type_: unwrapped,
                         mutable: false,
+                        constant_integer: None,
                     },
                 );
                 for statement in &then_block.statements {
@@ -359,18 +577,89 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         self.check_statement(statement, &mut else_symbols, signature);
                     }
                 }
+                clear_mutable_constants(symbols);
             }
             Statement::While {
                 condition, body, ..
             } => {
+                // A loop condition may be re-evaluated after any mutable value changes.
+                clear_mutable_constants(symbols);
                 self.check_condition(condition, symbols);
                 let mut body_symbols = symbols.clone();
                 for statement in &body.statements {
                     self.check_statement(statement, &mut body_symbols, signature);
                 }
+                clear_mutable_constants(symbols);
+            }
+            Statement::ForInRange {
+                name,
+                start,
+                end,
+                body,
+                ..
+            } => {
+                for endpoint in [start, end] {
+                    let endpoint_type = self.expression_type(endpoint, symbols);
+                    self.check_constant_overflows(endpoint, symbols);
+                    if let Some(actual) = endpoint_type
+                        && actual != Type::Int
+                    {
+                        self.error(
+                            SemanticErrorKind::TypeMismatch {
+                                expected: Type::Int,
+                                actual,
+                            },
+                            endpoint.span,
+                        );
+                    }
+                }
+                let mut body_symbols = symbols.clone();
+                body_symbols.insert(
+                    name.clone(),
+                    LocalBinding {
+                        type_: Some(Type::Int),
+                        mutable: false,
+                        constant_integer: None,
+                    },
+                );
+                for statement in &body.statements {
+                    self.check_statement(statement, &mut body_symbols, signature);
+                }
+                clear_mutable_constants(symbols);
+            }
+            Statement::DoCatch {
+                body,
+                error_name,
+                catch_body,
+                ..
+            } => {
+                self.caught_errors.push(Type::OverflowError);
+                self.caught_errors.push(Type::DivisionError);
+                self.caught_errors.push(Type::ConversionError);
+                self.caught_errors.push(Type::BoundsError);
+                let mut do_symbols = symbols.clone();
+                for statement in &body.statements {
+                    self.check_statement(statement, &mut do_symbols, signature);
+                }
+                self.caught_errors.pop();
+
+                let mut catch_symbols = symbols.clone();
+                catch_symbols.insert(
+                    error_name.clone(),
+                    LocalBinding {
+                        type_: Some(Type::Error),
+                        mutable: false,
+                        constant_integer: None,
+                    },
+                );
+                for statement in &catch_body.statements {
+                    self.check_statement(statement, &mut catch_symbols, signature);
+                }
+                clear_mutable_constants(symbols);
             }
             Statement::Expression(expression) => {
                 self.expression_type(expression, symbols);
+                self.check_constant_overflows(expression, symbols);
             }
         }
     }
@@ -380,7 +669,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         expression: &Expression,
         symbols: &HashMap<String, LocalBinding>,
     ) {
-        if let Some(actual) = self.expression_type(expression, symbols)
+        let actual = self.expression_type(expression, symbols);
+        self.check_constant_overflows(expression, symbols);
+        if let Some(actual) = actual
             && actual != Type::Bool
         {
             self.error(
@@ -390,6 +681,28 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 },
                 expression.span,
             );
+        }
+    }
+
+    fn check_constant_overflows(
+        &mut self,
+        expression: &Expression,
+        symbols: &HashMap<String, LocalBinding>,
+    ) {
+        match const_integer_value(expression, symbols) {
+            Err(ConstIntError::Overflow(span)) => {
+                self.error(SemanticErrorKind::IntegerOverflow, span)
+            }
+            Err(ConstIntError::DivisionByZero(span)) => {
+                self.error(SemanticErrorKind::IntegerDivisionByZero, span)
+            }
+            Ok(Some(value)) if self.expression_types.get(&expression.span) == Some(&Type::Int) => {
+                self.constant_integers.insert(expression.span, value as i64);
+            }
+            Ok(_) => {}
+        }
+        for child in expression_children(expression) {
+            self.check_constant_overflows(child, symbols);
         }
     }
 
@@ -420,7 +733,16 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             },
             ExpressionKind::IntegerLiteral(_) => Some(Type::Int),
             ExpressionKind::FloatLiteral(_) => Some(Type::Float64),
+            ExpressionKind::CharacterLiteral(_) => Some(Type::Char),
             ExpressionKind::StringLiteral(_) => Some(Type::String),
+            ExpressionKind::StringInterpolation(parts) => {
+                for part in parts {
+                    if let StringPart::Interpolation(expression) = part {
+                        self.expression_type(expression, symbols);
+                    }
+                }
+                Some(Type::String)
+            }
             ExpressionKind::BooleanLiteral(_) => Some(Type::Bool),
             ExpressionKind::NilLiteral => match expected {
                 Some(Type::Optional(inner)) => Some(Type::Optional(inner.clone())),
@@ -429,6 +751,30 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     None
                 }
             },
+            ExpressionKind::Try(inner) => {
+                self.try_depth += 1;
+                let inner_type = self.expression_type(inner, symbols);
+                self.try_depth -= 1;
+                match self.error_type_of_expression(inner) {
+                    Some(error_type)
+                        if self.current_function_throws.as_ref() == Some(&error_type)
+                            || self.caught_errors.contains(&error_type) =>
+                    {
+                        inner_type
+                    }
+                    Some(error_type) => {
+                        self.error(
+                            SemanticErrorKind::UnhandledError(error_type),
+                            expression.span,
+                        );
+                        inner_type
+                    }
+                    None => {
+                        self.error(SemanticErrorKind::UnnecessaryTry, expression.span);
+                        inner_type
+                    }
+                }
+            }
             ExpressionKind::NilCoalescing { optional, fallback } => {
                 let left = self.expression_type(optional, symbols);
                 let right = self.expression_type(fallback, symbols);
@@ -451,6 +797,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             ExpressionKind::Unary { operator, operand } => {
                 let operand_type = self.expression_type(operand, symbols)?;
                 if is_numeric(&operand_type) {
+                    if operand_type == Type::Int
+                        && *operator == UnaryOperator::Negative
+                        && self.try_depth == 0
+                        && const_integer_value(expression, symbols)
+                            .is_ok_and(|constant| constant.is_none())
+                    {
+                        self.error(SemanticErrorKind::MissingTry, expression.span);
+                    }
                     Some(operand_type)
                 } else {
                     self.error(
@@ -473,8 +827,43 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 let right_type = self.expression_type(right, symbols);
                 match (left_type, right_type) {
                     (Some(left_type), Some(right_type))
+                        if left_type == right_type
+                            && is_comparison(*operator)
+                            && is_comparable(&left_type) =>
+                    {
+                        Some(Type::Bool)
+                    }
+                    (Some(left_type), Some(right_type))
+                        if left_type == right_type
+                            && is_ordering(*operator)
+                            && is_numeric(&left_type) =>
+                    {
+                        Some(Type::Bool)
+                    }
+                    (Some(left_type), Some(right_type))
                         if left_type == right_type && is_numeric(&left_type) =>
                     {
+                        if left_type == Type::Int
+                            && *operator == BinaryOperator::Divide
+                            && self.try_depth == 0
+                            && const_integer_value(expression, symbols)
+                                .is_ok_and(|constant| constant.is_none())
+                        {
+                            self.error(SemanticErrorKind::MissingTry, expression.span);
+                        }
+                        if left_type == Type::Int
+                            && matches!(
+                                operator,
+                                BinaryOperator::Add
+                                    | BinaryOperator::Subtract
+                                    | BinaryOperator::Multiply
+                            )
+                            && self.try_depth == 0
+                            && const_integer_value(expression, symbols)
+                                .is_ok_and(|constant| constant.is_none())
+                        {
+                            self.error(SemanticErrorKind::MissingTry, expression.span);
+                        }
                         Some(left_type)
                     }
                     (Some(left_type), Some(right_type)) => {
@@ -489,6 +878,83 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         None
                     }
                     _ => None,
+                }
+            }
+            ExpressionKind::ArrayLiteral(elements) => {
+                let mut element_type = match expected {
+                    Some(Type::Array(element)) => Some(element.as_ref().clone()),
+                    _ => None,
+                };
+                for element in elements {
+                    if let Some(actual) =
+                        self.expression_type_expected(element, symbols, element_type.as_ref())
+                    {
+                        match &element_type {
+                            Some(previous) if previous != &actual => self.error(
+                                SemanticErrorKind::TypeMismatch {
+                                    expected: previous.clone(),
+                                    actual,
+                                },
+                                element.span,
+                            ),
+                            None => element_type = Some(actual),
+                            _ => {}
+                        }
+                    }
+                }
+                if element_type.is_none() {
+                    self.error(SemanticErrorKind::CannotInferArray, expression.span);
+                }
+                element_type.map(|element| Type::Array(Box::new(element)))
+            }
+            ExpressionKind::Subscript { target, index } => {
+                let target_type = self.expression_type(target, symbols);
+                let index_type = self.expression_type(index, symbols);
+                if self.try_depth == 0 {
+                    self.error(SemanticErrorKind::MissingTry, expression.span);
+                }
+                if let Some(actual) = &index_type
+                    && *actual != Type::Int
+                {
+                    self.error(
+                        SemanticErrorKind::TypeMismatch {
+                            expected: Type::Int,
+                            actual: actual.clone(),
+                        },
+                        index.span,
+                    );
+                }
+                match target_type {
+                    Some(Type::Array(element)) => Some(*element),
+                    Some(actual) => {
+                        self.error(
+                            SemanticErrorKind::InvalidOperands {
+                                operator: "[]".into(),
+                                left: actual,
+                                right: index_type,
+                            },
+                            target.span,
+                        );
+                        None
+                    }
+                    None => None,
+                }
+            }
+            ExpressionKind::MemberAccess { target, member } => {
+                match self.expression_type(target, symbols) {
+                    Some(Type::Array(_)) if member == "count" => Some(Type::Int),
+                    Some(actual) => {
+                        self.error(
+                            SemanticErrorKind::InvalidOperands {
+                                operator: format!(".{member}"),
+                                left: actual,
+                                right: None,
+                            },
+                            expression.span,
+                        );
+                        None
+                    }
+                    None => None,
                 }
             }
             ExpressionKind::Call { callee, arguments } => {
@@ -545,6 +1011,51 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             return Some(Type::Unit);
         }
 
+        if matches!(name.as_str(), "Int" | "Float64") && !self.signatures.contains_key(name) {
+            if arguments.len() != 1 {
+                self.error(
+                    SemanticErrorKind::ArgumentCount {
+                        function: name.clone(),
+                        expected: 1,
+                        actual: arguments.len(),
+                    },
+                    call_span,
+                );
+                for argument in arguments {
+                    self.expression_type(argument, symbols);
+                }
+                return None;
+            }
+
+            let argument_type = self.expression_type(&arguments[0], symbols)?;
+            let result = match (name.as_str(), argument_type) {
+                ("Int", Type::Float64) => {
+                    if self.try_depth == 0 {
+                        self.error(SemanticErrorKind::MissingTry, call_span);
+                    }
+                    Type::Int
+                }
+                ("Float64", Type::Int) => Type::Float64,
+                ("Int", Type::Int) => Type::Int,
+                ("Float64", Type::Float64) => Type::Float64,
+                (_, actual) => {
+                    self.error(
+                        SemanticErrorKind::TypeMismatch {
+                            expected: if name == "Int" {
+                                Type::Float64
+                            } else {
+                                Type::Int
+                            },
+                            actual,
+                        },
+                        arguments[0].span,
+                    );
+                    return None;
+                }
+            };
+            return Some(result);
+        }
+
         let Some(signature) = self.signatures.get(name).cloned() else {
             for argument in arguments {
                 self.expression_type(argument, symbols);
@@ -570,7 +1081,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         for (argument, expected) in arguments.iter().zip(&signature.parameter_types) {
             let actual = self.expression_type_expected(argument, symbols, expected.as_ref());
             if let (Some(expected), Some(actual)) = (expected, actual)
-                && expected != &actual
+                && !is_assignable(expected, &actual)
             {
                 self.error(
                     SemanticErrorKind::TypeMismatch {
@@ -582,10 +1093,86 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
         }
 
+        if signature.throws_type.is_some() && self.try_depth == 0 {
+            self.error(SemanticErrorKind::MissingTry, call_span);
+        }
+
         if signature.has_return_annotation && signature.return_type.is_none() {
             None
         } else {
             Some(signature.return_type.unwrap_or(Type::Unit))
+        }
+    }
+
+    fn error_type_of_expression(&self, expression: &Expression) -> Option<Type> {
+        match &expression.kind {
+            ExpressionKind::Try(inner) => self.error_type_of_expression(inner),
+            ExpressionKind::Unary {
+                operator: UnaryOperator::Negative,
+                ..
+            } if self.expression_types.get(&expression.span) == Some(&Type::Int) => {
+                Some(Type::OverflowError)
+            }
+            ExpressionKind::Binary {
+                operator: BinaryOperator::Divide,
+                ..
+            } if self.expression_types.get(&expression.span) == Some(&Type::Int) => {
+                Some(Type::DivisionError)
+            }
+            ExpressionKind::Binary {
+                operator: BinaryOperator::Add | BinaryOperator::Subtract | BinaryOperator::Multiply,
+                ..
+            } if self.expression_types.get(&expression.span) == Some(&Type::Int) => {
+                Some(Type::OverflowError)
+            }
+            ExpressionKind::Call { callee, arguments } => {
+                if let ExpressionKind::Identifier(name) = &callee.kind
+                    && name == "Int"
+                    && arguments.first().is_some_and(|argument| {
+                        self.expression_types.get(&argument.span) == Some(&Type::Float64)
+                    })
+                {
+                    return Some(Type::ConversionError);
+                }
+                let call_error = match &callee.kind {
+                    ExpressionKind::Identifier(name) => self
+                        .signatures
+                        .get(name)
+                        .and_then(|signature| signature.throws_type.clone()),
+                    _ => None,
+                };
+                call_error.or_else(|| {
+                    arguments
+                        .iter()
+                        .find_map(|argument| self.error_type_of_expression(argument))
+                })
+            }
+            ExpressionKind::Subscript { .. } => Some(Type::BoundsError),
+            ExpressionKind::NilCoalescing { optional, fallback } => self
+                .error_type_of_expression(optional)
+                .or_else(|| self.error_type_of_expression(fallback)),
+            ExpressionKind::Binary { left, right, .. } => self
+                .error_type_of_expression(left)
+                .or_else(|| self.error_type_of_expression(right)),
+            ExpressionKind::Unary { operand, .. } => self.error_type_of_expression(operand),
+            ExpressionKind::StringInterpolation(parts) => parts.iter().find_map(|part| {
+                if let StringPart::Interpolation(expression) = part {
+                    self.error_type_of_expression(expression)
+                } else {
+                    None
+                }
+            }),
+            ExpressionKind::Identifier(_)
+            | ExpressionKind::IntegerLiteral(_)
+            | ExpressionKind::FloatLiteral(_)
+            | ExpressionKind::CharacterLiteral(_)
+            | ExpressionKind::StringLiteral(_)
+            | ExpressionKind::BooleanLiteral(_)
+            | ExpressionKind::NilLiteral => None,
+            ExpressionKind::ArrayLiteral(elements) => elements
+                .iter()
+                .find_map(|element| self.error_type_of_expression(element)),
+            ExpressionKind::MemberAccess { target, .. } => self.error_type_of_expression(target),
         }
     }
 
@@ -596,6 +1183,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             "Bool" => Some(Type::Bool),
             "Char" => Some(Type::Char),
             "String" => Some(Type::String),
+            "OverflowError" => Some(Type::OverflowError),
+            "DivisionError" => Some(Type::DivisionError),
+            "ConversionError" => Some(Type::ConversionError),
+            "BoundsError" => Some(Type::BoundsError),
+            "Array" if type_name.arguments.len() == 1 => self
+                .resolve_type(&type_name.arguments[0])
+                .map(|inner| Type::Array(Box::new(inner))),
             _ => None,
         };
         if type_.is_none() {
@@ -629,8 +1223,209 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum ConstIntError {
+    Overflow(Span),
+    DivisionByZero(Span),
+}
+
+fn const_integer_value(
+    expression: &Expression,
+    symbols: &HashMap<String, LocalBinding>,
+) -> Result<Option<i128>, ConstIntError> {
+    match &expression.kind {
+        ExpressionKind::Try(expression) => const_integer_value(expression, symbols),
+        ExpressionKind::IntegerLiteral(value) => {
+            let value = value
+                .parse::<i128>()
+                .map_err(|_| ConstIntError::Overflow(expression.span))?;
+            if fits_int(value) {
+                Ok(Some(value))
+            } else {
+                Err(ConstIntError::Overflow(expression.span))
+            }
+        }
+        ExpressionKind::Identifier(name) => Ok(symbols.get(name).and_then(|binding| {
+            (binding.type_ == Some(Type::Int))
+                .then_some(binding.constant_integer)
+                .flatten()
+        })),
+        ExpressionKind::Unary { operator, operand } => {
+            // The magnitude of the most-negative Int is one greater than
+            // Int::MAX, so allow it while evaluating a directly negated literal.
+            let value = if *operator == UnaryOperator::Negative {
+                if let ExpressionKind::IntegerLiteral(value) = &operand.kind {
+                    Some(
+                        value
+                            .parse::<i128>()
+                            .map_err(|_| ConstIntError::Overflow(expression.span))?,
+                    )
+                } else {
+                    const_integer_value(operand, symbols)?
+                }
+            } else {
+                const_integer_value(operand, symbols)?
+            };
+            let Some(value) = value else {
+                return Ok(None);
+            };
+            let value = match operator {
+                UnaryOperator::Positive => value,
+                UnaryOperator::Negative => value
+                    .checked_neg()
+                    .ok_or(ConstIntError::Overflow(expression.span))?,
+            };
+            if fits_int(value) {
+                Ok(Some(value))
+            } else {
+                Err(ConstIntError::Overflow(expression.span))
+            }
+        }
+        ExpressionKind::Binary {
+            left,
+            operator,
+            right,
+        } => {
+            let Some(left) = const_integer_value(left, symbols)? else {
+                return Ok(None);
+            };
+            let Some(right) = const_integer_value(right, symbols)? else {
+                return Ok(None);
+            };
+            let value = match operator {
+                BinaryOperator::Equal
+                | BinaryOperator::NotEqual
+                | BinaryOperator::Less
+                | BinaryOperator::LessEqual
+                | BinaryOperator::Greater
+                | BinaryOperator::GreaterEqual => return Ok(None),
+                BinaryOperator::Add => left.checked_add(right),
+                BinaryOperator::Subtract => left.checked_sub(right),
+                BinaryOperator::Multiply => left.checked_mul(right),
+                BinaryOperator::Divide if right == 0 => {
+                    return Err(ConstIntError::DivisionByZero(expression.span));
+                }
+                BinaryOperator::Divide => left.checked_div(right),
+            }
+            .ok_or(ConstIntError::Overflow(expression.span))?;
+            if fits_int(value) {
+                Ok(Some(value))
+            } else {
+                Err(ConstIntError::Overflow(expression.span))
+            }
+        }
+        _ => Ok(None),
+    }
+}
+
+fn fits_int(value: i128) -> bool {
+    (i64::MIN as i128..=i64::MAX as i128).contains(&value)
+}
+
+fn expression_children(expression: &Expression) -> Vec<&Expression> {
+    match &expression.kind {
+        ExpressionKind::StringInterpolation(parts) => parts
+            .iter()
+            .filter_map(|part| match part {
+                StringPart::Interpolation(expression) => Some(expression),
+                StringPart::Text(_) => None,
+            })
+            .collect(),
+        ExpressionKind::NilCoalescing { optional, fallback } => vec![optional, fallback],
+        ExpressionKind::Try(expression) => vec![expression],
+        ExpressionKind::Unary {
+            operator: UnaryOperator::Negative,
+            operand,
+        } if matches!(&operand.kind, ExpressionKind::IntegerLiteral(_)) => Vec::new(),
+        ExpressionKind::Unary { operand, .. } => vec![operand],
+        ExpressionKind::Binary { left, right, .. } => vec![left, right],
+        ExpressionKind::Call { callee, arguments } => std::iter::once(callee.as_ref())
+            .chain(arguments.iter())
+            .collect(),
+        ExpressionKind::ArrayLiteral(elements) => elements.iter().collect(),
+        ExpressionKind::Subscript { target, index } => vec![target, index],
+        ExpressionKind::MemberAccess { target, .. } => vec![target],
+        ExpressionKind::Identifier(_)
+        | ExpressionKind::IntegerLiteral(_)
+        | ExpressionKind::FloatLiteral(_)
+        | ExpressionKind::CharacterLiteral(_)
+        | ExpressionKind::StringLiteral(_)
+        | ExpressionKind::BooleanLiteral(_)
+        | ExpressionKind::NilLiteral => Vec::new(),
+    }
+}
+
+fn clear_mutable_constants(symbols: &mut HashMap<String, LocalBinding>) {
+    for binding in symbols.values_mut().filter(|binding| binding.mutable) {
+        binding.constant_integer = None;
+    }
+}
+
 fn is_numeric(type_: &Type) -> bool {
     matches!(type_, Type::Int | Type::Float64)
+}
+
+fn is_comparison(operator: BinaryOperator) -> bool {
+    matches!(operator, BinaryOperator::Equal | BinaryOperator::NotEqual)
+}
+
+fn is_ordering(operator: BinaryOperator) -> bool {
+    matches!(
+        operator,
+        BinaryOperator::Less
+            | BinaryOperator::LessEqual
+            | BinaryOperator::Greater
+            | BinaryOperator::GreaterEqual
+    )
+}
+
+fn is_comparable(type_: &Type) -> bool {
+    matches!(
+        type_,
+        Type::Int | Type::Float64 | Type::Bool | Type::Char | Type::String
+    )
+}
+
+fn block_definitely_returns(block: &ashe_ast::Block) -> bool {
+    block.statements.iter().any(statement_definitely_returns)
+}
+
+fn statement_definitely_returns(statement: &Statement) -> bool {
+    match statement {
+        Statement::Return { .. } => true,
+        Statement::If {
+            then_block,
+            else_block: Some(else_block),
+            ..
+        }
+        | Statement::IfLet {
+            then_block,
+            else_block: Some(else_block),
+            ..
+        } => block_definitely_returns(then_block) && block_definitely_returns(else_block),
+        Statement::DoCatch {
+            body, catch_body, ..
+        } => block_definitely_returns(body) && block_definitely_returns(catch_body),
+        Statement::Binding(_)
+        | Statement::Assignment(_)
+        | Statement::If { .. }
+        | Statement::IfLet { .. }
+        | Statement::While { .. }
+        | Statement::ForInRange { .. }
+        | Statement::Expression(_) => false,
+    }
+}
+
+fn is_assignable(expected: &Type, actual: &Type) -> bool {
+    expected == actual || matches!(expected, Type::Optional(inner) if inner.as_ref() == actual)
+}
+
+fn contains_array(type_: &Type) -> bool {
+    match type_ {
+        Type::Array(_) => true,
+        Type::Optional(inner) => contains_array(inner),
+        _ => false,
+    }
 }
 
 fn unary_name(operator: UnaryOperator) -> &'static str {
@@ -642,6 +1437,12 @@ fn unary_name(operator: UnaryOperator) -> &'static str {
 
 fn binary_name(operator: BinaryOperator) -> &'static str {
     match operator {
+        BinaryOperator::Equal => "==",
+        BinaryOperator::NotEqual => "!=",
+        BinaryOperator::Less => "<",
+        BinaryOperator::LessEqual => "<=",
+        BinaryOperator::Greater => ">",
+        BinaryOperator::GreaterEqual => ">=",
         BinaryOperator::Add => "+",
         BinaryOperator::Subtract => "-",
         BinaryOperator::Multiply => "*",
@@ -663,7 +1464,7 @@ mod tests {
 
     #[test]
     fn checks_and_infers_the_initial_program() {
-        let source = "fn main() {\n    const language = \"Ashe\"\n    const version: Float64 = 0.1\n    print(\"Hello, \\\\(language)!\")\n    print(version)\n}";
+        let source = "fn main() {\n    const language = \"Ashe\"\n    const version: Float64 = 0.1\n    print(\"Hello, \\(language)!\")\n    print(version)\n}";
         let program = parse(source).expect("sample should parse");
         let analysis = analyze(source, &program).expect("sample should type check");
         let Statement::Binding(language) = &program.functions[0].body.statements[0] else {
@@ -674,13 +1475,215 @@ mod tests {
 
     #[test]
     fn checks_function_arguments_and_return_types() {
-        let source = "fn add(left: Int, right: Int) -> Int { return left + right }\nfn main() { const sum = add(1, 2) print(sum) }";
+        let source = "fn add(left: Int, right: Int) throws OverflowError -> Int { return try left + right }\nfn main() { do { const sum = try add(1, 2) print(sum) } catch error { print(error) } }";
         let program = parse(source).expect("program should parse");
         let analysis = analyze(source, &program).expect("program should type check");
-        let Statement::Binding(sum) = &program.functions[1].body.statements[0] else {
-            panic!("expected sum binding");
+        let Statement::DoCatch { body, .. } = &program.functions[1].body.statements[0] else {
+            panic!("expected do/catch statement");
+        };
+        let Statement::Binding(sum) = &body.statements[0] else {
+            panic!("expected sum binding in do block");
         };
         assert_eq!(analysis.type_of(&sum.initializer), Some(Type::Int));
+    }
+
+    #[test]
+    fn diagnoses_constant_integer_overflow_and_tracks_const_values() {
+        let source = format!(
+            "fn main() {{ const limit = {} const overflow = limit + 1 }}",
+            i64::MAX
+        );
+        let errors = analyze_source(&source).expect_err("constant addition should overflow");
+        assert_eq!(
+            errors
+                .iter()
+                .filter(|error| error.kind == SemanticErrorKind::IntegerOverflow)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn checks_literal_and_multiplication_overflow_but_accepts_int_min() {
+        let literal = format!("fn main() {{ const tooLarge = {} }}", i64::MAX as i128 + 1);
+        let errors = analyze_source(&literal).expect_err("literal does not fit Int");
+        assert!(
+            errors
+                .iter()
+                .any(|error| { error.kind == SemanticErrorKind::IntegerOverflow })
+        );
+
+        let multiplication = format!("fn main() {{ const product = {} * 2 }}", i64::MAX);
+        let errors = analyze_source(&multiplication).expect_err("constant product should overflow");
+        assert!(
+            errors
+                .iter()
+                .any(|error| { error.kind == SemanticErrorKind::IntegerOverflow })
+        );
+
+        let minimum = format!(
+            "fn main() {{ const minimum: Int = -{} }}",
+            i64::MAX as i128 + 1
+        );
+        analyze_source(&minimum).expect("the minimum signed Int value is valid");
+    }
+
+    #[test]
+    fn invalidates_mutable_constant_facts_after_assignments_and_branches() {
+        let assigned = format!(
+            "fn main() {{ var value = {} value = 0 const next = value + 1 }}",
+            i64::MAX
+        );
+        analyze_source(&assigned).expect("assignment updates the tracked value");
+
+        let branched = format!(
+            "fn main() {{ var value = {} if true {{ value = 0 }} do {{ const next = try value + 1 }} catch error {{ }} }}",
+            i64::MAX
+        );
+        analyze_source(&branched).expect("branch mutation invalidates the old value");
+    }
+
+    #[test]
+    fn requires_try_and_an_error_handler_for_dynamic_overflow() {
+        let missing_try =
+            analyze_source("fn increment(value: Int) -> Int { return value + 1 } fn main() {}")
+                .expect_err("dynamic integer arithmetic must be explicit");
+        assert!(
+            missing_try
+                .iter()
+                .any(|error| { error.kind == SemanticErrorKind::MissingTry })
+        );
+
+        let unhandled = analyze_source(
+            "fn increment(value: Int) throws OverflowError -> Int { return try value + 1 } fn main() { const result = try increment(1) }",
+        )
+        .expect_err("main must catch a propagated error");
+        assert!(
+            unhandled.iter().any(|error| {
+                error.kind == SemanticErrorKind::UnhandledError(Type::OverflowError)
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_unnecessary_try_and_errors_in_the_entry_point_signature() {
+        let unnecessary = analyze_source("fn main() { const value = try 1 }")
+            .expect_err("try should mark a fallible expression");
+        assert!(
+            unnecessary
+                .iter()
+                .any(|error| error.kind == SemanticErrorKind::UnnecessaryTry)
+        );
+
+        let throwing_main = analyze_source("fn main() throws OverflowError {}")
+            .expect_err("main cannot propagate errors");
+        assert!(throwing_main.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::InvalidEntryPoint("`main` cannot throw errors")
+        )));
+
+        let unsupported = analyze_source("fn operation() throws String {} fn main() {}")
+            .expect_err("the first runtime slice supports only its built-in errors");
+        assert!(
+            unsupported.iter().any(|error| {
+                error.kind == SemanticErrorKind::UnsupportedThrownType(Type::String)
+            })
+        );
+    }
+
+    #[test]
+    fn numeric_conversions_require_try_for_float_to_int() {
+        let missing_try = analyze_source(
+            "fn toInt(value: Float64) throws ConversionError -> Int { return Int(value) } fn main() {}",
+        )
+        .expect_err("Float64-to-Int conversion can fail");
+        assert!(
+            missing_try
+                .iter()
+                .any(|error| error.kind == SemanticErrorKind::MissingTry)
+        );
+
+        analyze_source(
+            "fn toInt(value: Float64) throws ConversionError -> Int { return try Int(value) } fn main() { do { const result = try toInt(2.0) } catch error { print(error) } }",
+        )
+        .expect("conversion errors can be declared, propagated, and caught");
+    }
+
+    #[test]
+    fn integer_division_requires_handling_and_reports_constant_failures() {
+        analyze_source(
+            "fn divide(left: Int, right: Int) throws DivisionError -> Int { return try left / right } fn main() {}",
+        )
+        .expect("dynamic integer division can propagate DivisionError");
+
+        let missing_try = analyze_source(
+            "fn divide(left: Int, right: Int) -> Int { return left / right } fn main() {}",
+        )
+        .expect_err("dynamic integer division requires error handling");
+        assert!(
+            missing_try
+                .iter()
+                .any(|error| error.kind == SemanticErrorKind::MissingTry)
+        );
+
+        let wrong_error = analyze_source(
+            "fn divide(left: Int, right: Int) throws OverflowError -> Int { return try left / right } fn main() {}",
+        )
+        .expect_err("division error cannot be propagated as overflow error");
+        assert!(
+            wrong_error.iter().any(|error| {
+                error.kind == SemanticErrorKind::UnhandledError(Type::DivisionError)
+            })
+        );
+
+        let zero = analyze_source("fn main() { const result = 1 / 0 }")
+            .expect_err("constant division by zero is a compile-time error");
+        assert!(
+            zero.iter()
+                .any(|error| { error.kind == SemanticErrorKind::IntegerDivisionByZero })
+        );
+
+        let overflow = analyze_source("fn main() { const result = -9223372036854775808 / -1 }")
+            .expect_err("constant division overflow is a compile-time error");
+        assert!(
+            overflow
+                .iter()
+                .any(|error| error.kind == SemanticErrorKind::IntegerOverflow)
+        );
+    }
+
+    #[test]
+    fn type_checks_interpolation_expressions() {
+        let errors = analyze_source(r#"fn main() { print("Hello, \(missing)!") }"#)
+            .expect_err("unknown names inside interpolation must be checked");
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::UnknownName(ref name) if name == "missing"
+        )));
+    }
+
+    #[test]
+    fn requires_the_confirmed_main_entry_point_shape() {
+        let missing = analyze_source("fn helper() {}").expect_err("main is required");
+        assert!(
+            missing
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::MissingEntryPoint))
+        );
+
+        let parameterized =
+            analyze_source("fn main(value: Int) {}").expect_err("main cannot take parameters");
+        assert!(parameterized.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::InvalidEntryPoint("`main` must not declare parameters")
+        )));
+
+        let returning = analyze_source("fn main() -> Int { return 0 }")
+            .expect_err("main cannot return a value");
+        assert!(returning.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::InvalidEntryPoint("`main` must not declare a return type")
+        )));
     }
 
     #[test]
@@ -688,6 +1691,13 @@ mod tests {
         let source = "fn main() { const maybe: String? = nil const label = maybe ?? \"guest\" if let name = maybe { print(name) } else { print(label) } while false { const local = 1 } }";
         let program = parse(source).expect("program parses");
         analyze(source, &program).expect("optionals and control flow type check");
+    }
+
+    #[test]
+    fn allows_safe_wrapping_from_a_value_to_its_optional_type() {
+        let source = "fn accept(value: Int?) -> Int? { var current: Int? = 1 current = 2 return 3 } fn main() { const maybe: Int? = accept(4) }";
+        let program = parse(source).expect("program parses");
+        analyze(source, &program).expect("safe optional injection is accepted");
     }
 
     #[test]
@@ -718,13 +1728,41 @@ mod tests {
 
     #[test]
     fn locates_a_missing_return_value_at_the_return_statement() {
-        let source = "fn value() -> Int {\n  return\n}";
+        let source = "fn value() -> Int {\n  return\n}\nfn main() {}";
         let errors = analyze_source(source).expect_err("return requires a value");
         let error = errors
             .iter()
             .find(|error| matches!(error.kind, SemanticErrorKind::MissingReturnValue))
             .expect("missing value diagnostic");
         assert_eq!((error.line, error.column), (2, 3));
+    }
+
+    #[test]
+    fn accepts_functions_that_return_from_every_if_branch() {
+        analyze_source(
+            "fn describe(value: Int) -> String { if value > 0 { return \"positive\" } else { return \"zero or negative\" } } fn main() {}",
+        )
+        .expect("both if branches return a value");
+
+        analyze_source(
+            "fn unwrap(value: String?) -> String { if let text = value { return text } else { return \"missing\" } } fn main() {}",
+        )
+        .expect("both optional binding branches return a value");
+    }
+
+    #[test]
+    fn requires_returns_on_every_path_and_does_not_assume_loops_run() {
+        for source in [
+            "fn value(flag: Bool) -> Int { if flag { return 1 } } fn main() {}",
+            "fn value() -> Int { while true { return 1 } } fn main() {}",
+        ] {
+            let errors = analyze_source(source).expect_err("a path can fall through");
+            assert!(
+                errors
+                    .iter()
+                    .any(|error| { error.kind == SemanticErrorKind::MissingReturn })
+            );
+        }
     }
 
     #[test]
@@ -773,7 +1811,7 @@ mod tests {
 
     #[test]
     fn requires_value_return_for_annotated_functions() {
-        let errors = analyze_source("fn value() -> Int { const result = 1 }")
+        let errors = analyze_source("fn value() -> Int { const result = 1 }\nfn main() {}")
             .expect_err("annotated function has no return");
         assert!(
             errors
@@ -851,5 +1889,73 @@ mod tests {
             ExpressionKind::IntegerLiteral(_)
         ));
         assert_eq!(analysis.type_of(&binding.initializer), Some(Type::Int));
+    }
+
+    #[test]
+    fn checks_array_elements_access_and_bounds_error_handling() {
+        let source = "fn read(values: Array<Int>, index: Int) throws BoundsError -> Int { return try values[index] } fn main() { const values: Array<Int> = [10, 20] print(values.count) do { print(try read(values, 1)) } catch error { print(error) } }";
+        analyze_source(source).expect("typed arrays and caught subscripting should type check");
+
+        for source in [
+            "fn main() { const values = [1, true] }",
+            "fn main() { const values = [] }",
+            "fn main() { const values = [1] print(values[true]) }",
+            "fn main() { const values = [1] print(values[0]) }",
+        ] {
+            let errors = analyze_source(source).expect_err("invalid array use should fail");
+            assert!(!errors.is_empty());
+        }
+    }
+
+    #[test]
+    fn rejects_array_returns_until_storage_can_escape_safely() {
+        let errors = analyze_source("fn values() -> Array<Int> { return [1] } fn main() {}")
+            .expect_err("stack-backed array cannot escape its function");
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::ArrayReturnRequiresOwnedStorage
+        )));
+    }
+
+    #[test]
+    fn comparisons_are_bool_and_reject_incompatible_operands() {
+        analyze_source(
+            "fn main() { if 1 + 2 * 3 >= 7 { print(\"ok\") } if \"same\" == \"same\" { print(true) } if 'a' != 'b' { print(true) } }",
+        )
+        .expect("supported comparisons should type check");
+        let errors = analyze_source("fn main() { const invalid = true < false }")
+            .expect_err("ordering bools should be rejected");
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::InvalidOperands { .. }))
+        );
+    }
+
+    #[test]
+    fn range_loop_variables_are_immutable_and_scoped() {
+        analyze_source("fn main() { for index in 0..<3 { print(index) } }")
+            .expect("Int range loop should type check");
+        let reassigned = analyze_source("fn main() { for index in 0..<3 { index = 4 } }")
+            .expect_err("range loop variable should be immutable");
+        assert!(reassigned.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::ImmutableAssignment(ref name) if name == "index"
+        )));
+        let escaped = analyze_source("fn main() { for index in 0..<1 {} print(index) }")
+            .expect_err("loop variable must not escape its body");
+        assert!(escaped.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::UnknownName(ref name) if name == "index"
+        )));
+        let invalid = analyze_source("fn main() { for index in 0.0..<2 {} }")
+            .expect_err("range endpoints must be Int");
+        assert!(invalid.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::TypeMismatch {
+                expected: Type::Int,
+                ..
+            }
+        )));
     }
 }

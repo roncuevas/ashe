@@ -18,6 +18,7 @@ pub struct FunctionDecl {
     pub name: String,
     pub parameters: Vec<Parameter>,
     pub return_type: Option<TypeName>,
+    pub throws_type: Option<TypeName>,
     pub body: Block,
     pub span: Span,
 }
@@ -32,6 +33,7 @@ pub struct Parameter {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TypeName {
     pub name: String,
+    pub arguments: Vec<TypeName>,
     pub optional: bool,
     pub span: Span,
 }
@@ -69,6 +71,20 @@ pub enum Statement {
         body: Block,
         span: Span,
     },
+    ForInRange {
+        name: String,
+        start: Expression,
+        end: Expression,
+        inclusive: bool,
+        body: Block,
+        span: Span,
+    },
+    DoCatch {
+        body: Block,
+        error_name: String,
+        catch_body: Block,
+        span: Span,
+    },
     Expression(Expression),
 }
 
@@ -100,7 +116,9 @@ pub enum ExpressionKind {
     Identifier(String),
     IntegerLiteral(String),
     FloatLiteral(String),
+    CharacterLiteral(char),
     StringLiteral(String),
+    StringInterpolation(Vec<StringPart>),
     BooleanLiteral(bool),
     NilLiteral,
     NilCoalescing {
@@ -120,6 +138,22 @@ pub enum ExpressionKind {
         callee: Box<Expression>,
         arguments: Vec<Expression>,
     },
+    Try(Box<Expression>),
+    ArrayLiteral(Vec<Expression>),
+    Subscript {
+        target: Box<Expression>,
+        index: Box<Expression>,
+    },
+    MemberAccess {
+        target: Box<Expression>,
+        member: String,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum StringPart {
+    Text(String),
+    Interpolation(Expression),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -130,6 +164,12 @@ pub enum UnaryOperator {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BinaryOperator {
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
     Add,
     Subtract,
     Multiply,

@@ -18,6 +18,12 @@ pub enum TokenKind {
     Let,
     Else,
     While,
+    For,
+    In,
+    Do,
+    Catch,
+    Throws,
+    Try,
     True,
     False,
     Nil,
@@ -25,14 +31,25 @@ pub enum TokenKind {
     IntegerLiteral,
     FloatLiteral,
     StringLiteral,
+    CharacterLiteral,
     LeftParen,
     RightParen,
+    LeftBracket,
+    RightBracket,
     LeftBrace,
     RightBrace,
     Colon,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
     Comma,
     Dot,
+    RangeHalfOpen,
+    RangeClosed,
     Equal,
+    EqualEqual,
+    NotEqual,
     QuestionMark,
     NilCoalescing,
     Plus,
@@ -64,6 +81,7 @@ pub struct LexError {
 pub enum LexErrorKind {
     UnexpectedCharacter(char),
     UnterminatedString,
+    UnterminatedCharacter,
 }
 
 /// Converts source text into tokens, returning all lexical errors found.
@@ -110,15 +128,52 @@ impl<'source> Lexer<'source> {
             } else {
                 match character {
                     '"' => self.string(start, line, column),
+                    '\'' => self.character(start, line, column),
                     '/' if self.peek_next() == Some('/') => self.line_comment(),
                     '(' => self.single(TokenKind::LeftParen, start),
                     ')' => self.single(TokenKind::RightParen, start),
+                    '[' => self.single(TokenKind::LeftBracket, start),
+                    ']' => self.single(TokenKind::RightBracket, start),
                     '{' => self.single(TokenKind::LeftBrace, start),
                     '}' => self.single(TokenKind::RightBrace, start),
                     ':' => self.single(TokenKind::Colon, start),
+                    '<' if self.peek_next() == Some('=') => {
+                        self.advance();
+                        self.advance();
+                        self.push(TokenKind::LessEqual, start);
+                    }
+                    '<' => self.single(TokenKind::Less, start),
+                    '>' if self.peek_next() == Some('=') => {
+                        self.advance();
+                        self.advance();
+                        self.push(TokenKind::GreaterEqual, start);
+                    }
+                    '>' => self.single(TokenKind::Greater, start),
                     ',' => self.single(TokenKind::Comma, start),
+                    '.' if self.source[self.offset..].starts_with("..<") => {
+                        for _ in 0..3 {
+                            self.advance();
+                        }
+                        self.push(TokenKind::RangeHalfOpen, start);
+                    }
+                    '.' if self.source[self.offset..].starts_with("...") => {
+                        for _ in 0..3 {
+                            self.advance();
+                        }
+                        self.push(TokenKind::RangeClosed, start);
+                    }
                     '.' => self.single(TokenKind::Dot, start),
+                    '=' if self.peek_next() == Some('=') => {
+                        self.advance();
+                        self.advance();
+                        self.push(TokenKind::EqualEqual, start);
+                    }
                     '=' => self.single(TokenKind::Equal, start),
+                    '!' if self.peek_next() == Some('=') => {
+                        self.advance();
+                        self.advance();
+                        self.push(TokenKind::NotEqual, start);
+                    }
                     '?' if self.peek_next() == Some('?') => {
                         self.advance();
                         self.advance();
@@ -183,6 +238,12 @@ impl<'source> Lexer<'source> {
             "let" => TokenKind::Let,
             "else" => TokenKind::Else,
             "while" => TokenKind::While,
+            "for" => TokenKind::For,
+            "in" => TokenKind::In,
+            "do" => TokenKind::Do,
+            "catch" => TokenKind::Catch,
+            "throws" => TokenKind::Throws,
+            "try" => TokenKind::Try,
             "true" => TokenKind::True,
             "false" => TokenKind::False,
             "nil" => TokenKind::Nil,
@@ -219,15 +280,38 @@ impl<'source> Lexer<'source> {
     }
 
     fn string(&mut self, start: usize, line: usize, column: usize) {
-        self.advance();
+        let multiline = self.source[start..].starts_with("\"\"\"");
+        let delimiter_width = if multiline { 3 } else { 1 };
+        for _ in 0..delimiter_width {
+            self.advance();
+        }
         loop {
+            if multiline && self.source[self.offset..].starts_with("\"\"\"") {
+                for _ in 0..delimiter_width {
+                    self.advance();
+                }
+                self.push(TokenKind::StringLiteral, start);
+                return;
+            }
             match self.peek() {
-                Some('"') => {
+                Some('"') if !multiline => {
                     self.advance();
                     self.push(TokenKind::StringLiteral, start);
                     return;
                 }
-                Some('\n' | '\r') | None => {
+                Some('\n' | '\r') if !multiline => {
+                    self.errors.push(LexError {
+                        kind: LexErrorKind::UnterminatedString,
+                        span: Span {
+                            start,
+                            end: self.offset,
+                        },
+                        line,
+                        column,
+                    });
+                    return;
+                }
+                None => {
                     self.errors.push(LexError {
                         kind: LexErrorKind::UnterminatedString,
                         span: Span {
@@ -241,11 +325,26 @@ impl<'source> Lexer<'source> {
                 }
                 Some('\\') => {
                     self.advance();
-                    if self
-                        .peek()
-                        .is_some_and(|character| !matches!(character, '\n' | '\r'))
-                    {
-                        self.advance();
+                    match self.peek() {
+                        Some('(') => {
+                            self.advance();
+                            if !self.skip_interpolation_expression() {
+                                self.errors.push(LexError {
+                                    kind: LexErrorKind::UnterminatedString,
+                                    span: Span {
+                                        start,
+                                        end: self.offset,
+                                    },
+                                    line,
+                                    column,
+                                });
+                                return;
+                            }
+                        }
+                        Some(character) if !matches!(character, '\n' | '\r') => {
+                            self.advance();
+                        }
+                        _ => {}
                     }
                 }
                 Some(_) => {
@@ -253,6 +352,90 @@ impl<'source> Lexer<'source> {
                 }
             }
         }
+    }
+
+    fn character(&mut self, start: usize, line: usize, column: usize) {
+        self.advance();
+        let mut escaped = false;
+        while let Some(character) = self.peek() {
+            if character == '\n' || character == '\r' {
+                break;
+            }
+            self.advance();
+            if character == '\'' && !escaped {
+                self.push(TokenKind::CharacterLiteral, start);
+                return;
+            }
+            escaped = character == '\\' && !escaped;
+        }
+        self.errors.push(LexError {
+            kind: LexErrorKind::UnterminatedCharacter,
+            span: Span {
+                start,
+                end: self.offset,
+            },
+            line,
+            column,
+        });
+    }
+
+    fn skip_interpolation_expression(&mut self) -> bool {
+        let mut depth = 1usize;
+        let mut inside_string = false;
+        let mut escaped = false;
+        let mut string_delimiter_width = 1usize;
+        while let Some(character) = self.peek() {
+            if inside_string {
+                if escaped {
+                    escaped = false;
+                } else if character == '\\' {
+                    escaped = true;
+                } else if self.source[self.offset..]
+                    .starts_with(&"\"".repeat(string_delimiter_width))
+                {
+                    inside_string = false;
+                    for _ in 0..string_delimiter_width {
+                        self.advance();
+                    }
+                    continue;
+                }
+                self.advance();
+                continue;
+            }
+
+            if character == '/' && self.peek_next() == Some('/') {
+                while self.peek().is_some_and(|character| character != '\n') {
+                    self.advance();
+                }
+                continue;
+            }
+            match character {
+                '"' => {
+                    inside_string = true;
+                    string_delimiter_width = if self.source[self.offset..].starts_with("\"\"\"") {
+                        3
+                    } else {
+                        1
+                    };
+                    for _ in 0..string_delimiter_width {
+                        self.advance();
+                    }
+                    continue;
+                }
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    self.advance();
+                    if depth == 0 {
+                        return true;
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+            self.advance();
+        }
+        false
     }
 
     fn line_comment(&mut self) {
@@ -356,6 +539,55 @@ mod tests {
     }
 
     #[test]
+    fn recognizes_comparison_operators_without_splitting_them() {
+        assert_eq!(
+            kinds("a < b <= c > d >= e == f != g"),
+            [
+                TokenKind::Identifier,
+                TokenKind::Less,
+                TokenKind::Identifier,
+                TokenKind::LessEqual,
+                TokenKind::Identifier,
+                TokenKind::Greater,
+                TokenKind::Identifier,
+                TokenKind::GreaterEqual,
+                TokenKind::Identifier,
+                TokenKind::EqualEqual,
+                TokenKind::Identifier,
+                TokenKind::NotEqual,
+                TokenKind::Identifier,
+                TokenKind::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn lexes_half_open_and_closed_ranges_as_single_tokens() {
+        assert_eq!(
+            kinds("for n in 0..<3 { } for n in 3...5 { }"),
+            [
+                TokenKind::For,
+                TokenKind::Identifier,
+                TokenKind::In,
+                TokenKind::IntegerLiteral,
+                TokenKind::RangeHalfOpen,
+                TokenKind::IntegerLiteral,
+                TokenKind::LeftBrace,
+                TokenKind::RightBrace,
+                TokenKind::For,
+                TokenKind::Identifier,
+                TokenKind::In,
+                TokenKind::IntegerLiteral,
+                TokenKind::RangeClosed,
+                TokenKind::IntegerLiteral,
+                TokenKind::LeftBrace,
+                TokenKind::RightBrace,
+                TokenKind::Eof,
+            ]
+        );
+    }
+
+    #[test]
     fn keeps_interpolation_text_inside_an_opaque_string_token() {
         assert_eq!(
             kinds(r#"print("Hello, \(language)!")"#),
@@ -406,5 +638,13 @@ mod tests {
     fn rejects_multiline_strings_even_after_a_backslash() {
         let errors = lex("\"first\\\nsecond\"").expect_err("multiline string is not in this slice");
         assert_eq!(errors[0].kind, LexErrorKind::UnterminatedString);
+    }
+
+    #[test]
+    fn lexes_triple_quoted_strings_across_lines() {
+        assert_eq!(
+            kinds("\"\"\"first\nsecond\"\"\""),
+            [TokenKind::StringLiteral, TokenKind::Eof]
+        );
     }
 }
