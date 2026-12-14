@@ -8,6 +8,8 @@ You are working on **Ashe**, an experimental compiled language. Read these files
 3. `docs/V0.1_SCOPE.md`
 4. The relevant design document for the task.
 
+For compiler reuse, performance, tokenizer, or AI-facing tooling work, also read [`docs/AGENT_OPTIMIZATION.md`](docs/AGENT_OPTIMIZATION.md), consult [`docs/reuse-decisions.md`](docs/reuse-decisions.md), and use [`benchmarks/README.md`](benchmarks/README.md) for benchmark commands and interpretation. Its reuse-first constraints apply to implementation choices; measurements must support optimization claims.
+
 ## How to work
 - Work incrementally. Do not generate the entire compiler in one pass.
 - Prefer compiling, tested vertical slices over speculative scaffolding.
@@ -19,11 +21,18 @@ You are working on **Ashe**, an experimental compiled language. Read these files
 - Run formatting, linting, and tests after changes when feasible.
 - Do not claim a feature works until a test demonstrates it.
 - Do not silently change syntax or semantics already marked confirmed.
+- Do not change public grammar, ABI, safety rules, or licensing policy without explicit user approval. If prior delegation specifically covers the decision, record the provisional choice and limits in the design docs.
 - If a language feature is only a proposal, do not treat it as finalized. Ask for a decision or isolate it behind an explicitly provisional implementation.
 - Keep error messages useful, deterministic, and source-located.
 - Avoid unnecessary unsafe Rust. Any `unsafe` code requires a clear safety explanation.
 - Avoid global mutable compiler state.
 - Preserve cross-platform support for macOS Apple Silicon and Fedora Linux.
+
+## Mandatory reuse-first policy
+- Before building a non-trivial component, search the existing codebase, established open-source implementations, and relevant reference language repositories.
+- Prefer mature libraries when they meet Ashe's correctness, safety, portability, and maintenance needs. Reuse existing algorithms only after checking their exact source, license, compatibility, and maintenance status.
+- Implement from scratch only when existing solutions cannot meet an Ashe-specific requirement. Record the reason and measurable tradeoff in [`docs/reuse-decisions.md`](docs/reuse-decisions.md); do not reinvent commodity infrastructure.
+- Focus custom engineering on Ashe's semantics, safety, interoperability, and developer experience. Apply [`docs/AGENT_OPTIMIZATION.md`](docs/AGENT_OPTIMIZATION.md) for the audit and measurement process.
 
 ## Current technical direction
 - Compiler implementation: Rust Edition 2024.

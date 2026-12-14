@@ -1,0 +1,34 @@
+# Reuse and Benchmark Decisions
+
+This file records implementation choices and the evidence needed before replacing them. The current workspace has no third-party Cargo dependencies; `Cargo.lock` resolves only local Ashe crates. No upstream code is vendored.
+
+## Current components
+
+| Area | Current implementation | Decision and reason |
+|---|---|---|
+| Lexer | `crates/ashe-lexer` scans UTF-8 source and stores byte spans in compact tokens. | Keep it. There is no measured throughput or allocation bottleneck that justifies replacing it with Logos. Preserve source-located diagnostics and Unicode behavior. |
+| Parser | `crates/ashe-parser` uses recursive descent for declarations/statements and Pratt parsing for expressions. | Keep it. Current grammar is small, tested, and layer boundaries are clear; Chumsky or a CST would add a migration cost without a demonstrated benefit. |
+| Semantics | `crates/ashe-semantics` resolves names and checks types independently of LLVM. | Keep it as the owner of language invariants; do not duplicate semantic validation in codegen. |
+| Tuple member mutation | `crates/ashe-semantics` validates the path and mutable root; typed IR stores an aggregate-member path, and LLVM recursively rebuilds structs/tuples with `extractvalue` and `insertvalue`. | Rust's [tuple indexing expressions](https://doc.rust-lang.org/reference/expressions/tuple-expr.html#tuple-indexing-expressions) treat tuple indices as places, while Swift's [tuple guide](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/tuples/) documents positional element access. Ashe adopts the positional path idea and applies its existing `var`-root rule. We reuse the repository's typed aggregate lowering instead of adding a parser/type library; neither reference implementation's code is copied. |
+| Tuple binding patterns | AST stores nested name/tuple patterns, semantic analysis verifies exact tuple shape and arity, and typed IR lowers the initializer once before LLVM extracts each element. | Rust and Swift references confirm nested tuple patterns as established language syntax. Ashe uses its existing recursive descent, structural tuple types, and LLVM aggregate extraction; no dependency or copied upstream code is needed. Exact-shape matching and shared `const`/`var` mutability keep the initial rule small and predictable. |
+| Struct values | Frontend AST and semantic metadata describe nominal records; typed IR carries the same declarations, and LLVM named aggregates implement storage and field extraction. | No generic library can own Ashe grammar, diagnostics, or value rules. The provisional design was compared with the official [Swift](https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/ClassesAndStructures.md), [Rust](https://github.com/rust-lang/book/blob/main/src/ch05-01-defining-structs.md), and [Mojo](https://github.com/modular/modular/blob/main/Mojo/docs/site/manual/tour/structs.mdx) references. It uses named required fields to make values readable and complete; it does not synthesize user-defined operations. Mojo's discussion of fieldwise initializer synthesis and implementation-detail leakage reinforces deferring implicit initializer synthesis until custom initializer and ownership rules are designed. No library dependency or upstream implementation code is needed. |
+| IR/backend | `crates/ashe-ir` lowers to typed core IR; `crates/ashe-codegen-llvm` emits LLVM text and invokes Clang through the CLI. Native strings use a byte pointer plus explicit UTF-8 length; libc `memcmp`, `fwrite`, `putchar`, and `open_memstream` provide comparison and streaming output. | Keep the backend independent of a Rust LLVM binding until text emission becomes a measured maintenance or capability bottleneck. Explicit lengths preserve embedded U+0000, while `open_memstream` builds interpolated values in one pass. The chosen LLVM/Clang line is 22.1.8 on the current macOS host and CI. |
+| Diagnostics | Stable JSON codes are implemented in `ashe-cli`; source spans originate in the frontend. | Keep the machine-readable schema. Consider codespan or Ariadne only if human diagnostic rendering needs more than the current CLI provides. |
+
+## External candidates not adopted
+
+No Logos, Chumsky, Rowan, Salsa, Inkwell, codespan, or Ariadne dependency is selected. These are research candidates from [`AGENT_OPTIMIZATION.md`](AGENT_OPTIMIZATION.md), not approved dependencies. Before adoption, record the exact upstream tag or commit, license and transitive-license review, Rust/LLVM compatibility, maintenance activity, API fit, measured benefit, and migration cost here. Do not copy upstream implementation code without preserving its license notices.
+
+Tokenizer measurement is also not implemented. For that work, use existing pinned tokenizer implementations such as [tiktoken](https://github.com/openai/tiktoken) and [Hugging Face Tokenizers](https://github.com/huggingface/tokenizers); verify their exact releases, vocabularies, and licenses before adding tooling dependencies. A tokenizer change cannot reduce tokens billed by existing external models unless the model itself uses that tokenizer.
+
+## Initial benchmark checkpoint
+
+- Host: macOS ARM64, Rust/Cargo 1.99.1, Clang/LLVM 22.1.8.
+- `cargo test --workspace`: 97 tests passed after enum/switch integration; the combined format, test, and Clippy verification took approximately 5.1 seconds on this warm local workspace. This is a post-change regression checkpoint, not a pre-change comparison, clean-build measurement, or lexer-throughput benchmark.
+- `python3 benchmarks/measure_cli.py --repeats 30`: warm `ashe check` p50/p95 were 4.01/4.59 ms for `collections.ashe` (193 B), 4.16/4.64 ms for `core.ashe` (710 B), and 3.87/4.25 ms for `errors.ashe` (197 B). Raw samples, timestamp, tool versions, and fixture/compiler hashes are in [`benchmarks/results/macos-arm64-debug.json`](../benchmarks/results/macos-arm64-debug.json). This includes process startup and complete checking; it is only a same-host initial checkpoint.
+- A local Fedora machine is unavailable. Fedora 44 x86_64 is covered by the repository's hosted CI configuration; rerun CI for cross-platform proof after the implementation slice is complete.
+- No lexer MB/s, allocation, memory, or p50/p95 baseline has been measured. Do not make lexer performance claims or replace the scanner until a repeatable harness establishes one.
+
+## Fixtures
+
+`benchmarks/fixtures/ashe/` contains representative, currently supported Ashe sources for later lexer, frontend, compile, and tokenizer measurements. Keep fixtures deterministic and validate them with `ashe check` before recording results. Cross-language token comparisons and an automated counting harness remain separate roadmap work; do not infer token savings from source length.

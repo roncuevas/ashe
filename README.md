@@ -48,6 +48,7 @@ The initial compiler should eventually support:
 
 ```bash
 ashe build main.ashe
+ashe build main.ashe --release
 ashe run main.ashe
 ashe test
 ```
@@ -57,10 +58,16 @@ ashe test
 - `docs/STATUS.md` — confirmed decisions, proposals, open questions, and current status.
 - `docs/VISION.md` — project goals and non-goals.
 - `docs/AI_NATIVE_DESIGN.md` — AI-native design goals and evaluation principles.
+- `docs/AGENT_OPTIMIZATION.md` — reuse-first engineering, performance measurement, and AI tooling guidance.
+- `docs/reuse-decisions.md` — evaluated compiler component reuse and dependency decisions.
 - `docs/DIAGNOSTICS.md` — machine-readable diagnostic schema and code registry.
+- `docs/CLI.md` — command behavior and diagnostic output.
 - `docs/LANGUAGE_OVERVIEW.md` — current language design.
 - `docs/V0.1_SCOPE.md` — proposed first release scope.
 - `docs/SYNTAX.md` — syntax examples and conventions.
+- `docs/SEMANTICS.md` — implemented language behavior and known limits.
+- `docs/LEXER.md` — lexical rules and source spans.
+- `docs/PARSER.md` — grammar and parser design.
 - `docs/MEMORY_MODEL.md` — ownership, borrowing, copying, and lifetimes.
 - `docs/CONCURRENCY.md` — concurrency and parallelism design.
 - `docs/COMPILER_ARCHITECTURE.md` — compiler architecture and crate responsibilities.
@@ -69,6 +76,7 @@ ashe test
 - `docs/PACKAGES_AND_MODULES.md` — modules, packages, dependencies, and CLI.
 - `docs/ROADMAP.md` — incremental implementation roadmap.
 - `docs/OPEN_QUESTIONS.md` — decisions still required.
+- `benchmarks/README.md` — validated starter fixtures and benchmark limitations.
 - `AGENTS.md` — instructions for coding agents such as Codex.
 
 ## Important implementation rule
