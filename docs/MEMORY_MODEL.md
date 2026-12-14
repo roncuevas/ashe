@@ -55,11 +55,14 @@ fn duplicate(user: copy User) {
 - Copy-on-write is the provisional optimization: copies may share storage until a write requires unique storage. Storage sharing must not be observable.
 - This direction applies only to `Array<T>`; `Set` and `Dictionary` copying remains open.
 - The current compiler does not implement this behavior: arrays use heap-backed read-only storage and may be returned; a process-level registry frees their buffers after `main` returns. This does not yet implement value-copy semantics, and loop allocations remain live until exit. Do not enable mutation until uniqueness checks, ownership transfer, and deterministic release at value-lifetime boundaries are implemented together.
-- This direction draws on Swift `Array`'s documented copy-on-write implementation, Rust `Vec`'s owned allocation and deep `Clone`, and Mojo's explicit copy/move lifecycle concepts. Ashe keeps the value behavior visible and leaves the optimization internal. The design does not yet select atomic reference counting or promise concurrent mutation.
+- Provisional implementation policy: each array buffer has a reference count; copying a value retains every nested array buffer, mutation checks uniqueness and detaches shared storage, and scope exit releases owned buffers recursively. Returning a value transfers ownership; default parameters remain immutable borrows, so an escaping return must acquire ownership before the caller's scope ends. Apply the same retain/release rules to arrays nested in tuples, structs, optionals, and enum payloads.
+- Reference counts are non-atomic while the runtime has no cross-thread array sharing. Revisit this before adding threads, actors, or any `Sendable` array guarantee. This is an internal implementation choice, not observable array identity.
+- The first mutation slice is provisionally limited to replacing an existing element through a mutable `var` root. Array length does not change in that slice; growth operations can be added through the standard library later. Bounds failures use the existing `BoundsError` model and must follow `try`/`throws` handling on every exit path.
+- This direction draws on Swift `Array`'s documented copy-on-write implementation, Rust `Vec`'s owned allocation and deep `Clone`, and Mojo's explicit copy/move lifecycle concepts. Ashe keeps the value behavior visible and leaves the optimization internal.
 
 ## Not yet decided
 - Exact lifetime annotation syntax.
-- Copy-on-write and reference-counting policy beyond `Array<T>`, including atomicity for future concurrency.
+- Atomic reference counting and cross-thread array sharing; revisit before enabling concurrent array access.
 - How class/reference identity is managed.
 - Cycle prevention/handling for shared references.
 - Exact semantics of closure captures.
