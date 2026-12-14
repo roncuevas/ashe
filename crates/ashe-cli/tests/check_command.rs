@@ -1760,6 +1760,38 @@ fn main() {
 }
 
 #[test]
+fn releases_replaced_dynamic_strings_in_bindings_and_struct_fields() {
+    let source = SourceFile::new(
+        r#"struct Label { value: String }
+fn makeText(value: Int) -> String { return "value=\(value)" }
+fn main() {
+    var text = makeText(0)
+    text = makeText(1)
+    var label = Label(value: makeText(2))
+    label.value = makeText(3)
+    print(text)
+    print(label.value)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run dynamic string replacement program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "value=1\nvalue=3\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn retains_dynamic_strings_when_copying_bindings() {
     let source = SourceFile::new(
         r#"fn makeText(value: Int) -> String { return "value=\(value)" }
