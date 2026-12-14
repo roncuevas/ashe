@@ -1,0 +1,15 @@
+[package]
+name = "ashe-ir"
+version = "0.1.0"
+edition.workspace = true
+
+[dependencies]
+ashe-ast = { path = "../ashe-ast" }
+ashe-semantics = { path = "../ashe-semantics" }
+
+[dev-dependencies]
+ashe-parser = { path = "../ashe-parser" }
+
+[lib]
+name = "ashe_ir"
+path = "src/lib.rs"

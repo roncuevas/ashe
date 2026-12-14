@@ -10,6 +10,25 @@ version = "0.1.0"
 name = "ashe-cli"
 version = "0.1.0"
 dependencies = [
+ "ashe-codegen-llvm",
+ "ashe-ir",
+ "ashe-lexer",
+ "ashe-parser",
+ "ashe-semantics",
+]
+
+[[package]]
+name = "ashe-codegen-llvm"
+version = "0.1.0"
+dependencies = [
+ "ashe-ir",
+]
+
+[[package]]
+name = "ashe-ir"
+version = "0.1.0"
+dependencies = [
+ "ashe-ast",
  "ashe-parser",
  "ashe-semantics",
 ]

@@ -1,0 +1,11 @@
+[package]
+name = "ashe-codegen-llvm"
+version = "0.1.0"
+edition.workspace = true
+
+[dependencies]
+ashe-ir = { path = "../ashe-ir" }
+
+[lib]
+name = "ashe_codegen_llvm"
+path = "src/lib.rs"
