@@ -51,6 +51,7 @@ fn duplicate(user: copy User) {
 - The user explicitly does not want `&` / `&mut` borrowing syntax.
 
 ## Provisional collection direction
+- Dynamic `String` values use an internal reference-counted descriptor so aliases, returned values, optionals, and strings nested in aggregates can be released deterministically. String contents are immutable; literals use static storage and are never freed. This is an implementation detail, not a promise of shared identity or thread-safe sharing. Reference counts are currently non-atomic; revisit before concurrent string sharing is supported.
 - `Array<T>` has value semantics: copying an array produces an independently mutable value.
 - Copy-on-write is the provisional optimization: copies may share storage until a write requires unique storage. Storage sharing must not be observable.
 - This direction applies only to `Array<T>`; `Set` and `Dictionary` copying remains open.
