@@ -14,10 +14,10 @@ Verified user environment:
 - Homebrew LLVM path observed: `/opt/homebrew/Cellar/llvm@22/22.1.8/bin`.
 - VS Code and IntelliJ IDEA Ultimate available.
 - Codex is intended as the primary coding agent.
-- The current worktree passes formatting, all 162 workspace tests, Clippy with warnings denied, and `git diff --check` natively on macOS ARM64. CLI integration tests verify wildcard enum dispatch, nested-loop and do-while control, source line tables, bundle replacement, byte-identical repeated executables and DWARF, matching executable/dSYM UUIDs, native generic functions, and local array cleanup across returns, errors, and replacements.
+- The current worktree passes formatting, all 173 workspace tests, Clippy with warnings denied, and `git diff --check` natively on macOS ARM64. CLI integration tests verify wildcard enum dispatch, nested-loop and do-while control, source line tables, bundle replacement, byte-identical repeated executables and DWARF, matching executable/dSYM UUIDs, native generic functions, array cleanup across returns/errors/replacements, aggregate-child cleanup when later values throw, optional and wildcard cleanup paths, subscript bases when index evaluation throws, `makeValues().count`, cleanup when a later call argument throws, temporary arrays printed/interpolated as values, nested array elements read from temporary subscript bases, array fields extracted from temporary structs and tuples, and discarded arrays in tuple and enum patterns.
 
 ### Fedora
-- Fedora 44 x86_64 container passes formatting, all 162 workspace tests, and Clippy with warnings denied under x86_64 emulation on Docker Desktop hosted by an ARM64 Mac. This check used Rust/Cargo 1.100.0, Clang 22.1.8, and Git 2.56.1. This does not verify native x86_64 hardware or a Fedora host.
+- Fedora 44 x86_64 container passed formatting, 162 workspace tests, and Clippy with warnings denied under x86_64 emulation on Docker Desktop hosted by an ARM64 Mac before the discarded-temporary cleanup change. This check used Rust/Cargo 1.100.0, Clang 22.1.8, and Git 2.56.1. The currently available local Fedora image lacks Rust, so this latest change has not been rechecked there. This does not verify native x86_64 hardware or a Fedora host.
 - Fedora 44 x86_64 also passed hosted GitHub Actions CI at baseline `0d3811e` (run `49228946928`). The current worktree has not yet run in hosted CI.
 - An earlier local Fedora 44 aarch64 container run passed formatting, 110 workspace tests, and Clippy before tuple-member mutation was added; it used Rust/Cargo 1.100.1.
 - Clang/LLVM 22.1.8 is installed from Fedora 44 (`22.1.8-4.fc44`); targets are `x86_64-redhat-linux-gnu` and `aarch64-redhat-linux-gnu`, respectively.
@@ -38,8 +38,8 @@ Verified user environment:
 
 ## Initial target matrix
 Verified development/test environments:
-- macOS ARM64.
-- Fedora 44 x86_64 in an emulated local Docker container with the current worktree; Fedora 44 x86_64 hosted CI at baseline `0d3811e`; Fedora 44 aarch64 local container at the earlier 110-test checkpoint. Native Fedora and x86_64 hardware runs remain untested.
+- macOS ARM64 with the current worktree.
+- Fedora 44 x86_64 in an emulated local Docker container before the latest ownership-cleanup changes; Fedora 44 x86_64 hosted CI at baseline `0d3811e`; Fedora 44 aarch64 local container at the earlier 110-test checkpoint. Native Fedora and x86_64 hardware runs remain untested.
 
 Potential compilation targets, subject to support and toolchain validation:
 - macOS ARM64.

@@ -938,6 +938,35 @@ fn main() {
 }
 
 #[test]
+fn releases_array_temporaries_after_printing_and_interpolating_them() {
+    let source = SourceFile::new(
+        r#"fn makeValues() -> Array<Int> { return [4, 8] }
+fn main() {
+    print(makeValues())
+    print("inline: \(makeValues())")
+    const description = "saved: \(makeValues())"
+    print(description)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run printing and interpolation of array temporaries");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "[4, 8]\ninline: [4, 8]\nsaved: [4, 8]\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn specializes_generic_functions_for_distinct_argument_types() {
     let source = SourceFile::new(
         "struct Point { x: Int } fn identity<T>(value: T) -> T { return value } fn pair<A, B>(left: A, right: B) -> (A, B) { return (left, right) } fn count<T>(values: Array<T>) -> Int { return values.count } fn countOr<T>(values: Array<T>, fallback: T) -> Int { return values.count } fn fallback<T>(value: T?, other: T) -> T { return value ?? other } fn main() { const number = identity(42) const repeated = identity(7) const label = identity(\"Ashe\") const point = identity(Point(x: 9)) const values = pair(number, label) const intCount = count([1, 2]) const stringCount = count([\"a\", \"b\", \"c\"]) const selected = fallback(nil, 11) const emptyCount = countOr([], 12) print(number) print(repeated) print(label) print(point.x) print(values.0) print(values.1) print(intCount) print(stringCount) print(selected) print(emptyCount) }",
@@ -1708,6 +1737,218 @@ fn makeEmpty() -> Array<Int> { return [] }"#,
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
         "saved\n2\n20\n2\n0\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn releases_array_temporaries_after_reading_their_count() {
+    let source = SourceFile::new(
+        "fn makeValues() -> Array<Int> { return [10, 20] } fn main() { print(makeValues().count) }",
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run array count on a temporary return value");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "2\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn releases_earlier_owned_call_arguments_when_a_later_argument_throws() {
+    let source = SourceFile::new(
+        r#"fn makeValues() -> Array<Int> { return [10, 20] }
+fn fail() throws BoundsError -> Int { return try makeValues()[3] }
+fn combine(values: Array<Int>, value: Int) -> Int { return value }
+fn main() {
+    do { print(try combine(makeValues(), fail())) } catch error { print(error) }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run call with a throwing later argument");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "array index out of bounds\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn transfers_array_elements_before_releasing_temporary_subscript_bases() {
+    let source = SourceFile::new(
+        r#"fn makeGroups() -> Array<Array<Int>> { return [[10, 20], [30]] }
+fn read(index: Int) throws BoundsError -> Array<Int> {
+    return try makeGroups()[index]
+}
+fn failIndex() throws BoundsError -> Int { return try [0][4] }
+fn readWithFailingIndex() throws BoundsError -> Int {
+    return try [10][try failIndex()]
+}
+fn main() {
+    do { print(try read(0)) } catch error { print(error) }
+    do { print(try read(4)) } catch error { print(error) }
+    do { print(try readWithFailingIndex()) } catch error { print(error) }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run array subscripting from an owned temporary");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "[10, 20]\narray index out of bounds\narray index out of bounds\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn transfers_array_fields_before_releasing_temporary_aggregates() {
+    let source = SourceFile::new(
+        r#"struct Box { items: Array<Int> }
+fn makeBox() -> Box { return Box(items: [10, 20]) }
+fn makePair() -> (String, Array<Int>) { return ("values", [30, 40, 50]) }
+fn main() {
+    const items = makeBox().items
+    print(items)
+    print(makeBox().items.count)
+    print(makePair().1.count)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run member accesses from owned aggregate temporaries");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "[10, 20]\n2\n3\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn releases_discarded_arrays_in_tuple_and_enum_payload_patterns() {
+    let source = SourceFile::new(
+        r#"enum Packet { case pair(Array<Int>, (Array<Int>, Int)) }
+fn makePair() -> (Array<Int>, Array<Int>) { return ([1, 2], [3, 4]) }
+fn main() {
+    const (_, retained) = makePair()
+    print(retained)
+    const packet = Packet.pair([5], ([6, 7], 8))
+    switch packet {
+        case .pair(_, (_, count)) { print(count) }
+    }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run tuple and enum destructuring with discarded arrays");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "[3, 4]\n8\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn releases_owned_values_built_before_later_aggregate_elements_throw() {
+    let source = SourceFile::new(
+        r#"struct Pair { first: Array<Int>, second: Array<Int> }
+enum Packet { case pair(Array<Int>, Array<Int>) }
+fn makeNested() -> Array<Array<Int>> { return [[9]] }
+fn fail() throws BoundsError -> Array<Int> { return try makeNested()[2] }
+fn main() {
+    do { const value = [[1], try fail()] } catch error { print(error) }
+    do { const value = ([1], try fail()) } catch error { print(error) }
+    do { const value = Pair(first: [1], second: try fail()) } catch error { print(error) }
+    do { const value = Packet.pair([1], try fail()) } catch error { print(error) }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run aggregates whose later values throw");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "array index out of bounds\n".repeat(4)
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn releases_owned_arrays_in_optional_and_enum_control_flow() {
+    let source = SourceFile::new(
+        r#"enum Payload {
+    case empty
+    case values(Array<Int>)
+}
+fn makeValues() -> Array<Int>? { return [1, 2] }
+fn makeNone() -> Array<Int>? { return nil }
+fn makePayload() -> Payload { return Payload.values([3, 4]) }
+fn main() {
+    const coalesced = makeValues() ?? [9]
+    print(coalesced)
+    if let values = makeValues() { print(values) }
+    if let absent = makeNone() { print(absent) } else { print("none") }
+    print(makePayload())
+    switch makePayload() {
+        case .empty { print("empty") }
+        case _ { print("payload") }
+    }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run optional and enum ownership branches");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "[1, 2]\n[1, 2]\nnone\nvalues\npayload\n"
     );
     assert!(output.stderr.is_empty());
 }

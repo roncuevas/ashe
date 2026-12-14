@@ -7,6 +7,7 @@ use ashe_ir::Span;
 use ashe_ir::{
     AssignmentTarget, BinaryOperator, BindingPattern, DropBinding, Enum, Expression,
     ExpressionKind, Function, Program, Statement, StringPart, Struct, Type, UnaryOperator,
+    ValueOwnership,
 };
 
 // DWARF reserves this range for user-defined languages; LLVM 22 rejects the symbolic lo_user name.
@@ -914,6 +915,7 @@ struct Local {
     pointer: String,
 }
 
+#[derive(Clone)]
 struct Value {
     type_: Type,
     operand: String,
@@ -948,6 +950,7 @@ struct FunctionEmitter<'function, 'module, 'debug> {
     catch_targets: Vec<CatchTarget>,
     loop_targets: Vec<LoopTarget>,
     current_error_drops: Vec<DropBinding>,
+    temporary_cleanup_scopes: Vec<Vec<Value>>,
 }
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
@@ -977,6 +980,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             catch_targets: Vec::new(),
             loop_targets: Vec::new(),
             current_error_drops: Vec::new(),
+            temporary_cleanup_scopes: Vec::new(),
         }
     }
 
@@ -1105,8 +1109,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 span,
                 ..
             } => {
+                let ownership = value.ownership;
                 let value = self.expression(value);
-                self.bind_tuple_pattern(pattern, value, *span);
+                self.bind_tuple_pattern(pattern, value, ownership, *span);
             }
             Statement::Assignment {
                 target,
@@ -1170,7 +1175,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 self.terminated = true;
             }
             Statement::Expression(expression) => {
-                self.expression(expression);
+                let value = self.expression(expression);
+                if expression.ownership == ashe_ir::ValueOwnership::Owned {
+                    self.emit_drop_value(&value);
+                }
             }
             Statement::Drop { name, type_, span } => self.emit_drop_binding(&DropBinding {
                 name: name.clone(),
@@ -1293,10 +1301,56 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let _ = writeln!(self.output, "  call void {dropper}(ptr {pointer})");
     }
 
+    fn emit_drop_value(&mut self, value: &Value) {
+        let Some(llvm_type) = llvm_type(&value.type_) else {
+            return;
+        };
+        let Some(dropper) = self.module.drop_glue_for(&value.type_) else {
+            return;
+        };
+        let storage = self.stack_slot(&llvm_type);
+        let _ = writeln!(
+            self.output,
+            "  store {} {}, ptr {storage}",
+            llvm_type, value.operand
+        );
+        let _ = writeln!(self.output, "  call void {dropper}(ptr {storage})");
+    }
+
+    fn drop_owned_expression_value(&mut self, expression: &Expression, value: &Value) {
+        if expression.ownership == ashe_ir::ValueOwnership::Owned {
+            self.emit_drop_value(value);
+        }
+    }
+
     fn emit_error_drops(&mut self) {
+        let temporary_values = self
+            .temporary_cleanup_scopes
+            .iter()
+            .rev()
+            .flat_map(|scope| scope.iter().rev().cloned())
+            .collect::<Vec<_>>();
+        for value in &temporary_values {
+            self.emit_drop_value(value);
+        }
         for drop in self.current_error_drops.clone() {
             self.emit_drop_binding(&drop);
         }
+    }
+
+    fn track_owned_temporary(&mut self, expression: &Expression, value: &Value) {
+        if expression.ownership == ValueOwnership::Owned
+            && self.module.contains_owned_array_storage(&value.type_)
+            && let Some(scope) = self.temporary_cleanup_scopes.last_mut()
+        {
+            scope.push(value.clone());
+        }
+    }
+
+    fn finish_temporary_cleanup_scope(&mut self) {
+        self.temporary_cleanup_scopes
+            .pop()
+            .expect("temporary cleanup scope was pushed");
     }
 
     fn attach_debug_locations(&mut self, output_start: usize, location_id: usize) {
@@ -1316,9 +1370,19 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.output.push_str(&annotated);
     }
 
-    fn bind_tuple_pattern(&mut self, pattern: &BindingPattern, value: Value, span: Span) {
+    fn bind_tuple_pattern(
+        &mut self,
+        pattern: &BindingPattern,
+        value: Value,
+        ownership: ValueOwnership,
+        span: Span,
+    ) {
         match pattern {
-            BindingPattern::Discard => {}
+            BindingPattern::Discard => {
+                if ownership == ValueOwnership::Owned {
+                    self.emit_drop_value(&value);
+                }
+            }
             BindingPattern::Name(name) => {
                 let Some(ty) = llvm_type(&value.type_) else {
                     self.report(CodegenErrorKind::UnsupportedType(value.type_), span);
@@ -1370,6 +1434,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                             type_: type_.clone(),
                             operand: element,
                         },
+                        ownership,
                         span,
                     );
                 }
@@ -1508,6 +1573,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
     fn emit_switch(&mut self, value: &Expression, cases: &[ashe_ir::SwitchCase], span: Span) {
         let enum_value = self.expression(value);
+        let enum_ownership = value.ownership;
         let Type::Enum(enum_name) = &enum_value.type_ else {
             self.report(
                 CodegenErrorKind::UnsupportedStatement("switch value must be an enum"),
@@ -1559,6 +1625,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     .and_then(|enum_| enum_.cases.get(case_tag as usize))
                     .cloned()
             });
+            if case.tag.is_none() && enum_ownership == ValueOwnership::Owned {
+                self.emit_drop_value(&enum_value);
+            }
             if let Some(case_info) = case_info {
                 if case_info.payload_types.len() != case.payload_bindings.len() {
                     self.report(
@@ -1574,9 +1643,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     .zip(&case_info.payload_types)
                     .enumerate()
                 {
-                    if matches!(pattern, BindingPattern::Discard) {
-                        continue;
-                    }
                     let value = self.temp();
                     let _ = writeln!(
                         self.output,
@@ -1591,6 +1657,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                                 type_: type_.clone(),
                                 operand: value,
                             },
+                            enum_ownership,
                             span,
                         );
                     } else {
@@ -1751,6 +1818,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                             "  {count} = extractvalue {aggregate_type} {}, 1",
                             base.operand
                         );
+                        if target.ownership == ashe_ir::ValueOwnership::Owned {
+                            self.emit_drop_value(&base);
+                        }
                         Value {
                             type_: Type::Int,
                             operand: count,
@@ -1781,6 +1851,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                             "  {element} = extractvalue {aggregate_type} {}, {index}",
                             base.operand
                         );
+                        if target.ownership == ashe_ir::ValueOwnership::Owned {
+                            if self.module.contains_owned_array_storage(&elements[index]) {
+                                self.retain_owned_value(&elements[index], &element);
+                            }
+                            self.emit_drop_value(&base);
+                        }
                         Value {
                             type_: elements[index].clone(),
                             operand: element,
@@ -1814,6 +1890,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                             "  {value} = extractvalue {aggregate_type} {}, {index}",
                             base.operand
                         );
+                        if target.ownership == ashe_ir::ValueOwnership::Owned {
+                            if self.module.contains_owned_array_storage(&field_type) {
+                                self.retain_owned_value(&field_type, &value);
+                            }
+                            self.emit_drop_value(&base);
+                        }
                         Value {
                             type_: field_type,
                             operand: value,
@@ -1915,6 +1997,15 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             };
         };
         let element_llvm = llvm_type(element_type).expect("validated array element type");
+        // Evaluate children first so an error cannot expose an array buffer with
+        // uninitialized elements to its recursive drop glue.
+        self.temporary_cleanup_scopes.push(Vec::new());
+        let mut values = Vec::with_capacity(elements.len());
+        for element in elements {
+            let value = self.expression(element);
+            self.track_owned_temporary(element, &value);
+            values.push(value);
+        }
         self.module.uses_heap_allocations = true;
         let allocation_bytes = if elements.is_empty() {
             "8".to_owned()
@@ -1963,10 +2054,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.output,
             "  call void @ashe_track_allocation(ptr {header})"
         );
-        for (index, element) in elements.iter().enumerate() {
-            let value = self.expression(element);
+        for (index, (element, value)) in elements.iter().zip(&values).enumerate() {
             if value.type_ != **element_type {
-                self.report(CodegenErrorKind::UnsupportedType(value.type_), element.span);
+                self.report(
+                    CodegenErrorKind::UnsupportedType(value.type_.clone()),
+                    element.span,
+                );
                 continue;
             }
             let slot = self.temp();
@@ -1992,6 +2085,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             "  {aggregate} = insertvalue {aggregate_type} {pointer}, i64 {}, 1",
             elements.len()
         );
+        self.finish_temporary_cleanup_scope();
         Value {
             type_: expression.type_.clone(),
             operand: aggregate,
@@ -2172,6 +2266,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 expression.span,
             );
         }
+        self.temporary_cleanup_scopes.push(Vec::new());
         let enum_type = llvm_type(&expression.type_).expect("enum type has LLVM representation");
         let mut aggregate = self.temp();
         let _ = writeln!(
@@ -2182,6 +2277,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             payloads.iter().zip(&case.payload_types).enumerate()
         {
             let payload_value = self.expression(payload);
+            self.track_owned_temporary(payload, &payload_value);
             if payload_value.type_ != *expected_type {
                 self.report(
                     CodegenErrorKind::UnsupportedType(payload_value.type_),
@@ -2204,6 +2300,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             );
             aggregate = next;
         }
+        self.finish_temporary_cleanup_scope();
         Value {
             type_: expression.type_.clone(),
             operand: aggregate,
@@ -2232,9 +2329,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             };
         }
         let aggregate_type = llvm_type(&expression.type_).expect("tuple has an LLVM type");
+        self.temporary_cleanup_scopes.push(Vec::new());
         let mut aggregate = "poison".to_owned();
         for (index, (element, element_type)) in elements.iter().zip(element_types).enumerate() {
             let value = self.expression(element);
+            self.track_owned_temporary(element, &value);
             if &value.type_ != element_type {
                 self.report(CodegenErrorKind::UnsupportedType(value.type_), element.span);
                 continue;
@@ -2248,6 +2347,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             );
             aggregate = next;
         }
+        self.finish_temporary_cleanup_scope();
         Value {
             type_: expression.type_.clone(),
             operand: aggregate,
@@ -2387,10 +2487,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             };
         };
         let aggregate_type = llvm_type(&expression.type_).expect("struct literal has LLVM type");
-        let evaluated = values
-            .iter()
-            .map(|(field_name, source)| (field_name, self.expression(source)))
-            .collect::<Vec<_>>();
+        self.temporary_cleanup_scopes.push(Vec::new());
+        let mut evaluated = Vec::with_capacity(values.len());
+        for (field_name, source) in values {
+            let value = self.expression(source);
+            self.track_owned_temporary(source, &value);
+            evaluated.push((field_name, value));
+        }
         let mut aggregate = "poison".to_owned();
         for (index, field) in structure.fields.iter().enumerate() {
             let Some((_, value)) = evaluated
@@ -2419,6 +2522,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             );
             aggregate = next;
         }
+        self.finish_temporary_cleanup_scope();
         Value {
             type_: expression.type_.clone(),
             operand: aggregate,
@@ -2431,7 +2535,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         target: &Expression,
         index: &Expression,
     ) -> Value {
+        self.temporary_cleanup_scopes.push(Vec::new());
         let array = self.expression(target);
+        self.track_owned_temporary(target, &array);
         let subscript = self.expression(index);
         let Type::Array(element_type) = &array.type_ else {
             self.report(
@@ -2493,6 +2599,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         );
         let value = self.temp();
         let _ = writeln!(self.output, "  {value} = load {element_llvm}, ptr {slot}");
+        if self.module.contains_owned_array_storage(element_type) {
+            self.retain_owned_value(element_type, &value);
+        }
+        let owned_array_temporaries = self
+            .temporary_cleanup_scopes
+            .pop()
+            .expect("subscript cleanup scope was pushed");
+        for temporary in owned_array_temporaries.iter().rev() {
+            self.emit_drop_value(temporary);
+        }
         Value {
             type_: (**element_type).clone(),
             operand: value,
@@ -3011,6 +3127,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 operand: "undef".to_owned(),
             };
         };
+        self.temporary_cleanup_scopes.push(Vec::new());
         let mut values = Vec::new();
         for (index, argument) in arguments.iter().enumerate() {
             let value = self.expression(argument);
@@ -3018,6 +3135,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 Some(expected) => match self.coerce(value, expected, argument.span) {
                     Some(value) => value,
                     None => {
+                        self.temporary_cleanup_scopes.pop();
                         return Value {
                             type_: expression.type_.clone(),
                             operand: "undef".to_owned(),
@@ -3026,6 +3144,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 },
                 None => value,
             };
+            if argument.ownership == ashe_ir::ValueOwnership::Owned
+                && self.module.contains_owned_array_storage(&value.type_)
+                && let Some(scope) = self.temporary_cleanup_scopes.last_mut()
+            {
+                scope.push(value.clone());
+            }
             values.push(value);
         }
         let args = values
@@ -3046,6 +3170,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 self.output,
                 "  {result} = call {return_type} @ashe_{function}({args})"
             );
+            self.release_call_argument_temporaries();
             let succeeded = self.temp();
             let _ = writeln!(
                 self.output,
@@ -3083,6 +3208,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             }
         } else if signature.return_type == Type::Unit {
             let _ = writeln!(self.output, "  call void @ashe_{function}({args})");
+            self.release_call_argument_temporaries();
             Value {
                 type_: Type::Unit,
                 operand: String::new(),
@@ -3093,10 +3219,20 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 self.output,
                 "  {result} = call {return_type} @ashe_{function}({args})"
             );
+            self.release_call_argument_temporaries();
             Value {
                 type_: expression.type_.clone(),
                 operand: result,
             }
+        }
+    }
+
+    fn release_call_argument_temporaries(&mut self) {
+        let Some(values) = self.temporary_cleanup_scopes.pop() else {
+            return;
+        };
+        for value in values.iter().rev() {
+            self.emit_drop_value(value);
         }
     }
 
@@ -3112,11 +3248,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             &value.type_,
             Type::Array(_) | Type::Tuple(_) | Type::Optional(_) | Type::Enum(_)
         ) {
-            if let Some(string) = self.string_value(value, span) {
+            if let Some(string) = self.string_value(value.clone(), span) {
                 self.write_string(&string, "@stdout");
                 let newline = self.module.string_pointer("\n");
                 self.write_string(&newline, "@stdout");
             }
+            self.drop_owned_expression_value(argument, &value);
             return;
         }
         let (format, ty, operand) = match value.type_ {
@@ -3202,39 +3339,43 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 StringPart::Interpolation(expression) => {
                     let value = self.expression(expression);
                     if matches!(
-                        value.type_,
+                        &value.type_,
                         Type::Char
                             | Type::Array(_)
                             | Type::Tuple(_)
                             | Type::Optional(_)
                             | Type::Enum(_)
                     ) {
-                        if let Some(string) = self.string_value(value, expression.span) {
+                        if let Some(string) = self.string_value(value.clone(), expression.span) {
                             self.write_string(&string, "@stdout");
                         }
                     } else {
-                        let (format, type_, operand) = match value.type_ {
+                        let printable = match &value.type_ {
                             Type::String => {
                                 self.write_string(&value.operand, "@stdout");
-                                continue;
+                                None
                             }
-                            Type::Int => ("%lld", "i64", value.operand),
-                            Type::Float64 => ("%.15g", "double", value.operand),
+                            Type::Int => Some(("%lld", "i64", value.operand.clone())),
+                            Type::Float64 => Some(("%.15g", "double", value.operand.clone())),
                             Type::Bool => {
                                 let string = self.boolean_string_pointer(&value.operand);
                                 self.write_string(&string, "@stdout");
-                                continue;
+                                None
                             }
                             unsupported => {
                                 self.report(
-                                    CodegenErrorKind::UnsupportedType(unsupported),
+                                    CodegenErrorKind::UnsupportedType(unsupported.clone()),
                                     expression.span,
                                 );
+                                self.drop_owned_expression_value(expression, &value);
                                 return;
                             }
                         };
-                        self.emit_printf(format, type_, &operand);
+                        if let Some((format, type_, operand)) = printable {
+                            self.emit_printf(format, type_, &operand);
+                        }
                     }
+                    self.drop_owned_expression_value(expression, &value);
                 }
             }
         }
@@ -3250,9 +3391,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 StringPart::Text(text) => pieces.push(self.module.string_pointer(text)),
                 StringPart::Interpolation(expression) => {
                     let value = self.expression(expression);
-                    if let Some(string) = self.string_value(value, expression.span) {
+                    if let Some(string) = self.string_value(value.clone(), expression.span) {
                         pieces.push(string);
                     }
+                    self.drop_owned_expression_value(expression, &value);
                 }
             }
         }
@@ -3809,6 +3951,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
         let outer_locals = self.locals.clone();
         self.start_block(&then_label);
+        if optional.ownership == ValueOwnership::Owned {
+            if self.module.contains_owned_array_storage(inner_type) {
+                self.retain_owned_value(inner_type, &payload);
+            }
+            self.emit_drop_value(&optional_value);
+        }
         let slot = self.stack_slot(&inner_llvm_type);
         let _ = writeln!(
             self.output,
@@ -3832,6 +3980,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
         self.locals = outer_locals.clone();
         self.start_block(&else_label);
+        if optional.ownership == ValueOwnership::Owned {
+            self.emit_drop_value(&optional_value);
+        }
         if let Some(else_body) = else_body {
             for statement in else_body {
                 self.statement(statement);
@@ -3894,11 +4045,20 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             "  {some_value} = extractvalue {optional_type} {}, 1",
             optional_value.operand
         );
+        if optional.ownership == ValueOwnership::Owned {
+            if self.module.contains_owned_array_storage(inner_type) {
+                self.retain_owned_value(inner_type, &some_value);
+            }
+            self.emit_drop_value(&optional_value);
+        }
         let some_predecessor = self.current_label.clone();
         let _ = writeln!(self.output, "  br label %{merge_label}");
         self.terminated = true;
 
         self.start_block(&none_label);
+        if optional.ownership == ValueOwnership::Owned {
+            self.emit_drop_value(&optional_value);
+        }
         let fallback_value = self.expression(fallback);
         let fallback_predecessor = self.current_label.clone();
         let _ = writeln!(self.output, "  br label %{merge_label}");
@@ -4257,7 +4417,8 @@ fn llvm_bytes(bytes: &str) -> String {
 #[cfg(test)]
 mod tests {
     use ashe_ir::{
-        DropBinding, Expression, ExpressionKind, Function, Program, Statement, Type, ValueOwnership,
+        DropBinding, Enum, EnumCase, Expression, ExpressionKind, Function, Parameter, Program,
+        Statement, Struct, StructField, Type, ValueOwnership,
     };
 
     use super::{emit, emit_with_debug_info};
@@ -4315,6 +4476,296 @@ mod tests {
         assert!(llvm.contains("@printf(ptr @.ashe.str."));
         assert!(llvm.contains("0x3FB999999999999A"));
         assert!(llvm.contains("define i32 @main()"));
+    }
+
+    #[test]
+    fn drops_discarded_owned_array_expressions() {
+        let array_type = Type::Array(Box::new(Type::Int));
+        let program = Program {
+            enums: vec![],
+            structs: vec![],
+            functions: vec![Function {
+                name: "main".to_owned(),
+                parameters: vec![],
+                return_type: Type::Unit,
+                throws_type: None,
+                body: vec![Statement::Expression(Expression {
+                    kind: ExpressionKind::ArrayLiteral(vec![Expression {
+                        kind: ExpressionKind::IntegerLiteral("1".to_owned()),
+                        type_: Type::Int,
+                        ownership: ValueOwnership::Owned,
+                        span: span(),
+                    }]),
+                    type_: array_type,
+                    ownership: ValueOwnership::Owned,
+                    span: span(),
+                })],
+                span: span(),
+            }],
+        };
+
+        let llvm = emit(&program).expect("valid module emits");
+
+        assert!(llvm.contains("call void @ashe_drop_0(ptr"));
+        assert!(llvm.contains("call void @ashe_array_release"));
+    }
+
+    #[test]
+    fn releases_owned_array_arguments_after_the_call() {
+        let array_type = Type::Array(Box::new(Type::Int));
+        let program = Program {
+            enums: vec![],
+            structs: vec![],
+            functions: vec![
+                Function {
+                    name: "consume".to_owned(),
+                    parameters: vec![Parameter {
+                        name: "values".to_owned(),
+                        type_: array_type.clone(),
+                        span: span(),
+                    }],
+                    return_type: Type::Unit,
+                    throws_type: None,
+                    body: vec![],
+                    span: span(),
+                },
+                Function {
+                    name: "main".to_owned(),
+                    parameters: vec![],
+                    return_type: Type::Unit,
+                    throws_type: None,
+                    body: vec![Statement::Expression(Expression {
+                        kind: ExpressionKind::Call {
+                            function: "consume".to_owned(),
+                            arguments: vec![Expression {
+                                kind: ExpressionKind::ArrayLiteral(vec![Expression {
+                                    kind: ExpressionKind::IntegerLiteral("1".to_owned()),
+                                    type_: Type::Int,
+                                    ownership: ValueOwnership::Owned,
+                                    span: span(),
+                                }]),
+                                type_: array_type,
+                                ownership: ValueOwnership::Owned,
+                                span: span(),
+                            }],
+                        },
+                        type_: Type::Unit,
+                        ownership: ValueOwnership::Owned,
+                        span: span(),
+                    })],
+                    span: span(),
+                },
+            ],
+        };
+
+        let llvm = emit(&program).expect("valid module emits");
+        let call_offset = llvm.find("call void @ashe_consume(").expect("call emitted");
+        let drop_offset = llvm[call_offset..]
+            .find("call void @ashe_drop_0(ptr")
+            .map(|offset| call_offset + offset)
+            .expect("owned argument cleanup emitted");
+
+        assert!(call_offset < drop_offset);
+    }
+
+    #[test]
+    fn cleans_up_earlier_owned_values_when_later_aggregate_children_throw() {
+        let int_array = Type::Array(Box::new(Type::Int));
+        let nested_array = Type::Array(Box::new(int_array.clone()));
+        let owned_array = |value: &str| Expression {
+            kind: ExpressionKind::ArrayLiteral(vec![Expression {
+                kind: ExpressionKind::IntegerLiteral(value.to_owned()),
+                type_: Type::Int,
+                ownership: ValueOwnership::Owned,
+                span: span(),
+            }]),
+            type_: int_array.clone(),
+            ownership: ValueOwnership::Owned,
+            span: span(),
+        };
+        let failing_array = || Expression {
+            kind: ExpressionKind::Try {
+                expression: Box::new(Expression {
+                    kind: ExpressionKind::Call {
+                        function: "fail".to_owned(),
+                        arguments: vec![],
+                    },
+                    type_: int_array.clone(),
+                    ownership: ValueOwnership::Owned,
+                    span: span(),
+                }),
+                error_drops: vec![],
+            },
+            type_: int_array.clone(),
+            ownership: ValueOwnership::Owned,
+            span: span(),
+        };
+        let catch_expression = |expression| Statement::DoCatch {
+            body: vec![Statement::Expression(expression)],
+            error_name: "error".to_owned(),
+            catch_body: vec![],
+            span: span(),
+        };
+        let program = Program {
+            enums: vec![Enum {
+                name: "Payload".to_owned(),
+                cases: vec![EnumCase {
+                    name: "pair".to_owned(),
+                    payload_types: vec![int_array.clone(), int_array.clone()],
+                }],
+            }],
+            structs: vec![Struct {
+                name: "Pair".to_owned(),
+                fields: vec![
+                    StructField {
+                        name: "first".to_owned(),
+                        type_: int_array.clone(),
+                    },
+                    StructField {
+                        name: "second".to_owned(),
+                        type_: int_array.clone(),
+                    },
+                ],
+            }],
+            functions: vec![
+                Function {
+                    name: "fail".to_owned(),
+                    parameters: vec![],
+                    return_type: int_array.clone(),
+                    throws_type: Some(Type::BoundsError),
+                    body: vec![Statement::Return {
+                        value: Some(owned_array("9")),
+                        drops: vec![],
+                        span: span(),
+                    }],
+                    span: span(),
+                },
+                Function {
+                    name: "failIndex".to_owned(),
+                    parameters: vec![],
+                    return_type: Type::Int,
+                    throws_type: Some(Type::BoundsError),
+                    body: vec![Statement::Return {
+                        value: Some(Expression {
+                            kind: ExpressionKind::IntegerLiteral("0".to_owned()),
+                            type_: Type::Int,
+                            ownership: ValueOwnership::Owned,
+                            span: span(),
+                        }),
+                        drops: vec![],
+                        span: span(),
+                    }],
+                    span: span(),
+                },
+                Function {
+                    name: "main".to_owned(),
+                    parameters: vec![],
+                    return_type: Type::Unit,
+                    throws_type: None,
+                    body: vec![
+                        catch_expression(Expression {
+                            kind: ExpressionKind::ArrayLiteral(vec![
+                                owned_array("1"),
+                                failing_array(),
+                            ]),
+                            type_: nested_array,
+                            ownership: ValueOwnership::Owned,
+                            span: span(),
+                        }),
+                        catch_expression(Expression {
+                            kind: ExpressionKind::TupleLiteral(vec![
+                                owned_array("2"),
+                                failing_array(),
+                            ]),
+                            type_: Type::Tuple(vec![int_array.clone(), int_array.clone()]),
+                            ownership: ValueOwnership::Owned,
+                            span: span(),
+                        }),
+                        catch_expression(Expression {
+                            kind: ExpressionKind::StructLiteral {
+                                name: "Pair".to_owned(),
+                                fields: vec![
+                                    ("first".to_owned(), owned_array("3")),
+                                    ("second".to_owned(), failing_array()),
+                                ],
+                            },
+                            type_: Type::Struct("Pair".to_owned()),
+                            ownership: ValueOwnership::Owned,
+                            span: span(),
+                        }),
+                        catch_expression(Expression {
+                            kind: ExpressionKind::EnumCase {
+                                tag: 0,
+                                payloads: vec![owned_array("4"), failing_array()],
+                            },
+                            type_: Type::Enum("Payload".to_owned()),
+                            ownership: ValueOwnership::Owned,
+                            span: span(),
+                        }),
+                        catch_expression(Expression {
+                            kind: ExpressionKind::Subscript {
+                                target: Box::new(owned_array("5")),
+                                index: Box::new(Expression {
+                                    kind: ExpressionKind::Try {
+                                        expression: Box::new(Expression {
+                                            kind: ExpressionKind::Call {
+                                                function: "failIndex".to_owned(),
+                                                arguments: vec![],
+                                            },
+                                            type_: Type::Int,
+                                            ownership: ValueOwnership::Owned,
+                                            span: span(),
+                                        }),
+                                        error_drops: vec![],
+                                    },
+                                    type_: Type::Int,
+                                    ownership: ValueOwnership::Owned,
+                                    span: span(),
+                                }),
+                            },
+                            type_: Type::Int,
+                            ownership: ValueOwnership::Owned,
+                            span: span(),
+                        }),
+                    ],
+                    span: span(),
+                },
+            ],
+        };
+
+        let llvm = emit(&program).expect("valid module emits");
+        let main = llvm
+            .split("define void @ashe_main()")
+            .nth(1)
+            .expect("main function is emitted")
+            .split("\n}\n")
+            .next()
+            .expect("main function has a closing brace");
+        let lines = main.lines().collect::<Vec<_>>();
+        let error_indices = lines
+            .iter()
+            .enumerate()
+            .filter_map(|(index, line)| {
+                (line.contains("call.error") && line.trim_end().ends_with(':')).then_some(index)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(error_indices.len(), 5, "{main}");
+        for error_index in error_indices {
+            let error_block = lines[error_index + 1..]
+                .iter()
+                .take_while(|line| line.starts_with("  "))
+                .copied()
+                .collect::<Vec<_>>();
+            let drop_index = error_block
+                .iter()
+                .position(|line| line.contains("call void @ashe_drop_0(ptr"))
+                .expect("earlier owned array is released on the error path");
+            let catch_index = error_block
+                .iter()
+                .position(|line| line.contains("store ptr"))
+                .expect("error is transferred to catch after cleanup");
+            assert!(drop_index < catch_index);
+        }
     }
 
     #[test]

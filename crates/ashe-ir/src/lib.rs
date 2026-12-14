@@ -800,14 +800,23 @@ impl Lowerer<'_> {
 
     fn expression_ownership(&self, expression: &AstExpression) -> ValueOwnership {
         match &expression.kind {
-            AstExpressionKind::Identifier(_) | AstExpressionKind::Subscript { .. } => {
-                ValueOwnership::Borrowed
+            AstExpressionKind::Identifier(_) => ValueOwnership::Borrowed,
+            AstExpressionKind::Subscript { target, .. }
+                if self.expression_ownership(target) == ValueOwnership::Owned =>
+            {
+                ValueOwnership::Owned
             }
+            AstExpressionKind::Subscript { .. } => ValueOwnership::Borrowed,
             AstExpressionKind::Try(value) => self.expression_ownership(value),
             AstExpressionKind::MemberAccess { target, member }
                 if matches!(&target.kind, AstExpressionKind::Identifier(enum_name)
                     if self.enums.iter().any(|enum_| enum_.name == *enum_name
                         && enum_.cases.iter().any(|case| case.name == *member))) =>
+            {
+                ValueOwnership::Owned
+            }
+            AstExpressionKind::MemberAccess { target, .. }
+                if self.expression_ownership(target) == ValueOwnership::Owned =>
             {
                 ValueOwnership::Owned
             }
