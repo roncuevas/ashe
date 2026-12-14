@@ -471,6 +471,81 @@ release:
 done:
   ret void
 }
+
+define internal void @ashe_untrack_allocation(ptr %memory) {
+entry:
+  %head = load ptr, ptr @.ashe.allocations
+  br label %loop
+loop:
+  %node = phi ptr [ %head, %entry ], [ %next, %advance ]
+  %finished = icmp eq ptr %node, null
+  br i1 %finished, label %done, label %check
+check:
+  %allocation.slot = getelementptr { ptr, ptr }, ptr %node, i32 0, i32 0
+  %allocation = load ptr, ptr %allocation.slot
+  %matches = icmp eq ptr %allocation, %memory
+  br i1 %matches, label %clear, label %advance
+clear:
+  store ptr null, ptr %allocation.slot
+  br label %done
+advance:
+  %next.slot = getelementptr { ptr, ptr }, ptr %node, i32 0, i32 1
+  %next = load ptr, ptr %next.slot
+  br label %loop
+done:
+  ret void
+}
+
+define internal void @ashe_array_retain(ptr %data) {
+entry:
+  %header = getelementptr i8, ptr %data, i64 -8
+  %references = load i64, ptr %header
+  %overflow = icmp eq i64 %references, -1
+  br i1 %overflow, label %failed, label %retain
+failed:
+  call void @abort()
+  unreachable
+retain:
+  %updated = add i64 %references, 1
+  store i64 %updated, ptr %header
+  ret void
+}
+
+define internal void @ashe_array_release(ptr %data, i64 %length, i64 %stride, ptr %drop_element) {
+entry:
+  %header = getelementptr i8, ptr %data, i64 -8
+  %references = load i64, ptr %header
+  %invalid = icmp eq i64 %references, 0
+  br i1 %invalid, label %failed, label %decrement
+failed:
+  call void @abort()
+  unreachable
+decrement:
+  %updated = sub i64 %references, 1
+  store i64 %updated, ptr %header
+  %last = icmp eq i64 %updated, 0
+  br i1 %last, label %destroy, label %done
+destroy:
+  call void @ashe_untrack_allocation(ptr %header)
+  %has_dropper = icmp ne ptr %drop_element, null
+  br i1 %has_dropper, label %loop, label %free
+loop:
+  %index = phi i64 [ 0, %destroy ], [ %next_index, %drop ]
+  %finished = icmp uge i64 %index, %length
+  br i1 %finished, label %free, label %drop
+drop:
+  %offset = mul i64 %index, %stride
+  %element = getelementptr i8, ptr %data, i64 %offset
+  call void %drop_element(ptr %element)
+  %next_index = add i64 %index, 1
+  br label %loop
+free:
+  call void @free(ptr %header)
+  br label %done
+done:
+  ret void
+}
+
 "#;
 
 const STRING_RUNTIME: &str = r#"define internal i64 @ashe_string_length(ptr %string) {
@@ -1573,10 +1648,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         };
         let element_llvm = llvm_type(element_type).expect("validated array element type");
         self.module.uses_heap_allocations = true;
-        let storage = if elements.is_empty() {
-            let pointer = self.temp();
-            let _ = writeln!(self.output, "  {pointer} = call ptr @malloc(i64 1)");
-            pointer
+        let allocation_bytes = if elements.is_empty() {
+            "8".to_owned()
         } else {
             let end = self.temp();
             let _ = writeln!(
@@ -1586,14 +1659,19 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             );
             let bytes = self.temp();
             let _ = writeln!(self.output, "  {bytes} = ptrtoint ptr {end} to i64");
-            let pointer = self.temp();
-            let _ = writeln!(self.output, "  {pointer} = call ptr @malloc(i64 {bytes})");
-            pointer
+            let allocation_bytes = self.temp();
+            let _ = writeln!(self.output, "  {allocation_bytes} = add i64 {bytes}, 8");
+            allocation_bytes
         };
+        let header = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {header} = call ptr @malloc(i64 {allocation_bytes})"
+        );
         let allocation_failed = self.temp();
         let _ = writeln!(
             self.output,
-            "  {allocation_failed} = icmp eq ptr {storage}, null"
+            "  {allocation_failed} = icmp eq ptr {header}, null"
         );
         let failure_label = self.label("array.allocation.failed");
         let success_label = self.label("array.allocation.ok");
@@ -1607,9 +1685,15 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .push_str("  call void @abort()\n  unreachable\n");
         self.terminated = true;
         self.start_block(&success_label);
+        let storage = self.temp();
+        let _ = writeln!(self.output, "  store i64 1, ptr {header}");
         let _ = writeln!(
             self.output,
-            "  call void @ashe_track_allocation(ptr {storage})"
+            "  {storage} = getelementptr i8, ptr {header}, i64 8"
+        );
+        let _ = writeln!(
+            self.output,
+            "  call void @ashe_track_allocation(ptr {header})"
         );
         for (index, element) in elements.iter().enumerate() {
             let value = self.expression(element);
