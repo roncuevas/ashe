@@ -503,13 +503,19 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         let expression = self.expression(0)?;
         if self.take(TokenKind::Equal) {
             let value = self.expression(0)?;
+            let start = expression.span.start;
+            let (target, is_try) = match expression.kind {
+                ExpressionKind::Try(target) => (*target, true),
+                _ => (expression, false),
+            };
             let span = Span {
-                start: expression.span.start,
+                start,
                 end: value.span.end,
             };
             return Ok(Statement::Assignment(Assignment {
-                target: expression,
+                target,
                 value,
+                is_try,
                 span,
             }));
         }
@@ -1553,6 +1559,20 @@ mod tests {
         assert!(matches!(
             &assignment.target.kind,
             ExpressionKind::Identifier(name) if name == "attempts"
+        ));
+    }
+
+    #[test]
+    fn parses_try_array_element_assignment() {
+        let program = parse("fn main() { var values = [1] try values[0] = 2 }")
+            .expect("try array element assignment should parse");
+        let Statement::Assignment(assignment) = &program.functions[0].body.statements[1] else {
+            panic!("expected array element assignment");
+        };
+        assert!(assignment.is_try);
+        assert!(matches!(
+            assignment.target.kind,
+            ExpressionKind::Subscript { .. }
         ));
     }
 

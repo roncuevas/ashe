@@ -2059,6 +2059,147 @@ fn rejects_heterogeneous_arrays_and_unhandled_subscripts() {
 }
 
 #[test]
+fn array_element_replacement_is_copy_on_write_and_preserves_nested_values() {
+    let source = SourceFile::new(
+        r#"struct Box { values: Array<Int> }
+enum Payload {
+    case values(Array<Int>)
+    case empty
+}
+fn main() {
+    var values = [10, 20]
+    var copy = values
+    do {
+        try values[0] = 90
+        try values[1] = 80
+    } catch error { print(error) }
+    print(values)
+    print(copy)
+
+    var groups = [[1], [2]]
+    var groupsCopy = groups
+    do { try groups[0] = [9] } catch error { print(error) }
+    do { try groups[9] = [100] } catch error { print(error) }
+    print(groups)
+    print(groupsCopy)
+
+    var boxes = [Box(values: [4])]
+    var boxesCopy = boxes
+    do { try boxes[0] = Box(values: [8]) } catch error { print(error) }
+    do {
+        print(try boxes[0].values)
+        print(try boxesCopy[0].values)
+    } catch error { print(error) }
+
+    var payloads = [Payload.values([5])]
+    var payloadsCopy = payloads
+    do { try payloads[0] = Payload.values([6]) } catch error { print(error) }
+    do {
+        switch try payloads[0] {
+            case .values(items) { print(items) }
+            case .empty { print("empty") }
+        }
+        switch try payloadsCopy[0] {
+            case .values(items) { print(items) }
+            case .empty { print("empty") }
+        }
+    } catch error { print(error) }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run array copy-on-write replacement");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "[90, 80]\n[10, 20]\narray index out of bounds\n[[9], [2]]\n[[1], [2]]\n[8]\n[4]\n[6]\n[5]\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn array_element_replacement_reports_bounds_errors_and_rejects_immutable_roots() {
+    let source = SourceFile::new(
+        "fn main() { var values = [1] do { try values[4] = 2 } catch error { print(error) } print(values) }",
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run array write with an invalid index");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "array index out of bounds\n[1]\n"
+    );
+    assert!(output.stderr.is_empty());
+
+    let immutable = SourceFile::new("fn main() { const values = [1] try values[0] = 2 }");
+    let rejected = run_check(immutable.path());
+    assert_eq!(rejected.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("immutable"));
+
+    let unhandled = SourceFile::new("fn main() { var values = [1] values[0] = 2 }");
+    let rejected = run_check(unhandled.path());
+    assert_eq!(rejected.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&rejected.stderr);
+    assert!(stderr.contains("handle it with `try`"), "{stderr}");
+}
+
+#[test]
+fn array_element_replacement_handles_returned_arrays_branches_loops_and_propagation() {
+    let source = SourceFile::new(
+        r#"fn makeValues() -> Array<Int> { return [1, 2] }
+fn failWrite() throws BoundsError {
+    var values = [3]
+    try values[4] = 5
+}
+fn main() {
+    var values = makeValues()
+    var original = values
+    if true {
+        do { try values[0] = 7 } catch error { print(error) }
+    }
+    for index in 0..<1 {
+        do { try values[1] = index } catch error { print(error) }
+    }
+    do { try values[9] = 10 } catch error { print(error) }
+    print(values)
+    print(original)
+    do { try failWrite() } catch error { print(error) }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run array mutations through control-flow and error routes");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "array index out of bounds\n[7, 0]\n[1, 2]\narray index out of bounds\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn reports_machine_readable_semantic_diagnostics() {
     for (source, expected_code) in [
         (

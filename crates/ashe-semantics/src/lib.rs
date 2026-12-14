@@ -1082,9 +1082,18 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         assignment: &ashe_ast::Assignment,
         symbols: &mut HashMap<String, LocalBinding>,
     ) {
+        if assignment.is_try {
+            self.try_depth += 1;
+        }
         let target_type = self.expression_type(&assignment.target, symbols);
         let supported_target = match &assignment.target.kind {
             ExpressionKind::Identifier(_) => true,
+            ExpressionKind::Subscript { target, .. } => {
+                matches!(
+                    self.expression_types.get(&target.span),
+                    Some(Type::Array(_))
+                ) && matches!(target.kind, ExpressionKind::Identifier(_))
+            }
             ExpressionKind::MemberAccess { .. } => {
                 assignment_root_name(&assignment.target).is_some()
                     && self.is_aggregate_member_assignment_target(&assignment.target)
@@ -1101,6 +1110,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         self.check_constant_overflows(&assignment.value, symbols);
         let actual_type =
             self.expression_type_expected(&assignment.value, symbols, target_type.as_ref());
+        if assignment.is_try
+            && self.error_type_of_expression(&assignment.target).is_none()
+            && self.error_type_of_expression(&assignment.value).is_none()
+        {
+            self.error(SemanticErrorKind::UnnecessaryTry, assignment.span);
+        }
+        if assignment.is_try {
+            self.try_depth -= 1;
+        }
         if let (Some(expected), Some(actual)) = (target_type.as_ref(), actual_type)
             && !is_assignable(expected, &actual)
         {
@@ -2822,6 +2840,7 @@ fn assignment_root_name(expression: &Expression) -> Option<&str> {
     match &expression.kind {
         ExpressionKind::Identifier(name) => Some(name),
         ExpressionKind::MemberAccess { target, .. } => assignment_root_name(target),
+        ExpressionKind::Subscript { target, .. } => assignment_root_name(target),
         _ => None,
     }
 }

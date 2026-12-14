@@ -165,6 +165,8 @@ pub enum Statement {
 pub struct Assignment {
     pub target: Expression,
     pub value: Expression,
+    /// Whether `try` applies to this complete assignment statement.
+    pub is_try: bool,
     pub span: Span,
 }
 

@@ -177,7 +177,7 @@ fn emit_module(
     if module.uses_char_strings {
         output.push_str(CHAR_STRING_RUNTIME);
     }
-    for definition in &module.drop_definitions {
+    for definition in &module.value_glue_definitions {
         output.push_str(definition);
         output.push('\n');
     }
@@ -424,8 +424,10 @@ struct ModuleEmitter {
     uses_char_strings: bool,
     uses_array_streams: bool,
     drop_glue: HashMap<Type, String>,
-    drop_definitions: Vec<String>,
+    retain_glue: HashMap<Type, String>,
+    value_glue_definitions: Vec<String>,
     next_drop_glue: usize,
+    next_retain_glue: usize,
 }
 
 #[derive(Clone)]
@@ -770,7 +772,7 @@ impl ModuleEmitter {
         self.next_drop_glue += 1;
         self.drop_glue.insert(type_.clone(), name.clone());
         let definition = self.emit_drop_glue(type_, &name);
-        self.drop_definitions.push(definition);
+        self.value_glue_definitions.push(definition);
         Some(name)
     }
 
@@ -886,6 +888,109 @@ impl ModuleEmitter {
                 output.push_str("drop.done:\n  ret void\n}");
             }
             _ => unreachable!("drop glue requested for a type without array storage"),
+        }
+        output.push('\n');
+        output
+    }
+
+    fn retain_glue_for(&mut self, type_: &Type) -> Option<String> {
+        if !self.contains_owned_array_storage(type_) {
+            return None;
+        }
+        if let Some(name) = self.retain_glue.get(type_) {
+            return Some(name.clone());
+        }
+        let name = format!("@ashe_retain_{}", self.next_retain_glue);
+        self.next_retain_glue += 1;
+        self.retain_glue.insert(type_.clone(), name.clone());
+        let definition = self.emit_retain_glue(type_, &name);
+        self.value_glue_definitions.push(definition);
+        Some(name)
+    }
+
+    fn emit_retain_glue(&mut self, type_: &Type, name: &str) -> String {
+        let mut output = format!("define internal void {name}(ptr %value) {{\nentry:\n");
+        match type_ {
+            Type::Array(_) => {
+                output.push_str(
+                    "  %data.slot = getelementptr { ptr, i64 }, ptr %value, i32 0, i32 0\n  %data = load ptr, ptr %data.slot\n  call void @ashe_array_retain(ptr %data)\n  ret void\n}",
+                );
+            }
+            Type::Optional(inner) => {
+                let optional_llvm = llvm_type(type_).expect("optional has LLVM type");
+                output.push_str(&format!(
+                    "  %present.slot = getelementptr {optional_llvm}, ptr %value, i32 0, i32 0\n  %present = load i1, ptr %present.slot\n  br i1 %present, label %some, label %done\nsome:\n"
+                ));
+                let retain = self
+                    .retain_glue_for(inner)
+                    .expect("optional contains owned array storage");
+                let _ = writeln!(
+                    output,
+                    "  %payload = getelementptr {optional_llvm}, ptr %value, i32 0, i32 1\n  call void {retain}(ptr %payload)\n  br label %done\ndone:\n  ret void\n}}"
+                );
+            }
+            Type::Tuple(elements) => {
+                let tuple_llvm = llvm_type(type_).expect("tuple has LLVM type");
+                for (index, element_type) in elements.iter().enumerate() {
+                    if let Some(retain) = self.retain_glue_for(element_type) {
+                        let _ = writeln!(
+                            output,
+                            "  %field{index} = getelementptr {tuple_llvm}, ptr %value, i32 0, i32 {index}\n  call void {retain}(ptr %field{index})"
+                        );
+                    }
+                }
+                output.push_str("  ret void\n}");
+            }
+            Type::Struct(struct_name) => {
+                let fields = self
+                    .structs
+                    .get(struct_name)
+                    .expect("retain glue struct exists")
+                    .fields
+                    .clone();
+                for (index, field) in fields.iter().enumerate() {
+                    if let Some(retain) = self.retain_glue_for(&field.type_) {
+                        let _ = writeln!(
+                            output,
+                            "  %field{index} = getelementptr %ashe.struct.{struct_name}, ptr %value, i32 0, i32 {index}\n  call void {retain}(ptr %field{index})"
+                        );
+                    }
+                }
+                output.push_str("  ret void\n}");
+            }
+            Type::Enum(enum_name) => {
+                let enum_ = self
+                    .enums
+                    .get(enum_name)
+                    .expect("retain glue enum exists")
+                    .clone();
+                let _ = writeln!(
+                    output,
+                    "  %tag.slot = getelementptr %ashe.enum.{enum_name}, ptr %value, i32 0, i32 0\n  %tag = load i32, ptr %tag.slot\n  switch i32 %tag, label %retain.done ["
+                );
+                let labels = (0..enum_.cases.len())
+                    .map(|index| format!("retain.case.{index}"))
+                    .collect::<Vec<_>>();
+                for (index, label) in labels.iter().enumerate() {
+                    let _ = write!(output, " i32 {index}, label %{label}");
+                }
+                output.push_str(" ]\n");
+                for (case_index, (case, label)) in enum_.cases.iter().zip(labels.iter()).enumerate()
+                {
+                    let _ = writeln!(output, "{label}:");
+                    for (payload_index, payload_type) in case.payload_types.iter().enumerate() {
+                        if let Some(retain) = self.retain_glue_for(payload_type) {
+                            let _ = writeln!(
+                                output,
+                                "  %payload{case_index}_{payload_index} = getelementptr %ashe.enum.{enum_name}, ptr %value, i32 0, i32 1, i32 {case_index}, i32 {payload_index}\n  call void {retain}(ptr %payload{case_index}_{payload_index})"
+                            );
+                        }
+                    }
+                    output.push_str("  br label %retain.done\n");
+                }
+                output.push_str("retain.done:\n  ret void\n}");
+            }
+            _ => unreachable!("retain glue requested for a type without array storage"),
         }
         output.push('\n');
         output
@@ -1117,43 +1222,61 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 target,
                 value,
                 drops,
+                error_drops,
+                is_try,
                 span,
-            } => match target {
-                AssignmentTarget::Binding(name) => {
-                    let Some(local) = self.locals.get(name).cloned() else {
-                        self.report(
-                            CodegenErrorKind::UnsupportedStatement(
-                                "assignment target is unavailable",
-                            ),
-                            *span,
+            } => {
+                let previous_error_drops = if *is_try {
+                    Some(std::mem::replace(
+                        &mut self.current_error_drops,
+                        error_drops.clone(),
+                    ))
+                } else {
+                    None
+                };
+                match target {
+                    AssignmentTarget::Binding(name) => {
+                        let Some(local) = self.locals.get(name).cloned() else {
+                            self.report(
+                                CodegenErrorKind::UnsupportedStatement(
+                                    "assignment target is unavailable",
+                                ),
+                                *span,
+                            );
+                            return;
+                        };
+                        let value = self.expression(value);
+                        let value = match self.coerce(value, &local.type_, *span) {
+                            Some(value) => value,
+                            None => return,
+                        };
+                        if value.type_ != local.type_ {
+                            self.report(CodegenErrorKind::UnsupportedType(value.type_), *span);
+                            return;
+                        }
+                        for drop in drops {
+                            self.emit_drop_binding(drop);
+                        }
+                        let ty =
+                            llvm_type(&local.type_).expect("local type was checked on declaration");
+                        let _ = writeln!(
+                            self.output,
+                            "  store {ty} {}, ptr {}",
+                            value.operand, local.pointer
                         );
-                        return;
-                    };
-                    let value = self.expression(value);
-                    let value = match self.coerce(value, &local.type_, *span) {
-                        Some(value) => value,
-                        None => return,
-                    };
-                    if value.type_ != local.type_ {
-                        self.report(CodegenErrorKind::UnsupportedType(value.type_), *span);
-                        return;
                     }
-                    for drop in drops {
-                        self.emit_drop_binding(drop);
+                    AssignmentTarget::AggregateMembers { binding, path } => {
+                        let value = self.expression(value);
+                        self.assign_aggregate_member(binding, path, value, drops, *span);
                     }
-                    let ty =
-                        llvm_type(&local.type_).expect("local type was checked on declaration");
-                    let _ = writeln!(
-                        self.output,
-                        "  store {ty} {}, ptr {}",
-                        value.operand, local.pointer
-                    );
+                    AssignmentTarget::ArrayElement { binding, index } => {
+                        self.assign_array_element(binding, index, value, *span);
+                    }
                 }
-                AssignmentTarget::AggregateMembers { binding, path } => {
-                    let value = self.expression(value);
-                    self.assign_aggregate_member(binding, path, value, drops, *span);
+                if let Some(previous_error_drops) = previous_error_drops {
+                    self.current_error_drops = previous_error_drops;
                 }
-            },
+            }
             Statement::Return { value, drops, span } => {
                 if let Some(value) = value {
                     let value = self.expression(value);
@@ -2408,6 +2531,267 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             "  store {root_type} {updated}, ptr {}",
             local.pointer
         );
+    }
+
+    fn assign_array_element(
+        &mut self,
+        binding: &str,
+        index: &Expression,
+        replacement: &Expression,
+        span: Span,
+    ) {
+        let Some(local) = self.locals.get(binding).cloned() else {
+            self.report(
+                CodegenErrorKind::UnsupportedStatement("array assignment binding is unavailable"),
+                span,
+            );
+            return;
+        };
+        let Type::Array(element_type) = &local.type_ else {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression("assignment target is not an array"),
+                span,
+            );
+            return;
+        };
+        let element_type = (**element_type).clone();
+
+        self.temporary_cleanup_scopes.push(Vec::new());
+        let index_value = self.expression(index);
+        let replacement_value = self.expression(replacement);
+        self.track_owned_temporary(replacement, &replacement_value);
+        let Some(replacement_value) = self.coerce(replacement_value, &element_type, span) else {
+            self.finish_temporary_cleanup_scope();
+            return;
+        };
+        if replacement_value.type_ != element_type {
+            self.report(
+                CodegenErrorKind::UnsupportedType(replacement_value.type_),
+                span,
+            );
+            self.finish_temporary_cleanup_scope();
+            return;
+        }
+
+        let array_llvm = llvm_type(&local.type_).expect("array local has LLVM type");
+        let old_array = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {old_array} = load {array_llvm}, ptr {}",
+            local.pointer
+        );
+        let old_data = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {old_data} = extractvalue {array_llvm} {old_array}, 0"
+        );
+        let length = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {length} = extractvalue {array_llvm} {old_array}, 1"
+        );
+        let nonnegative = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {nonnegative} = icmp sge i64 {}, 0",
+            index_value.operand
+        );
+        let below_end = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {below_end} = icmp slt i64 {}, {length}",
+            index_value.operand
+        );
+        let in_bounds = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {in_bounds} = and i1 {nonnegative}, {below_end}"
+        );
+        let error_label = self.label("array.write.bounds.error");
+        let success_label = self.label("array.write.bounds.ok");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {in_bounds}, label %{success_label}, label %{error_label}"
+        );
+        self.terminated = true;
+        self.start_block(&error_label);
+        let error = self.module.c_string_pointer("array index out of bounds");
+        self.route_error(&error, span);
+        self.start_block(&success_label);
+
+        let header = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {header} = getelementptr i8, ptr {old_data}, i64 -8"
+        );
+        let references = self.temp();
+        let _ = writeln!(self.output, "  {references} = load i64, ptr {header}");
+        let is_unique = self.temp();
+        let _ = writeln!(self.output, "  {is_unique} = icmp eq i64 {references}, 1");
+        let unique_label = self.label("array.write.unique");
+        let detach_label = self.label("array.write.detach");
+        let write_label = self.label("array.write.mutate");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {is_unique}, label %{unique_label}, label %{detach_label}"
+        );
+        self.terminated = true;
+
+        self.start_block(&unique_label);
+        let unique_predecessor = self.current_label.clone();
+        let _ = writeln!(self.output, "  br label %{write_label}");
+        self.terminated = true;
+
+        self.start_block(&detach_label);
+        self.module.uses_heap_allocations = true;
+        let element_llvm = llvm_type(&element_type).expect("array element has LLVM type");
+        let end = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {end} = getelementptr {element_llvm}, ptr null, i64 {length}"
+        );
+        let data_bytes = self.temp();
+        let _ = writeln!(self.output, "  {data_bytes} = ptrtoint ptr {end} to i64");
+        let allocation_bytes = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {allocation_bytes} = add i64 {data_bytes}, 8"
+        );
+        let new_header = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {new_header} = call ptr @malloc(i64 {allocation_bytes})"
+        );
+        let allocation_failed = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {allocation_failed} = icmp eq ptr {new_header}, null"
+        );
+        let allocation_failure_label = self.label("array.write.allocation.failed");
+        let allocation_success_label = self.label("array.write.allocation.ok");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {allocation_failed}, label %{allocation_failure_label}, label %{allocation_success_label}"
+        );
+        self.terminated = true;
+        self.start_block(&allocation_failure_label);
+        self.output
+            .push_str("  call void @abort()\n  unreachable\n");
+        self.terminated = true;
+        self.start_block(&allocation_success_label);
+        let _ = writeln!(self.output, "  store i64 1, ptr {new_header}");
+        let new_data = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {new_data} = getelementptr i8, ptr {new_header}, i64 8"
+        );
+        let _ = writeln!(
+            self.output,
+            "  call void @ashe_track_allocation(ptr {new_header})"
+        );
+
+        let copy_loop = self.label("array.write.copy.loop");
+        let copy_body = self.label("array.write.copy.element");
+        let copy_backedge = self.label("array.write.copy.backedge");
+        let copy_done = self.label("array.write.copy.done");
+        let next = self.temp();
+        let _ = writeln!(self.output, "  br label %{copy_loop}");
+        self.terminated = true;
+        self.start_block(&copy_loop);
+        let copied = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {copied} = phi i64 [ 0, %{allocation_success_label} ], [ {next}, %{copy_backedge} ]"
+        );
+        let finished = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {finished} = icmp uge i64 {copied}, {length}"
+        );
+        let _ = writeln!(
+            self.output,
+            "  br i1 {finished}, label %{copy_done}, label %{copy_body}"
+        );
+        self.terminated = true;
+        self.start_block(&copy_body);
+        let source_slot = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {source_slot} = getelementptr {element_llvm}, ptr {old_data}, i64 {copied}"
+        );
+        let copied_value = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {copied_value} = load {element_llvm}, ptr {source_slot}"
+        );
+        let destination_slot = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {destination_slot} = getelementptr {element_llvm}, ptr {new_data}, i64 {copied}"
+        );
+        let _ = writeln!(
+            self.output,
+            "  store {element_llvm} {copied_value}, ptr {destination_slot}"
+        );
+        if let Some(retain) = self.module.retain_glue_for(&element_type) {
+            let _ = writeln!(self.output, "  call void {retain}(ptr {destination_slot})");
+        }
+        let _ = writeln!(self.output, "  {next} = add i64 {copied}, 1");
+        let _ = writeln!(self.output, "  br label %{copy_backedge}");
+        self.terminated = true;
+        self.start_block(&copy_backedge);
+        let _ = writeln!(self.output, "  br label %{copy_loop}");
+        self.terminated = true;
+        self.start_block(&copy_done);
+        let old_value = Value {
+            type_: local.type_.clone(),
+            operand: old_array.clone(),
+        };
+        self.emit_drop_value(&old_value);
+        let clone_predecessor = self.current_label.clone();
+        let _ = writeln!(self.output, "  br label %{write_label}");
+        self.terminated = true;
+
+        self.start_block(&write_label);
+        let mutable_data = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {mutable_data} = phi ptr [ {old_data}, %{unique_predecessor} ], [ {new_data}, %{clone_predecessor} ]"
+        );
+        let updated_array = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {updated_array} = insertvalue {array_llvm} {old_array}, ptr {mutable_data}, 0"
+        );
+        let _ = writeln!(
+            self.output,
+            "  store {array_llvm} {updated_array}, ptr {}",
+            local.pointer
+        );
+        let element_slot = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {element_slot} = getelementptr {element_llvm}, ptr {mutable_data}, i64 {}",
+            index_value.operand
+        );
+        let old_element = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {old_element} = load {element_llvm}, ptr {element_slot}"
+        );
+        if let Some(dropper) = self.module.drop_glue_for(&element_type) {
+            let old_element_slot = self.stack_slot(&element_llvm);
+            let _ = writeln!(
+                self.output,
+                "  store {element_llvm} {old_element}, ptr {old_element_slot}\n  call void {dropper}(ptr {old_element_slot})"
+            );
+        }
+        let _ = writeln!(
+            self.output,
+            "  store {element_llvm} {}, ptr {element_slot}",
+            replacement_value.operand
+        );
+        self.finish_temporary_cleanup_scope();
     }
 
     fn replace_aggregate_path(

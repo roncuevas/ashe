@@ -158,6 +158,8 @@ pub enum Statement {
         target: AssignmentTarget,
         value: Expression,
         drops: Vec<DropBinding>,
+        error_drops: Vec<DropBinding>,
+        is_try: bool,
         span: Span,
     },
     Return {
@@ -231,7 +233,14 @@ pub enum BindingPattern {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AssignmentTarget {
     Binding(String),
-    AggregateMembers { binding: String, path: Vec<String> },
+    AggregateMembers {
+        binding: String,
+        path: Vec<String>,
+    },
+    ArrayElement {
+        binding: String,
+        index: Box<Expression>,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -605,12 +614,26 @@ impl Lowerer<'_> {
                     AstBindingPattern::Discard { .. } => Statement::Expression(value),
                 }
             }
-            AstStatement::Assignment(assignment) => Statement::Assignment {
-                target: assignment_target(&assignment.target),
-                value: self.expression(&assignment.value),
-                drops: Vec::new(),
-                span: assignment.span,
-            },
+            AstStatement::Assignment(assignment) => {
+                let target = match &assignment.target.kind {
+                    AstExpressionKind::Subscript { target, index } => match &target.kind {
+                        AstExpressionKind::Identifier(binding) => AssignmentTarget::ArrayElement {
+                            binding: binding.clone(),
+                            index: Box::new(self.expression(index)),
+                        },
+                        _ => assignment_target(&assignment.target),
+                    },
+                    _ => assignment_target(&assignment.target),
+                };
+                Statement::Assignment {
+                    target,
+                    value: self.expression(&assignment.value),
+                    drops: Vec::new(),
+                    error_drops: Vec::new(),
+                    is_try: assignment.is_try,
+                    span: assignment.span,
+                }
+            }
             AstStatement::Return { value, span } => Statement::Return {
                 value: value.as_ref().map(|expression| self.expression(expression)),
                 drops: Vec::new(),
@@ -1038,9 +1061,14 @@ fn insert_array_retains(program: &mut Program) {
 fn insert_statement_retains(statements: &mut [Statement], enums: &[Enum], structs: &[Struct]) {
     for statement in statements {
         match statement {
-            Statement::Binding { value, .. }
-            | Statement::TupleBinding { value, .. }
-            | Statement::Assignment { value, .. } => {
+            Statement::Binding { value, .. } | Statement::TupleBinding { value, .. } => {
+                insert_expression_retains(value, enums, structs);
+                retain_if_borrowed(value, enums, structs);
+            }
+            Statement::Assignment { target, value, .. } => {
+                if let AssignmentTarget::ArrayElement { index, .. } = target {
+                    insert_expression_retains(index, enums, structs);
+                }
                 insert_expression_retains(value, enums, structs);
                 retain_if_borrowed(value, enums, structs);
             }
@@ -1282,17 +1310,28 @@ fn rewrite_owned_scope(
                 });
             }
             Statement::Assignment {
-                target,
+                mut target,
                 mut value,
+                is_try,
                 span,
                 ..
             } => {
+                if let AssignmentTarget::ArrayElement { index, .. } = &mut target {
+                    annotate_error_drops(index, &active, error_cleanup_depth);
+                }
                 annotate_error_drops(&mut value, &active, error_cleanup_depth);
                 let drops = assignment_drop_targets(&target, &active, enums, structs);
+                let error_drops = if is_try {
+                    drop_binding_targets(&active, error_cleanup_depth)
+                } else {
+                    Vec::new()
+                };
                 rewritten.push(Statement::Assignment {
                     target,
                     value,
                     drops,
+                    error_drops,
+                    is_try,
                     span,
                 });
             }
@@ -1624,6 +1663,7 @@ fn assignment_drop_targets(
     let (name, path) = match target {
         AssignmentTarget::Binding(name) => (name, &[][..]),
         AssignmentTarget::AggregateMembers { binding, path } => (binding, path.as_slice()),
+        AssignmentTarget::ArrayElement { .. } => return Vec::new(),
     };
     let Some(owner) = active.iter().rev().find(|owner| owner.name == *name) else {
         return Vec::new();
@@ -1820,8 +1860,8 @@ mod tests {
     use ashe_semantics::analyze;
 
     use super::{
-        Enum, EnumCase, ExpressionKind, Program, Statement, Struct, StructField, Type,
-        ValueOwnership, lower,
+        AssignmentTarget, Enum, EnumCase, ExpressionKind, Program, Statement, Struct, StructField,
+        Type, ValueOwnership, lower,
     };
 
     #[test]
@@ -1962,6 +2002,7 @@ fn main() {
     } catch error {
         print(outer.count)
     }
+
 }
 "#;
         let ast = parse(source).expect("source parses");
@@ -2010,6 +2051,45 @@ fn main() {
         };
         assert_eq!(error_drops.len(), 1);
         assert_eq!(error_drops[0].name, *name);
+    }
+
+    #[test]
+    fn records_active_owner_cleanup_for_throwing_array_element_assignment() {
+        let source = r#"
+fn update(index: Int) throws BoundsError {
+    var groups = [[1]]
+    try groups[index] = [2]
+}
+fn main() {}
+"#;
+        let ast = parse(source).expect("source parses");
+        let analysis = analyze(source, &ast).expect("source type checks");
+        let ir = lower(&ast, &analysis).expect("source lowers");
+        let update = ir
+            .functions
+            .iter()
+            .find(|function| function.name == "update")
+            .expect("update is lowered");
+        let Statement::Assignment {
+            target,
+            value,
+            error_drops,
+            is_try,
+            ..
+        } = &update.body[1]
+        else {
+            panic!("expected the array element assignment");
+        };
+
+        assert!(matches!(
+            target,
+            AssignmentTarget::ArrayElement { binding, .. } if binding == "groups"
+        ));
+        assert!(matches!(value.type_, Type::Array(_)));
+        assert!(value.ownership == ValueOwnership::Owned);
+        assert!(*is_try);
+        assert_eq!(error_drops.len(), 1);
+        assert_eq!(error_drops[0].name, "groups");
     }
 
     #[test]
