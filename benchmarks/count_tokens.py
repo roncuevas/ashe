@@ -257,7 +257,7 @@ def main() -> int:
         "records": rows,
         "limitations": [
             "Counts source files independently; totals across files are not included because token counts are not additive across concatenation boundaries.",
-            "The fixtures cover scalar arithmetic, a single-file collection with optional fallback and checked access, and generic identity over integer and string arrays; they do not measure ownership behavior, HTTP, JSON, async, modules, or multi-file projects.",
+            "The fixtures cover scalar arithmetic, collection fallback and checked access, generic identity over integer and string arrays, and scalar-array copy independence; they do not measure general ownership safety, nested ownership, HTTP, JSON, async, modules, or multi-file projects.",
             "Token counts do not measure correctness, reasoning, retries, cost, runtime, or memory.",
         ],
     }
