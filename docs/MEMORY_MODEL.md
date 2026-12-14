@@ -50,9 +50,16 @@ fn duplicate(user: copy User) {
 - Do not assume that `copy` means deep copy.
 - The user explicitly does not want `&` / `&mut` borrowing syntax.
 
+## Provisional collection direction
+- `Array<T>` has value semantics: copying an array produces an independently mutable value.
+- Copy-on-write is the provisional optimization: copies may share storage until a write requires unique storage. Storage sharing must not be observable.
+- This direction applies only to `Array<T>`; `Set` and `Dictionary` copying remains open.
+- The current compiler does not implement this behavior: arrays use heap-backed read-only storage and may be returned; a process-level registry frees their buffers after `main` returns. This does not yet implement value-copy semantics, and loop allocations remain live until exit. Do not enable mutation until uniqueness checks, ownership transfer, and deterministic release at value-lifetime boundaries are implemented together.
+- This direction draws on Swift `Array`'s documented copy-on-write implementation, Rust `Vec`'s owned allocation and deep `Clone`, and Mojo's explicit copy/move lifecycle concepts. Ashe keeps the value behavior visible and leaves the optimization internal. The design does not yet select atomic reference counting or promise concurrent mutation.
+
 ## Not yet decided
 - Exact lifetime annotation syntax.
-- Copy-on-write policy.
+- Copy-on-write and reference-counting policy beyond `Array<T>`, including atomicity for future concurrency.
 - How class/reference identity is managed.
 - Cycle prevention/handling for shared references.
 - Exact semantics of closure captures.

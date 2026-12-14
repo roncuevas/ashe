@@ -13,15 +13,15 @@ Fedora 44 platform details have been collected from hosted CI: x86_64, Rust/Carg
 1. Exact runtime error messages and presentation policy; the prototype currently prints `integer overflow`, `division by zero`, `integer division overflow`, and `conversion error` for its tested built-in errors.
 2. Conversion range/failure rules for fixed-width integers and floating-point special values.
 3. Grapheme-cluster operations for strings.
-4. Collection ownership details and mutation operations, including the deferred copying strategy.
-5. Associated-value enum constructor and pattern-binding syntax, recursive enum layout, and payload ownership.
+4. Collection ownership and mutation details. Arrays have the provisional copy-on-write direction below; `Set` and `Dictionary` remain open.
+5. Enum payload ownership, named payload labels, explicit move/borrow patterns, payload-aware equality/printing, and compact target-aware tagged storage; current syntax and recursive-layout rejection are provisional.
 7. Closure capture syntax and default capture semantics.
 8. `extension` syntax, coherence, and conflicting implementations.
 9. Catch patterns and exact placement of `throws` in function signatures.
 10. Protocol composition syntax and dynamic dispatch rules.
 11. `Copyable` / `Cloneable` contracts.
 12. Class reference ownership and cycle handling.
-13. Collection copying strategy, including whether copy-on-write is used.
+13. Copy behavior for `Set` and `Dictionary`, and how collection copies interact with ownership and lifetimes.
 14. Lifetime annotation syntax.
 15. `Sendable`, `Shareable`, and `Syncable` semantics.
 16. WASM support and timing.
@@ -29,9 +29,17 @@ Fedora 44 platform details have been collected from hosted CI: x86_64, Rust/Carg
 
 The array prototype provisionally uses `BoundsError` for negative or out-of-range subscripts, follows the existing `try`/`throws`/`do/catch` model, and requires callers to handle the error. This choice is implemented and documented, but remains open for confirmation before the language specification is stabilized.
 
-The initial comparison subset supports equality for matching primitive scalar/string and enum types, plus ordering for matching numeric types. Equality and ordering for optional, collection, and user-defined types remain open and are not inferred from conformance protocols yet.
+## Provisional array copy direction
 
-The initial `for` implementation is limited to integer ranges. Whether range values become first-class types, and how collection iteration and loop control (`break`/`continue`) behave, remains open.
+`Array<T>` has value semantics: after copying an array, mutation through one value must not change another value. The implementation should use copy-on-write when safe, sharing storage until a mutation requires unique storage. Sharing is an implementation detail, not observable identity. This keeps read-only copies cheap while preserving predictable value behavior. `Set` and `Dictionary` are not covered by this decision.
+
+This follows Swift `Array`'s documented copy-on-write value semantics, while Rust `Vec` provides a contrasting owned-buffer model with deep `Clone` and cheap ownership moves. Mojo's evolving copy/move initializer design reinforces keeping copy and move behavior in the type and ownership model; Ashe should not expose Mojo's implementation-specific initializer names. References checked at exact revisions: [Swift `Array.swift` at `8053674`](https://github.com/swiftlang/swift/blob/80536744958ecf461e160a9666aefcfc300af9f7/stdlib/public/core/Array.swift) (Apache-2.0 with Runtime Library Exception), [Rust `Vec` at `f25449c`](https://github.com/rust-lang/rust/blob/f25449cec7c301a1bebd93f6acd67df777e9483f/library/alloc/src/vec/mod.rs) (Apache-2.0 or MIT), and [Mojo struct guide at `8339734`](https://github.com/modular/modular/blob/83397341b85f8cdef2a9770f47b7a42aeb239a2b/Mojo/docs/site/manual/tour/structs.mdx) (Mojo repository Apache-2.0 with LLVM Exceptions). No code was copied and no dependency was added.
+
+This is a design direction, not implemented behavior. The current backend uses heap-backed array storage, permits returns, and allows read-only subscripting. A process-level registry frees arrays after `main` returns; it does not reclaim arrays at lexical scope boundaries, so loop allocations remain live until exit. Uniqueness checks, mutation, and value-lifetime ownership must be implemented and tested together before copy-on-write becomes a language guarantee. The current reference-counting and concurrency design is also not finalized.
+
+The initial comparison subset supports equality for matching primitive scalar/string types and payload-free enums, plus ordering for matching numeric types. Equality for payload enums and user-defined types, and equality/ordering for optionals and collections, remain open and are not inferred from conformance protocols yet.
+
+The initial `for` implementation is limited to integer ranges. Do-while provisionally executes its body before checking a Bool condition in the outer scope. Unlabeled `break` and `continue` target the innermost loop; labels remain deferred. Whether range values become first-class types and how collection iteration behaves remain open.
 
 ## Scope questions
 - Which language features must be in v0.1 versus later releases?
@@ -41,12 +49,12 @@ The initial `for` implementation is limited to integer ranges. Whether range val
 - What standard library functionality is required for the first public prototype?
 
 ## Core language questions
-- Associated enum payload syntax, recursive type rules, and payload ownership; payload-free enum syntax and exhaustive switch behavior are implemented.
+- Associated enum payload syntax, individual `_` payload discards, tuple destructuring within tuple payloads, and inline layout recursion rules are provisionally implemented with immutable bindings. Nested enum-case, literal, and range patterns remain open, along with payload ownership and explicit move/borrow patterns.
 - Tuple labels and destructuring patterns remain open. Positional member mutation is implemented provisionally through mutable root bindings; see `SEMANTICS.md`.
 - Struct field mutation rules and copy semantics for reference-backed fields. The current provisional slice is documented below; custom initializers and whole-struct synthesized operations remain open.
 - Operator precedence/associativity table and whether user-defined operators or overloads are allowed.
 - Computed property, initializer/deinitializer, and subscript semantics.
-- Type aliases and broader inference boundaries. Unconstrained function generics currently use type parameters in signatures and monomorphized concrete instances; protocol constraints, generic type declarations, explicit type arguments, and generic-to-generic calls remain open.
+- Type aliases and broader inference boundaries. Unconstrained function generics use type parameters in signatures and transitively monomorphized concrete instances; protocol constraints, generic type declarations, and explicit type arguments remain open. Recursive type-argument growth is provisionally rejected when expansion shows structural growth; finite changes that reach an existing specialization are allowed.
 - Dynamic type support, if any, and protocol dispatch strategy.
 - Typed error representation, exhaustive handling rules, and ABI behavior.
 - Macro/metaprogramming scope and compile-time safety model.

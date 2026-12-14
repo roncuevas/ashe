@@ -65,26 +65,33 @@ The pattern must match tuple shape and arity exactly. The initializer is evaluat
 
 ## Enums and exhaustive switching
 
-The initial enum slice supports payload-free cases. Construct a case with its enum name, then match every case once with `switch`; there is no `default` or fallthrough.
+Enum cases may have positional associated values. Construct them with the enum name and case, and bind every value with names in `switch`. Switches must cover every case or end with the provisional wildcard branch `case _`; there is no `default` or fallthrough.
 
 ```ashe
-enum Direction {
-    case north
-    case south
+enum Outcome {
+    case accepted(String, Int)
+    case rejected(Int)
+    case empty
 }
 
-const direction = Direction.north
-switch direction {
-case .north {
-    print("north")
+const outcome = Outcome.accepted("saved", 201)
+switch outcome {
+case .accepted(message, status) {
+    print(message)
+    print(status)
 }
-case .south {
-    print("south")
+case .rejected(code) {
+    print(code)
+}
+case .empty {
+    print("empty")
 }
 }
 ```
 
-Cases use declaration-order integer tags in the current backend, which is an implementation detail and does not define a stable ABI. Associated values, case bindings, and general pattern matching remain future work.
+The provisional final branch `case _ { ... }` handles every enum case not listed above it. It cannot bind payloads and must be last. A named case may discard individual associated values with `_`, as in `case .accepted(_, status) { ... }`, or recursively destructure a tuple payload such as `case .record((name, (count, _)))`. Tuple patterns must match the payload shape and arity exactly. Nested enum-case, literal, and range patterns remain future work.
+
+Payload types are explicit and ordered; bindings are immutable and visible only in their branch. Inline recursive value layouts are rejected. Arrays break inline layout cycles, but an enum carrying arrays can be returned because their storage is heap allocated. Enum equality remains available only when every case is payload-free. Printing or interpolating an enum displays its case name; use a switch to inspect payloads. The backend currently reserves a payload slot for each case, which may use more space than a compact union. This aggregate layout is internal and not a stable ABI. General pattern matching remains future work.
 
 ## Comparisons
 
@@ -100,6 +107,8 @@ if name == "Ashe" {
 
 The compiler implements `==`, `!=`, `<`, `<=`, `>`, and `>=`. Comparisons return `Bool`; arithmetic binds more tightly than comparisons. See `SEMANTICS.md` for supported operand types.
 
+Boolean logic uses `!`, `&&`, and `||`. Every operand must be `Bool`; `&&` and `||` short-circuit, `&&` binds more tightly than `||`, and both bind more tightly than nil coalescing. The word `or` remains a nil-coalescing alias and does not mean logical OR.
+
 Integer `/` truncates toward zero and requires `try` when its result is not known at compile time. A zero divisor or quotient overflow raises `DivisionError`; a constant zero divisor is diagnosed during compilation. `Float64` `/` follows IEEE 754 and does not throw.
 
 ## Function declarations
@@ -109,14 +118,14 @@ fn add(left: Int, right: Int) -> Int {
     return left + right
 }
 
-fn triple(value: Int) -> Int = value * 3
+fn echo(value: String) = value
 
 fn identity<T>(value: T) -> T {
     return value
 }
 ```
 
-Function type parameters use angle brackets after the function name. In the initial generic slice, call arguments infer type parameters; explicit type arguments and protocol constraints are not supported.
+Use `= expression` for a single-expression body. Its result type is inferred, including when the body calls a later declaration or returns a generic parameter. A block body uses `{ ... }`; functions returning a value from a block declare `-> Type`. Function type parameters use angle brackets after the function name. In the initial generic slice, call arguments infer type parameters; explicit type arguments and protocol constraints are not supported.
 
 ## Strings
 
@@ -150,7 +159,7 @@ if let name = maybeName {
 }
 ```
 
-`??` and the word operator `or` are synonymous nil-coalescing spellings. They have the same precedence, associate right to left, and evaluate the fallback only when the optional is `nil`. The `or` spelling is reserved for this operator. The `else` branch is optional, and the bound name is available only inside the true branch. Optional chaining is deferred beyond v0.1.
+`??` and the word operator `or` are synonymous nil-coalescing spellings. They have the same precedence, associate right to left, and evaluate the fallback only when the optional is `nil`. Nil coalescing binds less tightly than logical `||`; the `or` spelling is reserved for nil coalescing and cannot be used as a logical operator. The `else` branch is optional, and the bound name is available only inside the true branch. Optional chaining is deferred beyond v0.1.
 
 ## Ranges
 
@@ -166,7 +175,17 @@ for digit in 0...9 {
 }
 ```
 
-The v0.1 compiler provisionally supports these forms only in `for` loops. Endpoints are evaluated once, left to right, and must be `Int`. The loop variable is immutable and scoped to the body. Half-open ranges omit the upper bound; closed ranges include it. Standalone range values, collection iteration, strided ranges, `break`, and `continue` remain deferred.
+The v0.1 compiler provisionally supports integer ranges only in `for` loops. Endpoints are evaluated once, left to right, and must be `Int`. The loop variable is immutable and scoped to the body. Half-open ranges omit the upper bound; closed ranges include it. Standalone range values, collection iteration, and strided ranges remain deferred. A provisional v0.2 `do`-`while` loop executes the body before testing its `Bool` condition:
+
+```ashe
+var shouldContinue = true
+do {
+    process()
+    shouldContinue = false
+} while shouldContinue
+```
+
+The condition sees enclosing bindings, not names declared in the body. In the provisional loop-control slice, `break` exits and `continue` advances the innermost enclosing loop; both are errors outside loops, and loop labels are unsupported.
 
 ## Closures
 

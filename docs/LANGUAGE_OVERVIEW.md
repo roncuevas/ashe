@@ -43,7 +43,7 @@ fn greet(name: String) -> String {
     return "Hello, \(name)"
 }
 
-fn square(number: Int) -> Int = number * number
+fn echo(message: String) = message
 ```
 
 Ordinary function parameters use immutable borrowing by default. Explicit ownership modes are described in `MEMORY_MODEL.md`.
@@ -82,7 +82,7 @@ const users: Dictionary<Int, String> = [
 
 Collection mutability, literal inference, iteration semantics, and ownership behavior need detailed specification.
 
-The current native compiler implements a provisional read-only subset for `Array<T>`: homogeneous array literals, `.count`, and checked integer indexing. Element types are inferred for nonempty literals; an empty literal needs an annotation such as `const values: Array<Int> = []`. Indexing can throw `BoundsError`, so it must be handled with `try` and `do/catch` or propagated from a matching `throws` function. Functions cannot currently return arrays because literal storage is stack-backed. Array element mutation, `Set`, and `Dictionary` remain unimplemented.
+The current native compiler implements a provisional read-only subset for `Array<T>`: homogeneous array literals, `.count`, and checked integer indexing. Element types are inferred for nonempty literals; an empty literal needs an annotation such as `const values: Array<Int> = []`. Indexing can throw `BoundsError`, so it must be handled with `try` and `do/catch` or propagated from a matching `throws` function. Array storage is heap allocated and tracked until `main` returns, so functions may return arrays. Arrays remain read-only; copy-on-write, element mutation, and collection methods are unimplemented. Arrays allocated inside loops remain live until process exit.
 
 ## Structs
 
@@ -90,22 +90,26 @@ The provisional first struct slice supports nominal structs with explicitly type
 
 ## Tuples
 
-Tuples are ordered, heterogeneous value types with structural types. A tuple has at least two elements; parentheses without a comma group a single expression. Use zero-based member access such as `pair.0`. The initial native implementation supports tuple inference and annotations, function parameters and returns, optionals, array elements, formatted printing, nested tuple destructuring, and provisional member mutation through `var` roots. Wildcards, array/struct patterns, and labels are deferred.
+Tuples are ordered, heterogeneous value types with structural types. A tuple has at least two elements; parentheses without a comma group a single expression. Use zero-based member access such as `pair.0`. The initial native implementation supports tuple inference and annotations, function parameters and returns, optionals, array elements, formatted printing, nested tuple destructuring (including tuple payloads in enum switches), and provisional member mutation through `var` roots. `_` can discard a tuple element; array/struct patterns and labels are deferred.
 
 ## Enums
 
-The initial implementation supports nominal enums with payload-free cases:
+The initial implementation supports nominal enums with positional associated values:
 
 ```ashe
-enum Direction {
-    case north
-    case south
+enum Result {
+    case success(String)
+    case failure(Int)
 }
 
-const direction = Direction.north
+const result = Result.success("saved")
+switch result {
+case .success(message) { print(message) }
+case .failure(code) { print(code) }
+}
 ```
 
-Associated values and pattern bindings are deferred.
+Cases may also omit payloads. Switches are exhaustive; a provisional final `case _` can cover remaining cases, while associated values bind to immutable names or use `_` to discard a payload. Tuple payloads support recursive tuple destructuring with exact shape and arity checks. Recursive inline value layouts are rejected; ownership rules and patterns beyond tuple destructuring remain open.
 
 ## Optionals
 
@@ -114,7 +118,7 @@ const name: String? = "Aaron"
 const surname: String? = nil
 ```
 
-The implemented subset includes safe optional binding and nil coalescing (`??` or `or`). Optional chaining remains planned. Example syntax:
+The implemented subset includes safe optional binding and nil coalescing (`??` or `or`). These two spellings are equivalent; logical OR uses `||`. Optional chaining remains planned. Example syntax:
 
 ```ashe
 if let name = user.name {
@@ -144,14 +148,14 @@ while isRunning {
     process()
 }
 
-The provisional v0.1 compiler supports `for` only over `Int` ranges using `..<` or `...`; the iteration binding is immutable and local to the loop body. Collection iteration, `break`, and `continue` are deferred.
+The v0.1 slice supports `for` over `Int` ranges using `..<` or `...`; the iteration binding is immutable and local to the loop body. A provisional v0.2 slice adds `do { ... } while condition`, which checks a `Bool` after the body runs once, plus unlabeled `break` and `continue` for the innermost loop. Collection iteration remains deferred.
 
 do {
     process()
 } while shouldContinue
 ```
 
-`switch` requires every case of its enum value exactly once. There is no `default` branch or fallthrough:
+`switch` requires every case of its enum value exactly once, or a final provisional `case _` for the remaining cases. There is no `default` branch or fallthrough:
 
 ```ashe
 switch direction {
@@ -250,4 +254,4 @@ fn identity<T>(value: T) -> T {
 }
 ```
 
-Distinct concrete type arguments produce specialized native functions. Protocol constraints such as `T: Copyable`, explicit type arguments, generic structs, and generic-to-generic calls remain unimplemented. Protocol composition and dynamic dispatch rules need a more complete specification.
+Distinct concrete type arguments produce specialized native functions. Generic functions can call other generic functions, and instances are expanded transitively from concrete call sites. Same-type recursion reuses an instance, finite type changes that reach an existing instance are supported, and recursive structural growth is rejected to prevent unbounded specialization. Protocol constraints such as `T: Copyable`, explicit type arguments, and generic structs remain unimplemented. Protocol composition and dynamic dispatch rules need a more complete specification.
