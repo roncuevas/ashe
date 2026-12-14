@@ -4,7 +4,9 @@ This document distinguishes confirmed decisions from proposals and unanswered qu
 
 ## Current implementation snapshot
 
-The native compilation path supports `ashe check`, `ashe build`, and `ashe run` through the AST, semantic analysis, typed Ashe IR, LLVM text, and `clang`. End-to-end tests cover scalar and optional operations, checked numeric errors, control flow, arrays, and positional tuples. Tuple coverage includes structural types, function arguments and returns, optionals, arrays of tuples, positional access, and formatted printing. JSON diagnostics use a versioned schema and stable codes. Baseline `0d3811e` passed formatting, workspace tests, and Clippy on macOS 15 and Fedora 44 in GitHub Actions run `49228946928`; Fedora reported Rust/Cargo 1.100.1, Clang/LLVM 22.1.8, and Git 2.56.1. The backend remains an early subset, and no local Fedora host has been tested. Features documented as language decisions are not automatically implemented. See `docs/ROADMAP.md` for the proposed, non-binding version sequence.
+The native compilation path supports `ashe check`, `ashe build`, and `ashe run` through the AST, semantic analysis, typed Ashe IR, LLVM text, and `clang`. `build` and `run` default to Clang `-O0 -g` and accept `--release` for `-O2 -g`. Source-level DWARF line entries map functions and statements to Ashe files; variable/type entries are not emitted. The compile unit uses the provisional DWARF user-defined language code `0x8000`, because LLVM 22 rejects the textual `DW_LANG_lo_user` spelling. End-to-end tests cover scalar and optional operations, checked numeric errors, control flow, arrays, positional tuples, and payload-free enums with exhaustive switch dispatch. Tuple coverage includes structural types, function arguments and returns, optionals, arrays of tuples, positional access, nested tuple destructuring with exact shape checks, provisional member mutation through `var` roots (including nested aggregates), and formatted printing. The current worktree passed format, all 118 workspace tests, Clippy with warnings denied, and `git diff --check` on macOS ARM64 and in Fedora 44 x86_64 under Docker emulation hosted by an ARM64 Mac. Fedora hosted CI for this worktree and native Fedora hardware remain unverified. A struct-mutation sample compiled to ELF relocatable objects for x86_64 and aarch64, but those objects were not linked or executed. JSON diagnostics use a versioned schema and stable codes. The backend remains an early subset. See `docs/ROADMAP.md` for the proposed, non-binding version sequence.
+
+The first v0.2 struct slice is implemented provisionally: nominal value types with typed fields, named complete initialization, field mutation through `var` roots, and function arguments and returns. Parser, semantic, CLI diagnostic, and native execution tests cover the slice. Custom initializers, equality, whole-struct printing, and copy semantics for reference-backed fields are not implemented; see `docs/OPEN_QUESTIONS.md`.
 
 ## Confirmed project decisions
 
@@ -52,14 +54,14 @@ The native compilation path supports `ashe check`, `ashe build`, and `ashe run` 
 - `Char` represents one Unicode scalar value, not a grapheme cluster.
 - Character literals use single quotes and contain exactly one Unicode scalar after escape processing, e.g. `'A'` or `'\n'`. Supported escapes are `\n`, `\r`, `\t`, `\\`, and `\'`; character interpolation is not supported.
 - Multiline strings use triple quotes (`"""..."""`); ordinary double-quoted strings are single-line. Interpolation uses `\(expression)` and accepts any v0.1 expression, but interpolated strings cannot be nested. Recognized escapes are `\n`, `\r`, `\t`, `\\`, and `\"`; unknown escapes are rejected.
-- Strings use UTF-8 storage, do not support integer subscripting, and iterate by Unicode scalar `Char` values. Equality compares the exact Unicode scalar sequence without automatic normalization.
+- Strings use UTF-8 storage with an explicit byte length in the native backend, preserve U+0000, do not support integer subscripting, and iterate by Unicode scalar `Char` values. Equality compares the exact Unicode scalar sequence without automatic normalization.
 - Collections selected: `Array<T>`, `Set<T>`, and `Dictionary<K, V>`. They are value types; `var` permits mutation and `const` does not. The copying strategy is deferred.
-- Tuples are positional value types with structural type identity, at least two elements, and zero-based read-only access. Whole-tuple rebinding follows the binding's `var`/`const` rule. Labels and destructuring remain open.
-- v0.1 optionals include `T?`, `nil`, `??`, and `if let name = value { ... }` with an optional `else` branch. A value of type `T` can be safely lifted to `T?` where an optional is expected; this does not permit implicit numeric conversion. The bound name is visible only in the true branch; optional chaining is deferred.
-- Intended control flow includes `if`, `else`, `for`, `while`, `do while`, and `switch`; the v0.1 compiler implements `if`/`else`, `while`, and provisional `for` loops over integer ranges. Collection iteration, `do while`, and `switch` remain deferred.
+- Tuples are positional value types with structural type identity, at least two elements, and zero-based access. Provisional member mutation follows the mutable root binding rule; whole-tuple rebinding follows the same `var`/`const` rule. Nested tuple destructuring is implemented provisionally with exact shape and arity; labels and broader pattern matching remain open.
+- v0.1 optionals include `T?`, `nil`, `??` or `or` for nil coalescing, and `if let name = value { ... }` with an optional `else` branch. Both coalescing spellings are lazy, right-associative aliases. A value of type `T` can be safely lifted to `T?` where an optional is expected; this does not permit implicit numeric conversion. The bound name is visible only in the true branch; optional chaining is deferred.
+- Intended control flow includes `if`, `else`, `for`, `while`, `do while`, and `switch`; the compiler implements `if`/`else`, `while`, and provisional `for` loops over integer ranges. `do while` and collection iteration remain deferred.
 - Conditions require `Bool`; there is no implicit truthiness.
 - Integer ranges use `a..<b` for a half-open range and `a...b` for an inclusive range; both endpoints are `Int`. Strided ranges are deferred.
-- `switch` should have Swift-like pattern matching, exhaustive checking, and no mandatory `break`.
+- The first enum slice is implemented: nominal enums with payload-free cases, construction as `Enum.case`, and `switch` branches written as `case .caseName { ... }`. A switch must list every case exactly once; missing cases, duplicate labels, and unknown labels are diagnostics. There is no `default` or fallthrough. Declaration-order `i32` tags are an internal backend choice, not a stable ABI. Associated values and general pattern matching remain open.
 - Closures should combine Swift-like syntax with Rust/Mojo-inspired safe capture and ownership semantics.
 - `extension` is part of the intended language.
 - Imports use a custom module system, e.g. `import Networking.Client` and `import Foundation`.
@@ -159,6 +161,6 @@ Desired CLI commands include:
 - Native workspace format, tests, Clippy, build, and run checks passed in CI. A local Fedora machine remains unverified.
 
 ## Immediate next actions
-1. Decide whether to validate on a local Fedora host in addition to the passing Fedora 44 x86_64 CI container.
-2. Add Debug/Release configuration and debug symbols after the native pipeline is stable.
+1. Run the current worktree in hosted Fedora 44 x86_64 CI; the local Fedora x86_64 container passed under emulation, but no native x86_64 or Fedora host has been tested.
+2. Run the current worktree in hosted Fedora CI and on native Fedora hardware when available.
 3. Expand features only as end-to-end tested slices.

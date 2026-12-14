@@ -4,8 +4,8 @@ The current compiler commands are:
 
 ```sh
 ashe check <source-file>
-ashe build <source-file> [-o <output-file>]
-ashe run <source-file>
+ashe build <source-file> [-o <output-file>] [--release]
+ashe run <source-file> [--release]
 ashe check <source-file> --diagnostics json
 ```
 
@@ -13,6 +13,8 @@ ashe check <source-file> --diagnostics json
 
 `run` builds into a temporary executable, runs it, and removes it. It returns the program's exit status. `build` and `run` require a compatible `clang` on `PATH`; frontend-only `check` does not require LLVM.
 
-The native backend is an early subset. It supports checked integer overflow and division errors with propagation and catching, IEEE `Float64` division, explicit numeric conversions, interpolated strings as values or direct `print` arguments, a provisional read-only `Array<T>` implementation with checked subscripting and catchable `BoundsError`, and positional structural tuples with zero-based read access. Tuples can be passed to and returned from functions, nested in arrays and optionals, and formatted for `print` and interpolation. Array storage is stack-backed, so functions cannot return arrays; element mutation, tuple member mutation, labels, destructuring, and other collection types are not implemented. Generated string allocations are released when the program entry point returns, so repeated interpolation in a long-running loop retains those temporary strings until exit. Other unsupported operations produce a code-generation diagnostic rather than silently changing their language semantics.
+`build` and `run` use the Debug profile by default (`clang -O0 -g`). Pass `--release` to request `clang -O2 -g`; the option is not valid for `check`. Generated DWARF metadata maps functions and statements to Ashe source lines. On macOS, `build` promotes the `.dSYM` bundle together with the executable; `run` removes its temporary bundle. Variable locations, type descriptions, and optimized variable tracking are not emitted, so source-level stepping is limited. The compile unit uses DWARF's user-defined language range (`0x8000`) because LLVM 22 does not accept its textual `DW_LANG_lo_user` spelling; this code is provisional and not a standardized Ashe identifier.
+
+The native backend is an early subset. It supports checked integer overflow and division errors with propagation and catching, IEEE `Float64` division, explicit numeric conversions, and interpolated strings as values or direct `print` arguments. The provisional `Array<T>` implementation supports homogeneous literals, `.count`, and checked read-only subscripting with catchable `BoundsError`; array storage is stack-backed, so functions cannot return arrays. Positional tuples support zero-based access, nested tuple destructuring, function arguments and returns, nesting in arrays and optionals, and formatted output. Nominal structs support explicit field types, complete named initialization, function arguments and returns, and field mutation through a `var` root binding, including nested struct paths. Parameters and `const` roots are immutable. Array element mutation, struct patterns, struct equality and direct printing, custom struct initializers, tuple labels, and other collection types are not implemented. Generated string allocations are released when the program entry point returns, so repeated interpolation in a long-running loop retains those temporary strings until exit. Other unsupported operations produce a code-generation diagnostic rather than silently changing their language semantics.
 
 Append `--diagnostics json` after the source path to emit compiler failures as one JSON object on stderr. The schema, code registry, and span conventions are documented in [`DIAGNOSTICS.md`](DIAGNOSTICS.md). Successful `check` and `build` commands remain silent in this mode and are indicated by their exit status. `run` keeps the program's stdout unchanged.

@@ -14,19 +14,23 @@ Verified user environment:
 - Homebrew LLVM path observed: `/opt/homebrew/Cellar/llvm@22/22.1.8/bin`.
 - VS Code and IntelliJ IDEA Ultimate available.
 - Codex is intended as the primary coding agent.
+- The current worktree passed formatting, all 118 workspace tests, Clippy with warnings denied, and `git diff --check` natively on macOS ARM64. The CLI integration test verifies that rebuilding an executable replaces its `.dSYM` bundle and updates the DWARF source file entry.
 
 ### Fedora
-- Fedora 44 x86_64 verified in the GitHub Actions container job; no local Fedora host was used.
-- Rust 1.100.1 and Cargo 1.100.1 (`x86_64-unknown-linux-gnu`).
-- Clang/LLVM 22.1.8 (`x86_64-redhat-linux-gnu`, Fedora package `22.1.8-4.fc44`).
+- Fedora 44 x86_64 current-worktree container verification passed formatting, all 118 workspace tests, and Clippy with warnings denied, including source-level DWARF line-table inspection and rebuilding over an existing executable. It ran under x86_64 emulation on Docker Desktop hosted by an ARM64 Mac; this does not verify native x86_64 hardware or a Fedora host.
+- Fedora 44 x86_64 also passed hosted GitHub Actions CI at baseline `0d3811e` (run `49228946928`). The current worktree has not yet run in hosted CI.
+- An earlier local Fedora 44 aarch64 container run passed formatting, 110 workspace tests, and Clippy before tuple-member mutation was added.
+- Rust 1.100.1 and Cargo 1.100.1 were used in the Fedora containers (`x86_64-unknown-linux-gnu` for the current emulated run and `aarch64-unknown-linux-gnu` for the earlier local run).
+- Clang/LLVM 22.1.8 is installed from Fedora 44 (`22.1.8-4.fc44`); targets are `x86_64-redhat-linux-gnu` and `aarch64-redhat-linux-gnu`, respectively.
 - Git 2.56.1.
 - The current backend emits textual LLVM IR and invokes `clang`; it does not require `llvm-config` or a Rust LLVM binding.
+- A current struct-mutation sample was passed through `ashe build` with Clang configured for `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`; `file` identified both outputs as ELF relocatable objects. Clang used `-c`, so neither object was linked or executed. This checks target code generation for the current IR sample but does not replace Fedora CI or a native Fedora run.
 
 ## Cross-platform rules
 - Do not hardcode Homebrew paths in shared project files.
 - Do not hardcode Fedora system paths in shared project files.
 - Find `clang` on `PATH` for native builds; the current text-IR backend does not require `llvm-config`.
-- Array interpolation uses the POSIX `open_memstream` API; native targets must provide it. The macOS ARM64 implementation was verified locally, and the Fedora x86_64 path is covered by CI.
+- Array interpolation uses the POSIX `open_memstream` API; native targets must provide it. The current macOS ARM64 implementation was verified natively, and the current Fedora 44 x86_64 userland passed under emulation. The earlier aarch64 container run predates tuple-member mutation.
 - Keep frontend crates platform-independent.
 - Use conditional compilation only in platform-specific runtime/codegen portions.
 - Test on both macOS and Fedora.
@@ -36,7 +40,7 @@ Verified user environment:
 ## Initial target matrix
 Verified development/test environments:
 - macOS ARM64.
-- Fedora 44 x86_64 in hosted CI (a local Fedora host remains untested).
+- Fedora 44 x86_64 in an emulated local Docker container with the current worktree; Fedora 44 x86_64 hosted CI at baseline `0d3811e`; Fedora 44 aarch64 local container at the earlier 110-test checkpoint. Native Fedora and x86_64 hardware runs remain untested.
 
 Potential compilation targets, subject to support and toolchain validation:
 - macOS ARM64.

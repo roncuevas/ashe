@@ -10,11 +10,14 @@ This is a proposed order of work, not a delivery schedule. Keep each milestone s
 - The documented `main`/`print` sample runs natively on macOS, including interpolation, multiline strings, optional binding/coalescing, and UTF-8 output for `Char` values. Constant `Int` overflow is diagnosed at compile time; runtime overflow and invalid `Float64`-to-`Int` conversion are checked and propagate or are caught with typed errors. Interpolated strings work as values and in direct `print` calls.
 - Integer division truncates toward zero and uses catchable `DivisionError` for zero divisors and unrepresentable quotients; constant zero division is diagnosed at compile time. `Float64` division uses IEEE 754.
 - A provisional read-only `Array<T>` subset is parsed, type-checked, lowered, and run natively: homogeneous literals, typed empty literals, `.count`, and bounds-checked indexing with `BoundsError` propagation/catching. Array-returning functions are rejected until storage can safely outlive the creating stack frame.
-- The first v0.2 tuple slice is implemented: structural positional tuple types, zero-based element access, function arguments and returns, optionals, array elements, and formatted printing. Labels, destructuring, and tuple member assignment remain deferred.
+- The first v0.2 tuple slice is implemented: structural positional tuple types, zero-based element access, function arguments and returns, optionals, array elements, formatted printing, provisional member mutation through `var` roots, and nested tuple destructuring.
+- The first enum/switch slice is implemented and runs natively: payload-free nominal enums, enum-case construction, and exhaustive switch dispatch. Associated values and pattern bindings remain deferred.
+- A provisional first v0.2 struct slice parses, checks, lowers, and runs nominal value types with explicitly typed fields, complete named initialization, field access/mutation through `var` roots, and function arguments/returns. Custom initializers, equality, whole-struct printing, and copy rules for reference-backed fields remain deferred; details are in [`SEMANTICS.md`](SEMANTICS.md).
+- `build` and `run` emit source-level DWARF line metadata for functions and statements. Variable/type debug entries are not emitted; the compile unit uses provisional language code `0x8000` from DWARF's user-defined range because LLVM 22 rejects the textual `DW_LANG_lo_user` name.
 - Comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=` are parsed and lowered; native tests cover integer, floating-point, Boolean, character, and string equality plus mutable comparison-driven loops.
 - Functions with declared return values are checked for fallthrough; exhaustive `if`, `if let`, and `do/catch` return paths compile to native code, while loops are not assumed to run.
 - Integer `for` range loops support half-open `..<` and inclusive `...` bounds with scoped immutable iteration variables. Collection iteration and `break`/`continue` remain deferred.
-- macOS Apple Silicon and Fedora 44 x86_64 are verified in local development and GitHub Actions respectively. Baseline `0d3811e` passed formatting, all workspace tests, and Clippy on both jobs in CI run `49228946928`; Fedora reported Rust/Cargo 1.100.1, Clang 22.1.8, and Git 2.56.1. A local Fedora host remains untested.
+- The current worktree passed formatting, all 118 workspace tests, and Clippy with warnings denied on macOS Apple Silicon. It passed the same checks in a Fedora 44 x86_64 container under emulation on Docker Desktop hosted by an ARM64 Mac (Rust/Cargo 1.100.1, Clang 22.1.8), including Linux DWARF line-table inspection and replacement of an existing binary. This verifies the x86_64 container userland, not native x86_64 hardware. Fedora 44 x86_64 hosted CI passed baseline `0d3811e` in run `49228946928`; current-worktree hosted CI and native Fedora host checks remain outstanding. The earlier local Fedora 44 aarch64 container run passed before tuple-member mutation. The current struct-mutation sample compiled through `ashe build` and Clang to ELF relocatable objects for `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`; those cross-target objects were not linked or executed on Fedora.
 
 ## Proposed release sequence
 
@@ -29,7 +32,8 @@ These version labels are planning only. They do not commit dates, guarantees, or
 
 ### v0.2 — Core Language
 - Grow the useful value model with structs, enums, tuples, collections, and pattern matching.
-- Continue tuples with member mutation and destructuring, then design and implement enums with exhaustive matching.
+- The initial struct slice, including field mutation guarded by `var` roots, is implemented provisionally. Extend it with custom initializers and reference-backed copy rules only after those semantics are specified.
+- Member mutation and nested tuple destructuring are implemented provisionally through `var` roots. Extend enums with associated values and case bindings only after their type and memory rules are specified.
 - Add protocols and generics only with explicit type-checking and monomorphization rules.
 - Finalize property, initializer, subscript, conversion, and operator rules before implementing them.
 - Resolve the release placement of optionals and collections: current design decisions include v0.1 optional syntax, while this proposed sequence groups broader support in v0.2.
@@ -57,9 +61,9 @@ These version labels are planning only. They do not commit dates, guarantees, or
 
 ## Cross-cutting engineering work
 
-- Consider local Fedora host verification in addition to the passing Fedora 44 x86_64 container CI.
+- Run the current worktree on Fedora 44 x86_64 hosted CI and verify on native Fedora hardware when available; current local x86_64 container checks ran under emulation.
 - Derive target triple and data layout from the requested target before adding cross-compilation.
-- Add CI, debug symbols, useful diagnostics, and reproducible debug/release builds before claiming platform support.
+- The CLI selects Debug (`-O0 -g`) by default or Release (`-O2 -g`) with `--release`. Statement-level source line tables are implemented. Add deterministic artifact checks and current-worktree hosted CI before claiming mature platform support; variable/type debug entries remain future work.
 - Defer incremental compilation, LTO, cross-compilation, debugger, macros, and advanced optimization until the basic native pipeline is reliable.
-- Expand the initial stable-code JSON diagnostics, then develop deterministic formatting, tokenizer-informed evaluation, and context-generation tooling as tested features rather than assuming these capabilities from the AI-native design principles.
+- Expand the initial stable-code JSON diagnostics, then develop deterministic formatting and context-generation tooling as tested features rather than assuming these capabilities from the AI-native design principles. The pinned tokenizer benchmark now validates two small single-file tasks, including collections, checked access, errors, and optional fallback, and records per-file counts across three pinned tokenizers. This remains an early checkpoint; add representative HTTP/JSON, generics, ownership, async, modules, and multi-file tasks before drawing broad language-design conclusions from token counts.
 - Revisit temporary string allocation lifetimes when the ownership/borrowing runtime is implemented; the v0.1 backend currently releases generated strings at process exit.
