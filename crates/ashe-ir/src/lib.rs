@@ -18,6 +18,61 @@ pub struct Program {
     pub functions: Vec<Function>,
 }
 
+impl Program {
+    pub fn contains_owned_array_storage(&self, type_: &Type) -> bool {
+        self.contains_owned_array_storage_inner(type_, &mut std::collections::HashSet::new())
+    }
+
+    fn contains_owned_array_storage_inner(
+        &self,
+        type_: &Type,
+        visiting: &mut std::collections::HashSet<String>,
+    ) -> bool {
+        match type_ {
+            Type::Array(_) => true,
+            Type::Optional(inner) => self.contains_owned_array_storage_inner(inner, visiting),
+            Type::Tuple(elements) => elements
+                .iter()
+                .any(|element| self.contains_owned_array_storage_inner(element, visiting)),
+            Type::Struct(name) => {
+                if !visiting.insert(name.clone()) {
+                    return false;
+                }
+                let contains = self
+                    .structs
+                    .iter()
+                    .find(|structure| structure.name == *name)
+                    .is_some_and(|structure| {
+                        structure.fields.iter().any(|field| {
+                            self.contains_owned_array_storage_inner(&field.type_, visiting)
+                        })
+                    });
+                visiting.remove(name);
+                contains
+            }
+            Type::Enum(name) => {
+                if !visiting.insert(name.clone()) {
+                    return false;
+                }
+                let contains = self
+                    .enums
+                    .iter()
+                    .find(|enum_| enum_.name == *name)
+                    .is_some_and(|enum_| {
+                        enum_.cases.iter().any(|case| {
+                            case.payload_types.iter().any(|payload| {
+                                self.contains_owned_array_storage_inner(payload, visiting)
+                            })
+                        })
+                    });
+                visiting.remove(name);
+                contains
+            }
+            _ => false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Struct {
     pub name: String,
@@ -1015,7 +1070,10 @@ mod tests {
     use ashe_parser::parse;
     use ashe_semantics::analyze;
 
-    use super::{ExpressionKind, Statement, Type, ValueOwnership, lower};
+    use super::{
+        Enum, EnumCase, ExpressionKind, Program, Statement, Struct, StructField, Type,
+        ValueOwnership, lower,
+    };
 
     #[test]
     fn lowers_typed_program_with_control_flow_and_calls() {
@@ -1070,5 +1128,34 @@ mod tests {
         assert_eq!(call.ownership, ValueOwnership::Owned);
         assert_eq!(tuple.ownership, ValueOwnership::Owned);
         assert!(matches!(tuple.kind, ExpressionKind::TupleLiteral(_)));
+    }
+
+    #[test]
+    fn detects_array_storage_through_nominal_and_structural_types() {
+        let program = Program {
+            enums: vec![Enum {
+                name: "Envelope".to_owned(),
+                cases: vec![EnumCase {
+                    name: "payload".to_owned(),
+                    payload_types: vec![Type::Struct("Payload".to_owned())],
+                }],
+            }],
+            structs: vec![Struct {
+                name: "Payload".to_owned(),
+                fields: vec![StructField {
+                    name: "items".to_owned(),
+                    type_: Type::Optional(Box::new(Type::Array(Box::new(Type::Int)))),
+                }],
+            }],
+            functions: vec![],
+        };
+
+        assert!(program.contains_owned_array_storage(&Type::Array(Box::new(Type::Int))));
+        assert!(program.contains_owned_array_storage(&Type::Tuple(vec![
+            Type::Bool,
+            Type::Enum("Envelope".to_owned()),
+        ])));
+        assert!(!program.contains_owned_array_storage(&Type::String));
+        assert!(!program.contains_owned_array_storage(&Type::Enum("Unknown".to_owned())));
     }
 }
