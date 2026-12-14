@@ -14,10 +14,10 @@ Verified user environment:
 - Homebrew LLVM path observed: `/opt/homebrew/Cellar/llvm@22/22.1.8/bin`.
 - VS Code and IntelliJ IDEA Ultimate available.
 - Codex is intended as the primary coding agent.
-- The current worktree passes formatting, all 173 workspace tests, Clippy with warnings denied, and `git diff --check` natively on macOS ARM64. CLI integration tests verify wildcard enum dispatch, nested-loop and do-while control, source line tables, bundle replacement, byte-identical repeated executables and DWARF, matching executable/dSYM UUIDs, native generic functions, array cleanup across returns/errors/replacements, aggregate-child cleanup when later values throw, optional and wildcard cleanup paths, subscript bases when index evaluation throws, `makeValues().count`, cleanup when a later call argument throws, temporary arrays printed/interpolated as values, nested array elements read from temporary subscript bases, array fields extracted from temporary structs and tuples, and discarded arrays in tuple and enum patterns.
+- The current worktree passes formatting, all 178 workspace tests, Clippy with warnings denied, and `git diff --check` natively on macOS ARM64. CLI integration tests also cover array element copy-on-write for copied arrays and nested array/struct/enum values, returned arrays, branch and loop writes, and handled or propagated bounds errors. A temporary native COW sample also passed AddressSanitizer and LeakSanitizer with `detect_leaks=1`; that harness was not added to CI.
 
 ### Fedora
-- Fedora 44 x86_64 container passed formatting, all 173 workspace tests, and Clippy with warnings denied under x86_64 QEMU emulation in Colima on an ARM64 Mac for the current worktree. This check used Rust/Cargo 1.100.1, Clang 22.1.8, and Git 2.56.1. It does not verify native x86_64 hardware or a Fedora host.
+- Before the current array element mutation slice, a Fedora 44 x86_64 container passed formatting, all 173 workspace tests, and Clippy with warnings denied under x86_64 QEMU emulation in Colima on an ARM64 Mac. This check used Rust/Cargo 1.100.1, Clang 22.1.8, and Git 2.56.1. The current slice has not been verified on Fedora: the Colima profile is reported as broken, and the installed Docker Desktop app cannot open because its executable is missing. This does not verify native x86_64 hardware or a Fedora host.
 - Fedora 44 x86_64 also passed hosted GitHub Actions CI at baseline `0d3811e` (run `49228946928`). The current worktree has not yet run in hosted CI.
 - An earlier local Fedora 44 aarch64 container run passed formatting, 110 workspace tests, and Clippy before tuple-member mutation was added; it used Rust/Cargo 1.100.1.
 - Clang/LLVM 22.1.8 is installed from Fedora 44 (`22.1.8-4.fc44`); targets are `x86_64-redhat-linux-gnu` and `aarch64-redhat-linux-gnu`, respectively.
@@ -29,7 +29,7 @@ Verified user environment:
 - Do not hardcode Homebrew paths in shared project files.
 - Do not hardcode Fedora system paths in shared project files.
 - Find `clang` on `PATH` for native builds; the current text-IR backend does not require `llvm-config`.
-- Array interpolation uses the POSIX `open_memstream` API; native targets must provide it. The current macOS ARM64 implementation was verified natively, and the current Fedora 44 x86_64 userland passed under emulation. The earlier aarch64 container run predates tuple-member mutation.
+- Array interpolation uses the POSIX `open_memstream` API; native targets must provide it. macOS ARM64 has current native test coverage. Fedora 44 x86_64 passed under emulation before array element mutation, and the earlier aarch64 container run predates tuple-member mutation.
 - Keep frontend crates platform-independent.
 - Use conditional compilation only in platform-specific runtime/codegen portions.
 - Test on both macOS and Fedora.
@@ -39,7 +39,7 @@ Verified user environment:
 ## Initial target matrix
 Verified development/test environments:
 - macOS ARM64 with the current worktree.
-- Fedora 44 x86_64 in an emulated local Colima container with the current worktree; Fedora 44 x86_64 hosted CI at baseline `0d3811e`; Fedora 44 aarch64 local container at the earlier 110-test checkpoint. Native Fedora and x86_64 hardware runs remain untested.
+- Fedora 44 x86_64 in an emulated local Colima container at the pre-array-mutation 173-test checkpoint; Fedora 44 x86_64 hosted CI at baseline `0d3811e`; Fedora 44 aarch64 local container at the earlier 110-test checkpoint. Native Fedora and x86_64 hardware runs remain untested. The current array mutation slice has only been verified on macOS ARM64.
 
 Potential compilation targets, subject to support and toolchain validation:
 - macOS ARM64.
