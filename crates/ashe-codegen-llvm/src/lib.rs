@@ -3904,6 +3904,61 @@ mod tests {
     }
 
     #[test]
+    fn array_storage_has_a_reference_count_header() {
+        let array_type = Type::Array(Box::new(Type::Int));
+        let program = Program {
+            enums: vec![],
+            structs: vec![],
+            functions: vec![Function {
+                name: "main".to_owned(),
+                parameters: vec![],
+                return_type: Type::Unit,
+                throws_type: None,
+                body: vec![Statement::Binding {
+                    name: "values".to_owned(),
+                    mutable: false,
+                    type_: array_type.clone(),
+                    value: Expression {
+                        kind: ExpressionKind::ArrayLiteral(vec![Expression {
+                            kind: ExpressionKind::IntegerLiteral("42".to_owned()),
+                            type_: Type::Int,
+                            ownership: ValueOwnership::Owned,
+                            span: span(),
+                        }]),
+                        type_: array_type,
+                        ownership: ValueOwnership::Owned,
+                        span: span(),
+                    },
+                    span: span(),
+                }],
+                span: span(),
+            }],
+        };
+
+        let llvm = emit(&program).expect("array program emits");
+        assert!(llvm.contains("define internal void @ashe_array_retain(ptr %data)"));
+        assert!(llvm.contains(
+            "define internal void @ashe_array_release(ptr %data, i64 %length, i64 %stride, ptr %drop_element)"
+        ));
+        assert!(llvm.contains("getelementptr i64, ptr null, i64 1"));
+        assert!(
+            llvm.lines()
+                .any(|line| line.contains(" = add i64 ") && line.ends_with(", 8"))
+        );
+        let header = llvm
+            .lines()
+            .find_map(|line| {
+                let (result, instruction) = line.split_once(" = call ptr @malloc(i64 ")?;
+                (instruction.starts_with('%') && instruction.ends_with(')'))
+                    .then(|| result.trim().to_owned())
+            })
+            .expect("array allocation has a header pointer");
+        assert!(llvm.contains(&format!("store i64 1, ptr {header}")));
+        assert!(llvm.contains(&format!("getelementptr i8, ptr {header}, i64 8")));
+        assert!(llvm.contains(&format!("call void @ashe_track_allocation(ptr {header})")));
+    }
+
+    #[test]
     fn emits_function_and_statement_source_locations() {
         let source = "fn main() {\n  const value = 1\n}";
         let statement_span = Span { start: 14, end: 29 };
