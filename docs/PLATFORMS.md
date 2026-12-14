@@ -16,20 +16,16 @@ Verified user environment:
 - Codex is intended as the primary coding agent.
 
 ### Fedora
-- Fedora 44.
-- Need to collect:
-  - `rustc --version`
-  - `cargo --version`
-  - `llvm-config --version`
-  - `llvm-config --host-target`
-  - `clang --version`
-  - `git --version`
-  - `uname -m`
+- Fedora 44 x86_64 verified in the GitHub Actions container job; no local Fedora host was used.
+- Rust 1.100.1 and Cargo 1.100.1 (`x86_64-unknown-linux-gnu`).
+- Clang/LLVM 22.1.8 (`x86_64-redhat-linux-gnu`, Fedora package `22.1.8-4.fc44`).
+- Git 2.56.1.
+- The current backend emits textual LLVM IR and invokes `clang`; it does not require `llvm-config` or a Rust LLVM binding.
 
 ## Cross-platform rules
 - Do not hardcode Homebrew paths in shared project files.
 - Do not hardcode Fedora system paths in shared project files.
-- Use `llvm-config` or a documented LLVM discovery mechanism.
+- Find `clang` on `PATH` for native builds; the current text-IR backend does not require `llvm-config`.
 - Keep frontend crates platform-independent.
 - Use conditional compilation only in platform-specific runtime/codegen portions.
 - Test on both macOS and Fedora.
@@ -37,9 +33,9 @@ Verified user environment:
 - Do not assume that a host-native binary can run on another OS or architecture.
 
 ## Initial target matrix
-Development hosts:
+Verified development/test environments:
 - macOS ARM64.
-- Fedora 44 (architecture to verify).
+- Fedora 44 x86_64 in hosted CI (a local Fedora host remains untested).
 
 Potential compilation targets, subject to support and toolchain validation:
 - macOS ARM64.
@@ -49,17 +45,15 @@ Potential compilation targets, subject to support and toolchain validation:
 
 ## Environment checks
 
-Run on each host:
+Run on a development host to record its environment:
 
 ```bash
 rustc --version
 cargo --version
-llvm-config --version
-llvm-config --host-target
 clang --version
 git --version
 uname -m
 ```
 
 ## LLVM version policy
-LLVM 22.1.x is the intended common initial line because macOS has 22.1.8 installed and Fedora 44 is expected to provide LLVM 22. Verify the exact Fedora package version before pinning dependencies or writing CI. Do not assume a Fedora package version without checking the machine.
+LLVM/Clang 22.1.8 is verified on macOS ARM64 and Fedora 44 x86_64 CI. The current backend invokes the system `clang` directly, so LLVM is a platform toolchain requirement rather than a Rust crate dependency. Recheck the installed version when changing the backend or CI image.

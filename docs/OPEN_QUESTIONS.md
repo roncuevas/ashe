@@ -3,11 +3,11 @@
 Do not silently resolve these questions in code. Propose a decision and record the answer.
 
 ## Immediate engineering questions
-1. What are the exact Fedora 44 versions of Rust, Cargo, LLVM, Clang, and CPU architecture?
-2. Is LLVM 22.1.8 available on Fedora 44, or should the project standardize on another LLVM 22.1.x patch?
-3. Is the textual LLVM IR + `clang` driver sufficient on both hosts, or is a Rust LLVM binding needed later?
-4. What CI provider and minimum supported macOS/Linux versions should be used?
-5. Which supported v0.1 constructs must be added next to the native backend?
+1. Is the textual LLVM IR + `clang` driver sufficient for future compiler needs, or is a Rust LLVM binding needed later?
+2. What minimum supported macOS/Linux versions should be used?
+3. Which supported v0.1 constructs must be added next to the native backend?
+
+Fedora 44 platform details have been collected from hosted CI: x86_64, Rust/Cargo 1.100.1, Clang/LLVM 22.1.8, and Git 2.56.1. A local Fedora host has not been tested.
 
 ## Language specification questions
 1. Exact runtime error messages and presentation policy; the prototype currently prints `integer overflow`, `division by zero`, `integer division overflow`, and `conversion error` for its tested built-in errors.

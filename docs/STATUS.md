@@ -4,7 +4,7 @@ This document distinguishes confirmed decisions from proposals and unanswered qu
 
 ## Current implementation snapshot
 
-The repository now has a working first native compilation path on macOS: `ashe check`, `ashe build`, and `ashe run` pass source through the AST, semantic analysis, typed Ashe IR, textual LLVM IR, and `clang`. End-to-end tests cover interpolation as stored/returned values and direct `print` arguments, readable `true`/`false` output, multiline strings, optional values, UTF-8 output for `Char` parameters and bindings, checked integer overflow and division, numeric conversions with catchable `ConversionError`, catchable `DivisionError`, comparison-driven mutable `while` loops, primitive/string comparisons, half-open and inclusive integer-range `for` loops, functions returning through exhaustive `if`, `if let`, and `do/catch` branches, and a provisional read-only `Array<T>` slice with checked indexing and catchable `BoundsError`. The CLI can emit schema-versioned JSON diagnostics with stable codes via `--diagnostics json`. A macOS 15 and Fedora 44 CI workflow runs formatting, workspace tests, and Clippy; its remote results are pending. The backend remains an early subset. Fedora is not yet tested. Features documented as language decisions are not automatically implemented. See `docs/ROADMAP.md` for the proposed, non-binding version sequence.
+The repository now has a working first native compilation path on macOS and Fedora 44 x86_64 CI: `ashe check`, `ashe build`, and `ashe run` pass source through the AST, semantic analysis, typed Ashe IR, textual LLVM IR, and `clang`. End-to-end tests cover interpolation as stored/returned values and direct `print` arguments, readable `true`/`false` output, multiline strings, optional values, UTF-8 output for `Char` parameters and bindings, checked integer overflow and division, numeric conversions with catchable `ConversionError`, catchable `DivisionError`, comparison-driven mutable `while` loops, primitive/string comparisons, half-open and inclusive integer-range `for` loops, functions returning through exhaustive `if`, `if let`, and `do/catch` branches, and a provisional read-only `Array<T>` slice with checked indexing and catchable `BoundsError`. The CLI can emit schema-versioned JSON diagnostics with stable codes via `--diagnostics json`. GitHub Actions run formatting, workspace tests, and Clippy on macOS 15 and Fedora 44; both jobs passed on commit `43826cf`. Fedora CI reported Rust/Cargo 1.100.1, Clang/LLVM 22.1.8, and Git 2.56.1. The backend remains an early subset, and no local Fedora host has been tested. Features documented as language decisions are not automatically implemented. See `docs/ROADMAP.md` for the proposed, non-binding version sequence.
 
 ## Confirmed project decisions
 
@@ -139,7 +139,7 @@ Desired CLI commands include:
 - Exact class reference management and cycle strategy.
 - Catch patterns and exact placement of `throws` in function signatures.
 
-## Current development environment
+## Current development and CI environments
 ### macOS
 - Apple Silicon (ARM64).
 - Rust 1.99.1.
@@ -153,12 +153,11 @@ Desired CLI commands include:
 - `llvm-config` and `clang` work in the terminal.
 
 ### Fedora
-- Fedora 44.
-- Rust/Cargo/LLVM versions and CPU architecture not yet supplied.
-- Must verify `llvm-config --version`, `llvm-config --host-target`, `rustc --version`, `cargo --version`, and `git --version`.
+- Fedora 44 x86_64 container in GitHub Actions.
+- Rust 1.100.1, Cargo 1.100.1, Clang/LLVM 22.1.8, Git 2.56.1.
+- Native workspace format, tests, Clippy, build, and run checks passed in CI. A local Fedora machine remains unverified.
 
 ## Immediate next actions
-1. Run the configured macOS/Fedora CI and verify Fedora's actual architecture and LLVM/Clang versions; local Fedora verification is pending because no Fedora host is available.
-2. Validate the LLVM text + Clang strategy on Fedora and document minimum toolchain requirements.
-3. Add Debug/Release configuration and debug symbols after the native pipeline is stable.
-4. Expand features only as end-to-end tested slices.
+1. Decide whether to validate on a local Fedora host in addition to the passing Fedora 44 x86_64 CI container.
+2. Add Debug/Release configuration and debug symbols after the native pipeline is stable.
+3. Expand features only as end-to-end tested slices.

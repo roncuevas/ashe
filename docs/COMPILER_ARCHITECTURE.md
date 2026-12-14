@@ -34,7 +34,7 @@ The frontend and language semantics must remain independent of LLVM.
 
 ## Current implementation
 
-The workspace has `ashe-ast`, `ashe-lexer`, `ashe-parser`, `ashe-semantics`, `ashe-ir`, `ashe-codegen-llvm`, and `ashe-cli`. The codegen crate currently writes textual LLVM IR; the CLI asks `clang` to compile and link it. This prototype uses no Rust LLVM binding. Native compilation has been verified on macOS Apple Silicon only; verify Fedora before claiming cross-platform support.
+The workspace has `ashe-ast`, `ashe-lexer`, `ashe-parser`, `ashe-semantics`, `ashe-ir`, `ashe-codegen-llvm`, and `ashe-cli`. The codegen crate currently writes textual LLVM IR; the CLI asks `clang` to compile and link it. This prototype uses no Rust LLVM binding. Native compilation is verified on macOS Apple Silicon and Fedora 44 x86_64 in GitHub Actions; a local Fedora host remains untested.
 
 ## Planned Cargo workspace
 

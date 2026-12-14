@@ -13,7 +13,7 @@ This is a proposed order of work, not a delivery schedule. Keep each milestone s
 - Comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=` are parsed and lowered; native tests cover integer, floating-point, Boolean, character, and string equality plus mutable comparison-driven loops.
 - Functions with declared return values are checked for fallthrough; exhaustive `if`, `if let`, and `do/catch` return paths compile to native code, while loops are not assumed to run.
 - Integer `for` range loops support half-open `..<` and inclusive `...` bounds with scoped immutable iteration variables. Collection iteration and `break`/`continue` remain deferred.
-- macOS Apple Silicon with LLVM/Clang 22.1.8 is verified. A macOS 15 and Fedora 44 CI workflow is configured, but neither remote job has run yet; Fedora remains unverified.
+- macOS Apple Silicon and Fedora 44 x86_64 are verified in local development and GitHub Actions respectively. CI run `49188841395` passed formatting, all workspace tests, and Clippy on both jobs; Fedora reported Rust/Cargo 1.100.1, Clang 22.1.8, and Git 2.56.1. A local Fedora host remains untested.
 
 ## Proposed release sequence
 
@@ -55,8 +55,8 @@ These version labels are planning only. They do not commit dates, guarantees, or
 
 ## Cross-cutting engineering work
 
-- Verify Fedora 44 CPU architecture and Rust/Cargo/LLVM/Clang versions.
-- Select and pin an LLVM integration that works on both target hosts; derive target triple and data layout from the requested target.
+- Consider local Fedora host verification in addition to the passing Fedora 44 x86_64 container CI.
+- Derive target triple and data layout from the requested target before adding cross-compilation.
 - Add CI, debug symbols, useful diagnostics, and reproducible debug/release builds before claiming platform support.
 - Defer incremental compilation, LTO, cross-compilation, debugger, macros, and advanced optimization until the basic native pipeline is reliable.
 - Expand the initial stable-code JSON diagnostics, then develop deterministic formatting, tokenizer-informed evaluation, and context-generation tooling as tested features rather than assuming these capabilities from the AI-native design principles.
