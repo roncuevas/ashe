@@ -1,12 +1,12 @@
 //! LLVM IR text emission for the initial native compilation slice.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use ashe_ir::Span;
 use ashe_ir::{
-    AssignmentTarget, BinaryOperator, BindingPattern, Enum, Expression, ExpressionKind, Function,
-    Program, Statement, StringPart, Struct, Type, UnaryOperator,
+    AssignmentTarget, BinaryOperator, BindingPattern, DropBinding, Enum, Expression,
+    ExpressionKind, Function, Program, Statement, StringPart, Struct, Type, UnaryOperator,
 };
 
 // DWARF reserves this range for user-defined languages; LLVM 22 rejects the symbolic lo_user name.
@@ -176,6 +176,10 @@ fn emit_module(
     if module.uses_char_strings {
         output.push_str(CHAR_STRING_RUNTIME);
     }
+    for definition in &module.drop_definitions {
+        output.push_str(definition);
+        output.push('\n');
+    }
     for function in functions {
         output.push_str(&function);
         output.push('\n');
@@ -335,6 +339,7 @@ fn collect_statement_locations(
         | Statement::Return { .. }
         | Statement::Break { .. }
         | Statement::Continue { .. }
+        | Statement::Drop { .. }
         | Statement::Expression(_) => {}
     }
 }
@@ -365,6 +370,7 @@ fn statement_span(statement: &Statement) -> Span {
         | Statement::ForInRange { span, .. }
         | Statement::Break { span }
         | Statement::Continue { span }
+        | Statement::Drop { span, .. }
         | Statement::DoCatch { span, .. }
         | Statement::Switch { span, .. } => *span,
         Statement::Expression(expression) => expression.span,
@@ -416,6 +422,9 @@ struct ModuleEmitter {
     uses_heap_allocations: bool,
     uses_char_strings: bool,
     uses_array_streams: bool,
+    drop_glue: HashMap<Type, String>,
+    drop_definitions: Vec<String>,
+    next_drop_glue: usize,
 }
 
 #[derive(Clone)]
@@ -712,6 +721,175 @@ done:
 "#;
 
 impl ModuleEmitter {
+    fn contains_owned_array_storage(&self, type_: &Type) -> bool {
+        self.contains_owned_array_storage_inner(type_, &mut HashSet::new())
+    }
+
+    fn contains_owned_array_storage_inner(
+        &self,
+        type_: &Type,
+        visiting: &mut HashSet<Type>,
+    ) -> bool {
+        if !visiting.insert(type_.clone()) {
+            return false;
+        }
+        let contains = match type_ {
+            Type::Array(_) => true,
+            Type::Optional(inner) => self.contains_owned_array_storage_inner(inner, visiting),
+            Type::Tuple(elements) => elements
+                .iter()
+                .any(|element| self.contains_owned_array_storage_inner(element, visiting)),
+            Type::Struct(name) => self.structs.get(name).is_some_and(|structure| {
+                structure
+                    .fields
+                    .iter()
+                    .any(|field| self.contains_owned_array_storage_inner(&field.type_, visiting))
+            }),
+            Type::Enum(name) => self.enums.get(name).is_some_and(|enum_| {
+                enum_.cases.iter().any(|case| {
+                    case.payload_types
+                        .iter()
+                        .any(|payload| self.contains_owned_array_storage_inner(payload, visiting))
+                })
+            }),
+            _ => false,
+        };
+        visiting.remove(type_);
+        contains
+    }
+
+    fn drop_glue_for(&mut self, type_: &Type) -> Option<String> {
+        if !self.contains_owned_array_storage(type_) {
+            return None;
+        }
+        if let Some(name) = self.drop_glue.get(type_) {
+            return Some(name.clone());
+        }
+        let name = format!("@ashe_drop_{}", self.next_drop_glue);
+        self.next_drop_glue += 1;
+        self.drop_glue.insert(type_.clone(), name.clone());
+        let definition = self.emit_drop_glue(type_, &name);
+        self.drop_definitions.push(definition);
+        Some(name)
+    }
+
+    fn emit_drop_glue(&mut self, type_: &Type, name: &str) -> String {
+        let mut output = format!("define internal void {name}(ptr %value) {{\nentry:\n");
+        match type_ {
+            Type::Array(element_type) => {
+                let element_llvm = llvm_type(element_type).expect("array element has LLVM type");
+                output.push_str(
+                    "  %data.slot = getelementptr { ptr, i64 }, ptr %value, i32 0, i32 0\n  %data = load ptr, ptr %data.slot\n  %length.slot = getelementptr { ptr, i64 }, ptr %value, i32 0, i32 1\n  %length = load i64, ptr %length.slot\n",
+                );
+                let _ = writeln!(
+                    output,
+                    "  %end = getelementptr {element_llvm}, ptr null, i64 1"
+                );
+                output.push_str("  %stride = ptrtoint ptr %end to i64\n");
+                let dropper = self
+                    .drop_glue_for(element_type)
+                    .unwrap_or_else(|| "null".to_owned());
+                let _ = writeln!(
+                    output,
+                    "  call void @ashe_array_release(ptr %data, i64 %length, i64 %stride, ptr {dropper})"
+                );
+                output.push_str("  ret void\n}");
+            }
+            Type::Optional(inner) => {
+                let optional_llvm = llvm_type(type_).expect("optional has LLVM type");
+                let _ = writeln!(
+                    output,
+                    "  %present.slot = getelementptr {optional_llvm}, ptr %value, i32 0, i32 0"
+                );
+                output.push_str(
+                    "  %present = load i1, ptr %present.slot\n  br i1 %present, label %some, label %done\nsome:\n",
+                );
+                let _ = writeln!(
+                    output,
+                    "  %payload = getelementptr {optional_llvm}, ptr %value, i32 0, i32 1"
+                );
+                let dropper = self
+                    .drop_glue_for(inner)
+                    .expect("optional contains array storage");
+                let _ = writeln!(output, "  call void {dropper}(ptr %payload)");
+                output.push_str("  br label %done\ndone:\n  ret void\n}");
+            }
+            Type::Tuple(elements) => {
+                let tuple_llvm = llvm_type(type_).expect("tuple has LLVM type");
+                for (index, element_type) in elements.iter().enumerate() {
+                    if let Some(dropper) = self.drop_glue_for(element_type) {
+                        let _ = writeln!(
+                            output,
+                            "  %field{index} = getelementptr {tuple_llvm}, ptr %value, i32 0, i32 {index}"
+                        );
+                        let _ = writeln!(output, "  call void {dropper}(ptr %field{index})");
+                    }
+                }
+                output.push_str("  ret void\n}");
+            }
+            Type::Struct(struct_name) => {
+                let fields = self
+                    .structs
+                    .get(struct_name)
+                    .expect("drop glue struct exists")
+                    .fields
+                    .clone();
+                for (index, field) in fields.iter().enumerate() {
+                    if let Some(dropper) = self.drop_glue_for(&field.type_) {
+                        let _ = writeln!(
+                            output,
+                            "  %field{index} = getelementptr %ashe.struct.{struct_name}, ptr %value, i32 0, i32 {index}"
+                        );
+                        let _ = writeln!(output, "  call void {dropper}(ptr %field{index})");
+                    }
+                }
+                output.push_str("  ret void\n}");
+            }
+            Type::Enum(enum_name) => {
+                let enum_ = self
+                    .enums
+                    .get(enum_name)
+                    .expect("drop glue enum exists")
+                    .clone();
+                let _ = writeln!(
+                    output,
+                    "  %tag.slot = getelementptr %ashe.enum.{enum_name}, ptr %value, i32 0, i32 0"
+                );
+                output.push_str(
+                    "  %tag = load i32, ptr %tag.slot\n  switch i32 %tag, label %drop.done [",
+                );
+                let labels = (0..enum_.cases.len())
+                    .map(|index| format!("drop.case.{index}"))
+                    .collect::<Vec<_>>();
+                for (index, label) in labels.iter().enumerate() {
+                    let _ = write!(output, " i32 {index}, label %{label}");
+                }
+                output.push_str(" ]\n");
+                for (case_index, (case, label)) in enum_.cases.iter().zip(labels.iter()).enumerate()
+                {
+                    let _ = writeln!(output, "{label}:");
+                    for (payload_index, payload_type) in case.payload_types.iter().enumerate() {
+                        if let Some(dropper) = self.drop_glue_for(payload_type) {
+                            let _ = writeln!(
+                                output,
+                                "  %payload{payload_index} = getelementptr %ashe.enum.{enum_name}, ptr %value, i32 0, i32 1, i32 {case_index}, i32 {payload_index}"
+                            );
+                            let _ = writeln!(
+                                output,
+                                "  call void {dropper}(ptr %payload{payload_index})"
+                            );
+                        }
+                    }
+                    output.push_str("  br label %drop.done\n");
+                }
+                output.push_str("drop.done:\n  ret void\n}");
+            }
+            _ => unreachable!("drop glue requested for a type without array storage"),
+        }
+        output.push('\n');
+        output
+    }
+
     fn string_pointer(&mut self, value: &str) -> String {
         let name = if let Some(name) = self.strings.get(value) {
             name.clone()
@@ -762,12 +940,14 @@ struct FunctionEmitter<'function, 'module, 'debug> {
     output: String,
     allocas: Vec<(String, String)>,
     locals: HashMap<String, Local>,
+    binding_locals: HashMap<(String, Span), Local>,
     next_value: usize,
     next_label: usize,
     current_label: String,
     terminated: bool,
     catch_targets: Vec<CatchTarget>,
     loop_targets: Vec<LoopTarget>,
+    current_error_drops: Vec<DropBinding>,
 }
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
@@ -789,12 +969,14 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             output: String::new(),
             allocas: Vec::new(),
             locals: HashMap::new(),
+            binding_locals: HashMap::new(),
             next_value: 0,
             next_label: 0,
             current_label: "entry".to_owned(),
             terminated: false,
             catch_targets: Vec::new(),
             loop_targets: Vec::new(),
+            current_error_drops: Vec::new(),
         }
     }
 
@@ -909,13 +1091,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 let value = self.expression(value);
                 let slot = self.stack_slot(&ty);
                 let _ = writeln!(self.output, "  store {ty} {}, ptr {slot}", value.operand);
-                self.locals.insert(
-                    name.clone(),
-                    Local {
-                        type_: type_.clone(),
-                        pointer: slot,
-                    },
-                );
+                let local = Local {
+                    type_: type_.clone(),
+                    pointer: slot,
+                };
+                self.binding_locals
+                    .insert((name.clone(), *span), local.clone());
+                self.locals.insert(name.clone(), local);
             }
             Statement::TupleBinding {
                 pattern,
@@ -929,6 +1111,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             Statement::Assignment {
                 target,
                 value,
+                drops,
                 span,
             } => match target {
                 AssignmentTarget::Binding(name) => {
@@ -950,6 +1133,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                         self.report(CodegenErrorKind::UnsupportedType(value.type_), *span);
                         return;
                     }
+                    for drop in drops {
+                        self.emit_drop_binding(drop);
+                    }
                     let ty =
                         llvm_type(&local.type_).expect("local type was checked on declaration");
                     let _ = writeln!(
@@ -959,10 +1145,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     );
                 }
                 AssignmentTarget::AggregateMembers { binding, path } => {
-                    self.assign_aggregate_member(binding, path, value, *span);
+                    let value = self.expression(value);
+                    self.assign_aggregate_member(binding, path, value, drops, *span);
                 }
             },
-            Statement::Return { value, span } => {
+            Statement::Return { value, drops, span } => {
                 if let Some(value) = value {
                     let value = self.expression(value);
                     let value = match self.coerce(value, &self.function.return_type.clone(), *span)
@@ -970,8 +1157,14 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                         Some(value) => value,
                         None => return,
                     };
+                    for drop in drops {
+                        self.emit_drop_binding(drop);
+                    }
                     self.emit_success_return(Some(&value));
                 } else {
+                    for drop in drops {
+                        self.emit_drop_binding(drop);
+                    }
                     self.emit_success_return(None);
                 }
                 self.terminated = true;
@@ -979,6 +1172,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             Statement::Expression(expression) => {
                 self.expression(expression);
             }
+            Statement::Drop { name, type_, span } => self.emit_drop_binding(&DropBinding {
+                name: name.clone(),
+                type_: type_.clone(),
+                span: *span,
+                path: Vec::new(),
+            }),
             Statement::If {
                 condition,
                 then_body,
@@ -1049,6 +1248,57 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
     }
 
+    fn emit_drop_binding(&mut self, drop: &DropBinding) {
+        let Some(local) = self
+            .binding_locals
+            .get(&(drop.name.clone(), drop.span))
+            .cloned()
+        else {
+            self.report(
+                CodegenErrorKind::UnsupportedStatement("drop target is unavailable"),
+                drop.span,
+            );
+            return;
+        };
+        let mut type_ = local.type_.clone();
+        let mut pointer = local.pointer;
+        for member in &drop.path {
+            let Some((index, member_type)) = aggregate_member(&self.module.structs, &type_, member)
+            else {
+                self.report(
+                    CodegenErrorKind::UnsupportedExpression("invalid drop member path"),
+                    drop.span,
+                );
+                return;
+            };
+            let llvm_type = llvm_type(&type_).expect("drop path aggregate has LLVM type");
+            let next = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {next} = getelementptr {llvm_type}, ptr {pointer}, i32 0, i32 {index}"
+            );
+            pointer = next;
+            type_ = member_type;
+        }
+        if type_ != drop.type_ {
+            self.report(
+                CodegenErrorKind::UnsupportedType(drop.type_.clone()),
+                drop.span,
+            );
+            return;
+        }
+        let Some(dropper) = self.module.drop_glue_for(&drop.type_) else {
+            return;
+        };
+        let _ = writeln!(self.output, "  call void {dropper}(ptr {pointer})");
+    }
+
+    fn emit_error_drops(&mut self) {
+        for drop in self.current_error_drops.clone() {
+            self.emit_drop_binding(&drop);
+        }
+    }
+
     fn attach_debug_locations(&mut self, output_start: usize, location_id: usize) {
         let mut annotated = String::with_capacity(self.output.len() - output_start);
         for line in self.output[output_start..].split_inclusive('\n') {
@@ -1076,13 +1326,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 };
                 let slot = self.stack_slot(&ty);
                 let _ = writeln!(self.output, "  store {ty} {}, ptr {slot}", value.operand);
-                self.locals.insert(
-                    name.clone(),
-                    Local {
-                        type_: value.type_,
-                        pointer: slot,
-                    },
-                );
+                let local = Local {
+                    type_: value.type_,
+                    pointer: slot,
+                };
+                self.binding_locals
+                    .insert((name.clone(), span), local.clone());
+                self.locals.insert(name.clone(), local);
             }
             BindingPattern::Tuple(patterns) => {
                 let Type::Tuple(types) = &value.type_ else {
@@ -1182,6 +1432,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     fn route_error(&mut self, error: &str, span: Span) {
+        self.emit_error_drops();
         if let Some(target) = self.catch_targets.last().cloned() {
             let _ = writeln!(
                 self.output,
@@ -1470,7 +1721,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             ExpressionKind::StructLiteral { name, fields } => {
                 self.struct_literal(expression, name, fields)
             }
-            ExpressionKind::Try(inner) => self.expression(inner),
+            ExpressionKind::Try {
+                expression: inner,
+                error_drops,
+            } => {
+                let previous_drops =
+                    std::mem::replace(&mut self.current_error_drops, error_drops.clone());
+                let value = self.expression(inner);
+                self.current_error_drops = previous_drops;
+                value
+            }
             ExpressionKind::ArrayLiteral(elements) => self.array_literal(expression, elements),
             ExpressionKind::TupleLiteral(elements) => self.tuple_literal(expression, elements),
             ExpressionKind::EnumCase { tag, payloads } => {
@@ -1998,7 +2258,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         &mut self,
         binding: &str,
         path: &[String],
-        source: &Expression,
+        value: Value,
+        drops: &[DropBinding],
         span: Span,
     ) {
         let Some(local) = self.locals.get(binding).cloned() else {
@@ -2019,13 +2280,15 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             );
             return;
         };
-        let value = self.expression(source);
         let Some(value) = self.coerce(value, &target_type, span) else {
             return;
         };
         if value.type_ != target_type {
             self.report(CodegenErrorKind::UnsupportedType(value.type_), span);
             return;
+        }
+        for drop in drops {
+            self.emit_drop_binding(drop);
         }
 
         let root_type = llvm_type(&local.type_).expect("local aggregate has LLVM type");
@@ -3551,13 +3814,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.output,
             "  store {inner_llvm_type} {payload}, ptr {slot}"
         );
-        self.locals.insert(
-            name.to_owned(),
-            Local {
-                type_: *inner_type.clone(),
-                pointer: slot,
-            },
-        );
+        let local = Local {
+            type_: *inner_type.clone(),
+            pointer: slot,
+        };
+        self.binding_locals
+            .insert((name.to_owned(), span), local.clone());
+        self.locals.insert(name.to_owned(), local);
         for statement in then_body {
             self.statement(statement);
         }
@@ -3993,7 +4256,9 @@ fn llvm_bytes(bytes: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use ashe_ir::{Expression, ExpressionKind, Function, Program, Statement, Type, ValueOwnership};
+    use ashe_ir::{
+        DropBinding, Expression, ExpressionKind, Function, Program, Statement, Type, ValueOwnership,
+    };
 
     use super::{emit, emit_with_debug_info};
     use ashe_ir::Span;
@@ -4105,6 +4370,115 @@ mod tests {
         assert!(llvm.contains(&format!("store i64 1, ptr {header}")));
         assert!(llvm.contains(&format!("getelementptr i8, ptr {header}, i64 8")));
         assert!(llvm.contains(&format!("call void @ashe_track_allocation(ptr {header})")));
+    }
+
+    #[test]
+    fn emits_owned_value_cleanup_on_try_failure_and_after_return_evaluation() {
+        let array_type = Type::Array(Box::new(Type::Int));
+        let values = DropBinding {
+            name: "values".to_owned(),
+            type_: array_type.clone(),
+            span: span(),
+            path: Vec::new(),
+        };
+        let program = Program {
+            enums: vec![],
+            structs: vec![],
+            functions: vec![
+                Function {
+                    name: "read".to_owned(),
+                    parameters: vec![],
+                    return_type: Type::Int,
+                    throws_type: Some(Type::BoundsError),
+                    body: vec![
+                        Statement::Binding {
+                            name: "values".to_owned(),
+                            mutable: false,
+                            type_: array_type.clone(),
+                            value: Expression {
+                                kind: ExpressionKind::ArrayLiteral(vec![Expression {
+                                    kind: ExpressionKind::IntegerLiteral("1".to_owned()),
+                                    type_: Type::Int,
+                                    ownership: ValueOwnership::Owned,
+                                    span: span(),
+                                }]),
+                                type_: array_type,
+                                ownership: ValueOwnership::Owned,
+                                span: span(),
+                            },
+                            span: span(),
+                        },
+                        Statement::Return {
+                            value: Some(Expression {
+                                kind: ExpressionKind::Try {
+                                    expression: Box::new(Expression {
+                                        kind: ExpressionKind::Subscript {
+                                            target: Box::new(Expression {
+                                                kind: ExpressionKind::Identifier(
+                                                    "values".to_owned(),
+                                                ),
+                                                type_: Type::Array(Box::new(Type::Int)),
+                                                ownership: ValueOwnership::Borrowed,
+                                                span: span(),
+                                            }),
+                                            index: Box::new(Expression {
+                                                kind: ExpressionKind::IntegerLiteral(
+                                                    "2".to_owned(),
+                                                ),
+                                                type_: Type::Int,
+                                                ownership: ValueOwnership::Owned,
+                                                span: span(),
+                                            }),
+                                        },
+                                        type_: Type::Int,
+                                        ownership: ValueOwnership::Owned,
+                                        span: span(),
+                                    }),
+                                    error_drops: vec![values.clone()],
+                                },
+                                type_: Type::Int,
+                                ownership: ValueOwnership::Owned,
+                                span: span(),
+                            }),
+                            drops: vec![values],
+                            span: span(),
+                        },
+                    ],
+                    span: span(),
+                },
+                Function {
+                    name: "main".to_owned(),
+                    parameters: vec![],
+                    return_type: Type::Unit,
+                    throws_type: None,
+                    body: vec![],
+                    span: span(),
+                },
+            ],
+        };
+
+        let llvm = emit(&program).expect("valid module emits");
+        let read_function = llvm
+            .split("define { i1, ptr, i64 } @ashe_read()")
+            .nth(1)
+            .expect("read function is emitted")
+            .split("\n}\n")
+            .next()
+            .expect("read function has a closing brace");
+        assert_eq!(
+            read_function.matches("call void @ashe_drop_0(ptr").count(),
+            2
+        );
+        let bounds_error = read_function
+            .find("bounds.error")
+            .expect("subscript has an error block");
+        let cleanup = read_function
+            .find("call void @ashe_drop_0(ptr")
+            .expect("error block drops the local array");
+        let failure_return = read_function
+            .find("ret { i1, ptr, i64 }")
+            .expect("throwing function returns an error result");
+        assert!(bounds_error < cleanup && cleanup < failure_return);
     }
 
     #[test]

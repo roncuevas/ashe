@@ -1713,6 +1713,97 @@ fn makeEmpty() -> Array<Int> { return [] }"#,
 }
 
 #[test]
+fn retains_returned_local_arrays_before_dropping_the_callee_scope() {
+    let source = SourceFile::new(
+        r#"fn makeValues() -> Array<Int> {
+    const values = [10, 20]
+    return values
+}
+fn main() {
+    const values = makeValues()
+    do { print(try values[1]) } catch error { print(error) }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run function returning its owned local array");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "20\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn drops_owned_arrays_when_errors_are_propagated_and_caught() {
+    let source = SourceFile::new(
+        r#"fn fail() throws BoundsError -> Int {
+    const local = [10]
+    return try local[2]
+}
+fn main() {
+    const outer = [1]
+    do {
+        const scoped = [3]
+        print(try fail())
+    } catch error {
+        print(outer.count)
+    }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run handled error after dropping owned arrays");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "1\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn drops_replaced_arrays_in_bindings_and_aggregate_fields() {
+    let source = SourceFile::new(
+        r#"struct Box { values: Array<Int> }
+fn main() {
+    var box = Box(values: [10])
+    box.values = [20]
+    var values = [30]
+    values = [40]
+    do {
+        print(try box.values[0])
+        print(try values[0])
+    } catch error {
+        print(error)
+    }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run assignments that replace owned arrays");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "20\n40\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn rejects_heterogeneous_arrays_and_unhandled_subscripts() {
     for source in [
         "fn main() { const values = [1, true] }",

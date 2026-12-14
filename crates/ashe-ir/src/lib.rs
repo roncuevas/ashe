@@ -118,7 +118,7 @@ pub struct Parameter {
     pub span: Span,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Type {
     Int,
     Float64,
@@ -157,10 +157,12 @@ pub enum Statement {
     Assignment {
         target: AssignmentTarget,
         value: Expression,
+        drops: Vec<DropBinding>,
         span: Span,
     },
     Return {
         value: Option<Expression>,
+        drops: Vec<DropBinding>,
         span: Span,
     },
     If {
@@ -198,6 +200,11 @@ pub enum Statement {
         span: Span,
     },
     Continue {
+        span: Span,
+    },
+    Drop {
+        name: String,
+        type_: Type,
         span: Span,
     },
     DoCatch {
@@ -242,6 +249,14 @@ pub struct Expression {
     pub span: Span,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DropBinding {
+    pub name: String,
+    pub type_: Type,
+    pub span: Span,
+    pub path: Vec<String>,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ValueOwnership {
     Borrowed,
@@ -281,7 +296,10 @@ pub enum ExpressionKind {
         function: String,
         arguments: Vec<Expression>,
     },
-    Try(Box<Expression>),
+    Try {
+        expression: Box<Expression>,
+        error_drops: Vec<DropBinding>,
+    },
     ArrayLiteral(Vec<Expression>),
     TupleLiteral(Vec<Expression>),
     EnumCase {
@@ -439,6 +457,7 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
             functions,
         };
         insert_array_retains(&mut ir);
+        insert_array_drops(&mut ir);
         Ok(ir)
     } else {
         Err(lowerer.errors)
@@ -589,10 +608,12 @@ impl Lowerer<'_> {
             AstStatement::Assignment(assignment) => Statement::Assignment {
                 target: assignment_target(&assignment.target),
                 value: self.expression(&assignment.value),
+                drops: Vec::new(),
                 span: assignment.span,
             },
             AstStatement::Return { value, span } => Statement::Return {
                 value: value.as_ref().map(|expression| self.expression(expression)),
+                drops: Vec::new(),
                 span: *span,
             },
             AstStatement::If {
@@ -909,9 +930,10 @@ impl Lowerer<'_> {
                         .collect(),
                 }
             }
-            AstExpressionKind::Try(expression) => {
-                ExpressionKind::Try(Box::new(self.expression(expression)))
-            }
+            AstExpressionKind::Try(expression) => ExpressionKind::Try {
+                expression: Box::new(self.expression(expression)),
+                error_drops: Vec::new(),
+            },
             AstExpressionKind::ArrayLiteral(elements) => self.array_literal(elements, type_),
             AstExpressionKind::TupleLiteral(elements) => self.tuple_literal(elements, type_),
             AstExpressionKind::Subscript { target, index } => ExpressionKind::Subscript {
@@ -1079,7 +1101,7 @@ fn insert_statement_retains(statements: &mut [Statement], enums: &[Enum], struct
                     insert_statement_retains(&mut case.body, enums, structs);
                 }
             }
-            Statement::Break { .. } | Statement::Continue { .. } => {}
+            Statement::Break { .. } | Statement::Continue { .. } | Statement::Drop { .. } => {}
         }
     }
 }
@@ -1112,9 +1134,11 @@ fn insert_expression_retains(expression: &mut Expression, enums: &[Enum], struct
                 retain_if_borrowed(value, enums, structs);
             }
         }
-        ExpressionKind::Unary { operand, .. } | ExpressionKind::Try(operand) => {
-            insert_expression_retains(operand, enums, structs)
-        }
+        ExpressionKind::Unary { operand, .. }
+        | ExpressionKind::Try {
+            expression: operand,
+            ..
+        } => insert_expression_retains(operand, enums, structs),
         ExpressionKind::Binary { left, right, .. } => {
             insert_expression_retains(left, enums, structs);
             insert_expression_retains(right, enums, structs);
@@ -1165,6 +1189,541 @@ fn retain_if_borrowed(expression: &mut Expression, enums: &[Enum], structs: &[St
     let value = Box::new(expression.clone());
     expression.kind = ExpressionKind::Retain(value);
     expression.ownership = ValueOwnership::Owned;
+}
+
+#[derive(Clone)]
+struct OwnedBinding {
+    name: String,
+    type_: Type,
+    span: Span,
+}
+
+#[derive(Clone, Default)]
+struct DropContext {
+    loop_depths: Vec<usize>,
+    catch_depths: Vec<usize>,
+}
+
+fn insert_array_drops(program: &mut Program) {
+    let Program {
+        enums,
+        structs,
+        functions,
+    } = program;
+    for function in functions {
+        let body = std::mem::take(&mut function.body);
+        function.body =
+            rewrite_owned_scope(body, Vec::new(), 0, &DropContext::default(), enums, structs);
+    }
+}
+
+fn rewrite_owned_scope(
+    statements: Vec<Statement>,
+    mut active: Vec<OwnedBinding>,
+    scope_start: usize,
+    context: &DropContext,
+    enums: &[Enum],
+    structs: &[Struct],
+) -> Vec<Statement> {
+    let mut rewritten = Vec::with_capacity(statements.len() + active.len());
+    let error_cleanup_depth = context.catch_depths.last().copied().unwrap_or(0);
+    for statement in statements {
+        match statement {
+            Statement::Binding {
+                name,
+                mutable,
+                type_,
+                mut value,
+                span,
+            } => {
+                annotate_error_drops(&mut value, &active, error_cleanup_depth);
+                if type_contains_owned_array_storage(
+                    &type_,
+                    enums,
+                    structs,
+                    &mut std::collections::HashSet::new(),
+                ) {
+                    active.push(OwnedBinding {
+                        name: name.clone(),
+                        type_: type_.clone(),
+                        span,
+                    });
+                }
+                rewritten.push(Statement::Binding {
+                    name,
+                    mutable,
+                    type_,
+                    value,
+                    span,
+                });
+            }
+            Statement::TupleBinding {
+                pattern,
+                mutable,
+                mut value,
+                span,
+            } => {
+                annotate_error_drops(&mut value, &active, error_cleanup_depth);
+                add_pattern_owners(&pattern, &value.type_, span, &mut active, enums, structs);
+                rewritten.push(Statement::TupleBinding {
+                    pattern,
+                    mutable,
+                    value,
+                    span,
+                });
+            }
+            Statement::Assignment {
+                target,
+                mut value,
+                span,
+                ..
+            } => {
+                annotate_error_drops(&mut value, &active, error_cleanup_depth);
+                let drops = assignment_drop_targets(&target, &active, enums, structs);
+                rewritten.push(Statement::Assignment {
+                    target,
+                    value,
+                    drops,
+                    span,
+                });
+            }
+            Statement::Return {
+                mut value, span, ..
+            } => {
+                let drops = drop_binding_targets(&active, 0);
+                if let Some(value) = &mut value {
+                    annotate_error_drops(value, &active, error_cleanup_depth);
+                }
+                rewritten.push(Statement::Return { value, drops, span });
+            }
+            Statement::If {
+                mut condition,
+                then_body,
+                else_body,
+                span,
+            } => {
+                annotate_error_drops(&mut condition, &active, error_cleanup_depth);
+                let branch_start = active.len();
+                let then_body = rewrite_owned_scope(
+                    then_body,
+                    active.clone(),
+                    branch_start,
+                    context,
+                    enums,
+                    structs,
+                );
+                let else_body = else_body.map(|body| {
+                    rewrite_owned_scope(body, active.clone(), branch_start, context, enums, structs)
+                });
+                rewritten.push(Statement::If {
+                    condition,
+                    then_body,
+                    else_body,
+                    span,
+                });
+            }
+            Statement::IfLet {
+                name,
+                mut optional,
+                then_body,
+                else_body,
+                span,
+            } => {
+                annotate_error_drops(&mut optional, &active, error_cleanup_depth);
+                let branch_start = active.len();
+                let mut then_active = active.clone();
+                if let Type::Optional(inner) = &optional.type_
+                    && type_contains_owned_array_storage(
+                        inner,
+                        enums,
+                        structs,
+                        &mut Default::default(),
+                    )
+                {
+                    then_active.push(OwnedBinding {
+                        name: name.clone(),
+                        type_: *inner.clone(),
+                        span,
+                    });
+                }
+                let then_body = rewrite_owned_scope(
+                    then_body,
+                    then_active,
+                    branch_start,
+                    context,
+                    enums,
+                    structs,
+                );
+                let else_body = else_body.map(|body| {
+                    rewrite_owned_scope(body, active.clone(), branch_start, context, enums, structs)
+                });
+                rewritten.push(Statement::IfLet {
+                    name,
+                    optional,
+                    then_body,
+                    else_body,
+                    span,
+                });
+            }
+            Statement::While {
+                mut condition,
+                body,
+                span,
+            } => {
+                annotate_error_drops(&mut condition, &active, error_cleanup_depth);
+                let mut loop_context = context.clone();
+                loop_context.loop_depths.push(active.len());
+                let body = rewrite_owned_scope(
+                    body,
+                    active.clone(),
+                    active.len(),
+                    &loop_context,
+                    enums,
+                    structs,
+                );
+                rewritten.push(Statement::While {
+                    condition,
+                    body,
+                    span,
+                });
+            }
+            Statement::DoWhile {
+                body,
+                mut condition,
+                span,
+            } => {
+                annotate_error_drops(&mut condition, &active, error_cleanup_depth);
+                let mut loop_context = context.clone();
+                loop_context.loop_depths.push(active.len());
+                let body = rewrite_owned_scope(
+                    body,
+                    active.clone(),
+                    active.len(),
+                    &loop_context,
+                    enums,
+                    structs,
+                );
+                rewritten.push(Statement::DoWhile {
+                    body,
+                    condition,
+                    span,
+                });
+            }
+            Statement::ForInRange {
+                name,
+                mut start,
+                mut end,
+                inclusive,
+                body,
+                span,
+            } => {
+                annotate_error_drops(&mut start, &active, error_cleanup_depth);
+                annotate_error_drops(&mut end, &active, error_cleanup_depth);
+                let mut loop_context = context.clone();
+                loop_context.loop_depths.push(active.len());
+                let body = rewrite_owned_scope(
+                    body,
+                    active.clone(),
+                    active.len(),
+                    &loop_context,
+                    enums,
+                    structs,
+                );
+                rewritten.push(Statement::ForInRange {
+                    name,
+                    start,
+                    end,
+                    inclusive,
+                    body,
+                    span,
+                });
+            }
+            Statement::Break { span } => {
+                if let Some(depth) = context.loop_depths.last() {
+                    rewritten.extend(drop_bindings(&active, *depth));
+                }
+                rewritten.push(Statement::Break { span });
+            }
+            Statement::Continue { span } => {
+                if let Some(depth) = context.loop_depths.last() {
+                    rewritten.extend(drop_bindings(&active, *depth));
+                }
+                rewritten.push(Statement::Continue { span });
+            }
+            Statement::Drop { name, type_, span } => {
+                rewritten.push(Statement::Drop { name, type_, span });
+            }
+            Statement::DoCatch {
+                body,
+                error_name,
+                catch_body,
+                span,
+            } => {
+                let mut body_context = context.clone();
+                body_context.catch_depths.push(active.len());
+                let body = rewrite_owned_scope(
+                    body,
+                    active.clone(),
+                    active.len(),
+                    &body_context,
+                    enums,
+                    structs,
+                );
+                let catch_body = rewrite_owned_scope(
+                    catch_body,
+                    active.clone(),
+                    active.len(),
+                    context,
+                    enums,
+                    structs,
+                );
+                rewritten.push(Statement::DoCatch {
+                    body,
+                    error_name,
+                    catch_body,
+                    span,
+                });
+            }
+            Statement::Expression(mut expression) => {
+                annotate_error_drops(&mut expression, &active, error_cleanup_depth);
+                rewritten.push(Statement::Expression(expression));
+            }
+            Statement::Switch {
+                mut value,
+                cases,
+                span,
+            } => {
+                annotate_error_drops(&mut value, &active, error_cleanup_depth);
+                let cases = cases
+                    .into_iter()
+                    .map(|mut case| {
+                        let mut case_active = active.clone();
+                        add_switch_case_owners(
+                            &case,
+                            &value.type_,
+                            span,
+                            &mut case_active,
+                            enums,
+                            structs,
+                        );
+                        let body = std::mem::take(&mut case.body);
+                        case.body = rewrite_owned_scope(
+                            body,
+                            case_active,
+                            active.len(),
+                            context,
+                            enums,
+                            structs,
+                        );
+                        case
+                    })
+                    .collect();
+                rewritten.push(Statement::Switch { value, cases, span });
+            }
+        }
+    }
+    rewritten.extend(drop_bindings(&active, scope_start));
+    rewritten
+}
+
+fn add_switch_case_owners(
+    case: &SwitchCase,
+    switch_type: &Type,
+    span: Span,
+    active: &mut Vec<OwnedBinding>,
+    enums: &[Enum],
+    structs: &[Struct],
+) {
+    let (Type::Enum(name), Some(tag)) = (switch_type, case.tag) else {
+        return;
+    };
+    let Some(payload_types) = enums
+        .iter()
+        .find(|enum_| enum_.name == *name)
+        .and_then(|enum_| enum_.cases.get(tag as usize))
+        .map(|case| case.payload_types.as_slice())
+    else {
+        return;
+    };
+    for (pattern, type_) in case.payload_bindings.iter().zip(payload_types) {
+        add_pattern_owners(pattern, type_, span, active, enums, structs);
+    }
+}
+
+fn add_pattern_owners(
+    pattern: &BindingPattern,
+    type_: &Type,
+    span: Span,
+    active: &mut Vec<OwnedBinding>,
+    enums: &[Enum],
+    structs: &[Struct],
+) {
+    match (pattern, type_) {
+        (BindingPattern::Name(name), type_)
+            if type_contains_owned_array_storage(
+                type_,
+                enums,
+                structs,
+                &mut Default::default(),
+            ) =>
+        {
+            active.push(OwnedBinding {
+                name: name.clone(),
+                type_: type_.clone(),
+                span,
+            });
+        }
+        (BindingPattern::Tuple(patterns), Type::Tuple(types)) => {
+            for (pattern, type_) in patterns.iter().zip(types) {
+                add_pattern_owners(pattern, type_, span, active, enums, structs);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn drop_bindings(active: &[OwnedBinding], depth: usize) -> Vec<Statement> {
+    drop_binding_targets(active, depth)
+        .into_iter()
+        .map(|binding| Statement::Drop {
+            name: binding.name,
+            type_: binding.type_,
+            span: binding.span,
+        })
+        .collect()
+}
+
+fn drop_binding_targets(active: &[OwnedBinding], depth: usize) -> Vec<DropBinding> {
+    active[depth.min(active.len())..]
+        .iter()
+        .rev()
+        .map(|binding| DropBinding {
+            name: binding.name.clone(),
+            type_: binding.type_.clone(),
+            span: binding.span,
+            path: Vec::new(),
+        })
+        .collect()
+}
+
+fn assignment_drop_targets(
+    target: &AssignmentTarget,
+    active: &[OwnedBinding],
+    enums: &[Enum],
+    structs: &[Struct],
+) -> Vec<DropBinding> {
+    let (name, path) = match target {
+        AssignmentTarget::Binding(name) => (name, &[][..]),
+        AssignmentTarget::AggregateMembers { binding, path } => (binding, path.as_slice()),
+    };
+    let Some(owner) = active.iter().rev().find(|owner| owner.name == *name) else {
+        return Vec::new();
+    };
+    let Some(type_) = aggregate_member_path_type(&owner.type_, path, structs) else {
+        return Vec::new();
+    };
+    if !type_contains_owned_array_storage(
+        &type_,
+        enums,
+        structs,
+        &mut std::collections::HashSet::new(),
+    ) {
+        return Vec::new();
+    }
+    vec![DropBinding {
+        name: owner.name.clone(),
+        type_,
+        span: owner.span,
+        path: path.to_vec(),
+    }]
+}
+
+fn aggregate_member_path_type(
+    root_type: &Type,
+    path: &[String],
+    structs: &[Struct],
+) -> Option<Type> {
+    let mut current = root_type.clone();
+    for member in path {
+        current = match &current {
+            Type::Struct(name) => structs
+                .iter()
+                .find(|structure| structure.name == *name)?
+                .fields
+                .iter()
+                .find(|field| field.name == *member)?
+                .type_
+                .clone(),
+            Type::Tuple(elements) => elements.get(member.parse::<usize>().ok()?)?.clone(),
+            _ => return None,
+        };
+    }
+    Some(current)
+}
+
+fn annotate_error_drops(
+    expression: &mut Expression,
+    active: &[OwnedBinding],
+    cleanup_depth: usize,
+) {
+    match &mut expression.kind {
+        ExpressionKind::Try {
+            expression: inner,
+            error_drops,
+        } => {
+            *error_drops = drop_binding_targets(active, cleanup_depth);
+            annotate_error_drops(inner, active, cleanup_depth);
+        }
+        ExpressionKind::StringInterpolation(parts) => {
+            for part in parts {
+                if let StringPart::Interpolation(value) = part {
+                    annotate_error_drops(value, active, cleanup_depth);
+                }
+            }
+        }
+        ExpressionKind::OptionalSome(value)
+        | ExpressionKind::Retain(value)
+        | ExpressionKind::Unary { operand: value, .. }
+        | ExpressionKind::MemberAccess { target: value, .. } => {
+            annotate_error_drops(value, active, cleanup_depth)
+        }
+        ExpressionKind::NilCoalescing { optional, fallback }
+        | ExpressionKind::Binary {
+            left: optional,
+            right: fallback,
+            ..
+        }
+        | ExpressionKind::Subscript {
+            target: optional,
+            index: fallback,
+        } => {
+            annotate_error_drops(optional, active, cleanup_depth);
+            annotate_error_drops(fallback, active, cleanup_depth);
+        }
+        ExpressionKind::StructLiteral { fields, .. } => {
+            for (_, value) in fields {
+                annotate_error_drops(value, active, cleanup_depth);
+            }
+        }
+        ExpressionKind::Call { arguments, .. }
+        | ExpressionKind::ArrayLiteral(arguments)
+        | ExpressionKind::TupleLiteral(arguments)
+        | ExpressionKind::EnumCase {
+            payloads: arguments,
+            ..
+        } => {
+            for argument in arguments {
+                annotate_error_drops(argument, active, cleanup_depth);
+            }
+        }
+        ExpressionKind::Identifier(_)
+        | ExpressionKind::IntegerLiteral(_)
+        | ExpressionKind::FloatLiteral(_)
+        | ExpressionKind::CharacterLiteral(_)
+        | ExpressionKind::StringLiteral(_)
+        | ExpressionKind::BooleanLiteral(_)
+        | ExpressionKind::NilLiteral => {}
+    }
 }
 
 fn lower_binding_pattern(pattern: &AstBindingPattern) -> BindingPattern {
@@ -1296,14 +1855,24 @@ mod tests {
         assert_eq!(returned.ownership, ValueOwnership::Owned);
         assert!(matches!(returned.kind, ExpressionKind::Retain(_)));
 
-        let [
-            Statement::Binding { value: literal, .. },
-            Statement::Binding { value: alias, .. },
-            Statement::Binding { value: call, .. },
-            Statement::Binding { value: tuple, .. },
-        ] = main.body.as_slice()
-        else {
-            panic!("expected four bindings");
+        let bindings = main
+            .body
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::Binding { value, .. } => Some(value),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(bindings.len(), 4);
+        assert_eq!(
+            main.body
+                .iter()
+                .filter(|statement| matches!(statement, Statement::Drop { .. }))
+                .count(),
+            4
+        );
+        let [literal, alias, call, tuple] = bindings.as_slice() else {
+            panic!("expected four binding expressions");
         };
         assert_eq!(literal.ownership, ValueOwnership::Owned);
         assert_eq!(alias.ownership, ValueOwnership::Owned);
@@ -1337,21 +1906,24 @@ mod tests {
         };
         assert!(matches!(value.kind, ExpressionKind::Retain(_)));
 
-        let [
-            Statement::Binding { .. },
-            Statement::Binding { value: alias, .. },
-            Statement::Binding {
-                value: optional, ..
-            },
-            Statement::Binding {
-                value: selected, ..
-            },
-            Statement::Binding {
-                value: returned, ..
-            },
-        ] = main.body.as_slice()
-        else {
-            panic!("expected five bindings");
+        let bindings = main
+            .body
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::Binding { value, .. } => Some(value),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(bindings.len(), 5);
+        assert_eq!(
+            main.body
+                .iter()
+                .filter(|statement| matches!(statement, Statement::Drop { .. }))
+                .count(),
+            5
+        );
+        let [_, alias, optional, selected, returned] = bindings.as_slice() else {
+            panic!("expected five binding expressions");
         };
         assert!(matches!(alias.kind, ExpressionKind::Retain(_)));
         let ExpressionKind::OptionalSome(inner) = &optional.kind else {
@@ -1364,6 +1936,108 @@ mod tests {
         assert!(matches!(optional.kind, ExpressionKind::Retain(_)));
         assert!(matches!(fallback.kind, ExpressionKind::Retain(_)));
         assert!(matches!(returned.kind, ExpressionKind::Call { .. }));
+    }
+
+    #[test]
+    fn attaches_error_cleanup_to_try_and_places_return_drops_after_value_evaluation() {
+        let source = r#"
+fn readOwned(index: Int) throws BoundsError -> Int {
+    const values = [10]
+    return try values[index]
+}
+fn main() {
+    const outer = [1]
+    do {
+        const scoped = [2]
+        print(try readOwned(4))
+    } catch error {
+        print(outer.count)
+    }
+}
+"#;
+        let ast = parse(source).expect("source parses");
+        let analysis = analyze(source, &ast).expect("source type checks");
+        let ir = lower(&ast, &analysis).expect("typed source lowers");
+        let read_owned = ir
+            .functions
+            .iter()
+            .find(|function| function.name == "readOwned")
+            .expect("readOwned is lowered");
+        let Statement::Return {
+            value: Some(value),
+            drops,
+            ..
+        } = &read_owned.body[1]
+        else {
+            panic!("expected return after local array binding");
+        };
+        assert_eq!(drops.len(), 1);
+        assert_eq!(drops[0].name, "values");
+        let ExpressionKind::Try { error_drops, .. } = &value.kind else {
+            panic!("expected try expression");
+        };
+        assert_eq!(error_drops.len(), 1);
+        assert_eq!(error_drops[0].name, "values");
+
+        let main = ir
+            .functions
+            .iter()
+            .find(|function| function.name == "main")
+            .expect("main is lowered");
+        let Statement::DoCatch { body, .. } = &main.body[1] else {
+            panic!("expected do/catch after outer array binding");
+        };
+        let Statement::Binding { name, .. } = &body[0] else {
+            panic!("expected scoped array binding");
+        };
+        let Statement::Expression(print_call) = &body[1] else {
+            panic!("expected print expression with try");
+        };
+        let ExpressionKind::Call { arguments, .. } = &print_call.kind else {
+            panic!("expected print call");
+        };
+        let ExpressionKind::Try { error_drops, .. } = &arguments[0].kind else {
+            panic!("expected try around throwing call");
+        };
+        assert_eq!(error_drops.len(), 1);
+        assert_eq!(error_drops[0].name, *name);
+    }
+
+    #[test]
+    fn records_old_array_fields_for_reassignment_drops() {
+        let source = r#"
+struct Box { values: Array<Int> }
+fn main() {
+    var box = Box(values: [1])
+    box.values = [2]
+    var values = [3]
+    values = [4]
+}
+"#;
+        let ast = parse(source).expect("source parses");
+        let analysis = analyze(source, &ast).expect("source type checks");
+        let ir = lower(&ast, &analysis).expect("typed source lowers");
+        let main = ir
+            .functions
+            .iter()
+            .find(|function| function.name == "main")
+            .expect("main is lowered");
+        let assignments = main
+            .body
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::Assignment { drops, .. } => Some(drops),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(assignments.len(), 2);
+        assert_eq!(assignments[0].len(), 1);
+        assert_eq!(assignments[0][0].name, "box");
+        assert_eq!(assignments[0][0].path, ["values"]);
+        assert_eq!(assignments[0][0].type_, Type::Array(Box::new(Type::Int)));
+        assert_eq!(assignments[1].len(), 1);
+        assert_eq!(assignments[1][0].name, "values");
+        assert!(assignments[1][0].path.is_empty());
     }
 
     #[test]
