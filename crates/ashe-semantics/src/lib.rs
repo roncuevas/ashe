@@ -2102,6 +2102,55 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 .enum_case_constructor_type(enum_name, member, arguments, call_span, symbols);
         }
 
+        if let ExpressionKind::MemberAccess { target, member } = &callee.kind
+            && member == "append"
+            && let Some(Type::Array(element_type)) = self.expression_type(target, symbols)
+        {
+            if arguments.len() != 1 {
+                for argument in arguments {
+                    self.expression_type(argument, symbols);
+                }
+                self.error(
+                    SemanticErrorKind::ArgumentCount {
+                        function: "Array.append".to_owned(),
+                        expected: 1,
+                        actual: arguments.len(),
+                    },
+                    call_span,
+                );
+                return Some(Type::Unit);
+            }
+
+            let actual =
+                self.expression_type_expected(&arguments[0], symbols, Some(element_type.as_ref()));
+            if let Some(actual) = actual
+                && !is_assignable(element_type.as_ref(), &actual)
+            {
+                self.error(
+                    SemanticErrorKind::TypeMismatch {
+                        expected: *element_type,
+                        actual,
+                    },
+                    arguments[0].span,
+                );
+            }
+
+            let ExpressionKind::Identifier(root_name) = &target.kind else {
+                self.error(SemanticErrorKind::InvalidAssignmentTarget, target.span);
+                return Some(Type::Unit);
+            };
+            if symbols
+                .get(root_name)
+                .is_some_and(|binding| !binding.mutable)
+            {
+                self.error(
+                    SemanticErrorKind::ImmutableAssignment(root_name.clone()),
+                    target.span,
+                );
+            }
+            return Some(Type::Unit);
+        }
+
         let ExpressionKind::Identifier(name) = &callee.kind else {
             self.expression_type(callee, symbols);
             for argument in arguments {
@@ -3726,6 +3775,46 @@ mod tests {
         ] {
             let errors = analyze_source(source).expect_err("invalid array use should fail");
             assert!(!errors.is_empty());
+        }
+    }
+
+    #[test]
+    fn checks_array_append_types_and_mutable_roots() {
+        analyze_source(
+            "fn main() { var values: Array<Int> = [] values.append(1) values.append(2) }",
+        )
+        .expect("append should accept matching values on a mutable array root");
+
+        for (source, expected) in [
+            (
+                "fn main() { const values = [1] values.append(2) }",
+                SemanticErrorKind::ImmutableAssignment("values".into()),
+            ),
+            (
+                "fn main() { var values = [1] values.append(true) }",
+                SemanticErrorKind::TypeMismatch {
+                    expected: Type::Int,
+                    actual: Type::Bool,
+                },
+            ),
+            (
+                "fn change(values: Array<Int>) { values.append(2) } fn main() {}",
+                SemanticErrorKind::ImmutableAssignment("values".into()),
+            ),
+            (
+                "fn main() { var values = [1] values.append() }",
+                SemanticErrorKind::ArgumentCount {
+                    function: "Array.append".into(),
+                    expected: 1,
+                    actual: 0,
+                },
+            ),
+        ] {
+            let errors = analyze_source(source).expect_err("invalid append should be rejected");
+            assert!(
+                errors.iter().any(|error| error.kind == expected),
+                "expected {expected:?} in {errors:?}"
+            );
         }
     }
 

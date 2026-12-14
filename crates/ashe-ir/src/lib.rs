@@ -305,6 +305,10 @@ pub enum ExpressionKind {
         function: String,
         arguments: Vec<Expression>,
     },
+    ArrayAppend {
+        binding: String,
+        value: Box<Expression>,
+    },
     Try {
         expression: Box<Expression>,
         error_drops: Vec<DropBinding>,
@@ -937,6 +941,21 @@ impl Lowerer<'_> {
                             .collect(),
                     };
                 }
+                if let AstExpressionKind::MemberAccess { target, member } = &callee.kind
+                    && member == "append"
+                    && let AstExpressionKind::Identifier(binding) = &target.kind
+                    && let Some(SemanticType::Array(element_type)) = self.analysis.type_of(target)
+                    && arguments.len() == 1
+                {
+                    let element_type =
+                        substitute_ir_type(from_semantic_type(*element_type), &self.substitutions);
+                    let value =
+                        Self::coerce_optional(self.expression(&arguments[0]), &element_type);
+                    return ExpressionKind::ArrayAppend {
+                        binding: binding.clone(),
+                        value: Box::new(value),
+                    };
+                }
                 let specialized_target = self
                     .analysis
                     .specialized_generic_call_targets
@@ -1184,6 +1203,10 @@ fn insert_expression_retains(expression: &mut Expression, enums: &[Enum], struct
             for argument in arguments {
                 insert_expression_retains(argument, enums, structs);
             }
+        }
+        ExpressionKind::ArrayAppend { value, .. } => {
+            insert_expression_retains(value, enums, structs);
+            retain_if_borrowed(value, enums, structs);
         }
         ExpressionKind::ArrayLiteral(values)
         | ExpressionKind::TupleLiteral(values)
@@ -1764,6 +1787,9 @@ fn annotate_error_drops(
             for argument in arguments {
                 annotate_error_drops(argument, active, cleanup_depth);
             }
+        }
+        ExpressionKind::ArrayAppend { value, .. } => {
+            annotate_error_drops(value, active, cleanup_depth);
         }
         ExpressionKind::Identifier(_)
         | ExpressionKind::IntegerLiteral(_)

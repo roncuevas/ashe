@@ -1667,6 +1667,99 @@ fn runs_read_only_arrays_and_reports_catchable_bounds_errors() {
 }
 
 #[test]
+fn array_append_grows_geometrically_and_detaches_shared_nested_values() {
+    let source = SourceFile::new(
+        r#"fn main() {
+    var numbers: Array<Int> = []
+    for value in 0..<12 { numbers.append(value) }
+    var original = numbers
+    numbers.append(12)
+    print(numbers.count)
+    print(numbers)
+    print(original.count)
+    print(original)
+
+    var inner = [1]
+    var groups: Array<Array<Int>> = []
+    groups.append(inner)
+    inner.append(2)
+    groups.append([3])
+    groups.append(inner)
+    print(groups)
+    print(inner)
+
+    var transferred: Array<Array<Int>> = [[8]]
+    transferred.append([9])
+    print(transferred)
+    var sharedNested = [[4]]
+    var sharedNestedCopy = sharedNested
+    sharedNested.append([5])
+    print(sharedNested)
+    print(sharedNestedCopy)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run array append program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "13\n[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]\n12\n[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]\n[[1], [3], [1, 2]]\n[1, 2]\n[[8], [9]]\n[[4], [5]]\n[[4]]\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn array_append_rejects_immutable_roots_and_type_mismatches() {
+    let immutable = SourceFile::new("fn main() { const values = [1] values.append(2) }");
+    let rejected = run_check(immutable.path());
+    assert_eq!(rejected.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("immutable"));
+
+    let mismatch = SourceFile::new("fn main() { var values = [1] values.append(true) }");
+    let rejected = run_check(mismatch.path());
+    assert_eq!(rejected.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("expected type Int"));
+}
+
+#[test]
+fn array_append_propagates_errors_from_the_value_expression() {
+    let source = SourceFile::new(
+        r#"fn makeValues(divisor: Int) throws DivisionError -> Array<Int> {
+    return [try (10 / divisor)]
+}
+fn main() {
+    var groups = [[1]]
+    do { groups.append(try makeValues(0)) } catch error { print(error) }
+    print(groups)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run array append with a throwing value expression");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "division by zero\n[[1]]\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn retains_array_storage_when_copying_nested_value_types() {
     let source = SourceFile::new(
         r#"struct Box { items: Array<Int> }
