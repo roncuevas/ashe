@@ -242,12 +242,12 @@ The exact error type grammar and ABI are not finalized.
 
 ## Protocols and generics
 
-Protocols are preferred to traits, inspired by Swift. Generic functions use protocol constraints and are intended to be monomorphized:
+Protocols are preferred to traits, inspired by Swift. Generic functions are intended to use protocol constraints and monomorphization. The first provisional compiler slice supports unconstrained function parameters inferred from call arguments:
 
 ```ashe
-fn process<T: Copyable>(value: T) {
-    // ...
+fn identity<T>(value: T) -> T {
+    return value
 }
 ```
 
-Protocol composition and dynamic dispatch rules need a more complete specification.
+Distinct concrete type arguments produce specialized native functions. Protocol constraints such as `T: Copyable`, explicit type arguments, generic structs, and generic-to-generic calls remain unimplemented. Protocol composition and dynamic dispatch rules need a more complete specification.

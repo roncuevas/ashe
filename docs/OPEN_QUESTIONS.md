@@ -46,7 +46,7 @@ The initial `for` implementation is limited to integer ranges. Whether range val
 - Struct field mutation rules and copy semantics for reference-backed fields. The current provisional slice is documented below; custom initializers and whole-struct synthesized operations remain open.
 - Operator precedence/associativity table and whether user-defined operators or overloads are allowed.
 - Computed property, initializer/deinitializer, and subscript semantics.
-- Type aliases, inference boundaries, and generic type representation.
+- Type aliases and broader inference boundaries. Unconstrained function generics currently use type parameters in signatures and monomorphized concrete instances; protocol constraints, generic type declarations, explicit type arguments, and generic-to-generic calls remain open.
 - Dynamic type support, if any, and protocol dispatch strategy.
 - Typed error representation, exhaustive handling rules, and ABI behavior.
 - Macro/metaprogramming scope and compile-time safety model.

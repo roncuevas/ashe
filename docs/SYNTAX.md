@@ -110,7 +110,13 @@ fn add(left: Int, right: Int) -> Int {
 }
 
 fn triple(value: Int) -> Int = value * 3
+
+fn identity<T>(value: T) -> T {
+    return value
+}
 ```
+
+Function type parameters use angle brackets after the function name. In the initial generic slice, call arguments infer type parameters; explicit type arguments and protocol constraints are not supported.
 
 ## Strings
 

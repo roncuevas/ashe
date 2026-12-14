@@ -14,10 +14,10 @@ Verified user environment:
 - Homebrew LLVM path observed: `/opt/homebrew/Cellar/llvm@22/22.1.8/bin`.
 - VS Code and IntelliJ IDEA Ultimate available.
 - Codex is intended as the primary coding agent.
-- The current worktree passed formatting, all 119 workspace tests, Clippy with warnings denied, and `git diff --check` natively on macOS ARM64. CLI integration tests verify source line tables, bundle replacement, byte-identical repeated executables and DWARF, and matching executable/dSYM UUIDs.
+- The current worktree passed formatting, all 123 workspace tests, Clippy with warnings denied, and `git diff --check` natively on macOS ARM64. CLI integration tests verify source line tables, bundle replacement, byte-identical repeated executables and DWARF, matching executable/dSYM UUIDs, and native monomorphized generic functions.
 
 ### Fedora
-- Fedora 44 x86_64 current-worktree container verification passed formatting, all 119 workspace tests, and Clippy with warnings denied, including source-level DWARF line-table inspection, rebuilding over an existing executable, and byte-identical repeat builds. It ran under x86_64 emulation on Docker Desktop hosted by an ARM64 Mac; this does not verify native x86_64 hardware or a Fedora host.
+- Fedora 44 x86_64 current-worktree container verification passed formatting, all 123 workspace tests, and Clippy with warnings denied, including source-level DWARF line-table inspection, rebuilding over an existing executable, byte-identical repeat builds, and native generic-function specializations. It ran under x86_64 emulation on Docker Desktop hosted by an ARM64 Mac; this does not verify native x86_64 hardware or a Fedora host.
 - Fedora 44 x86_64 also passed hosted GitHub Actions CI at baseline `0d3811e` (run `49228946928`). The current worktree has not yet run in hosted CI.
 - An earlier local Fedora 44 aarch64 container run passed formatting, 110 workspace tests, and Clippy before tuple-member mutation was added.
 - Rust 1.100.1 and Cargo 1.100.1 were used in the Fedora containers (`x86_64-unknown-linux-gnu` for the current emulated run and `aarch64-unknown-linux-gnu` for the earlier local run).
