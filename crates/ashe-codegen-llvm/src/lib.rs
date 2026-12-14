@@ -164,7 +164,7 @@ fn emit_module(
         );
         let _ = writeln!(
             output,
-            "@{name} = private unnamed_addr constant {{ i64, ptr }} {{ i64 {}, ptr getelementptr ([{} x i8], ptr @{bytes_name}, i64 0, i64 0) }}, align 8",
+            "@{name} = private unnamed_addr constant {{ i64, ptr, i64 }} {{ i64 {}, ptr getelementptr ([{} x i8], ptr @{bytes_name}, i64 0, i64 0), i64 -1 }}, align 8",
             value.len(),
             value.len() + 1
         );
@@ -488,23 +488,25 @@ done:
 
 define internal void @ashe_untrack_allocation(ptr %memory) {
 entry:
-  %head = load ptr, ptr @.ashe.allocations
   br label %loop
 loop:
-  %node = phi ptr [ %head, %entry ], [ %next, %advance ]
+  %previous.slot = phi ptr [ @.ashe.allocations, %entry ], [ %advance.next.slot, %advance ]
+  %node = load ptr, ptr %previous.slot
   %finished = icmp eq ptr %node, null
   br i1 %finished, label %done, label %check
 check:
   %allocation.slot = getelementptr { ptr, ptr }, ptr %node, i32 0, i32 0
   %allocation = load ptr, ptr %allocation.slot
   %matches = icmp eq ptr %allocation, %memory
-  br i1 %matches, label %clear, label %advance
-clear:
-  store ptr null, ptr %allocation.slot
+  br i1 %matches, label %remove, label %advance
+remove:
+  %remove.next.slot = getelementptr { ptr, ptr }, ptr %node, i32 0, i32 1
+  %remove.next = load ptr, ptr %remove.next.slot
+  store ptr %remove.next, ptr %previous.slot
+  call void @free(ptr %node)
   br label %done
 advance:
-  %next.slot = getelementptr { ptr, ptr }, ptr %node, i32 0, i32 1
-  %next = load ptr, ptr %next.slot
+  %advance.next.slot = getelementptr { ptr, ptr }, ptr %node, i32 0, i32 1
   br label %loop
 done:
   ret void
@@ -564,14 +566,14 @@ done:
 
 const STRING_RUNTIME: &str = r#"define internal i64 @ashe_string_length(ptr %string) {
 entry:
-  %length.slot = getelementptr { i64, ptr }, ptr %string, i32 0, i32 0
+  %length.slot = getelementptr { i64, ptr, i64 }, ptr %string, i32 0, i32 0
   %length = load i64, ptr %length.slot
   ret i64 %length
 }
 
 define internal ptr @ashe_string_data(ptr %string) {
 entry:
-  %data.slot = getelementptr { i64, ptr }, ptr %string, i32 0, i32 1
+  %data.slot = getelementptr { i64, ptr, i64 }, ptr %string, i32 0, i32 1
   %data = load ptr, ptr %data.slot
   ret ptr %data
 }
@@ -606,9 +608,59 @@ done:
   ret void
 }
 
+define internal void @ashe_string_retain(ptr %string) {
+entry:
+  %references.slot = getelementptr { i64, ptr, i64 }, ptr %string, i32 0, i32 2
+  %references = load i64, ptr %references.slot
+  %static = icmp eq i64 %references, -1
+  br i1 %static, label %done, label %check
+check:
+  %invalid = icmp eq i64 %references, 0
+  %overflow = icmp eq i64 %references, -2
+  %failed = or i1 %invalid, %overflow
+  br i1 %failed, label %allocation.failed, label %retain
+allocation.failed:
+  call void @abort()
+  unreachable
+retain:
+  %updated = add i64 %references, 1
+  store i64 %updated, ptr %references.slot
+  br label %done
+done:
+  ret void
+}
+
+define internal void @ashe_string_release(ptr %string) {
+entry:
+  %references.slot = getelementptr { i64, ptr, i64 }, ptr %string, i32 0, i32 2
+  %references = load i64, ptr %references.slot
+  %static = icmp eq i64 %references, -1
+  br i1 %static, label %done, label %check
+check:
+  %invalid = icmp eq i64 %references, 0
+  br i1 %invalid, label %allocation.failed, label %decrement
+allocation.failed:
+  call void @abort()
+  unreachable
+decrement:
+  %updated = sub i64 %references, 1
+  store i64 %updated, ptr %references.slot
+  %last = icmp eq i64 %updated, 0
+  br i1 %last, label %destroy, label %done
+destroy:
+  %data = call ptr @ashe_string_data(ptr %string)
+  call void @ashe_untrack_allocation(ptr %data)
+  call void @free(ptr %data)
+  call void @ashe_untrack_allocation(ptr %string)
+  call void @free(ptr %string)
+  br label %done
+done:
+  ret void
+}
+
 define internal ptr @ashe_make_string(ptr %data, i64 %length) {
 entry:
-  %descriptor = call ptr @malloc(i64 16)
+  %descriptor = call ptr @malloc(i64 24)
   %failed = icmp eq ptr %descriptor, null
   br i1 %failed, label %allocation.failed, label %record
 allocation.failed:
@@ -616,10 +668,12 @@ allocation.failed:
   call void @abort()
   unreachable
 record:
-  %length.slot = getelementptr { i64, ptr }, ptr %descriptor, i32 0, i32 0
+  %length.slot = getelementptr { i64, ptr, i64 }, ptr %descriptor, i32 0, i32 0
   store i64 %length, ptr %length.slot
-  %data.slot = getelementptr { i64, ptr }, ptr %descriptor, i32 0, i32 1
+  %data.slot = getelementptr { i64, ptr, i64 }, ptr %descriptor, i32 0, i32 1
   store ptr %data, ptr %data.slot
+  %references.slot = getelementptr { i64, ptr, i64 }, ptr %descriptor, i32 0, i32 2
+  store i64 1, ptr %references.slot
   call void @ashe_track_allocation(ptr %data)
   call void @ashe_track_allocation(ptr %descriptor)
   ret ptr %descriptor
@@ -726,35 +780,31 @@ done:
 "#;
 
 impl ModuleEmitter {
-    fn contains_owned_array_storage(&self, type_: &Type) -> bool {
-        self.contains_owned_array_storage_inner(type_, &mut HashSet::new())
+    fn contains_owned_storage(&self, type_: &Type) -> bool {
+        self.contains_owned_storage_inner(type_, &mut HashSet::new())
     }
 
-    fn contains_owned_array_storage_inner(
-        &self,
-        type_: &Type,
-        visiting: &mut HashSet<Type>,
-    ) -> bool {
+    fn contains_owned_storage_inner(&self, type_: &Type, visiting: &mut HashSet<Type>) -> bool {
         if !visiting.insert(type_.clone()) {
             return false;
         }
         let contains = match type_ {
-            Type::Array(_) => true,
-            Type::Optional(inner) => self.contains_owned_array_storage_inner(inner, visiting),
+            Type::Array(_) | Type::String => true,
+            Type::Optional(inner) => self.contains_owned_storage_inner(inner, visiting),
             Type::Tuple(elements) => elements
                 .iter()
-                .any(|element| self.contains_owned_array_storage_inner(element, visiting)),
+                .any(|element| self.contains_owned_storage_inner(element, visiting)),
             Type::Struct(name) => self.structs.get(name).is_some_and(|structure| {
                 structure
                     .fields
                     .iter()
-                    .any(|field| self.contains_owned_array_storage_inner(&field.type_, visiting))
+                    .any(|field| self.contains_owned_storage_inner(&field.type_, visiting))
             }),
             Type::Enum(name) => self.enums.get(name).is_some_and(|enum_| {
                 enum_.cases.iter().any(|case| {
                     case.payload_types
                         .iter()
-                        .any(|payload| self.contains_owned_array_storage_inner(payload, visiting))
+                        .any(|payload| self.contains_owned_storage_inner(payload, visiting))
                 })
             }),
             _ => false,
@@ -764,7 +814,7 @@ impl ModuleEmitter {
     }
 
     fn drop_glue_for(&mut self, type_: &Type) -> Option<String> {
-        if !self.contains_owned_array_storage(type_) {
+        if !self.contains_owned_storage(type_) {
             return None;
         }
         if let Some(name) = self.drop_glue.get(type_) {
@@ -781,6 +831,11 @@ impl ModuleEmitter {
     fn emit_drop_glue(&mut self, type_: &Type, name: &str) -> String {
         let mut output = format!("define internal void {name}(ptr %value) {{\nentry:\n");
         match type_ {
+            Type::String => {
+                output.push_str(
+                    "  %string = load ptr, ptr %value\n  call void @ashe_string_release(ptr %string)\n  ret void\n}",
+                );
+            }
             Type::Array(element_type) => {
                 let element_llvm = llvm_type(element_type).expect("array element has LLVM type");
                 output.push_str(
@@ -815,7 +870,7 @@ impl ModuleEmitter {
                 );
                 let dropper = self
                     .drop_glue_for(inner)
-                    .expect("optional contains array storage");
+                    .expect("optional contains owned storage");
                 let _ = writeln!(output, "  call void {dropper}(ptr %payload)");
                 output.push_str("  br label %done\ndone:\n  ret void\n}");
             }
@@ -889,14 +944,14 @@ impl ModuleEmitter {
                 }
                 output.push_str("drop.done:\n  ret void\n}");
             }
-            _ => unreachable!("drop glue requested for a type without array storage"),
+            _ => unreachable!("drop glue requested for a type without owned storage"),
         }
         output.push('\n');
         output
     }
 
     fn retain_glue_for(&mut self, type_: &Type) -> Option<String> {
-        if !self.contains_owned_array_storage(type_) {
+        if !self.contains_owned_storage(type_) {
             return None;
         }
         if let Some(name) = self.retain_glue.get(type_) {
@@ -913,6 +968,11 @@ impl ModuleEmitter {
     fn emit_retain_glue(&mut self, type_: &Type, name: &str) -> String {
         let mut output = format!("define internal void {name}(ptr %value) {{\nentry:\n");
         match type_ {
+            Type::String => {
+                output.push_str(
+                    "  %string = load ptr, ptr %value\n  call void @ashe_string_retain(ptr %string)\n  ret void\n}",
+                );
+            }
             Type::Array(_) => {
                 output.push_str(
                     "  %data.slot = getelementptr { ptr, i64 }, ptr %value, i32 0, i32 0\n  %data = load ptr, ptr %data.slot\n  call void @ashe_array_retain(ptr %data)\n  ret void\n}",
@@ -925,7 +985,7 @@ impl ModuleEmitter {
                 ));
                 let retain = self
                     .retain_glue_for(inner)
-                    .expect("optional contains owned array storage");
+                    .expect("optional contains owned storage");
                 let _ = writeln!(
                     output,
                     "  %payload = getelementptr {optional_llvm}, ptr %value, i32 0, i32 1\n  call void {retain}(ptr %payload)\n  br label %done\ndone:\n  ret void\n}}"
@@ -992,7 +1052,7 @@ impl ModuleEmitter {
                 }
                 output.push_str("retain.done:\n  ret void\n}");
             }
-            _ => unreachable!("retain glue requested for a type without array storage"),
+            _ => unreachable!("retain glue requested for a type without owned storage"),
         }
         output.push('\n');
         output
@@ -1026,6 +1086,11 @@ struct Local {
 struct Value {
     type_: Type,
     operand: String,
+}
+
+struct StringValue {
+    operand: String,
+    owned: bool,
 }
 
 #[derive(Clone)]
@@ -1449,6 +1514,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let _ = writeln!(self.output, "  call void {dropper}(ptr {storage})");
     }
 
+    fn release_string_value(&mut self, value: &StringValue) {
+        if value.owned {
+            let _ = writeln!(
+                self.output,
+                "  call void @ashe_string_release(ptr {})",
+                value.operand
+            );
+        }
+    }
+
     fn drop_owned_expression_value(&mut self, expression: &Expression, value: &Value) {
         if expression.ownership == ashe_ir::ValueOwnership::Owned {
             self.emit_drop_value(value);
@@ -1472,7 +1547,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
     fn track_owned_temporary(&mut self, expression: &Expression, value: &Value) {
         if expression.ownership == ValueOwnership::Owned
-            && self.module.contains_owned_array_storage(&value.type_)
+            && self.module.contains_owned_storage(&value.type_)
             && let Some(scope) = self.temporary_cleanup_scopes.last_mut()
         {
             scope.push(value.clone());
@@ -1984,7 +2059,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                             base.operand
                         );
                         if target.ownership == ashe_ir::ValueOwnership::Owned {
-                            if self.module.contains_owned_array_storage(&elements[index]) {
+                            if self.module.contains_owned_storage(&elements[index]) {
                                 self.retain_owned_value(&elements[index], &element);
                             }
                             self.emit_drop_value(&base);
@@ -2023,7 +2098,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                             base.operand
                         );
                         if target.ownership == ashe_ir::ValueOwnership::Owned {
-                            if self.module.contains_owned_array_storage(&field_type) {
+                            if self.module.contains_owned_storage(&field_type) {
                                 self.retain_owned_value(&field_type, &value);
                             }
                             self.emit_drop_value(&base);
@@ -2617,6 +2692,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
     fn retain_owned_value_at(&mut self, type_: &Type, storage: &str) {
         match type_ {
+            Type::String => {
+                let string = self.temp();
+                let _ = writeln!(self.output, "  {string} = load ptr, ptr {storage}");
+                let _ = writeln!(self.output, "  call void @ashe_string_retain(ptr {string})");
+            }
             Type::Array(_) => {
                 let data_slot = self.temp();
                 let _ = writeln!(
@@ -2736,7 +2816,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             | Type::Float64
             | Type::Bool
             | Type::Char
-            | Type::String
             | Type::Unit
             | Type::OverflowError
             | Type::DivisionError
@@ -3380,7 +3459,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         );
         let value = self.temp();
         let _ = writeln!(self.output, "  {value} = load {element_llvm}, ptr {slot}");
-        if self.module.contains_owned_array_storage(element_type) {
+        if self.module.contains_owned_storage(element_type) {
             self.retain_owned_value(element_type, &value);
         }
         let owned_array_temporaries = self
@@ -3926,7 +4005,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 None => value,
             };
             if argument.ownership == ashe_ir::ValueOwnership::Owned
-                && self.module.contains_owned_array_storage(&value.type_)
+                && self.module.contains_owned_storage(&value.type_)
                 && let Some(scope) = self.temporary_cleanup_scopes.last_mut()
             {
                 scope.push(value.clone());
@@ -4023,6 +4102,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.write_string(&value.operand, "@stdout");
             let newline = self.module.string_pointer("\n");
             self.write_string(&newline, "@stdout");
+            self.drop_owned_expression_value(argument, &value);
             return;
         }
         if matches!(
@@ -4030,9 +4110,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             Type::Array(_) | Type::Tuple(_) | Type::Optional(_) | Type::Enum(_)
         ) {
             if let Some(string) = self.string_value(value.clone(), span) {
-                self.write_string(&string, "@stdout");
+                self.write_string(&string.operand, "@stdout");
                 let newline = self.module.string_pointer("\n");
                 self.write_string(&newline, "@stdout");
+                self.release_string_value(&string);
             }
             self.drop_owned_expression_value(argument, &value);
             return;
@@ -4128,7 +4209,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                             | Type::Enum(_)
                     ) {
                         if let Some(string) = self.string_value(value.clone(), expression.span) {
-                            self.write_string(&string, "@stdout");
+                            self.write_string(&string.operand, "@stdout");
+                            self.release_string_value(&string);
                         }
                     } else {
                         let printable = match &value.type_ {
@@ -4166,35 +4248,22 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     fn interpolation_value(&mut self, parts: &[StringPart], span: Span) -> Value {
-        let mut pieces = Vec::new();
+        let (stream, buffer_slot, size_slot) = self.open_string_stream("interpolation.string");
         for part in parts {
             match part {
-                StringPart::Text(text) => pieces.push(self.module.string_pointer(text)),
+                StringPart::Text(text) => {
+                    let piece = self.module.string_pointer(text);
+                    self.emit_stream_write(&stream, &piece);
+                }
                 StringPart::Interpolation(expression) => {
                     let value = self.expression(expression);
                     if let Some(string) = self.string_value(value.clone(), expression.span) {
-                        pieces.push(string);
+                        self.emit_stream_write(&stream, &string.operand);
+                        self.release_string_value(&string);
                     }
                     self.drop_owned_expression_value(expression, &value);
                 }
             }
-        }
-        if pieces.is_empty() {
-            return Value {
-                type_: Type::String,
-                operand: self.module.string_pointer(""),
-            };
-        }
-        if pieces.len() == 1 {
-            return Value {
-                type_: Type::String,
-                operand: pieces.pop().expect("one interpolation piece"),
-            };
-        }
-        self.module.uses_heap_allocations = true;
-        let (stream, buffer_slot, size_slot) = self.open_string_stream("interpolation.string");
-        for piece in &pieces {
-            self.emit_stream_write(&stream, piece);
         }
         let operand = self.finish_string_stream(&stream, &buffer_slot, &size_slot);
         let _ = span;
@@ -4204,9 +4273,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
     }
 
-    fn string_value(&mut self, value: Value, span: Span) -> Option<String> {
+    fn string_value(&mut self, value: Value, span: Span) -> Option<StringValue> {
         match value.type_ {
-            Type::String => Some(value.operand),
+            Type::String => Some(StringValue {
+                operand: value.operand,
+                owned: false,
+            }),
             Type::OverflowError
             | Type::DivisionError
             | Type::ConversionError
@@ -4219,13 +4291,23 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     "  {descriptor} = call ptr @ashe_wrap_c_string(ptr {})",
                     value.operand
                 );
-                Some(descriptor)
+                Some(StringValue {
+                    operand: descriptor,
+                    owned: true,
+                })
             }
-            Type::Int => Some(self.emit_asprintf("%lld", &[("i64".to_owned(), value.operand)])),
-            Type::Float64 => {
-                Some(self.emit_asprintf("%.15g", &[("double".to_owned(), value.operand)]))
-            }
-            Type::Bool => Some(self.boolean_string_pointer(&value.operand)),
+            Type::Int => Some(StringValue {
+                operand: self.emit_asprintf("%lld", &[("i64".to_owned(), value.operand)]),
+                owned: true,
+            }),
+            Type::Float64 => Some(StringValue {
+                operand: self.emit_asprintf("%.15g", &[("double".to_owned(), value.operand)]),
+                owned: true,
+            }),
+            Type::Bool => Some(StringValue {
+                operand: self.boolean_string_pointer(&value.operand),
+                owned: false,
+            }),
             Type::Char => {
                 self.module.uses_heap_allocations = true;
                 self.module.uses_char_strings = true;
@@ -4235,7 +4317,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     "  {string} = call ptr @ashe_char_string(i32 {})",
                     value.operand
                 );
-                Some(string)
+                Some(StringValue {
+                    operand: string,
+                    owned: true,
+                })
             }
             Type::Tuple(elements) => self.tuple_string_value(value.operand, &elements, span),
             Type::Array(inner) => self.array_string_value(value.operand, &inner, span),
@@ -4253,7 +4338,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         enum_value: String,
         enum_name: &str,
         span: Span,
-    ) -> Option<String> {
+    ) -> Option<StringValue> {
         let Some(enum_) = self.module.enums.get(enum_name).cloned() else {
             self.report(
                 CodegenErrorKind::UnsupportedType(Type::Enum(enum_name.to_owned())),
@@ -4301,7 +4386,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .collect::<Vec<_>>()
             .join(", ");
         let _ = writeln!(self.output, "  {result} = phi ptr {incoming}");
-        Some(result)
+        Some(StringValue {
+            operand: result,
+            owned: false,
+        })
     }
 
     fn tuple_string_value(
@@ -4309,13 +4397,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         tuple: String,
         element_types: &[Type],
         span: Span,
-    ) -> Option<String> {
+    ) -> Option<StringValue> {
         let tuple_type = Type::Tuple(element_types.to_vec());
         let llvm_tuple_type = llvm_type(&tuple_type).expect("tuple has an LLVM representation");
-        let mut pieces = vec![self.module.string_pointer("(")];
+        let (stream, buffer_slot, size_slot) = self.open_string_stream("interpolation.tuple");
+        let opening = self.module.string_pointer("(");
+        self.emit_stream_write(&stream, &opening);
         for (index, element_type) in element_types.iter().enumerate() {
             if index > 0 {
-                pieces.push(self.module.string_pointer(", "));
+                let separator = self.module.string_pointer(", ");
+                self.emit_stream_write(&stream, &separator);
             }
             let element = self.temp();
             let _ = writeln!(
@@ -4329,15 +4420,15 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 },
                 span,
             )?;
-            pieces.push(string);
+            self.emit_stream_write(&stream, &string.operand);
+            self.release_string_value(&string);
         }
-        pieces.push(self.module.string_pointer(")"));
-        self.module.uses_heap_allocations = true;
-        let (stream, buffer_slot, size_slot) = self.open_string_stream("interpolation.tuple");
-        for piece in &pieces {
-            self.emit_stream_write(&stream, piece);
-        }
-        Some(self.finish_string_stream(&stream, &buffer_slot, &size_slot))
+        let closing = self.module.string_pointer(")");
+        self.emit_stream_write(&stream, &closing);
+        Some(StringValue {
+            operand: self.finish_string_stream(&stream, &buffer_slot, &size_slot),
+            owned: true,
+        })
     }
 
     fn open_string_stream(&mut self, prefix: &str) -> (String, String, String) {
@@ -4412,7 +4503,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         array: String,
         element_type: &Type,
         span: Span,
-    ) -> Option<String> {
+    ) -> Option<StringValue> {
         let array_type = Type::Array(Box::new(element_type.clone()));
         let llvm_array_type = llvm_type(&array_type).expect("array has an LLVM representation");
         let data = self.temp();
@@ -4480,7 +4571,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             "  {separator} = select i1 {first_element}, ptr {empty}, ptr {comma}"
         );
         self.emit_stream_write(&stream, &separator);
-        self.emit_stream_write(&stream, &element);
+        self.emit_stream_write(&stream, &element.operand);
+        self.release_string_value(&element);
         let index_next = self.temp();
         let _ = writeln!(self.output, "  {index_next} = add i64 {index}, 1");
         let body_end = self.current_label.clone();
@@ -4494,7 +4586,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.start_block(&end_label);
         let closing = self.module.string_pointer("]");
         self.emit_stream_write(&stream, &closing);
-        Some(self.finish_string_stream(&stream, &buffer_slot, &size_slot))
+        Some(StringValue {
+            operand: self.finish_string_stream(&stream, &buffer_slot, &size_slot),
+            owned: true,
+        })
     }
 
     fn emit_stream_write(&mut self, stream: &str, string: &str) {
@@ -4524,7 +4619,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         optional: String,
         inner: &Type,
         span: Span,
-    ) -> Option<String> {
+    ) -> Option<StringValue> {
+        let (stream, buffer_slot, size_slot) = self.open_string_stream("interpolation.optional");
         let optional_type = Type::Optional(Box::new(inner.clone()));
         let llvm_optional = llvm_type(&optional_type).expect("optional value has LLVM type");
         let has_value = self.temp();
@@ -4553,21 +4649,20 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             },
             span,
         )?;
-        let some_block = self.current_label.clone();
+        self.emit_stream_write(&stream, &some.operand);
+        self.release_string_value(&some);
         let _ = writeln!(self.output, "  br label %{merge_label}");
         self.terminated = true;
         self.start_block(&none_label);
         let nil = self.module.string_pointer("nil");
-        let none_block = self.current_label.clone();
+        self.emit_stream_write(&stream, &nil);
         let _ = writeln!(self.output, "  br label %{merge_label}");
         self.terminated = true;
         self.start_block(&merge_label);
-        let result = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {result} = phi ptr [ {some}, %{some_block} ], [ {nil}, %{none_block} ]"
-        );
-        Some(result)
+        Some(StringValue {
+            operand: self.finish_string_stream(&stream, &buffer_slot, &size_slot),
+            owned: true,
+        })
     }
 
     fn emit_asprintf(&mut self, format: &str, arguments: &[(String, String)]) -> String {
@@ -4733,7 +4828,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let outer_locals = self.locals.clone();
         self.start_block(&then_label);
         if optional.ownership == ValueOwnership::Owned {
-            if self.module.contains_owned_array_storage(inner_type) {
+            if self.module.contains_owned_storage(inner_type) {
                 self.retain_owned_value(inner_type, &payload);
             }
             self.emit_drop_value(&optional_value);
@@ -4827,7 +4922,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             optional_value.operand
         );
         if optional.ownership == ValueOwnership::Owned {
-            if self.module.contains_owned_array_storage(inner_type) {
+            if self.module.contains_owned_storage(inner_type) {
                 self.retain_owned_value(inner_type, &some_value);
             }
             self.emit_drop_value(&optional_value);

@@ -19,8 +19,8 @@ pub struct Program {
 }
 
 impl Program {
-    pub fn contains_owned_array_storage(&self, type_: &Type) -> bool {
-        type_contains_owned_array_storage(
+    pub fn contains_owned_storage(&self, type_: &Type) -> bool {
+        type_contains_owned_storage(
             type_,
             &self.enums,
             &self.structs,
@@ -29,18 +29,18 @@ impl Program {
     }
 }
 
-fn type_contains_owned_array_storage(
+fn type_contains_owned_storage(
     type_: &Type,
     enums: &[Enum],
     structs: &[Struct],
     visiting: &mut std::collections::HashSet<String>,
 ) -> bool {
     match type_ {
-        Type::Array(_) => true,
-        Type::Optional(inner) => type_contains_owned_array_storage(inner, enums, structs, visiting),
+        Type::Array(_) | Type::String => true,
+        Type::Optional(inner) => type_contains_owned_storage(inner, enums, structs, visiting),
         Type::Tuple(elements) => elements
             .iter()
-            .any(|element| type_contains_owned_array_storage(element, enums, structs, visiting)),
+            .any(|element| type_contains_owned_storage(element, enums, structs, visiting)),
         Type::Struct(name) => {
             if !visiting.insert(name.clone()) {
                 return false;
@@ -50,7 +50,7 @@ fn type_contains_owned_array_storage(
                 .find(|structure| structure.name == *name)
                 .is_some_and(|structure| {
                     structure.fields.iter().any(|field| {
-                        type_contains_owned_array_storage(&field.type_, enums, structs, visiting)
+                        type_contains_owned_storage(&field.type_, enums, structs, visiting)
                     })
                 });
             visiting.remove(name);
@@ -66,7 +66,7 @@ fn type_contains_owned_array_storage(
                 .is_some_and(|enum_| {
                     enum_.cases.iter().any(|case| {
                         case.payload_types.iter().any(|payload| {
-                            type_contains_owned_array_storage(payload, enums, structs, visiting)
+                            type_contains_owned_storage(payload, enums, structs, visiting)
                         })
                     })
                 });
@@ -477,7 +477,7 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
             functions,
         };
         insert_array_retains(&mut ir);
-        insert_array_drops(&mut ir);
+        insert_owned_value_drops(&mut ir);
         Ok(ir)
     } else {
         Err(lowerer.errors)
@@ -1267,7 +1267,7 @@ fn insert_expression_retains(expression: &mut Expression, enums: &[Enum], struct
 
 fn retain_if_borrowed(expression: &mut Expression, enums: &[Enum], structs: &[Struct]) {
     if expression.ownership != ValueOwnership::Borrowed
-        || !type_contains_owned_array_storage(
+        || !type_contains_owned_storage(
             &expression.type_,
             enums,
             structs,
@@ -1294,7 +1294,7 @@ struct DropContext {
     catch_depths: Vec<usize>,
 }
 
-fn insert_array_drops(program: &mut Program) {
+fn insert_owned_value_drops(program: &mut Program) {
     let Program {
         enums,
         structs,
@@ -1327,7 +1327,7 @@ fn rewrite_owned_scope(
                 span,
             } => {
                 annotate_error_drops(&mut value, &active, error_cleanup_depth);
-                if type_contains_owned_array_storage(
+                if type_contains_owned_storage(
                     &type_,
                     enums,
                     structs,
@@ -1434,12 +1434,7 @@ fn rewrite_owned_scope(
                 let branch_start = active.len();
                 let mut then_active = active.clone();
                 if let Type::Optional(inner) = &optional.type_
-                    && type_contains_owned_array_storage(
-                        inner,
-                        enums,
-                        structs,
-                        &mut Default::default(),
-                    )
+                    && type_contains_owned_storage(inner, enums, structs, &mut Default::default())
                 {
                     then_active.push(OwnedBinding {
                         name: name.clone(),
@@ -1696,12 +1691,7 @@ fn add_pattern_owners(
 ) {
     match (pattern, type_) {
         (BindingPattern::Name(name), type_)
-            if type_contains_owned_array_storage(
-                type_,
-                enums,
-                structs,
-                &mut Default::default(),
-            ) =>
+            if type_contains_owned_storage(type_, enums, structs, &mut Default::default()) =>
         {
             active.push(OwnedBinding {
                 name: name.clone(),
@@ -1759,7 +1749,7 @@ fn assignment_drop_targets(
     let Some(type_) = aggregate_member_path_type(&owner.type_, path, structs) else {
         return Vec::new();
     };
-    if !type_contains_owned_array_storage(
+    if !type_contains_owned_storage(
         &type_,
         enums,
         structs,
@@ -2240,12 +2230,12 @@ fn main() {
             functions: vec![],
         };
 
-        assert!(program.contains_owned_array_storage(&Type::Array(Box::new(Type::Int))));
-        assert!(program.contains_owned_array_storage(&Type::Tuple(vec![
+        assert!(program.contains_owned_storage(&Type::Array(Box::new(Type::Int))));
+        assert!(program.contains_owned_storage(&Type::Tuple(vec![
             Type::Bool,
             Type::Enum("Envelope".to_owned()),
         ])));
-        assert!(!program.contains_owned_array_storage(&Type::String));
-        assert!(!program.contains_owned_array_storage(&Type::Enum("Unknown".to_owned())));
+        assert!(program.contains_owned_storage(&Type::String));
+        assert!(!program.contains_owned_storage(&Type::Enum("Unknown".to_owned())));
     }
 }

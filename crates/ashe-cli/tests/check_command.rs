@@ -1760,6 +1760,46 @@ fn main() {
 }
 
 #[test]
+fn retains_dynamic_strings_when_copying_bindings() {
+    let source = SourceFile::new(
+        r#"fn makeText(value: Int) -> String { return "value=\(value)" }
+fn forward(value: String) -> String { return value }
+fn main() {
+    const first = makeText(7)
+    const alias = first
+    const returned = forward(alias)
+    const maybe: String? = returned
+    if let visible = maybe { print(visible) }
+    const values = [first, alias, returned]
+    var changed = values
+    changed.append(makeText(9))
+    for index in 0..<1000 {
+        const transient = makeText(index)
+    }
+    print(values)
+    print(changed)
+    print(makeText(11))
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run string value-copy program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "value=7\n[value=7, value=7, value=7]\n[value=7, value=7, value=7, value=9]\nvalue=11\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn retains_array_storage_when_copying_nested_value_types() {
     let source = SourceFile::new(
         r#"struct Box { items: Array<Int> }
