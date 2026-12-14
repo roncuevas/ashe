@@ -26,7 +26,7 @@ Verified user environment:
 - Do not hardcode Homebrew paths in shared project files.
 - Do not hardcode Fedora system paths in shared project files.
 - Find `clang` on `PATH` for native builds; the current text-IR backend does not require `llvm-config`.
-- Array interpolation uses the POSIX `open_memstream` API; native targets must provide it. The macOS ARM64 implementation was verified locally, and the Fedora x86_64 implementation should be covered by CI.
+- Array interpolation uses the POSIX `open_memstream` API; native targets must provide it. The macOS ARM64 implementation was verified locally, and the Fedora x86_64 path is covered by CI.
 - Keep frontend crates platform-independent.
 - Use conditional compilation only in platform-specific runtime/codegen portions.
 - Test on both macOS and Fedora.
