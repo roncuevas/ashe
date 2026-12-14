@@ -115,6 +115,13 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 }
                 SemanticErrorKind::MissingStructFields(_) => "semantic.missing_struct_fields",
                 SemanticErrorKind::RecursiveStruct(_) => "semantic.recursive_struct",
+                SemanticErrorKind::DuplicateTypeParameter(_) => "semantic.duplicate_type_parameter",
+                SemanticErrorKind::CannotInferTypeParameter(_) => {
+                    "semantic.cannot_infer_type_parameter"
+                }
+                SemanticErrorKind::GenericInstantiationMustBeConcrete => {
+                    "semantic.generic_instantiation_must_be_concrete"
+                }
             };
             diagnostic(
                 code,

@@ -658,6 +658,27 @@ fn main() {
 }
 
 #[test]
+fn specializes_generic_functions_for_distinct_argument_types() {
+    let source = SourceFile::new(
+        "struct Point { x: Int } fn identity<T>(value: T) -> T { return value } fn pair<A, B>(left: A, right: B) -> (A, B) { return (left, right) } fn count<T>(values: Array<T>) -> Int { return values.count } fn countOr<T>(values: Array<T>, fallback: T) -> Int { return values.count } fn fallback<T>(value: T?, other: T) -> T { return value ?? other } fn main() { const number = identity(42) const repeated = identity(7) const label = identity(\"Ashe\") const point = identity(Point(x: 9)) const values = pair(number, label) const intCount = count([1, 2]) const stringCount = count([\"a\", \"b\", \"c\"]) const selected = fallback(nil, 11) const emptyCount = countOr([], 12) print(number) print(repeated) print(label) print(point.x) print(values.0) print(values.1) print(intCount) print(stringCount) print(selected) print(emptyCount) }",
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run generic program");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "42\n7\nAshe\n9\n42\nAshe\n2\n3\n11\n0\n"
+    );
+}
+
+#[test]
 fn compiles_positional_tuples_as_structural_value_types() {
     let source = SourceFile::new(
         r#"fn swap(pair: (Int, String)) -> (String, Int) {
@@ -1330,6 +1351,18 @@ fn rejects_heterogeneous_arrays_and_unhandled_subscripts() {
 #[test]
 fn reports_machine_readable_semantic_diagnostics() {
     for (source, expected_code) in [
+        (
+            "fn identity<T, T>(value: T) -> T { return value } fn main() {}",
+            "semantic.duplicate_type_parameter",
+        ),
+        (
+            "fn empty<T>() -> T { return nil } fn main() { const value = empty() }",
+            "semantic.cannot_infer_type_parameter",
+        ),
+        (
+            "fn identity<T>(value: T) -> T { return value } fn wrap<U>(value: U) -> U { return identity(value) } fn main() {}",
+            "semantic.generic_instantiation_must_be_concrete",
+        ),
         (
             "fn main() { const values = [] }",
             "semantic.cannot_infer_array",

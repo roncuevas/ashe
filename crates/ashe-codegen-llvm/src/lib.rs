@@ -3262,6 +3262,7 @@ fn llvm_type(type_: &Type) -> Option<String> {
                 .join(", ")
         )),
         Type::Struct(name) => Some(format!("%ashe.struct.{name}")),
+        Type::TypeParameter(_) => None,
         Type::Unit => Some("void".to_owned()),
         Type::Optional(inner) => Some(format!("{{ i1, {} }}", llvm_type(inner)?)),
     }

@@ -52,10 +52,17 @@ pub struct SwitchCase {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FunctionDecl {
     pub name: String,
+    pub type_parameters: Vec<TypeParameter>,
     pub parameters: Vec<Parameter>,
     pub return_type: Option<TypeName>,
     pub throws_type: Option<TypeName>,
     pub body: Block,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TypeParameter {
+    pub name: String,
     pub span: Span,
 }
 

@@ -23,6 +23,7 @@ pub enum Type {
     Error,
     Array(Box<Type>),
     Tuple(Vec<Type>),
+    TypeParameter(String),
     Enum(String),
     Struct(String),
     Optional(Box<Type>),
@@ -35,6 +36,15 @@ pub struct Analysis {
     pub expression_types: HashMap<Span, Type>,
     pub constant_integers: HashMap<Span, i64>,
     pub struct_fields: HashMap<String, Vec<(String, Type)>>,
+    pub generic_instances: Vec<GenericInstance>,
+    pub generic_call_targets: HashMap<Span, String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GenericInstance {
+    pub function_name: String,
+    pub specialized_name: String,
+    pub type_arguments: Vec<Type>,
 }
 
 impl Analysis {
@@ -115,6 +125,9 @@ pub enum SemanticErrorKind {
     DuplicateStructInitializerField(String),
     MissingStructFields(Vec<String>),
     RecursiveStruct(String),
+    DuplicateTypeParameter(String),
+    CannotInferTypeParameter(String),
+    GenericInstantiationMustBeConcrete,
 }
 
 impl fmt::Display for SemanticError {
@@ -262,6 +275,15 @@ impl SemanticError {
             SemanticErrorKind::RecursiveStruct(name) => {
                 format!("struct `{name}` has an infinitely sized recursive field layout")
             }
+            SemanticErrorKind::DuplicateTypeParameter(name) => {
+                format!("generic type parameter `{name}` is declared more than once")
+            }
+            SemanticErrorKind::CannotInferTypeParameter(name) => {
+                format!("cannot infer generic type parameter `{name}` from the arguments")
+            }
+            SemanticErrorKind::GenericInstantiationMustBeConcrete => {
+                "generic calls inside generic functions are not supported in this slice".to_owned()
+            }
         }
     }
 }
@@ -293,12 +315,74 @@ impl fmt::Display for Type {
             }
             Type::Enum(name) => formatter.write_str(name),
             Type::Struct(name) => formatter.write_str(name),
+            Type::TypeParameter(name) => formatter.write_str(name),
             Type::Unit => formatter.write_str("Unit"),
         }
     }
 }
 
 impl std::error::Error for SemanticError {}
+
+fn infer_type_arguments(
+    expected: &Type,
+    actual: &Type,
+    substitutions: &mut HashMap<String, Type>,
+) -> bool {
+    match (expected, actual) {
+        (Type::TypeParameter(name), actual) => match substitutions.get(name) {
+            Some(previous) => previous == actual,
+            None => {
+                substitutions.insert(name.clone(), actual.clone());
+                true
+            }
+        },
+        (Type::Array(expected), Type::Array(actual))
+        | (Type::Optional(expected), Type::Optional(actual)) => {
+            infer_type_arguments(expected, actual, substitutions)
+        }
+        (Type::Optional(expected), actual) => infer_type_arguments(expected, actual, substitutions),
+        (Type::Tuple(expected), Type::Tuple(actual)) if expected.len() == actual.len() => expected
+            .iter()
+            .zip(actual)
+            .all(|(expected, actual)| infer_type_arguments(expected, actual, substitutions)),
+        (expected, actual) => is_assignable(expected, actual),
+    }
+}
+
+fn substitute_type(type_: &Type, substitutions: &HashMap<String, Type>) -> Type {
+    match type_ {
+        Type::TypeParameter(name) => substitutions
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| type_.clone()),
+        Type::Array(inner) => Type::Array(Box::new(substitute_type(inner, substitutions))),
+        Type::Optional(inner) => Type::Optional(Box::new(substitute_type(inner, substitutions))),
+        Type::Tuple(elements) => Type::Tuple(
+            elements
+                .iter()
+                .map(|element| substitute_type(element, substitutions))
+                .collect(),
+        ),
+        _ => type_.clone(),
+    }
+}
+
+fn contains_type_parameter(type_: &Type) -> bool {
+    match type_ {
+        Type::TypeParameter(_) => true,
+        Type::Array(inner) | Type::Optional(inner) => contains_type_parameter(inner),
+        Type::Tuple(elements) => elements.iter().any(contains_type_parameter),
+        _ => false,
+    }
+}
+
+fn requires_generic_type_context(expression: &Expression) -> bool {
+    match &expression.kind {
+        ExpressionKind::NilLiteral => true,
+        ExpressionKind::ArrayLiteral(elements) => elements.is_empty(),
+        _ => false,
+    }
+}
 
 /// Checks names, supported types, calls, and return values in a parsed program.
 pub fn analyze(source: &str, program: &Program) -> Result<Analysis, Vec<SemanticError>> {
@@ -307,6 +391,7 @@ pub fn analyze(source: &str, program: &Program) -> Result<Analysis, Vec<Semantic
 
 #[derive(Clone)]
 struct Signature {
+    type_parameters: Vec<String>,
     parameter_types: Vec<Option<Type>>,
     has_return_annotation: bool,
     return_type: Option<Type>,
@@ -329,11 +414,15 @@ struct Analyzer<'source, 'program> {
     expression_types: HashMap<Span, Type>,
     constant_integers: HashMap<Span, i64>,
     current_function_throws: Option<Type>,
+    current_function_is_generic: bool,
     caught_errors: Vec<Type>,
     try_depth: usize,
     enum_cases: HashMap<String, Vec<String>>,
     struct_names: HashSet<String>,
     struct_fields: HashMap<String, Vec<(String, Type)>>,
+    current_type_parameters: HashSet<String>,
+    generic_instances: Vec<GenericInstance>,
+    generic_call_targets: HashMap<Span, String>,
 }
 
 impl<'source, 'program> Analyzer<'source, 'program> {
@@ -347,11 +436,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             expression_types: HashMap::new(),
             constant_integers: HashMap::new(),
             current_function_throws: None,
+            current_function_is_generic: false,
             caught_errors: Vec::new(),
             try_depth: 0,
             enum_cases: HashMap::new(),
             struct_names: HashSet::new(),
             struct_fields: HashMap::new(),
+            current_type_parameters: HashSet::new(),
+            generic_instances: Vec::new(),
+            generic_call_targets: HashMap::new(),
         }
     }
 
@@ -374,6 +467,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 expression_types: self.expression_types,
                 constant_integers: self.constant_integers,
                 struct_fields: self.struct_fields,
+                generic_instances: self.generic_instances,
+                generic_call_targets: self.generic_call_targets,
             })
         } else {
             Err(self.errors)
@@ -517,6 +612,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         match entry_points.as_slice() {
             [] => self.error(SemanticErrorKind::MissingEntryPoint, self.program.span),
             [main] => {
+                if !main.type_parameters.is_empty() {
+                    self.error(
+                        SemanticErrorKind::InvalidEntryPoint(
+                            "`main` must not declare generic type parameters",
+                        ),
+                        main.span,
+                    );
+                }
                 if !main.parameters.is_empty() {
                     self.error(
                         SemanticErrorKind::InvalidEntryPoint("`main` must not declare parameters"),
@@ -545,6 +648,18 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
     fn collect_signatures(&mut self) {
         for function in &self.program.functions {
+            let mut type_parameters = Vec::new();
+            self.current_type_parameters.clear();
+            for parameter in &function.type_parameters {
+                if !self.current_type_parameters.insert(parameter.name.clone()) {
+                    self.error(
+                        SemanticErrorKind::DuplicateTypeParameter(parameter.name.clone()),
+                        parameter.span,
+                    );
+                } else {
+                    type_parameters.push(parameter.name.clone());
+                }
+            }
             let parameter_types = function
                 .parameters
                 .iter()
@@ -579,6 +694,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 None => None,
             };
             let signature = Signature {
+                type_parameters,
                 parameter_types,
                 has_return_annotation: function.return_type.is_some(),
                 return_type,
@@ -596,10 +712,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
             self.function_signatures.push(signature);
         }
+        self.current_type_parameters.clear();
     }
 
     fn check_function(&mut self, function: &FunctionDecl, signature: &Signature) {
         self.current_function_throws = signature.throws_type.clone();
+        self.current_function_is_generic = !signature.type_parameters.is_empty();
+        self.current_type_parameters = signature.type_parameters.iter().cloned().collect();
         let mut symbols = HashMap::new();
         for (parameter, parameter_type) in
             function.parameters.iter().zip(&signature.parameter_types)
@@ -631,6 +750,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         {
             self.error(SemanticErrorKind::MissingReturn, function.body.span);
         }
+        self.current_type_parameters.clear();
+        self.current_function_is_generic = false;
     }
 
     fn check_assignment(
@@ -1617,6 +1738,126 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             return None;
         };
 
+        if !signature.type_parameters.is_empty() {
+            if arguments.len() != signature.parameter_types.len() {
+                self.error(
+                    SemanticErrorKind::ArgumentCount {
+                        function: name.clone(),
+                        expected: signature.parameter_types.len(),
+                        actual: arguments.len(),
+                    },
+                    call_span,
+                );
+            }
+            let mut actual_types = Vec::with_capacity(arguments.len());
+            for argument in arguments {
+                actual_types.push(if requires_generic_type_context(argument) {
+                    None
+                } else {
+                    self.expression_type(argument, symbols)
+                });
+            }
+            if self.current_function_is_generic {
+                self.error(
+                    SemanticErrorKind::GenericInstantiationMustBeConcrete,
+                    call_span,
+                );
+                return None;
+            }
+            let mut substitutions = HashMap::new();
+            for ((argument, expected), actual) in arguments
+                .iter()
+                .zip(&signature.parameter_types)
+                .zip(actual_types.iter().cloned())
+            {
+                let (Some(expected), Some(actual)) = (expected, actual) else {
+                    continue;
+                };
+                if !infer_type_arguments(expected, &actual, &mut substitutions) {
+                    self.error(
+                        SemanticErrorKind::TypeMismatch {
+                            expected: substitute_type(expected, &substitutions),
+                            actual,
+                        },
+                        argument.span,
+                    );
+                }
+            }
+            for parameter in &signature.type_parameters {
+                if !substitutions.contains_key(parameter) {
+                    self.error(
+                        SemanticErrorKind::CannotInferTypeParameter(parameter.clone()),
+                        call_span,
+                    );
+                }
+            }
+            if signature.type_parameters.iter().any(|parameter| {
+                substitutions
+                    .get(parameter)
+                    .is_some_and(contains_type_parameter)
+            }) {
+                self.error(
+                    SemanticErrorKind::GenericInstantiationMustBeConcrete,
+                    call_span,
+                );
+            }
+
+            for (index, (argument, expected)) in
+                arguments.iter().zip(&signature.parameter_types).enumerate()
+            {
+                let Some(expected) = expected else {
+                    continue;
+                };
+                let expected = substitute_type(expected, &substitutions);
+                if actual_types[index].is_none()
+                    && requires_generic_type_context(argument)
+                    && !contains_type_parameter(&expected)
+                {
+                    actual_types[index] =
+                        self.expression_type_expected(argument, symbols, Some(&expected));
+                }
+                if let Some(actual) = &actual_types[index]
+                    && !is_assignable(&expected, actual)
+                {
+                    self.error(
+                        SemanticErrorKind::TypeMismatch {
+                            expected,
+                            actual: actual.clone(),
+                        },
+                        argument.span,
+                    );
+                }
+            }
+
+            let type_arguments = signature
+                .type_parameters
+                .iter()
+                .filter_map(|parameter| substitutions.get(parameter).cloned())
+                .collect::<Vec<_>>();
+            let specialized_name = self.register_generic_instance(name, type_arguments);
+            self.generic_call_targets
+                .insert(call_span, specialized_name);
+
+            let return_type = signature
+                .return_type
+                .as_ref()
+                .map(|type_| substitute_type(type_, &substitutions));
+            if return_type.as_ref().is_some_and(contains_array) {
+                self.error(
+                    SemanticErrorKind::ArrayReturnRequiresOwnedStorage,
+                    call_span,
+                );
+            }
+            if signature.throws_type.is_some() && self.try_depth == 0 {
+                self.error(SemanticErrorKind::MissingTry, call_span);
+            }
+            return if signature.has_return_annotation && return_type.is_none() {
+                None
+            } else {
+                Some(return_type.unwrap_or(Type::Unit))
+            };
+        }
+
         if arguments.len() != signature.parameter_types.len() {
             self.error(
                 SemanticErrorKind::ArgumentCount {
@@ -1652,6 +1893,25 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         } else {
             Some(signature.return_type.unwrap_or(Type::Unit))
         }
+    }
+
+    fn register_generic_instance(
+        &mut self,
+        function_name: &str,
+        type_arguments: Vec<Type>,
+    ) -> String {
+        if let Some(instance) = self.generic_instances.iter().find(|instance| {
+            instance.function_name == function_name && instance.type_arguments == type_arguments
+        }) {
+            return instance.specialized_name.clone();
+        }
+        let specialized_name = format!("{function_name}$ashe${}", self.generic_instances.len());
+        self.generic_instances.push(GenericInstance {
+            function_name: function_name.to_owned(),
+            specialized_name: specialized_name.clone(),
+            type_arguments,
+        });
+        specialized_name
     }
 
     fn error_type_of_expression(&self, expression: &Expression) -> Option<Type> {
@@ -1740,6 +2000,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 .map(Type::Tuple),
             TypeNameKind::Named { name, arguments } => {
                 let type_ = match name.as_str() {
+                    _ if arguments.is_empty() && self.current_type_parameters.contains(name) => {
+                        Some(Type::TypeParameter(name.clone()))
+                    }
                     "Int" => Some(Type::Int),
                     "Float" | "Float64" => Some(Type::Float64),
                     "Bool" => Some(Type::Bool),
@@ -2071,6 +2334,57 @@ mod tests {
             panic!("expected language binding");
         };
         assert_eq!(analysis.type_of(&language.initializer), Some(Type::String));
+    }
+
+    #[test]
+    fn infers_and_records_concrete_generic_function_instances() {
+        let source = "fn identity<T>(value: T) -> T { return value } fn main() { const first: Int = identity(42) const second: Int = identity(7) const text: String = identity(\"Ashe\") print(first) print(second) print(text) }";
+        let analysis = analyze_source(source).expect("generic calls should type check");
+        assert_eq!(analysis.generic_instances.len(), 2);
+        assert_eq!(
+            analysis.generic_instances[0].type_arguments,
+            vec![Type::Int]
+        );
+        assert_eq!(
+            analysis.generic_instances[1].type_arguments,
+            vec![Type::String]
+        );
+        assert!(
+            analysis
+                .generic_call_targets
+                .values()
+                .any(|name| { name == &analysis.generic_instances[0].specialized_name })
+        );
+    }
+
+    #[test]
+    fn rejects_ambiguous_or_incompatible_generic_arguments() {
+        let ambiguous =
+            analyze_source("fn make<T>() -> T { return nil } fn main() { const value = make() }")
+                .expect_err("unused generic type parameter cannot be inferred");
+        assert!(ambiguous.iter().any(|error| {
+            error.kind == SemanticErrorKind::CannotInferTypeParameter("T".into())
+        }));
+
+        let incompatible = analyze_source(
+            "fn same<T>(left: T, right: T) -> T { return left } fn main() { const value = same(1, \"two\") }",
+        )
+        .expect_err("one type parameter cannot infer two different types");
+        assert!(
+            incompatible
+                .iter()
+                .any(|error| { matches!(error.kind, SemanticErrorKind::TypeMismatch { .. }) })
+        );
+
+        let nested = analyze_source(
+            "fn identity<T>(value: T) -> T { return value } fn wrap<U>(value: U) -> U { return identity(value) } fn main() {}",
+        )
+        .expect_err("generic-to-generic calls are deferred");
+        assert!(
+            nested.iter().any(|error| {
+                error.kind == SemanticErrorKind::GenericInstantiationMustBeConcrete
+            })
+        );
     }
 
     #[test]

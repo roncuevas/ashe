@@ -234,6 +234,20 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
     fn function(&mut self) -> Result<FunctionDecl, ParseError> {
         let start = self.expect(TokenKind::Fn, "`fn`")?.span.start;
         let name = self.expect_identifier("function name")?;
+        let mut type_parameters = Vec::new();
+        if self.take(TokenKind::Less) {
+            loop {
+                let (name, start, end) = self.identifier("generic type parameter")?;
+                type_parameters.push(ashe_ast::TypeParameter {
+                    name,
+                    span: Span { start, end },
+                });
+                if !self.take(TokenKind::Comma) {
+                    break;
+                }
+            }
+            self.expect(TokenKind::Greater, "`>` after generic type parameters")?;
+        }
         self.expect(TokenKind::LeftParen, "`(`")?;
 
         let mut parameters = Vec::new();
@@ -263,6 +277,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         let body = self.block()?;
         Ok(FunctionDecl {
             name,
+            type_parameters,
             parameters,
             return_type,
             throws_type,
@@ -1563,6 +1578,18 @@ mod tests {
     fn preserves_lexer_errors_as_frontend_errors() {
         let error = parse("fn main() { § }").expect_err("invalid character");
         assert!(matches!(error, FrontendError::Lexical(_)));
+    }
+
+    #[test]
+    fn parses_unconstrained_generic_function_parameters() {
+        let program = parse(
+            "fn identity<T>(value: T) -> T { return value } fn pair<A, B>(left: A, right: B) -> (A, B) { return (left, right) } fn main() {}",
+        )
+        .expect("generic function syntax should parse");
+        assert_eq!(program.functions[0].type_parameters[0].name, "T");
+        assert_eq!(program.functions[1].type_parameters.len(), 2);
+        assert_eq!(program.functions[1].type_parameters[0].name, "A");
+        assert_eq!(program.functions[1].type_parameters[1].name, "B");
     }
 
     #[test]

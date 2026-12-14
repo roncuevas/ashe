@@ -69,6 +69,7 @@ pub enum Type {
     Error,
     Array(Box<Type>),
     Tuple(Vec<Type>),
+    TypeParameter(String),
     Enum(String),
     Struct(String),
 }
@@ -277,6 +278,7 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
             .iter()
             .map(|declaration| declaration.name.clone())
             .collect(),
+        substitutions: std::collections::HashMap::new(),
     };
     let structs = program
         .structs
@@ -296,11 +298,33 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
             }
         })
         .collect();
-    let functions = program
-        .functions
-        .iter()
-        .map(|function| lowerer.function(function))
-        .collect();
+    let mut functions = Vec::new();
+    for function in &program.functions {
+        if function.type_parameters.is_empty() {
+            lowerer.substitutions.clear();
+            functions.push(lowerer.function(function, None));
+        } else {
+            for instance in analysis
+                .generic_instances
+                .iter()
+                .filter(|instance| instance.function_name == function.name)
+            {
+                lowerer.substitutions = function
+                    .type_parameters
+                    .iter()
+                    .map(|parameter| parameter.name.clone())
+                    .zip(
+                        instance
+                            .type_arguments
+                            .iter()
+                            .cloned()
+                            .map(from_semantic_type),
+                    )
+                    .collect();
+                functions.push(lowerer.function(function, Some(&instance.specialized_name)));
+            }
+        }
+    }
     if lowerer.errors.is_empty() {
         Ok(Program {
             enums: lowerer.enums.clone(),
@@ -317,10 +341,11 @@ struct Lowerer<'a> {
     errors: Vec<LoweringError>,
     enums: Vec<Enum>,
     struct_names: Vec<String>,
+    substitutions: std::collections::HashMap<String, Type>,
 }
 
 impl Lowerer<'_> {
-    fn function(&mut self, function: &AstFunction) -> Function {
+    fn function(&mut self, function: &AstFunction, specialized_name: Option<&str>) -> Function {
         let parameters = function
             .parameters
             .iter()
@@ -345,7 +370,7 @@ impl Lowerer<'_> {
             .map(|statement| self.statement(statement))
             .collect();
         Function {
-            name: function.name.clone(),
+            name: specialized_name.unwrap_or(&function.name).to_owned(),
             parameters,
             return_type,
             throws_type,
@@ -375,6 +400,9 @@ impl Lowerer<'_> {
                 "Array" if arguments.len() == 1 => {
                     let inner = self.type_name(&arguments[0]);
                     Some(Type::Array(Box::new(inner)))
+                }
+                _ if arguments.is_empty() && self.substitutions.contains_key(name) => {
+                    self.substitutions.get(name).cloned()
                 }
                 _ if arguments.is_empty() && self.enums.iter().any(|enum_| enum_.name == *name) => {
                     Some(Type::Enum(name.clone()))
@@ -574,7 +602,7 @@ impl Lowerer<'_> {
     fn expression(&mut self, expression: &AstExpression) -> Expression {
         let semantic_type = self.analysis.type_of(expression);
         let type_ = match semantic_type.clone() {
-            Some(type_) => from_semantic_type(type_),
+            Some(type_) => substitute_ir_type(from_semantic_type(type_), &self.substitutions),
             None => {
                 self.errors.push(LoweringError {
                     kind: LoweringErrorKind::MissingExpressionType,
@@ -588,7 +616,7 @@ impl Lowerer<'_> {
         {
             ExpressionKind::IntegerLiteral(value.to_string())
         } else {
-            self.expression_kind(&expression.kind, &type_)
+            self.expression_kind(&expression.kind, expression.span, &type_)
         };
         Expression {
             kind,
@@ -597,7 +625,12 @@ impl Lowerer<'_> {
         }
     }
 
-    fn expression_kind(&mut self, kind: &AstExpressionKind, type_: &Type) -> ExpressionKind {
+    fn expression_kind(
+        &mut self,
+        kind: &AstExpressionKind,
+        span: Span,
+        type_: &Type,
+    ) -> ExpressionKind {
         match kind {
             AstExpressionKind::Identifier(name) => ExpressionKind::Identifier(name.clone()),
             AstExpressionKind::IntegerLiteral(value) => {
@@ -660,16 +693,21 @@ impl Lowerer<'_> {
                 right: Box::new(self.expression(right)),
             },
             AstExpressionKind::Call { callee, arguments } => {
-                let function = match &callee.kind {
-                    AstExpressionKind::Identifier(function) => function.clone(),
-                    _ => {
-                        self.errors.push(LoweringError {
-                            kind: LoweringErrorKind::UnsupportedCallee,
-                            span: callee.span,
-                        });
-                        String::new()
-                    }
-                };
+                let function = self
+                    .analysis
+                    .generic_call_targets
+                    .get(&span)
+                    .cloned()
+                    .unwrap_or_else(|| match &callee.kind {
+                        AstExpressionKind::Identifier(function) => function.clone(),
+                        _ => {
+                            self.errors.push(LoweringError {
+                                kind: LoweringErrorKind::UnsupportedCallee,
+                                span: callee.span,
+                            });
+                            String::new()
+                        }
+                    });
                 ExpressionKind::Call {
                     function,
                     arguments: arguments
@@ -805,10 +843,34 @@ fn from_semantic_type(type_: SemanticType) -> Type {
         SemanticType::Tuple(elements) => {
             Type::Tuple(elements.into_iter().map(from_semantic_type).collect())
         }
+        SemanticType::TypeParameter(name) => Type::TypeParameter(name),
         SemanticType::Enum(name) => Type::Enum(name),
         SemanticType::Struct(name) => Type::Struct(name),
         SemanticType::Optional(inner) => Type::Optional(Box::new(from_semantic_type(*inner))),
         SemanticType::Unit => Type::Unit,
+    }
+}
+
+fn substitute_ir_type(
+    type_: Type,
+    substitutions: &std::collections::HashMap<String, Type>,
+) -> Type {
+    match type_ {
+        Type::TypeParameter(name) => substitutions
+            .get(&name)
+            .cloned()
+            .unwrap_or(Type::TypeParameter(name)),
+        Type::Array(inner) => Type::Array(Box::new(substitute_ir_type(*inner, substitutions))),
+        Type::Optional(inner) => {
+            Type::Optional(Box::new(substitute_ir_type(*inner, substitutions)))
+        }
+        Type::Tuple(elements) => Type::Tuple(
+            elements
+                .into_iter()
+                .map(|element| substitute_ir_type(element, substitutions))
+                .collect(),
+        ),
+        other => other,
     }
 }
 
