@@ -11,6 +11,10 @@ pub struct Span {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TokenKind {
     Fn,
+    Enum,
+    Struct,
+    Case,
+    Switch,
     Const,
     Var,
     Return,
@@ -231,6 +235,10 @@ impl<'source> Lexer<'source> {
         let text = &self.source[start..self.offset];
         let kind = match text {
             "fn" => TokenKind::Fn,
+            "enum" => TokenKind::Enum,
+            "struct" => TokenKind::Struct,
+            "case" => TokenKind::Case,
+            "switch" => TokenKind::Switch,
             "const" => TokenKind::Const,
             "var" => TokenKind::Var,
             "return" => TokenKind::Return,
@@ -247,6 +255,7 @@ impl<'source> Lexer<'source> {
             "true" => TokenKind::True,
             "false" => TokenKind::False,
             "nil" => TokenKind::Nil,
+            "or" => TokenKind::NilCoalescing,
             _ => TokenKind::Identifier,
         };
         self.push(kind, start);
@@ -260,7 +269,12 @@ impl<'source> Lexer<'source> {
             self.advance();
         }
 
-        let kind = if self.peek() == Some('.')
+        let follows_member_dot = self
+            .tokens
+            .last()
+            .is_some_and(|token| token.kind == TokenKind::Dot);
+        let kind = if !follows_member_dot
+            && self.peek() == Some('.')
             && self
                 .peek_next()
                 .is_some_and(|character| character.is_ascii_digit())
@@ -533,6 +547,85 @@ mod tests {
                 TokenKind::False,
                 TokenKind::Arrow,
                 TokenKind::Nil,
+                TokenKind::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn recognizes_word_and_symbolic_nil_coalescing_operators() {
+        assert_eq!(
+            kinds("value ?? fallback value or fallback"),
+            [
+                TokenKind::Identifier,
+                TokenKind::NilCoalescing,
+                TokenKind::Identifier,
+                TokenKind::Identifier,
+                TokenKind::NilCoalescing,
+                TokenKind::Identifier,
+                TokenKind::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn keeps_chained_tuple_indices_separate_from_decimal_literals() {
+        assert_eq!(
+            kinds("pair.0.1 + 2.5"),
+            [
+                TokenKind::Identifier,
+                TokenKind::Dot,
+                TokenKind::IntegerLiteral,
+                TokenKind::Dot,
+                TokenKind::IntegerLiteral,
+                TokenKind::Plus,
+                TokenKind::FloatLiteral,
+                TokenKind::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn recognizes_enum_and_switch_keywords() {
+        assert_eq!(
+            kinds("enum Direction { case north } switch direction { case .north {} }"),
+            [
+                TokenKind::Enum,
+                TokenKind::Identifier,
+                TokenKind::LeftBrace,
+                TokenKind::Case,
+                TokenKind::Identifier,
+                TokenKind::RightBrace,
+                TokenKind::Switch,
+                TokenKind::Identifier,
+                TokenKind::LeftBrace,
+                TokenKind::Case,
+                TokenKind::Dot,
+                TokenKind::Identifier,
+                TokenKind::LeftBrace,
+                TokenKind::RightBrace,
+                TokenKind::RightBrace,
+                TokenKind::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn recognizes_struct_keyword() {
+        assert_eq!(
+            kinds("struct Point { x: Int, y: Int }"),
+            [
+                TokenKind::Struct,
+                TokenKind::Identifier,
+                TokenKind::LeftBrace,
+                TokenKind::Identifier,
+                TokenKind::Colon,
+                TokenKind::Identifier,
+                TokenKind::Comma,
+                TokenKind::Identifier,
+                TokenKind::Colon,
+                TokenKind::Identifier,
+                TokenKind::RightBrace,
                 TokenKind::Eof,
             ]
         );

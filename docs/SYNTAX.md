@@ -19,12 +19,33 @@ var attempts = 0
 attempts = attempts + 1
 ```
 
+## Structs
+
+The provisional v0.2 struct slice uses nominal value types with explicitly typed stored fields, named initialization, and member access:
+
+```ashe
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+const point = Point(y: 2, x: 1)
+print(point.x)
+
+var mutablePoint = point
+mutablePoint.x = 3
+```
+
+Every field must be initialized exactly once; named arguments may appear in any order and their expressions are evaluated in source order. A field can be assigned only when its root binding is `var`; `const` bindings and function parameters remain immutable. Nested struct fields follow the same rule. Custom initializers, recursive inline layouts, and the general value-copy strategy are deferred. See [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md) for the provisional scope.
+
 ## Tuples
 
 Tuples group at least two ordered values, which may have different types. Parentheses around one expression only group it; a comma creates a tuple. A trailing comma is allowed after two or more elements.
 
 ```ashe
-const response = (200, "OK")
+var response = (200, "OK")
+response.0 = 201
+response.1 = "Accepted"
 print(response.0)
 print(response.1)
 
@@ -33,7 +54,37 @@ fn swap(pair: (Int, String)) -> (String, Int) {
 }
 ```
 
-Tuple types are structural: `(Int, String)` describes the same type wherever that element sequence appears. Access uses a zero-based compile-time index. Elements are read-only in this initial slice; `var` can replace the whole tuple, while member mutation, labels, and destructuring remain deferred.
+Tuple types are structural: `(Int, String)` describes the same type wherever that element sequence appears. Access uses a zero-based compile-time index. In the provisional tuple mutation slice, `var` bindings can update an element, including through nested tuple and struct members such as `values.0.1`; `const` bindings and parameters remain immutable. Each assignment is checked against the selected element's type. Tuple bindings may destructure nested tuples, with an optional annotation for the complete tuple type:
+
+```ashe
+const (status, (payload, code)): (Int, (String, Int)) = result
+var (x, y) = (1, 2)
+```
+
+The pattern must match tuple shape and arity exactly. The initializer is evaluated once, and `const` or `var` applies to every bound name. Wildcards, array patterns, and struct patterns are not supported in this slice.
+
+## Enums and exhaustive switching
+
+The initial enum slice supports payload-free cases. Construct a case with its enum name, then match every case once with `switch`; there is no `default` or fallthrough.
+
+```ashe
+enum Direction {
+    case north
+    case south
+}
+
+const direction = Direction.north
+switch direction {
+case .north {
+    print("north")
+}
+case .south {
+    print("south")
+}
+}
+```
+
+Cases use declaration-order integer tags in the current backend, which is an implementation detail and does not define a stable ABI. Associated values, case bindings, and general pattern matching remain future work.
 
 ## Comparisons
 
@@ -84,6 +135,7 @@ Strings use UTF-8 storage. Integer subscripting is unavailable because a text po
 ```ashe
 const maybeName: String? = nil
 const shownName = maybeName ?? "Anonymous"
+const sameName = maybeName or "Anonymous"
 
 if let name = maybeName {
     print(name)
@@ -92,7 +144,7 @@ if let name = maybeName {
 }
 ```
 
-The `else` branch is optional. The bound name is available only inside the true branch. Optional chaining is deferred beyond v0.1.
+`??` and the word operator `or` are synonymous nil-coalescing spellings. They have the same precedence, associate right to left, and evaluate the fallback only when the optional is `nil`. The `or` spelling is reserved for this operator. The `else` branch is optional, and the bound name is available only inside the true branch. Optional chaining is deferred beyond v0.1.
 
 ## Ranges
 

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod diagnostics;
 
-use ashe_codegen_llvm::emit;
+use ashe_codegen_llvm::emit_with_debug_info;
 use ashe_ir::lower;
 use ashe_parser::{FrontendError, parse};
 use ashe_semantics::analyze;
@@ -35,20 +35,37 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
         return ExitCode::from(2);
     };
     let path = Path::new(&path);
-    let (trailing, json_diagnostics) = match parse_diagnostics_option(arguments.collect()) {
+    let options = match parse_options(arguments.collect()) {
         Some(options) => options,
         None => return usage_error(),
     };
+    let profile = if options.release {
+        BuildProfile::Release
+    } else {
+        BuildProfile::Debug
+    };
 
     match command.to_str() {
-        Some("check") if trailing.is_empty() => check_file(path, json_diagnostics),
-        Some("build") if trailing.is_empty() => {
-            build_file(path, &path.with_extension(""), json_diagnostics)
+        Some("check") if options.trailing.is_empty() && !options.release => {
+            check_file(path, options.json_diagnostics)
         }
-        Some("build") if trailing.len() == 2 && trailing[0] == OsStr::new("-o") => {
-            build_file(path, &PathBuf::from(&trailing[1]), json_diagnostics)
+        Some("build") if options.trailing.is_empty() => build_file(
+            path,
+            &path.with_extension(""),
+            options.json_diagnostics,
+            profile,
+        ),
+        Some("build") if options.trailing.len() == 2 && options.trailing[0] == OsStr::new("-o") => {
+            build_file(
+                path,
+                &PathBuf::from(&options.trailing[1]),
+                options.json_diagnostics,
+                profile,
+            )
         }
-        Some("run") if trailing.is_empty() => run_file(path, json_diagnostics),
+        Some("run") if options.trailing.is_empty() => {
+            run_file(path, options.json_diagnostics, profile)
+        }
         _ => usage_error(),
     }
 }
@@ -89,10 +106,11 @@ fn check_file(path: &Path, json_diagnostics: bool) -> ExitCode {
     }
 }
 
-fn run_file(path: &Path, json_diagnostics: bool) -> ExitCode {
+fn run_file(path: &Path, json_diagnostics: bool, profile: BuildProfile) -> ExitCode {
     let output = temporary_path("ashe-run", "");
     let cleanup = TemporaryPath(output.clone());
-    if !build_file_inner(path, &output, "run", json_diagnostics) {
+    let cleanup_debug_info = TemporaryPath(debug_bundle_path(&output));
+    if !build_file_inner(path, &output, "run", json_diagnostics, profile) {
         return ExitCode::FAILURE;
     }
     let execution = match Command::new(&output).status() {
@@ -114,13 +132,19 @@ fn run_file(path: &Path, json_diagnostics: bool) -> ExitCode {
         }
     };
     drop(cleanup);
+    drop(cleanup_debug_info);
     execution
         .code()
         .map_or(ExitCode::FAILURE, |code| ExitCode::from(code as u8))
 }
 
-fn build_file(path: &Path, output: &Path, json_diagnostics: bool) -> ExitCode {
-    let success = build_file_inner(path, output, "build", json_diagnostics);
+fn build_file(
+    path: &Path,
+    output: &Path,
+    json_diagnostics: bool,
+    profile: BuildProfile,
+) -> ExitCode {
+    let success = build_file_inner(path, output, "build", json_diagnostics, profile);
     if success && !json_diagnostics {
         println!("Built {}", output.display());
     }
@@ -131,7 +155,13 @@ fn build_file(path: &Path, output: &Path, json_diagnostics: bool) -> ExitCode {
     }
 }
 
-fn build_file_inner(path: &Path, output: &Path, command: &str, json_diagnostics: bool) -> bool {
+fn build_file_inner(
+    path: &Path,
+    output: &Path,
+    command: &str,
+    json_diagnostics: bool,
+    profile: BuildProfile,
+) -> bool {
     let source = match fs::read_to_string(path) {
         Ok(source) => source,
         Err(error) => {
@@ -171,7 +201,20 @@ fn build_file_inner(path: &Path, output: &Path, command: &str, json_diagnostics:
             return false;
         }
     };
-    let llvm_ir = match emit(&ir) {
+    let filename = path
+        .file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy();
+    let directory = path
+        .parent()
+        .map_or_else(String::new, |parent| parent.to_string_lossy().into_owned());
+    let llvm_ir = match emit_with_debug_info(
+        &ir,
+        &filename,
+        &directory,
+        &source,
+        matches!(profile, BuildProfile::Release),
+    ) {
         Ok(llvm_ir) => llvm_ir,
         Err(errors) => {
             if json_diagnostics {
@@ -204,7 +247,10 @@ fn build_file_inner(path: &Path, output: &Path, command: &str, json_diagnostics:
 
     let staged_output = staged_output_path(output);
     let _cleanup_output = TemporaryPath(staged_output.clone());
+    let _cleanup_debug_info = TemporaryPath(debug_bundle_path(&staged_output));
     let clang = match Command::new("clang")
+        .arg("-g")
+        .arg(profile.optimization_flag())
         .arg("-Wno-override-module")
         .arg("-x")
         .arg("ir")
@@ -237,7 +283,7 @@ fn build_file_inner(path: &Path, output: &Path, command: &str, json_diagnostics:
         );
         return false;
     }
-    if let Err(error) = fs::rename(&staged_output, output) {
+    if let Err(error) = promote_compiled_output(&staged_output, output) {
         report_external_error(
             path,
             command,
@@ -329,21 +375,50 @@ fn report_json(command: &str, diagnostics: Vec<diagnostics::Diagnostic>) {
     eprintln!("{}", diagnostics::envelope(command, &diagnostics));
 }
 
-fn parse_diagnostics_option(arguments: Vec<OsString>) -> Option<(Vec<OsString>, bool)> {
-    let mut remaining = Vec::new();
-    let mut json_diagnostics = false;
+struct CliOptions {
+    trailing: Vec<OsString>,
+    json_diagnostics: bool,
+    release: bool,
+}
+
+fn parse_options(arguments: Vec<OsString>) -> Option<CliOptions> {
+    let mut options = CliOptions {
+        trailing: Vec::new(),
+        json_diagnostics: false,
+        release: false,
+    };
     let mut arguments = arguments.into_iter();
     while let Some(argument) = arguments.next() {
         if argument == OsStr::new("--diagnostics") {
-            if json_diagnostics || arguments.next()? != OsStr::new("json") {
+            if options.json_diagnostics || arguments.next()? != OsStr::new("json") {
                 return None;
             }
-            json_diagnostics = true;
+            options.json_diagnostics = true;
+        } else if argument == OsStr::new("--release") {
+            if options.release {
+                return None;
+            }
+            options.release = true;
         } else {
-            remaining.push(argument);
+            options.trailing.push(argument);
         }
     }
-    Some((remaining, json_diagnostics))
+    Some(options)
+}
+
+#[derive(Clone, Copy)]
+enum BuildProfile {
+    Debug,
+    Release,
+}
+
+impl BuildProfile {
+    fn optimization_flag(self) -> &'static str {
+        match self {
+            Self::Debug => "-O0",
+            Self::Release => "-O2",
+        }
+    }
 }
 
 fn location(source: &str, offset: usize) -> String {
@@ -360,7 +435,97 @@ struct TemporaryPath(PathBuf);
 
 impl Drop for TemporaryPath {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+        remove_artifact(&self.0);
+    }
+}
+
+fn debug_bundle_path(output: &Path) -> PathBuf {
+    let mut path = output.as_os_str().to_owned();
+    path.push(".dSYM");
+    PathBuf::from(path)
+}
+
+fn remove_artifact(path: &Path) {
+    if path.is_dir() {
+        let _ = fs::remove_dir_all(path);
+    } else {
+        let _ = fs::remove_file(path);
+    }
+}
+
+fn promote_compiled_output(staged: &Path, output: &Path) -> std::io::Result<()> {
+    if output.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::IsADirectory,
+            format!("output path {} is a directory", output.display()),
+        ));
+    }
+
+    let staged_debug = debug_bundle_path(staged);
+    let output_debug = debug_bundle_path(output);
+    let backup_output = staged_output_path(output);
+    let backup_debug = debug_bundle_path(&backup_output);
+    let had_output = output.exists();
+    let had_debug = output_debug.exists();
+
+    if had_output {
+        fs::rename(output, &backup_output)?;
+    }
+    if had_debug && let Err(error) = fs::rename(&output_debug, &backup_debug) {
+        restore_artifact(&backup_output, output, had_output);
+        return Err(error);
+    }
+
+    if let Err(error) = fs::rename(staged, output) {
+        restore_artifact(&backup_debug, &output_debug, had_debug);
+        restore_artifact(&backup_output, output, had_output);
+        return Err(error);
+    }
+    if staged_debug.exists()
+        && let Err(error) = fs::rename(&staged_debug, &output_debug)
+    {
+        remove_artifact(output);
+        restore_artifact(&backup_debug, &output_debug, had_debug);
+        restore_artifact(&backup_output, output, had_output);
+        return Err(error);
+    }
+    if output_debug.exists()
+        && let Err(error) = rename_dsym_debug_file(&output_debug, staged, output)
+    {
+        remove_artifact(output);
+        remove_artifact(&output_debug);
+        restore_artifact(&backup_debug, &output_debug, had_debug);
+        restore_artifact(&backup_output, output, had_output);
+        return Err(error);
+    }
+
+    if had_output {
+        remove_artifact(&backup_output);
+    }
+    if had_debug {
+        remove_artifact(&backup_debug);
+    }
+    Ok(())
+}
+
+fn rename_dsym_debug_file(bundle: &Path, staged: &Path, output: &Path) -> std::io::Result<()> {
+    let dwarf_directory = bundle.join("Contents/Resources/DWARF");
+    let Some(staged_name) = staged.file_name() else {
+        return Ok(());
+    };
+    let Some(output_name) = output.file_name() else {
+        return Ok(());
+    };
+    let staged_debug_file = dwarf_directory.join(staged_name);
+    if staged_debug_file.exists() {
+        fs::rename(staged_debug_file, dwarf_directory.join(output_name))?;
+    }
+    Ok(())
+}
+
+fn restore_artifact(backup: &Path, original: &Path, exists: bool) {
+    if exists {
+        let _ = fs::rename(backup, original);
     }
 }
 
@@ -384,7 +549,7 @@ fn staged_output_path(output: &Path) -> PathBuf {
 
 fn usage() {
     println!("Usage: ashe check <source-file> [--diagnostics json]");
-    println!("       ashe build <source-file> [-o <output-file>] [--diagnostics json]");
-    println!("       ashe run <source-file> [--diagnostics json]");
+    println!("       ashe build <source-file> [-o <output-file>] [--release] [--diagnostics json]");
+    println!("       ashe run <source-file> [--release] [--diagnostics json]");
     println!("       ashe --help");
 }

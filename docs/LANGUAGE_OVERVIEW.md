@@ -84,9 +84,28 @@ Collection mutability, literal inference, iteration semantics, and ownership beh
 
 The current native compiler implements a provisional read-only subset for `Array<T>`: homogeneous array literals, `.count`, and checked integer indexing. Element types are inferred for nonempty literals; an empty literal needs an annotation such as `const values: Array<Int> = []`. Indexing can throw `BoundsError`, so it must be handled with `try` and `do/catch` or propagated from a matching `throws` function. Functions cannot currently return arrays because literal storage is stack-backed. Array element mutation, `Set`, and `Dictionary` remain unimplemented.
 
+## Structs
+
+The provisional first struct slice supports nominal structs with explicitly typed stored fields, complete named initialization, field access and mutation through a `var` binding, and function arguments and returns. For example, `Point(y: 2, x: 1)` initializes fields by name, while `point.x = 3` mutates a `var` value. Field assignment through `const` values or immutable parameters is rejected. Custom initializers, equality, direct printing of a whole struct, and copy semantics for reference-backed fields remain deferred; see [`SEMANTICS.md`](SEMANTICS.md).
+
 ## Tuples
 
-Tuples are ordered, heterogeneous value types with structural types. A tuple has at least two elements; parentheses without a comma group a single expression. Use zero-based member access such as `pair.0`. The initial native implementation supports tuple inference and annotations, function parameters and returns, optionals, array elements, and formatted printing. Tuple elements are read-only in this slice; named labels and destructuring are deferred.
+Tuples are ordered, heterogeneous value types with structural types. A tuple has at least two elements; parentheses without a comma group a single expression. Use zero-based member access such as `pair.0`. The initial native implementation supports tuple inference and annotations, function parameters and returns, optionals, array elements, formatted printing, nested tuple destructuring, and provisional member mutation through `var` roots. Wildcards, array/struct patterns, and labels are deferred.
+
+## Enums
+
+The initial implementation supports nominal enums with payload-free cases:
+
+```ashe
+enum Direction {
+    case north
+    case south
+}
+
+const direction = Direction.north
+```
+
+Associated values and pattern bindings are deferred.
 
 ## Optionals
 
@@ -95,7 +114,7 @@ const name: String? = "Aaron"
 const surname: String? = nil
 ```
 
-Planned operations include safe optional binding, optional chaining, and nil coalescing (`??`). Example syntax:
+The implemented subset includes safe optional binding and nil coalescing (`??` or `or`). Optional chaining remains planned. Example syntax:
 
 ```ashe
 if let name = user.name {
@@ -103,6 +122,7 @@ if let name = user.name {
 }
 
 const displayName = user.nickname ?? "Unknown"
+const sameDisplayName = user.nickname or "Unknown"
 ```
 
 This grammar is illustrative pending parser design.
@@ -131,18 +151,20 @@ do {
 } while shouldContinue
 ```
 
-`switch` is intended to support exhaustive pattern matching:
+`switch` requires every case of its enum value exactly once. There is no `default` branch or fallthrough:
 
 ```ashe
-switch result {
-case .success(let value):
-    print(value)
-case .failure(let error):
-    print(error)
+switch direction {
+case .north {
+    print("north")
+}
+case .south {
+    print("south")
+}
 }
 ```
 
-Exact pattern grammar and enum syntax remain to be designed.
+This subset is implemented and checked end to end. Declaration-order tags are an internal representation; stable ABI rules remain future work.
 
 ## Closures
 

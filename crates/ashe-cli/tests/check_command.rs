@@ -34,6 +34,9 @@ struct BuiltFile(PathBuf);
 impl Drop for BuiltFile {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
+        let mut debug_bundle = self.0.as_os_str().to_os_string();
+        debug_bundle.push(".dSYM");
+        let _ = fs::remove_dir_all(PathBuf::from(debug_bundle));
     }
 }
 
@@ -91,6 +94,101 @@ fn checks_optional_values_and_control_flow() {
 
     assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains("Checked"));
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn runs_symbolic_and_word_nil_coalescing_with_lazy_fallbacks() {
+    let source = SourceFile::new(
+        r#"fn fallback() -> String {
+    print("fallback evaluated")
+    return "fallback"
+}
+
+fn main() {
+    const present: String? = "present"
+    const missing: String? = nil
+    print(present ?? fallback())
+    print(present or fallback())
+    print(missing ?? fallback())
+    print(missing or fallback())
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run both nil coalescing spellings");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "present\npresent\nfallback evaluated\nfallback\nfallback evaluated\nfallback\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn destructures_nested_tuples_once_with_binding_mutability() {
+    let source = SourceFile::new(
+        r#"fn makeValue() -> (Int, (String, Int)) {
+    print("evaluated")
+    return (7, ("seven", 9))
+}
+
+fn main() {
+    const (number, (word, code)): (Int, (String, Int)) = makeValue()
+    print(number)
+    print(word)
+    print(code)
+    var (left, right) = (1, 2)
+    left = 3
+    right = 4
+    print((left, right))
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run nested tuple destructuring");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "evaluated\n7\nseven\n9\n(3, 4)\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn preserves_nul_bytes_in_string_equality_printing_and_interpolation() {
+    let nul = '\0';
+    let source = SourceFile::new(&format!(
+        "fn echo(value: String) -> String {{ return value }}\nfn main() {{\n    const left = \"a{nul}b\"\n    const same = \"a{nul}b\"\n    const different = \"a{nul}c\"\n    const short = \"a{nul}\"\n    const zero: Char = \'{nul}\'\n    const returned = echo(left)\n    const maybe: String? = left\n    const values = [left]\n    print(left == same)\n    print(left == different)\n    print(left == short)\n    print(left)\n    print(returned)\n    print(\"value: \\(left)\")\n    print(\"char: \\(zero)\")\n    print(maybe)\n    print(values)\n    print((left, 1))\n}}\n"
+    ));
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run NUL-containing strings");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        output.stdout,
+        b"true\nfalse\nfalse\na\0b\na\0b\nvalue: a\0b\nchar: \0\na\0b\n[a\0b]\n(a\0b, 1)\n"
+    );
     assert!(output.stderr.is_empty());
 }
 
@@ -164,6 +262,185 @@ fn printCharacter(value: Char) { print(value) }"#,
         "Hello, Ashe!\nline one\nline two\n0.1\ntrue\nfalse\ntrue\nA\nñ\nλ\n😀\nAshe\nAshe\nAshe\nAshe\n"
     );
     assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn runs_payload_free_enum_switches_with_exhaustive_native_dispatch() {
+    let source = SourceFile::new(
+        r#"enum Direction { case north case south }
+fn opposite(direction: Direction) -> Direction {
+    switch direction {
+        case .north { return Direction.south }
+        case .south { return Direction.north }
+    }
+}
+
+fn main() {
+    const direction = Direction.north
+    print(opposite(direction) == Direction.south)
+    print(direction)
+    print("direction=\(direction)")
+    switch direction {
+        case .north { print("north") }
+        case .south { print("south") }
+    }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run enum program");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "true\nnorth\ndirection=north\nnorth\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn runs_struct_values_with_named_fields_and_preserves_argument_evaluation_order() {
+    let source = SourceFile::new(
+        r#"struct Point { x: Int, y: Int }
+struct Box { point: Point }
+struct Node { children: Array<Node>, value: Int }
+fn makeX() -> Int { print("x") return 1 }
+fn makeY() -> Int { print("y") return 2 }
+fn echo(point: Point) -> Point { return point }
+fn main() {
+    const point = Point(y: makeY(), x: makeX())
+    const copy = echo(point)
+    print(copy.x)
+    print(copy.y)
+    var mutablePoint = Point(x: 3, y: 4)
+    mutablePoint.x = 5
+    const snapshot = mutablePoint
+    mutablePoint.x = 8
+    print(snapshot.x)
+    print(mutablePoint.x)
+    var box = Box(point: mutablePoint)
+    box.point.y = 9
+    print(box.point.y)
+    const root = Node(value: 7, children: [])
+    print(root.children.count)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run struct program");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "y\nx\n1\n2\n5\n8\n9\n0\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn mutates_tuple_members_through_var_bindings_and_nested_aggregates() {
+    let source = SourceFile::new(
+        r#"struct Point { x: Int }
+struct Box { point: Point, pair: (Int, Int) }
+fn main() {
+    var direct = (1, "before")
+    direct.0 = 2
+    direct.1 = "after"
+    print(direct)
+
+    var pair = ((1, "one"), (2, "two"))
+    pair.0.1 = "changed"
+    pair.1.0 = 9
+    const snapshot = pair
+    pair.0.0 = 8
+    print(snapshot)
+    print(pair)
+
+    var box = Box(point: Point(x: 3), pair: (4, 5))
+    box.pair.1 = 6
+    var mixed = (box, Point(x: 7))
+    mixed.0.point.x = 10
+    mixed.1.x = 11
+    print(mixed.0.pair)
+    print(mixed.0.point.x)
+    print(mixed.1.x)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run tuple mutation program");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "(2, after)\n((1, changed), (9, two))\n((8, changed), (9, two))\n(4, 6)\n10\n11\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn reports_machine_readable_missing_struct_fields() {
+    let source =
+        SourceFile::new("struct Point { x: Int, y: Int } fn main() { const point = Point(x: 1) }");
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run ashe check");
+    assert!(!output.status.success());
+    let diagnostics = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostics.contains("\"code\":\"semantic.missing_struct_fields\""));
+    assert!(diagnostics.contains("\"range\":{"));
+}
+
+#[test]
+fn reports_machine_readable_invalid_assignment_target() {
+    let source = SourceFile::new("fn main() { var values = [1] values.count = 2 }");
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run ashe check");
+    assert!(!output.status.success());
+    let diagnostics = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostics.contains("\"code\":\"semantic.invalid_assignment_target\""));
+}
+
+#[test]
+fn validates_representative_benchmark_fixtures() {
+    for source in [
+        include_str!("../../../benchmarks/fixtures/ashe/core.ashe"),
+        include_str!("../../../benchmarks/fixtures/ashe/collections.ashe"),
+        include_str!("../../../benchmarks/fixtures/ashe/errors.ashe"),
+        include_str!("../../../benchmarks/fixtures/tokenizer/ashe/invoice.canonical.ashe"),
+    ] {
+        let file = SourceFile::new(source);
+        let output = run_check(file.path());
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 }
 
 #[test]
@@ -611,6 +888,138 @@ fn builds_to_an_explicit_output_path() {
 }
 
 #[test]
+fn builds_with_dwarf_source_line_tables() {
+    let source = SourceFile::new(
+        "fn helper() -> Int {\n    const value = 7\n    return value\n}\nfn main() {\n    print(helper())\n}",
+    );
+    let output_path = source.path().with_extension("debug-native");
+    let output_file = BuiltFile(output_path.clone());
+    let build = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("build")
+        .arg(source.path())
+        .arg("-o")
+        .arg(&output_path)
+        .output()
+        .expect("build source with debug metadata");
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let replacement = SourceFile::new("fn main() {\n    const value = 42\n    print(value)\n}");
+    let rebuild = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("build")
+        .arg(replacement.path())
+        .arg("-o")
+        .arg(&output_path)
+        .output()
+        .expect("replace executable and debug metadata");
+    assert!(
+        rebuild.status.success(),
+        "{}",
+        String::from_utf8_lossy(&rebuild.stderr)
+    );
+    let run = Command::new(&output_path)
+        .output()
+        .expect("run replaced native executable");
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
+
+    let dump = if cfg!(target_os = "macos") {
+        let mut debug_bundle = output_path.as_os_str().to_os_string();
+        debug_bundle.push(".dSYM");
+        let debug_bundle = PathBuf::from(debug_bundle);
+        assert!(debug_bundle.is_dir());
+        let debug_file = debug_bundle
+            .join("Contents/Resources/DWARF")
+            .join(output_path.file_name().expect("output path has a filename"));
+        assert!(debug_file.is_file(), "{}", debug_file.display());
+        Command::new("dwarfdump")
+            .arg("--debug-line")
+            .arg(debug_bundle)
+            .output()
+            .expect("inspect Mach-O DWARF line table")
+    } else {
+        Command::new("readelf")
+            .arg("--debug-dump=decodedline")
+            .arg(&output_path)
+            .output()
+            .expect("inspect ELF DWARF line table")
+    };
+    assert!(
+        dump.status.success(),
+        "{}",
+        String::from_utf8_lossy(&dump.stderr)
+    );
+    let dump = String::from_utf8_lossy(&dump.stdout);
+    let source_name = replacement
+        .path()
+        .file_name()
+        .expect("source path has a filename")
+        .to_string_lossy();
+    assert!(dump.contains(source_name.as_ref()), "{dump}");
+    let previous_source_name = source
+        .path()
+        .file_name()
+        .expect("first source path has a filename")
+        .to_string_lossy();
+    assert!(!dump.contains(previous_source_name.as_ref()), "{dump}");
+    assert!(dump.contains("2") && dump.contains("3"), "{dump}");
+    drop(output_file);
+}
+
+#[test]
+fn release_profile_runs_and_builds_with_the_same_program_behavior() {
+    let source = SourceFile::new("fn main() { print(6 * 7) }");
+    let run = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .arg("--release")
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run release profile");
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
+    assert!(run.stderr.is_empty());
+
+    let output_path = source.path().with_extension("release-native");
+    let output_file = BuiltFile(output_path.clone());
+    let build = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("build")
+        .arg(source.path())
+        .arg("--release")
+        .arg("-o")
+        .arg(&output_path)
+        .output()
+        .expect("build release profile");
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let executable = Command::new(&output_file.0)
+        .output()
+        .expect("run release executable");
+    assert!(executable.status.success());
+    assert_eq!(String::from_utf8_lossy(&executable.stdout), "42\n");
+
+    let check_release = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--release")
+        .output()
+        .expect("reject release option on check");
+    assert_eq!(check_release.status.code(), Some(2));
+}
+
+#[test]
 fn emits_structured_json_diagnostics_with_stable_codes_and_ranges() {
     let source_text = "fn main() {\n    const value = missing\n}";
     let source = SourceFile::new(source_text);
@@ -833,6 +1242,54 @@ fn reports_machine_readable_semantic_diagnostics() {
         (
             "fn main() { const result = 1 / 0 }",
             "semantic.integer_division_by_zero",
+        ),
+        (
+            "fn main() { const (left, right) = 42 }",
+            "semantic.invalid_tuple_pattern",
+        ),
+        (
+            "fn main() { const (left, right) = (1, 2, 3) }",
+            "semantic.invalid_tuple_pattern",
+        ),
+        (
+            "fn main() { const (left, (middle, right)) = (1, 2) }",
+            "semantic.invalid_tuple_pattern",
+        ),
+        (
+            "fn main() { const (value, (value, other)) = (1, (2, 3)) }",
+            "semantic.duplicate_name",
+        ),
+        (
+            "fn main() { const (left, right) = (1, 2) left = 3 }",
+            "semantic.immutable_assignment",
+        ),
+        (
+            "enum Direction { case north case south } fn main() { switch Direction.north { case .north {} } }",
+            "semantic.missing_switch_cases",
+        ),
+        (
+            "enum Direction { case north case south } fn main() { switch Direction.north { case .north {} case .north {} case .south {} } }",
+            "semantic.duplicate_switch_case",
+        ),
+        (
+            "enum Direction { case north } enum Direction { case south } fn main() {}",
+            "semantic.duplicate_enum",
+        ),
+        (
+            "enum Direction { case north case north } fn main() {}",
+            "semantic.duplicate_enum_case",
+        ),
+        (
+            "enum Direction { case north } fn main() { const direction = Direction.east }",
+            "semantic.unknown_enum_case",
+        ),
+        (
+            "enum Direction { case north } fn main() { switch Direction.north { case .east {} } }",
+            "semantic.unknown_enum_case",
+        ),
+        (
+            "fn main() { switch 42 { case .value {} } }",
+            "semantic.switch_requires_enum",
         ),
     ] {
         let file = SourceFile::new(source);

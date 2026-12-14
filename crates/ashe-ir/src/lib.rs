@@ -4,16 +4,36 @@ use std::fmt;
 
 pub use ashe_ast::Span;
 use ashe_ast::{
-    BinaryOperator as AstBinaryOperator, Expression as AstExpression,
-    ExpressionKind as AstExpressionKind, FunctionDecl as AstFunction, Program as AstProgram,
-    Statement as AstStatement, StringPart as AstStringPart, TypeName, TypeNameKind,
-    UnaryOperator as AstUnaryOperator,
+    BinaryOperator as AstBinaryOperator, BindingPattern as AstBindingPattern,
+    Expression as AstExpression, ExpressionKind as AstExpressionKind, FunctionDecl as AstFunction,
+    Program as AstProgram, Statement as AstStatement, StringPart as AstStringPart, TypeName,
+    TypeNameKind, UnaryOperator as AstUnaryOperator,
 };
 use ashe_semantics::{Analysis, Type as SemanticType};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Program {
+    pub enums: Vec<Enum>,
+    pub structs: Vec<Struct>,
     pub functions: Vec<Function>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Struct {
+    pub name: String,
+    pub fields: Vec<StructField>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StructField {
+    pub name: String,
+    pub type_: Type,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Enum {
+    pub name: String,
+    pub cases: Vec<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -49,6 +69,8 @@ pub enum Type {
     Error,
     Array(Box<Type>),
     Tuple(Vec<Type>),
+    Enum(String),
+    Struct(String),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -60,8 +82,14 @@ pub enum Statement {
         value: Expression,
         span: Span,
     },
+    TupleBinding {
+        pattern: BindingPattern,
+        mutable: bool,
+        value: Expression,
+        span: Span,
+    },
     Assignment {
-        name: String,
+        target: AssignmentTarget,
         value: Expression,
         span: Span,
     },
@@ -102,6 +130,29 @@ pub enum Statement {
         span: Span,
     },
     Expression(Expression),
+    Switch {
+        value: Expression,
+        cases: Vec<SwitchCase>,
+        span: Span,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum BindingPattern {
+    Name(String),
+    Tuple(Vec<BindingPattern>),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum AssignmentTarget {
+    Binding(String),
+    AggregateMembers { binding: String, path: Vec<String> },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SwitchCase {
+    pub tag: u32,
+    pub body: Vec<Statement>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -126,6 +177,10 @@ pub enum ExpressionKind {
         optional: Box<Expression>,
         fallback: Box<Expression>,
     },
+    StructLiteral {
+        name: String,
+        fields: Vec<(String, Expression)>,
+    },
     Unary {
         operator: UnaryOperator,
         operand: Box<Expression>,
@@ -142,6 +197,7 @@ pub enum ExpressionKind {
     Try(Box<Expression>),
     ArrayLiteral(Vec<Expression>),
     TupleLiteral(Vec<Expression>),
+    EnumCase(u32),
     Subscript {
         target: Box<Expression>,
         index: Box<Expression>,
@@ -208,14 +264,49 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
     let mut lowerer = Lowerer {
         analysis,
         errors: Vec::new(),
+        enums: program
+            .enums
+            .iter()
+            .map(|decl| Enum {
+                name: decl.name.clone(),
+                cases: decl.cases.iter().map(|case| case.name.clone()).collect(),
+            })
+            .collect(),
+        struct_names: program
+            .structs
+            .iter()
+            .map(|declaration| declaration.name.clone())
+            .collect(),
     };
+    let structs = program
+        .structs
+        .iter()
+        .map(|declaration| {
+            let fields = declaration
+                .fields
+                .iter()
+                .map(|field| StructField {
+                    name: field.name.clone(),
+                    type_: lowerer.type_name(&field.type_name),
+                })
+                .collect();
+            Struct {
+                name: declaration.name.clone(),
+                fields,
+            }
+        })
+        .collect();
     let functions = program
         .functions
         .iter()
         .map(|function| lowerer.function(function))
         .collect();
     if lowerer.errors.is_empty() {
-        Ok(Program { functions })
+        Ok(Program {
+            enums: lowerer.enums.clone(),
+            structs,
+            functions,
+        })
     } else {
         Err(lowerer.errors)
     }
@@ -224,6 +315,8 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
 struct Lowerer<'a> {
     analysis: &'a Analysis,
     errors: Vec<LoweringError>,
+    enums: Vec<Enum>,
+    struct_names: Vec<String>,
 }
 
 impl Lowerer<'_> {
@@ -283,6 +376,12 @@ impl Lowerer<'_> {
                     let inner = self.type_name(&arguments[0]);
                     Some(Type::Array(Box::new(inner)))
                 }
+                _ if arguments.is_empty() && self.enums.iter().any(|enum_| enum_.name == *name) => {
+                    Some(Type::Enum(name.clone()))
+                }
+                _ if arguments.is_empty() && self.struct_names.iter().any(|item| item == name) => {
+                    Some(Type::Struct(name.clone()))
+                }
                 _ => None,
             },
         };
@@ -316,16 +415,24 @@ impl Lowerer<'_> {
                         span: binding.initializer.span,
                     };
                 }
-                Statement::Binding {
-                    name: binding.name.clone(),
-                    mutable: binding.mutable,
-                    type_,
-                    value,
-                    span: binding.span,
+                match &binding.pattern {
+                    AstBindingPattern::Tuple { .. } => Statement::TupleBinding {
+                        pattern: lower_binding_pattern(&binding.pattern),
+                        mutable: binding.mutable,
+                        value,
+                        span: binding.span,
+                    },
+                    AstBindingPattern::Name { name, .. } => Statement::Binding {
+                        name: name.clone(),
+                        mutable: binding.mutable,
+                        type_,
+                        value,
+                        span: binding.span,
+                    },
                 }
             }
             AstStatement::Assignment(assignment) => Statement::Assignment {
-                name: assignment.name.clone(),
+                target: assignment_target(&assignment.target),
                 value: self.expression(&assignment.value),
                 span: assignment.span,
             },
@@ -429,6 +536,35 @@ impl Lowerer<'_> {
                     .collect(),
                 span: *span,
             },
+            AstStatement::Switch { value, cases, span } => {
+                let enum_name = match self.analysis.type_of(value) {
+                    Some(SemanticType::Enum(name)) => name,
+                    _ => String::new(),
+                };
+                Statement::Switch {
+                    value: self.expression(value),
+                    cases: cases
+                        .iter()
+                        .map(|case| SwitchCase {
+                            tag: self
+                                .enums
+                                .iter()
+                                .find(|enum_| enum_.name == enum_name)
+                                .and_then(|enum_| {
+                                    enum_.cases.iter().position(|name| name == &case.case_name)
+                                })
+                                .unwrap_or(0) as u32,
+                            body: case
+                                .body
+                                .statements
+                                .iter()
+                                .map(|statement| self.statement(statement))
+                                .collect(),
+                        })
+                        .collect(),
+                    span: *span,
+                }
+            }
             AstStatement::Expression(expression) => {
                 Statement::Expression(self.expression(expression))
             }
@@ -489,6 +625,13 @@ impl Lowerer<'_> {
                     fallback: Box::new(self.expression(fallback)),
                 }
             }
+            AstExpressionKind::StructLiteral { name, fields } => ExpressionKind::StructLiteral {
+                name: name.clone(),
+                fields: fields
+                    .iter()
+                    .map(|field| (field.name.clone(), self.expression(&field.value)))
+                    .collect(),
+            },
             AstExpressionKind::Unary { operator, operand } => ExpressionKind::Unary {
                 operator: match operator {
                     AstUnaryOperator::Positive => UnaryOperator::Positive,
@@ -544,10 +687,25 @@ impl Lowerer<'_> {
                 target: Box::new(self.expression(target)),
                 index: Box::new(self.expression(index)),
             },
-            AstExpressionKind::MemberAccess { target, member } => ExpressionKind::MemberAccess {
-                target: Box::new(self.expression(target)),
-                member: member.clone(),
-            },
+            AstExpressionKind::MemberAccess { target, member } => {
+                if let (Type::Enum(enum_name), AstExpressionKind::Identifier(target_name)) =
+                    (type_, &target.kind)
+                    && enum_name == target_name
+                {
+                    let tag = self
+                        .enums
+                        .iter()
+                        .find(|enum_| enum_.name == *enum_name)
+                        .and_then(|enum_| enum_.cases.iter().position(|case| case == member))
+                        .unwrap_or(0) as u32;
+                    ExpressionKind::EnumCase(tag)
+                } else {
+                    ExpressionKind::MemberAccess {
+                        target: Box::new(self.expression(target)),
+                        member: member.clone(),
+                    }
+                }
+            }
         }
     }
 
@@ -600,6 +758,37 @@ impl Lowerer<'_> {
     }
 }
 
+fn lower_binding_pattern(pattern: &AstBindingPattern) -> BindingPattern {
+    match pattern {
+        AstBindingPattern::Name { name, .. } => BindingPattern::Name(name.clone()),
+        AstBindingPattern::Tuple { elements, .. } => {
+            BindingPattern::Tuple(elements.iter().map(lower_binding_pattern).collect())
+        }
+    }
+}
+
+fn assignment_target(expression: &AstExpression) -> AssignmentTarget {
+    fn root_and_path(expression: &AstExpression, path: &mut Vec<String>) -> String {
+        match &expression.kind {
+            AstExpressionKind::Identifier(name) => name.clone(),
+            AstExpressionKind::MemberAccess { target, member } => {
+                let root = root_and_path(target, path);
+                path.push(member.clone());
+                root
+            }
+            _ => String::new(),
+        }
+    }
+
+    let mut path = Vec::new();
+    let binding = root_and_path(expression, &mut path);
+    if path.is_empty() {
+        AssignmentTarget::Binding(binding)
+    } else {
+        AssignmentTarget::AggregateMembers { binding, path }
+    }
+}
+
 fn from_semantic_type(type_: SemanticType) -> Type {
     match type_ {
         SemanticType::Int => Type::Int,
@@ -616,6 +805,8 @@ fn from_semantic_type(type_: SemanticType) -> Type {
         SemanticType::Tuple(elements) => {
             Type::Tuple(elements.into_iter().map(from_semantic_type).collect())
         }
+        SemanticType::Enum(name) => Type::Enum(name),
+        SemanticType::Struct(name) => Type::Struct(name),
         SemanticType::Optional(inner) => Type::Optional(Box::new(from_semantic_type(*inner))),
         SemanticType::Unit => Type::Unit,
     }

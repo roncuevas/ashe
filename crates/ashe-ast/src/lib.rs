@@ -9,8 +9,44 @@ pub struct Span {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Program {
+    pub enums: Vec<EnumDecl>,
+    pub structs: Vec<StructDecl>,
     pub functions: Vec<FunctionDecl>,
     pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StructDecl {
+    pub name: String,
+    pub fields: Vec<StructFieldDecl>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StructFieldDecl {
+    pub name: String,
+    pub type_name: TypeName,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EnumDecl {
+    pub name: String,
+    pub cases: Vec<EnumCaseDecl>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EnumCaseDecl {
+    pub name: String,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SwitchCase {
+    pub case_name: String,
+    pub span: Span,
+    pub body: Block,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -93,13 +129,17 @@ pub enum Statement {
         catch_body: Block,
         span: Span,
     },
+    Switch {
+        value: Expression,
+        cases: Vec<SwitchCase>,
+        span: Span,
+    },
     Expression(Expression),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Assignment {
-    pub name: String,
-    pub target_span: Span,
+    pub target: Expression,
     pub value: Expression,
     pub span: Span,
 }
@@ -107,10 +147,22 @@ pub struct Assignment {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BindingDecl {
     pub mutable: bool,
-    pub name: String,
+    pub pattern: BindingPattern,
     pub type_annotation: Option<TypeName>,
     pub initializer: Expression,
     pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum BindingPattern {
+    Name {
+        name: String,
+        span: Span,
+    },
+    Tuple {
+        elements: Vec<BindingPattern>,
+        span: Span,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -132,6 +184,10 @@ pub enum ExpressionKind {
     NilCoalescing {
         optional: Box<Expression>,
         fallback: Box<Expression>,
+    },
+    StructLiteral {
+        name: String,
+        fields: Vec<StructFieldValue>,
     },
     Unary {
         operator: UnaryOperator,
@@ -157,6 +213,13 @@ pub enum ExpressionKind {
         target: Box<Expression>,
         member: String,
     },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StructFieldValue {
+    pub name: String,
+    pub value: Expression,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

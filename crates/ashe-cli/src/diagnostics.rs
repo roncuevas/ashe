@@ -75,11 +75,14 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::UnknownType(_) => "semantic.unknown_type",
                 SemanticErrorKind::DuplicateFunction(_) => "semantic.duplicate_function",
                 SemanticErrorKind::DuplicateName(_) => "semantic.duplicate_name",
+                SemanticErrorKind::TuplePatternRequiresTuple(_)
+                | SemanticErrorKind::TuplePatternArity { .. } => "semantic.invalid_tuple_pattern",
                 SemanticErrorKind::UnknownName(_) => "semantic.unknown_name",
                 SemanticErrorKind::UnknownFunction(_) => "semantic.unknown_function",
                 SemanticErrorKind::ArgumentCount { .. } => "semantic.argument_count",
                 SemanticErrorKind::TypeMismatch { .. } => "semantic.type_mismatch",
                 SemanticErrorKind::ImmutableAssignment(_) => "semantic.immutable_assignment",
+                SemanticErrorKind::InvalidAssignmentTarget => "semantic.invalid_assignment_target",
                 SemanticErrorKind::InvalidOperands { .. } => "semantic.invalid_operands",
                 SemanticErrorKind::CannotInferNil => "semantic.cannot_infer_nil",
                 SemanticErrorKind::CannotInferArray => "semantic.cannot_infer_array",
@@ -97,6 +100,21 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::ArrayReturnRequiresOwnedStorage => {
                     "semantic.array_return_requires_owned_storage"
                 }
+                SemanticErrorKind::DuplicateEnum(_) => "semantic.duplicate_enum",
+                SemanticErrorKind::DuplicateEnumCase(_) => "semantic.duplicate_enum_case",
+                SemanticErrorKind::UnknownEnumCase { .. } => "semantic.unknown_enum_case",
+                SemanticErrorKind::SwitchRequiresEnum(_) => "semantic.switch_requires_enum",
+                SemanticErrorKind::DuplicateSwitchCase(_) => "semantic.duplicate_switch_case",
+                SemanticErrorKind::MissingSwitchCases(_) => "semantic.missing_switch_cases",
+                SemanticErrorKind::DuplicateStruct(_) => "semantic.duplicate_struct",
+                SemanticErrorKind::DuplicateStructField(_) => "semantic.duplicate_struct_field",
+                SemanticErrorKind::UnknownStruct(_) => "semantic.unknown_struct",
+                SemanticErrorKind::UnknownStructField { .. } => "semantic.unknown_struct_field",
+                SemanticErrorKind::DuplicateStructInitializerField(_) => {
+                    "semantic.duplicate_struct_initializer_field"
+                }
+                SemanticErrorKind::MissingStructFields(_) => "semantic.missing_struct_fields",
+                SemanticErrorKind::RecursiveStruct(_) => "semantic.recursive_struct",
             };
             diagnostic(
                 code,

@@ -14,8 +14,7 @@ Fedora 44 platform details have been collected from hosted CI: x86_64, Rust/Carg
 2. Conversion range/failure rules for fixed-width integers and floating-point special values.
 3. Grapheme-cluster operations for strings.
 4. Collection ownership details and mutation operations, including the deferred copying strategy.
-5. Exact enum and associated-value syntax for future `switch` support.
-6. Exhaustiveness and unreachable-pattern rules for `switch`.
+5. Associated-value enum constructor and pattern-binding syntax, recursive enum layout, and payload ownership.
 7. Closure capture syntax and default capture semantics.
 8. `extension` syntax, coherence, and conflicting implementations.
 9. Catch patterns and exact placement of `throws` in function signatures.
@@ -30,7 +29,7 @@ Fedora 44 platform details have been collected from hosted CI: x86_64, Rust/Carg
 
 The array prototype provisionally uses `BoundsError` for negative or out-of-range subscripts, follows the existing `try`/`throws`/`do/catch` model, and requires callers to handle the error. This choice is implemented and documented, but remains open for confirmation before the language specification is stabilized.
 
-The initial comparison subset supports equality for matching primitive scalar/string types and ordering for matching numeric types. Equality and ordering for optional, collection, enum, and user-defined types remain open and are not inferred from conformance protocols yet.
+The initial comparison subset supports equality for matching primitive scalar/string and enum types, plus ordering for matching numeric types. Equality and ordering for optional, collection, and user-defined types remain open and are not inferred from conformance protocols yet.
 
 The initial `for` implementation is limited to integer ranges. Whether range values become first-class types, and how collection iteration and loop control (`break`/`continue`) behave, remains open.
 
@@ -42,11 +41,34 @@ The initial `for` implementation is limited to integer ranges. Whether range val
 - What standard library functionality is required for the first public prototype?
 
 ## Core language questions
-- Enum cases, payload syntax, and recursive type rules.
-- Tuple labels and destructuring patterns; initial positional structural rules are documented in `SEMANTICS.md`.
+- Associated enum payload syntax, recursive type rules, and payload ownership; payload-free enum syntax and exhaustive switch behavior are implemented.
+- Tuple labels and destructuring patterns remain open. Positional member mutation is implemented provisionally through mutable root bindings; see `SEMANTICS.md`.
+- Struct field mutation rules and copy semantics for reference-backed fields. The current provisional slice is documented below; custom initializers and whole-struct synthesized operations remain open.
 - Operator precedence/associativity table and whether user-defined operators or overloads are allowed.
 - Computed property, initializer/deinitializer, and subscript semantics.
 - Type aliases, inference boundaries, and generic type representation.
 - Dynamic type support, if any, and protocol dispatch strategy.
 - Typed error representation, exhaustive handling rules, and ABI behavior.
 - Macro/metaprogramming scope and compile-time safety model.
+
+### Implemented provisional struct slice
+
+The confirmed direction is that `struct` is Ashe's preferred nominal value type. The initial v0.2 slice implements explicitly typed stored fields, named construction, member access, and mutation through a `var` root binding:
+
+```ashe
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+fn main() {
+    const origin = Point(x: 0, y: 0)
+    print(origin.x)
+    var point = origin
+    point.x = 1
+}
+```
+
+Construction must initialize every field exactly once; declaration order does not determine argument order. Unknown, duplicate, missing, and incorrectly typed fields are compile-time errors. Initializer expressions run in source order. Structs are nominal types and lower to backend-independent value types; values can be passed to and returned from functions. A field is mutable only through a `var` root binding; parameters and `const` roots stay immutable, including for nested paths. Struct aggregates copy by value in this slice. Computed properties, user-defined initializers, recursive inline layouts, equality, whole-struct printing, and copy semantics for reference-backed fields remain deferred. The implementation has parser and semantic tests, structured diagnostic tests, and native execution coverage; this provisional design is not a stable language commitment yet.
+
+This design favors named arguments for readability and predictable initialization. It adapts the useful field naming and value-type ideas in the [Swift Language Guide](https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/ClassesAndStructures.md), [Rust Book](https://github.com/rust-lang/book/blob/main/src/ch05-01-defining-structs.md), and [Mojo struct guide](https://github.com/modular/modular/blob/main/Mojo/docs/site/manual/tour/structs.mdx), without copying their initializer or construction syntax wholesale. Ashe owns the final surface syntax and semantics.

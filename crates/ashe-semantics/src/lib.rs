@@ -1,11 +1,11 @@
 //! Provisional name and type checking for the initial Ashe syntax slice.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use ashe_ast::{
-    BinaryOperator, Expression, ExpressionKind, FunctionDecl, Program, Span, Statement, StringPart,
-    TypeName, TypeNameKind, UnaryOperator,
+    BinaryOperator, BindingPattern, Expression, ExpressionKind, FunctionDecl, Program, Span,
+    Statement, StringPart, TypeName, TypeNameKind, UnaryOperator,
 };
 
 /// The primitive types checked in the current v0.1 implementation slice.
@@ -23,6 +23,8 @@ pub enum Type {
     Error,
     Array(Box<Type>),
     Tuple(Vec<Type>),
+    Enum(String),
+    Struct(String),
     Optional(Box<Type>),
     Unit,
 }
@@ -32,6 +34,7 @@ pub enum Type {
 pub struct Analysis {
     pub expression_types: HashMap<Span, Type>,
     pub constant_integers: HashMap<Span, i64>,
+    pub struct_fields: HashMap<String, Vec<(String, Type)>>,
 }
 
 impl Analysis {
@@ -56,6 +59,11 @@ pub enum SemanticErrorKind {
     UnknownType(String),
     DuplicateFunction(String),
     DuplicateName(String),
+    TuplePatternRequiresTuple(Type),
+    TuplePatternArity {
+        expected: usize,
+        actual: usize,
+    },
     UnknownName(String),
     UnknownFunction(String),
     ArgumentCount {
@@ -68,6 +76,7 @@ pub enum SemanticErrorKind {
         actual: Type,
     },
     ImmutableAssignment(String),
+    InvalidAssignmentTarget,
     InvalidOperands {
         operator: String,
         left: Type,
@@ -87,6 +96,25 @@ pub enum SemanticErrorKind {
     UnhandledError(Type),
     UnsupportedThrownType(Type),
     ArrayReturnRequiresOwnedStorage,
+    DuplicateEnum(String),
+    DuplicateEnumCase(String),
+    UnknownEnumCase {
+        enum_name: String,
+        case_name: String,
+    },
+    SwitchRequiresEnum(Type),
+    DuplicateSwitchCase(String),
+    MissingSwitchCases(Vec<String>),
+    DuplicateStruct(String),
+    DuplicateStructField(String),
+    UnknownStruct(String),
+    UnknownStructField {
+        struct_name: String,
+        field_name: String,
+    },
+    DuplicateStructInitializerField(String),
+    MissingStructFields(Vec<String>),
+    RecursiveStruct(String),
 }
 
 impl fmt::Display for SemanticError {
@@ -113,6 +141,12 @@ impl SemanticError {
             SemanticErrorKind::DuplicateName(name) => {
                 format!("name `{name}` is already declared in this scope")
             }
+            SemanticErrorKind::TuplePatternRequiresTuple(actual) => {
+                format!("tuple binding pattern requires a tuple value, found {actual}")
+            }
+            SemanticErrorKind::TuplePatternArity { expected, actual } => {
+                format!("tuple binding pattern has {expected} elements, but the value has {actual}")
+            }
             SemanticErrorKind::UnknownName(name) => format!("unknown name `{name}`"),
             SemanticErrorKind::UnknownFunction(name) => format!("unknown function `{name}`"),
             SemanticErrorKind::ArgumentCount {
@@ -127,6 +161,9 @@ impl SemanticError {
             }
             SemanticErrorKind::ImmutableAssignment(name) => {
                 format!("cannot assign to immutable binding `{name}`")
+            }
+            SemanticErrorKind::InvalidAssignmentTarget => {
+                "assignment target must be a variable or an aggregate member".to_owned()
             }
             SemanticErrorKind::InvalidOperands {
                 operator,
@@ -180,6 +217,51 @@ impl SemanticError {
                 "returning an array is not supported until owned array storage is implemented"
                     .to_owned()
             }
+            SemanticErrorKind::DuplicateEnum(name) => format!(
+                "enum `{name}` is declared more than once or conflicts with a built-in type"
+            ),
+            SemanticErrorKind::DuplicateEnumCase(name) => {
+                format!("enum case `{name}` is declared more than once")
+            }
+            SemanticErrorKind::UnknownEnumCase {
+                enum_name,
+                case_name,
+            } => format!("enum `{enum_name}` has no case `{case_name}`"),
+            SemanticErrorKind::SwitchRequiresEnum(actual) => {
+                format!("`switch` requires an enum value, found {actual}")
+            }
+            SemanticErrorKind::DuplicateSwitchCase(name) => {
+                format!("switch case `.{name}` appears more than once")
+            }
+            SemanticErrorKind::MissingSwitchCases(names) => format!(
+                "switch is missing case(s): {}",
+                names
+                    .iter()
+                    .map(|name| format!(".{name}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            SemanticErrorKind::DuplicateStruct(name) => {
+                format!("struct `{name}` is declared more than once or conflicts with another type")
+            }
+            SemanticErrorKind::DuplicateStructField(name) => {
+                format!("struct field `{name}` is declared more than once")
+            }
+            SemanticErrorKind::UnknownStruct(name) => format!("unknown struct `{name}`"),
+            SemanticErrorKind::UnknownStructField {
+                struct_name,
+                field_name,
+            } => format!("struct `{struct_name}` has no field `{field_name}`"),
+            SemanticErrorKind::DuplicateStructInitializerField(name) => {
+                format!("struct field `{name}` is initialized more than once")
+            }
+            SemanticErrorKind::MissingStructFields(names) => format!(
+                "struct initializer is missing field(s): {}",
+                names.join(", ")
+            ),
+            SemanticErrorKind::RecursiveStruct(name) => {
+                format!("struct `{name}` has an infinitely sized recursive field layout")
+            }
         }
     }
 }
@@ -209,6 +291,8 @@ impl fmt::Display for Type {
                 }
                 formatter.write_str(")")
             }
+            Type::Enum(name) => formatter.write_str(name),
+            Type::Struct(name) => formatter.write_str(name),
             Type::Unit => formatter.write_str("Unit"),
         }
     }
@@ -247,6 +331,9 @@ struct Analyzer<'source, 'program> {
     current_function_throws: Option<Type>,
     caught_errors: Vec<Type>,
     try_depth: usize,
+    enum_cases: HashMap<String, Vec<String>>,
+    struct_names: HashSet<String>,
+    struct_fields: HashMap<String, Vec<(String, Type)>>,
 }
 
 impl<'source, 'program> Analyzer<'source, 'program> {
@@ -262,10 +349,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             current_function_throws: None,
             caught_errors: Vec::new(),
             try_depth: 0,
+            enum_cases: HashMap::new(),
+            struct_names: HashSet::new(),
+            struct_fields: HashMap::new(),
         }
     }
 
     fn run(mut self) -> Result<Analysis, Vec<SemanticError>> {
+        self.collect_enums();
+        self.collect_structs();
         self.collect_signatures();
         self.validate_entry_point();
         for (function, signature) in self
@@ -281,10 +373,138 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             Ok(Analysis {
                 expression_types: self.expression_types,
                 constant_integers: self.constant_integers,
+                struct_fields: self.struct_fields,
             })
         } else {
             Err(self.errors)
         }
+    }
+
+    fn collect_enums(&mut self) {
+        let builtin_names = [
+            "Int",
+            "Float",
+            "Float64",
+            "Bool",
+            "Char",
+            "String",
+            "Array",
+            "OverflowError",
+            "DivisionError",
+            "ConversionError",
+            "BoundsError",
+            "Error",
+            "Unit",
+        ];
+        for enum_decl in &self.program.enums {
+            if builtin_names.contains(&enum_decl.name.as_str())
+                || self.enum_cases.contains_key(&enum_decl.name)
+            {
+                self.error(
+                    SemanticErrorKind::DuplicateEnum(enum_decl.name.clone()),
+                    enum_decl.span,
+                );
+                continue;
+            }
+            let mut cases = Vec::new();
+            for case in &enum_decl.cases {
+                if cases.contains(&case.name) {
+                    self.error(
+                        SemanticErrorKind::DuplicateEnumCase(case.name.clone()),
+                        case.span,
+                    );
+                } else {
+                    cases.push(case.name.clone());
+                }
+            }
+            self.enum_cases.insert(enum_decl.name.clone(), cases);
+        }
+    }
+
+    fn collect_structs(&mut self) {
+        let builtin_names = [
+            "Int",
+            "Float",
+            "Float64",
+            "Bool",
+            "Char",
+            "String",
+            "Array",
+            "OverflowError",
+            "DivisionError",
+            "ConversionError",
+            "BoundsError",
+            "Error",
+            "Unit",
+        ];
+        for declaration in &self.program.structs {
+            if builtin_names.contains(&declaration.name.as_str())
+                || self.enum_cases.contains_key(&declaration.name)
+                || !self.struct_names.insert(declaration.name.clone())
+            {
+                self.error(
+                    SemanticErrorKind::DuplicateStruct(declaration.name.clone()),
+                    declaration.span,
+                );
+            }
+        }
+
+        for declaration in &self.program.structs {
+            if !self.struct_names.contains(&declaration.name) {
+                continue;
+            }
+            let mut field_names = HashSet::new();
+            let mut fields = Vec::new();
+            for field in &declaration.fields {
+                if !field_names.insert(field.name.clone()) {
+                    self.error(
+                        SemanticErrorKind::DuplicateStructField(field.name.clone()),
+                        field.span,
+                    );
+                    continue;
+                }
+                if let Some(type_) = self.resolve_type(&field.type_name) {
+                    fields.push((field.name.clone(), type_));
+                }
+            }
+            self.struct_fields.insert(declaration.name.clone(), fields);
+        }
+
+        let mut reported = HashSet::new();
+        for declaration in &self.program.structs {
+            if !self.struct_names.contains(&declaration.name) {
+                continue;
+            }
+            let mut visiting = Vec::new();
+            if let Some(cycle_member) = self.struct_cycle(&declaration.name, &mut visiting)
+                && reported.insert(cycle_member.clone())
+            {
+                let span = self
+                    .program
+                    .structs
+                    .iter()
+                    .find(|candidate| candidate.name == cycle_member)
+                    .map_or(declaration.span, |candidate| candidate.span);
+                self.error(SemanticErrorKind::RecursiveStruct(cycle_member), span);
+            }
+        }
+    }
+
+    fn struct_cycle(&self, name: &str, visiting: &mut Vec<String>) -> Option<String> {
+        if visiting.iter().any(|visited| visited == name) {
+            return Some(name.to_owned());
+        }
+        visiting.push(name.to_owned());
+        let fields = self.struct_fields.get(name)?;
+        for (_, type_) in fields {
+            for nested in inline_struct_types(type_) {
+                if let Some(cycle) = self.struct_cycle(&nested, visiting) {
+                    return Some(cycle);
+                }
+            }
+        }
+        visiting.pop();
+        None
     }
 
     fn validate_entry_point(&mut self) {
@@ -413,6 +633,84 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
     }
 
+    fn check_assignment(
+        &mut self,
+        assignment: &ashe_ast::Assignment,
+        symbols: &mut HashMap<String, LocalBinding>,
+    ) {
+        let target_type = self.expression_type(&assignment.target, symbols);
+        let supported_target = match &assignment.target.kind {
+            ExpressionKind::Identifier(_) => true,
+            ExpressionKind::MemberAccess { .. } => {
+                assignment_root_name(&assignment.target).is_some()
+                    && self.is_aggregate_member_assignment_target(&assignment.target)
+            }
+            _ => false,
+        };
+        if !supported_target && target_type.is_some() {
+            self.error(
+                SemanticErrorKind::InvalidAssignmentTarget,
+                assignment.target.span,
+            );
+        }
+
+        self.check_constant_overflows(&assignment.value, symbols);
+        let actual_type =
+            self.expression_type_expected(&assignment.value, symbols, target_type.as_ref());
+        if let (Some(expected), Some(actual)) = (target_type.as_ref(), actual_type)
+            && !is_assignable(expected, &actual)
+        {
+            self.error(
+                SemanticErrorKind::TypeMismatch {
+                    expected: expected.clone(),
+                    actual,
+                },
+                assignment.value.span,
+            );
+        }
+
+        let Some(root_name) = assignment_root_name(&assignment.target) else {
+            return;
+        };
+        let Some(binding) = symbols.get(root_name).cloned() else {
+            // Name resolution already reports the unknown root.
+            return;
+        };
+        if target_type.is_some() && supported_target && !binding.mutable {
+            self.error(
+                SemanticErrorKind::ImmutableAssignment(root_name.to_owned()),
+                assignment.target.span,
+            );
+        }
+        if matches!(&assignment.target.kind, ExpressionKind::Identifier(_))
+            && binding.mutable
+            && binding.type_ == Some(Type::Int)
+        {
+            let constant_integer = const_integer_value(&assignment.value, symbols)
+                .ok()
+                .flatten();
+            if let Some(updated) = symbols.get_mut(root_name) {
+                updated.constant_integer = constant_integer;
+            }
+        }
+    }
+
+    fn is_aggregate_member_assignment_target(&self, target: &Expression) -> bool {
+        let ExpressionKind::MemberAccess { target: parent, .. } = &target.kind else {
+            return false;
+        };
+        matches!(
+            self.expression_types.get(&parent.span),
+            Some(Type::Struct(_) | Type::Tuple(_))
+        ) && match &parent.kind {
+            ExpressionKind::MemberAccess { .. } => {
+                self.is_aggregate_member_assignment_target(parent)
+            }
+            ExpressionKind::Identifier(_) => true,
+            _ => false,
+        }
+    }
+
     fn check_statement(
         &mut self,
         statement: &Statement,
@@ -446,67 +744,45 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     (None, _) => None,
                 };
 
-                if symbols.contains_key(&binding.name) {
-                    self.error(
-                        SemanticErrorKind::DuplicateName(binding.name.clone()),
-                        binding.span,
-                    );
-                } else {
-                    let constant_integer = if binding_type == Some(Type::Int) {
-                        const_integer_value(&binding.initializer, symbols)
-                            .ok()
-                            .flatten()
-                    } else {
-                        None
-                    };
-                    // Keep a name with an invalid type in scope to avoid noisy
-                    // unknown-name errors after its original type error.
-                    symbols.insert(
-                        binding.name.clone(),
-                        LocalBinding {
-                            type_: binding_type,
-                            mutable: binding.mutable,
-                            constant_integer,
-                        },
-                    );
-                }
-            }
-            Statement::Assignment(assignment) => match symbols.get(&assignment.name).cloned() {
-                Some(binding) => {
-                    let actual = self.expression_type_expected(
-                        &assignment.value,
-                        symbols,
-                        binding.type_.as_ref(),
-                    );
-                    self.check_constant_overflows(&assignment.value, symbols);
-                    if !binding.mutable {
-                        self.error(
-                            SemanticErrorKind::ImmutableAssignment(assignment.name.clone()),
-                            assignment.target_span,
+                match &binding.pattern {
+                    BindingPattern::Tuple { .. } => {
+                        self.bind_pattern(
+                            &binding.pattern,
+                            binding_type.as_ref(),
+                            binding.mutable,
+                            symbols,
                         );
                     }
-                    if let (Some(expected), Some(actual)) = (binding.type_.clone(), actual)
-                        && !is_assignable(&expected, &actual)
-                    {
-                        self.error(
-                            SemanticErrorKind::TypeMismatch { expected, actual },
-                            assignment.value.span,
-                        );
-                    }
-                    if binding.mutable && binding.type_ == Some(Type::Int) {
-                        let constant_integer = const_integer_value(&assignment.value, symbols)
-                            .ok()
-                            .flatten();
-                        if let Some(updated) = symbols.get_mut(&assignment.name) {
-                            updated.constant_integer = constant_integer;
+                    BindingPattern::Name { name, .. } => {
+                        if symbols.contains_key(name) {
+                            self.error(
+                                SemanticErrorKind::DuplicateName(name.clone()),
+                                binding.span,
+                            );
+                        } else {
+                            let constant_integer = if binding_type == Some(Type::Int) {
+                                const_integer_value(&binding.initializer, symbols)
+                                    .ok()
+                                    .flatten()
+                            } else {
+                                None
+                            };
+                            // Keep invalidly typed bindings in scope to avoid cascaded unknown-name errors.
+                            symbols.insert(
+                                name.clone(),
+                                LocalBinding {
+                                    type_: binding_type,
+                                    mutable: binding.mutable,
+                                    constant_integer,
+                                },
+                            );
                         }
                     }
                 }
-                None => self.error(
-                    SemanticErrorKind::UnknownName(assignment.name.clone()),
-                    assignment.target_span,
-                ),
-            },
+            }
+            Statement::Assignment(assignment) => {
+                self.check_assignment(assignment, symbols);
+            }
             Statement::Return { value, span } => match value {
                 Some(expression) => {
                     let actual = self.expression_type_expected(
@@ -668,10 +944,100 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 }
                 clear_mutable_constants(symbols);
             }
+            Statement::Switch { value, cases, .. } => {
+                let value_type = self.expression_type(value, symbols);
+                let Some(Type::Enum(enum_name)) = value_type else {
+                    if let Some(actual) = value_type {
+                        self.error(SemanticErrorKind::SwitchRequiresEnum(actual), value.span);
+                    }
+                    return;
+                };
+                let declared_cases = self.enum_cases.get(&enum_name).cloned().unwrap_or_default();
+                let mut seen = Vec::new();
+                for case in cases {
+                    if seen.contains(&case.case_name) {
+                        self.error(
+                            SemanticErrorKind::DuplicateSwitchCase(case.case_name.clone()),
+                            case.span,
+                        );
+                    } else {
+                        seen.push(case.case_name.clone());
+                    }
+                    if !declared_cases.contains(&case.case_name) {
+                        self.error(
+                            SemanticErrorKind::UnknownEnumCase {
+                                enum_name: enum_name.clone(),
+                                case_name: case.case_name.clone(),
+                            },
+                            case.span,
+                        );
+                    }
+                    let mut branch_symbols = symbols.clone();
+                    for statement in &case.body.statements {
+                        self.check_statement(statement, &mut branch_symbols, signature);
+                    }
+                }
+                let missing = declared_cases
+                    .into_iter()
+                    .filter(|name| !seen.contains(name))
+                    .collect::<Vec<_>>();
+                if !missing.is_empty() {
+                    self.error(SemanticErrorKind::MissingSwitchCases(missing), value.span);
+                }
+                clear_mutable_constants(symbols);
+            }
             Statement::Expression(expression) => {
                 self.expression_type(expression, symbols);
                 self.check_constant_overflows(expression, symbols);
             }
+        }
+    }
+
+    fn bind_pattern(
+        &mut self,
+        pattern: &BindingPattern,
+        type_: Option<&Type>,
+        mutable: bool,
+        symbols: &mut HashMap<String, LocalBinding>,
+    ) {
+        match pattern {
+            BindingPattern::Name { name, span } => {
+                if symbols.contains_key(name) {
+                    self.error(SemanticErrorKind::DuplicateName(name.clone()), *span);
+                } else {
+                    symbols.insert(
+                        name.clone(),
+                        LocalBinding {
+                            type_: type_.cloned(),
+                            mutable,
+                            constant_integer: None,
+                        },
+                    );
+                }
+            }
+            BindingPattern::Tuple { elements, span } => match type_ {
+                Some(Type::Tuple(types)) if elements.len() == types.len() => {
+                    for (element, element_type) in elements.iter().zip(types) {
+                        self.bind_pattern(element, Some(element_type), mutable, symbols);
+                    }
+                }
+                Some(Type::Tuple(types)) => self.error(
+                    SemanticErrorKind::TuplePatternArity {
+                        expected: elements.len(),
+                        actual: types.len(),
+                    },
+                    *span,
+                ),
+                Some(actual) => self.error(
+                    SemanticErrorKind::TuplePatternRequiresTuple(actual.clone()),
+                    *span,
+                ),
+                None => {
+                    for element in elements {
+                        self.bind_pattern(element, None, mutable, symbols);
+                    }
+                }
+            },
         }
     }
 
@@ -815,6 +1181,67 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 } else {
                     None
                 }
+            }
+            ExpressionKind::StructLiteral { name, fields } => {
+                let Some(declared_fields) = self.struct_fields.get(name).cloned() else {
+                    for field in fields {
+                        self.expression_type(&field.value, symbols);
+                    }
+                    self.error(
+                        SemanticErrorKind::UnknownStruct(name.clone()),
+                        expression.span,
+                    );
+                    return None;
+                };
+                let mut initialized = HashSet::new();
+                for field in fields {
+                    if !initialized.insert(field.name.clone()) {
+                        self.error(
+                            SemanticErrorKind::DuplicateStructInitializerField(field.name.clone()),
+                            field.span,
+                        );
+                        self.expression_type(&field.value, symbols);
+                        continue;
+                    }
+                    let Some((_, expected_type)) = declared_fields
+                        .iter()
+                        .find(|(declared_name, _)| declared_name == &field.name)
+                    else {
+                        self.error(
+                            SemanticErrorKind::UnknownStructField {
+                                struct_name: name.clone(),
+                                field_name: field.name.clone(),
+                            },
+                            field.span,
+                        );
+                        self.expression_type(&field.value, symbols);
+                        continue;
+                    };
+                    if let Some(actual_type) =
+                        self.expression_type_expected(&field.value, symbols, Some(expected_type))
+                        && !is_assignable(expected_type, &actual_type)
+                    {
+                        self.error(
+                            SemanticErrorKind::TypeMismatch {
+                                expected: expected_type.clone(),
+                                actual: actual_type,
+                            },
+                            field.value.span,
+                        );
+                    }
+                }
+                let missing = declared_fields
+                    .iter()
+                    .filter(|(field_name, _)| !initialized.contains(field_name))
+                    .map(|(field_name, _)| field_name.clone())
+                    .collect::<Vec<_>>();
+                if !missing.is_empty() {
+                    self.error(
+                        SemanticErrorKind::MissingStructFields(missing),
+                        expression.span,
+                    );
+                }
+                Some(Type::Struct(name.clone()))
             }
             ExpressionKind::NilLiteral => match expected {
                 Some(Type::Optional(inner)) => Some(Type::Optional(inner.clone())),
@@ -1013,35 +1440,71 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 }
             }
             ExpressionKind::MemberAccess { target, member } => {
-                match self.expression_type(target, symbols) {
-                    Some(Type::Array(_)) if member == "count" => Some(Type::Int),
-                    Some(Type::Tuple(elements)) => member
-                        .parse::<usize>()
-                        .ok()
-                        .and_then(|index| elements.get(index).cloned())
-                        .or_else(|| {
-                            self.error(
-                                SemanticErrorKind::InvalidOperands {
-                                    operator: format!(".{member}"),
-                                    left: Type::Tuple(elements),
-                                    right: None,
-                                },
-                                expression.span,
-                            );
-                            None
-                        }),
-                    Some(actual) => {
+                if let ExpressionKind::Identifier(enum_name) = &target.kind
+                    && let Some(cases) = self.enum_cases.get(enum_name).cloned()
+                {
+                    if cases.contains(member) {
+                        Some(Type::Enum(enum_name.clone()))
+                    } else {
                         self.error(
-                            SemanticErrorKind::InvalidOperands {
-                                operator: format!(".{member}"),
-                                left: actual,
-                                right: None,
+                            SemanticErrorKind::UnknownEnumCase {
+                                enum_name: enum_name.clone(),
+                                case_name: member.clone(),
                             },
                             expression.span,
                         );
                         None
                     }
-                    None => None,
+                } else {
+                    match self.expression_type(target, symbols) {
+                        Some(Type::Array(_)) if member == "count" => Some(Type::Int),
+                        Some(Type::Tuple(elements)) => member
+                            .parse::<usize>()
+                            .ok()
+                            .and_then(|index| elements.get(index).cloned())
+                            .or_else(|| {
+                                self.error(
+                                    SemanticErrorKind::InvalidOperands {
+                                        operator: format!(".{member}"),
+                                        left: Type::Tuple(elements),
+                                        right: None,
+                                    },
+                                    expression.span,
+                                );
+                                None
+                            }),
+                        Some(Type::Struct(name)) => self
+                            .struct_fields
+                            .get(&name)
+                            .and_then(|fields| {
+                                fields
+                                    .iter()
+                                    .find(|(field_name, _)| field_name == member)
+                                    .map(|(_, field_type)| field_type.clone())
+                            })
+                            .or_else(|| {
+                                self.error(
+                                    SemanticErrorKind::UnknownStructField {
+                                        struct_name: name,
+                                        field_name: member.clone(),
+                                    },
+                                    expression.span,
+                                );
+                                None
+                            }),
+                        Some(actual) => {
+                            self.error(
+                                SemanticErrorKind::InvalidOperands {
+                                    operator: format!(".{member}"),
+                                    left: actual,
+                                    right: None,
+                                },
+                                expression.span,
+                            );
+                            None
+                        }
+                        None => None,
+                    }
                 }
             }
             ExpressionKind::Call { callee, arguments } => {
@@ -1261,6 +1724,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     .iter()
                     .find_map(|element| self.error_type_of_expression(element))
             }
+            ExpressionKind::StructLiteral { fields, .. } => fields
+                .iter()
+                .find_map(|field| self.error_type_of_expression(&field.value)),
             ExpressionKind::MemberAccess { target, .. } => self.error_type_of_expression(target),
         }
     }
@@ -1286,6 +1752,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     "Array" if arguments.len() == 1 => self
                         .resolve_type(&arguments[0])
                         .map(|inner| Type::Array(Box::new(inner))),
+                    _ if arguments.is_empty() && self.enum_cases.contains_key(name) => {
+                        Some(Type::Enum(name.clone()))
+                    }
+                    _ if arguments.is_empty() && self.struct_names.contains(name) => {
+                        Some(Type::Struct(name.clone()))
+                    }
                     _ => None,
                 };
                 if type_.is_none() {
@@ -1441,6 +1913,9 @@ fn expression_children(expression: &Expression) -> Vec<&Expression> {
         ExpressionKind::ArrayLiteral(elements) | ExpressionKind::TupleLiteral(elements) => {
             elements.iter().collect()
         }
+        ExpressionKind::StructLiteral { fields, .. } => {
+            fields.iter().map(|field| &field.value).collect()
+        }
         ExpressionKind::Subscript { target, index } => vec![target, index],
         ExpressionKind::MemberAccess { target, .. } => vec![target],
         ExpressionKind::Identifier(_)
@@ -1450,6 +1925,14 @@ fn expression_children(expression: &Expression) -> Vec<&Expression> {
         | ExpressionKind::StringLiteral(_)
         | ExpressionKind::BooleanLiteral(_)
         | ExpressionKind::NilLiteral => Vec::new(),
+    }
+}
+
+fn assignment_root_name(expression: &Expression) -> Option<&str> {
+    match &expression.kind {
+        ExpressionKind::Identifier(name) => Some(name),
+        ExpressionKind::MemberAccess { target, .. } => assignment_root_name(target),
+        _ => None,
     }
 }
 
@@ -1480,7 +1963,7 @@ fn is_ordering(operator: BinaryOperator) -> bool {
 fn is_comparable(type_: &Type) -> bool {
     matches!(
         type_,
-        Type::Int | Type::Float64 | Type::Bool | Type::Char | Type::String
+        Type::Int | Type::Float64 | Type::Bool | Type::Char | Type::String | Type::Enum(_)
     )
 }
 
@@ -1504,6 +1987,12 @@ fn statement_definitely_returns(statement: &Statement) -> bool {
         Statement::DoCatch {
             body, catch_body, ..
         } => block_definitely_returns(body) && block_definitely_returns(catch_body),
+        Statement::Switch { cases, .. } => {
+            !cases.is_empty()
+                && cases
+                    .iter()
+                    .all(|case| block_definitely_returns(&case.body))
+        }
         Statement::Binding(_)
         | Statement::Assignment(_)
         | Statement::If { .. }
@@ -1524,6 +2013,18 @@ fn contains_array(type_: &Type) -> bool {
         Type::Tuple(elements) => elements.iter().any(contains_array),
         Type::Optional(inner) => contains_array(inner),
         _ => false,
+    }
+}
+
+fn inline_struct_types(type_: &Type) -> Vec<String> {
+    match type_ {
+        Type::Struct(name) => vec![name.clone()],
+        Type::Tuple(elements) => elements.iter().flat_map(inline_struct_types).collect(),
+        Type::Optional(inner) => inline_struct_types(inner),
+        // Arrays own their elements through heap storage, so `Node { children: Array<Node> }`
+        // has a finite inline representation even though allocation ownership is provisional.
+        Type::Array(_) => Vec::new(),
+        _ => Vec::new(),
     }
 }
 
@@ -1570,6 +2071,150 @@ mod tests {
             panic!("expected language binding");
         };
         assert_eq!(analysis.type_of(&language.initializer), Some(Type::String));
+    }
+
+    #[test]
+    fn checks_struct_fields_initialization_and_member_types() {
+        let source = "struct Point { x: Int, y: Int } struct Box { point: Point } fn echo(point: Point) -> Point { return point } fn main() { const point = Point(y: 2, x: 1) const copied = echo(point) const x: Int = copied.x var mutablePoint = Point(x: 3, y: 4) mutablePoint.x = 5 var box = Box(point: mutablePoint) box.point.y = 6 }";
+        let program = parse(source).expect("struct program should parse");
+        let analysis = analyze(source, &program).expect("struct program should type check");
+        let Statement::Binding(point) = &program.functions[1].body.statements[0] else {
+            panic!("expected point binding");
+        };
+        assert_eq!(
+            analysis.type_of(&point.initializer),
+            Some(Type::Struct("Point".into()))
+        );
+        let Statement::Binding(copied) = &program.functions[1].body.statements[1] else {
+            panic!("expected returned struct binding");
+        };
+        let Statement::Binding(x) = &program.functions[1].body.statements[2] else {
+            panic!("expected field binding");
+        };
+        assert_eq!(
+            analysis.type_of(&copied.initializer),
+            Some(Type::Struct("Point".into()))
+        );
+        assert_eq!(analysis.type_of(&x.initializer), Some(Type::Int));
+    }
+
+    #[test]
+    fn enforces_mutable_roots_for_aggregate_member_assignments() {
+        let cases = [
+            (
+                "struct Point { x: Int } fn main() { const point = Point(x: 1) point.x = 2 }",
+                SemanticErrorKind::ImmutableAssignment("point".into()),
+            ),
+            (
+                "struct Point { x: Int } fn change(point: Point) { point.x = 2 } fn main() {}",
+                SemanticErrorKind::ImmutableAssignment("point".into()),
+            ),
+            (
+                "struct Point { x: Int } fn main() { var point = Point(x: 1) point.x = true }",
+                SemanticErrorKind::TypeMismatch {
+                    expected: Type::Int,
+                    actual: Type::Bool,
+                },
+            ),
+            (
+                "fn main() { var values = [1] values.count = 2 }",
+                SemanticErrorKind::InvalidAssignmentTarget,
+            ),
+            (
+                "fn main() { const pair = (1, 2) pair.0 = 3 }",
+                SemanticErrorKind::ImmutableAssignment("pair".into()),
+            ),
+            (
+                "fn change(pair: (Int, Int)) { pair.0 = 3 } fn main() {}",
+                SemanticErrorKind::ImmutableAssignment("pair".into()),
+            ),
+            (
+                "fn main() { var pair = (1, 2) pair.0 = true }",
+                SemanticErrorKind::TypeMismatch {
+                    expected: Type::Int,
+                    actual: Type::Bool,
+                },
+            ),
+            (
+                "struct Point { x: Int } fn main() { Point(x: 1).x = 2 }",
+                SemanticErrorKind::InvalidAssignmentTarget,
+            ),
+        ];
+        for (source, expected) in cases {
+            let errors = analyze_source(source).expect_err("invalid assignment should fail");
+            assert!(
+                errors.iter().any(|error| error.kind == expected),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn checks_tuple_member_assignment_types_and_nested_aggregate_paths() {
+        analyze_source(
+            "struct Point { x: Int } struct Box { point: Point, pair: (Int, Int) } fn main() { var pair = ((1, 2), 3) pair.0.1 = 4 var box = Box(point: Point(x: 5), pair: (6, 7)) box.pair.0 = 8 var values = (box, Point(x: 9)) values.0.point.x = 10 values.1.x = 11 }",
+        )
+        .expect("tuple and struct paths rooted in mutable bindings should type check");
+    }
+
+    #[test]
+    fn tuple_patterns_bind_mutability_and_suppress_cascading_inference_errors() {
+        analyze_source(
+            "fn main() { var (left, (middle, right)) = (1, (2, 3)) left = 4 middle = 5 right = 6 print((left, (middle, right))) }",
+        )
+        .expect("all names in a mutable tuple pattern should be mutable");
+
+        let errors = analyze_source("fn main() { const (left, right) = nil print(left) }")
+            .expect_err("nil needs an explicit optional type");
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].kind, SemanticErrorKind::CannotInferNil);
+    }
+
+    #[test]
+    fn rejects_invalid_struct_definitions_and_initializers() {
+        let cases = [
+            (
+                "struct Point { x: Int, x: Int } fn main() {}",
+                SemanticErrorKind::DuplicateStructField("x".into()),
+            ),
+            (
+                "struct Point { x: Int } fn main() { const p = Point(x: 1, x: 2) }",
+                SemanticErrorKind::DuplicateStructInitializerField("x".into()),
+            ),
+            (
+                "struct Point { x: Int, y: Int } fn main() { const p = Point(x: 1) }",
+                SemanticErrorKind::MissingStructFields(vec!["y".into()]),
+            ),
+            (
+                "struct Point { x: Int } fn main() { const p = Point(z: 1) }",
+                SemanticErrorKind::UnknownStructField {
+                    struct_name: "Point".into(),
+                    field_name: "z".into(),
+                },
+            ),
+            (
+                "struct Point { x: Int } fn main() { const p = Point(x: true) }",
+                SemanticErrorKind::TypeMismatch {
+                    expected: Type::Int,
+                    actual: Type::Bool,
+                },
+            ),
+            (
+                "struct Node { next: Node? } fn main() {}",
+                SemanticErrorKind::RecursiveStruct("Node".into()),
+            ),
+            (
+                "struct Point { x: Int } struct Point { y: Int } fn main() {}",
+                SemanticErrorKind::DuplicateStruct("Point".into()),
+            ),
+        ];
+        for (source, expected) in cases {
+            let errors = analyze_source(source).expect_err("invalid struct should fail");
+            assert!(
+                errors.iter().any(|error| error.kind == expected),
+                "{source}"
+            );
+        }
     }
 
     #[test]
@@ -2055,6 +2700,47 @@ mod tests {
                 expected: Type::Int,
                 ..
             }
+        )));
+    }
+
+    #[test]
+    fn checks_enum_construction_and_switch_exhaustiveness() {
+        analyze_source("enum Direction { case north case south } fn direction() -> Direction { switch Direction.north { case .north { return Direction.south } case .south { return Direction.north } } } fn main() { const selected: Direction = Direction.north switch selected { case .north {} case .south {} } }")
+            .expect("valid exhaustive enum switches should type check");
+
+        let missing = analyze_source("enum Direction { case north case south } fn main() { switch Direction.north { case .north {} } }")
+            .expect_err("switch must cover each enum case");
+        assert!(missing.iter().any(|error| matches!(error.kind, SemanticErrorKind::MissingSwitchCases(ref cases) if cases == &["south"])), "{missing:?}");
+
+        let duplicate = analyze_source("enum Direction { case north case south } fn main() { switch Direction.north { case .north {} case .north {} case .south {} } }")
+            .expect_err("duplicate branches should be rejected");
+        assert!(duplicate.iter().any(|error| matches!(error.kind, SemanticErrorKind::DuplicateSwitchCase(ref name) if name == "north")));
+
+        let wrong_type = analyze_source("fn main() { switch 1 { case .north {} } }")
+            .expect_err("switch should require enum values");
+        assert!(
+            wrong_type.iter().any(|error| matches!(
+                error.kind,
+                SemanticErrorKind::SwitchRequiresEnum(Type::Int)
+            ))
+        );
+
+        let unknown_case = analyze_source(
+            "enum Direction { case north } fn main() { const direction = Direction.west }",
+        )
+        .expect_err("enum construction should reject unknown cases");
+        assert!(unknown_case.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::UnknownEnumCase { ref enum_name, ref case_name }
+                if enum_name == "Direction" && case_name == "west"
+        )));
+
+        let duplicate_declaration =
+            analyze_source("enum Direction { case north case north } fn main() {}")
+                .expect_err("duplicate enum cases should be rejected");
+        assert!(duplicate_declaration.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::DuplicateEnumCase(ref name) if name == "north"
         )));
     }
 }
