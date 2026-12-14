@@ -39,12 +39,16 @@ pub struct EnumDecl {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EnumCaseDecl {
     pub name: String,
+    pub payload_types: Vec<TypeName>,
     pub span: Span,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SwitchCase {
-    pub case_name: String,
+    /// `None` represents the provisional wildcard branch (`case _`).
+    pub case_name: Option<String>,
+    /// Destructures the case's positional associated values.
+    pub payload_bindings: Vec<BindingPattern>,
     pub span: Span,
     pub body: Block,
 }
@@ -55,6 +59,8 @@ pub struct FunctionDecl {
     pub type_parameters: Vec<TypeParameter>,
     pub parameters: Vec<Parameter>,
     pub return_type: Option<TypeName>,
+    /// `true` when the function uses `= expression` and infers its result type.
+    pub expression_body: bool,
     pub throws_type: Option<TypeName>,
     pub body: Block,
     pub span: Span,
@@ -122,12 +128,23 @@ pub enum Statement {
         body: Block,
         span: Span,
     },
+    DoWhile {
+        body: Block,
+        condition: Expression,
+        span: Span,
+    },
     ForInRange {
         name: String,
         start: Expression,
         end: Expression,
         inclusive: bool,
         body: Block,
+        span: Span,
+    },
+    Break {
+        span: Span,
+    },
+    Continue {
         span: Span,
     },
     DoCatch {
@@ -164,6 +181,9 @@ pub struct BindingDecl {
 pub enum BindingPattern {
     Name {
         name: String,
+        span: Span,
+    },
+    Discard {
         span: Span,
     },
     Tuple {
@@ -239,10 +259,13 @@ pub enum StringPart {
 pub enum UnaryOperator {
     Positive,
     Negative,
+    Not,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BinaryOperator {
+    LogicalOr,
+    LogicalAnd,
     Equal,
     NotEqual,
     Less,

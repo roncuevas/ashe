@@ -200,11 +200,31 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         let mut cases = Vec::new();
         while self.take(TokenKind::Case) {
             let (case_name, case_start, case_end) = self.identifier("enum case name")?;
+            let mut payload_types = Vec::new();
+            let mut end = case_end;
+            if self.take(TokenKind::LeftParen) {
+                if !self.check(TokenKind::RightParen) {
+                    loop {
+                        payload_types.push(self.type_name()?);
+                        if !self.take(TokenKind::Comma) {
+                            break;
+                        }
+                        if self.check(TokenKind::RightParen) {
+                            break;
+                        }
+                    }
+                }
+                end = self
+                    .expect(TokenKind::RightParen, "`)` after enum payload types")?
+                    .span
+                    .end;
+            }
             cases.push(EnumCaseDecl {
                 name: case_name,
+                payload_types,
                 span: Span {
                     start: case_start,
-                    end: case_end,
+                    end,
                 },
             });
         }
@@ -274,12 +294,28 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         } else {
             None
         };
-        let body = self.block()?;
+        let (body, expression_body) = if self.take(TokenKind::Equal) {
+            let expression = self.expression(0)?;
+            let span = expression.span;
+            (
+                ashe_ast::Block {
+                    statements: vec![Statement::Return {
+                        value: Some(expression),
+                        span,
+                    }],
+                    span,
+                },
+                true,
+            )
+        } else {
+            (self.block()?, false)
+        };
         Ok(FunctionDecl {
             name,
             type_parameters,
             parameters,
             return_type,
+            expression_body,
             throws_type,
             span: Span {
                 start,
@@ -417,6 +453,18 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         if self.check(TokenKind::For) {
             return self.for_in_range_statement();
         }
+        if self.check(TokenKind::Break) {
+            let token = self.advance();
+            return Ok(Statement::Break {
+                span: ast_span(token.span),
+            });
+        }
+        if self.check(TokenKind::Continue) {
+            let token = self.advance();
+            return Ok(Statement::Continue {
+                span: ast_span(token.span),
+            });
+        }
         if self.check(TokenKind::Do) {
             return self.do_catch_statement();
         }
@@ -432,6 +480,8 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 || self.check(TokenKind::If)
                 || self.check(TokenKind::While)
                 || self.check(TokenKind::For)
+                || self.check(TokenKind::Break)
+                || self.check(TokenKind::Continue)
                 || self.check(TokenKind::Do)
                 || self.check(TokenKind::Switch)
             {
@@ -562,6 +612,17 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
     fn do_catch_statement(&mut self) -> Result<Statement, ParseError> {
         let do_token = self.expect(TokenKind::Do, "`do`")?;
         let body = self.block()?;
+        if self.take(TokenKind::While) {
+            let condition = self.expression(0)?;
+            return Ok(Statement::DoWhile {
+                span: Span {
+                    start: do_token.span.start,
+                    end: condition.span.end,
+                },
+                body,
+                condition,
+            });
+        }
         self.expect(TokenKind::Catch, "`catch` after `do` block")?;
         let (error_name, _, _) = self.identifier("catch binding")?;
         let catch_body = self.block()?;
@@ -582,17 +643,42 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         self.expect(TokenKind::LeftBrace, "`{` after switch value")?;
         let mut cases = Vec::new();
         while self.take(TokenKind::Case) {
-            let case_start = self
-                .expect(TokenKind::Dot, "`.` before switch case")?
-                .span
-                .start;
-            let (case_name, _, case_end) = self.identifier("switch case name")?;
+            let (case_name, case_start, case_end) = if self.check(TokenKind::Identifier)
+                && self.token_text(self.current_token().span) == "_"
+            {
+                let wildcard = self.advance();
+                (None, wildcard.span.start, wildcard.span.end)
+            } else {
+                self.expect(TokenKind::Dot, "`.` before switch case")?;
+                let (name, start, end) = self.identifier("switch case name")?;
+                (Some(name), start, end)
+            };
+            let mut payload_bindings = Vec::new();
+            let mut end = case_end;
+            if case_name.is_some() && self.take(TokenKind::LeftParen) {
+                if !self.check(TokenKind::RightParen) {
+                    loop {
+                        payload_bindings.push(self.binding_pattern()?);
+                        if !self.take(TokenKind::Comma) {
+                            break;
+                        }
+                        if self.check(TokenKind::RightParen) {
+                            break;
+                        }
+                    }
+                }
+                end = self
+                    .expect(TokenKind::RightParen, "`)` after enum payload bindings")?
+                    .span
+                    .end;
+            }
             let body = self.block()?;
             cases.push(SwitchCase {
                 case_name,
+                payload_bindings,
                 span: Span {
                     start: case_start,
-                    end: case_end,
+                    end,
                 },
                 body,
             });
@@ -624,18 +710,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         let binding_token = self.advance();
         let start = binding_token.span.start;
         let mutable = binding_token.kind == TokenKind::Var;
-        let pattern = if self.check(TokenKind::LeftParen) {
-            self.binding_pattern()?
-        } else {
-            let (name, name_start, name_end) = self.identifier("binding name")?;
-            BindingPattern::Name {
-                name,
-                span: Span {
-                    start: name_start,
-                    end: name_end,
-                },
-            }
-        };
+        let pattern = self.binding_pattern()?;
         let type_annotation = if self.take(TokenKind::Colon) {
             Some(self.type_name()?)
         } else {
@@ -658,6 +733,11 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
     fn binding_pattern(&mut self) -> Result<BindingPattern, ParseError> {
         if !self.check(TokenKind::LeftParen) {
             let (name, start, end) = self.identifier("binding name or tuple pattern")?;
+            if name == "_" {
+                return Ok(BindingPattern::Discard {
+                    span: Span { start, end },
+                });
+            }
             return Ok(BindingPattern::Name {
                 name,
                 span: Span { start, end },
@@ -694,12 +774,12 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         let mut left = self.prefix_expression()?;
 
         loop {
-            if self.check(TokenKind::LeftParen) && minimum_binding_power <= 8 {
+            if self.check(TokenKind::LeftParen) && minimum_binding_power <= 14 {
                 left = self.call(left)?;
                 continue;
             }
 
-            if minimum_binding_power <= 8 && self.take(TokenKind::LeftBracket) {
+            if minimum_binding_power <= 14 && self.take(TokenKind::LeftBracket) {
                 let index = self.expression(0)?;
                 let end = self
                     .expect(TokenKind::RightBracket, "`]` after array index")?
@@ -718,7 +798,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 continue;
             }
 
-            if minimum_binding_power <= 8 && self.take(TokenKind::Dot) {
+            if minimum_binding_power <= 14 && self.take(TokenKind::Dot) {
                 let (member, end) = if self.check(TokenKind::IntegerLiteral) {
                     let token = self.advance();
                     (self.token_text(token.span).to_owned(), token.span.end)
@@ -862,7 +942,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 } else {
                     UnaryOperator::Negative
                 };
-                let operand = self.expression(7)?;
+                let operand = self.expression(11)?;
                 Ok(Expression {
                     span: Span {
                         start: token.span.start,
@@ -870,6 +950,20 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                     },
                     kind: ExpressionKind::Unary {
                         operator,
+                        operand: Box::new(operand),
+                    },
+                })
+            }
+            TokenKind::Bang => {
+                self.advance();
+                let operand = self.expression(11)?;
+                Ok(Expression {
+                    span: Span {
+                        start: token.span.start,
+                        end: operand.span.end,
+                    },
+                    kind: ExpressionKind::Unary {
+                        operator: UnaryOperator::Not,
                         operand: Box::new(operand),
                     },
                 })
@@ -1180,16 +1274,18 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
 
     fn binary_operator(&self) -> Option<(BinaryOperator, u8, u8)> {
         match self.current_token().kind {
-            TokenKind::EqualEqual => Some((BinaryOperator::Equal, 0, 1)),
-            TokenKind::NotEqual => Some((BinaryOperator::NotEqual, 0, 1)),
-            TokenKind::Less => Some((BinaryOperator::Less, 2, 3)),
-            TokenKind::LessEqual => Some((BinaryOperator::LessEqual, 2, 3)),
-            TokenKind::Greater => Some((BinaryOperator::Greater, 2, 3)),
-            TokenKind::GreaterEqual => Some((BinaryOperator::GreaterEqual, 2, 3)),
-            TokenKind::Plus => Some((BinaryOperator::Add, 4, 5)),
-            TokenKind::Minus => Some((BinaryOperator::Subtract, 4, 5)),
-            TokenKind::Star => Some((BinaryOperator::Multiply, 6, 7)),
-            TokenKind::Slash => Some((BinaryOperator::Divide, 6, 7)),
+            TokenKind::OrOr => Some((BinaryOperator::LogicalOr, 2, 3)),
+            TokenKind::AndAnd => Some((BinaryOperator::LogicalAnd, 4, 5)),
+            TokenKind::EqualEqual => Some((BinaryOperator::Equal, 6, 7)),
+            TokenKind::NotEqual => Some((BinaryOperator::NotEqual, 6, 7)),
+            TokenKind::Less => Some((BinaryOperator::Less, 8, 9)),
+            TokenKind::LessEqual => Some((BinaryOperator::LessEqual, 8, 9)),
+            TokenKind::Greater => Some((BinaryOperator::Greater, 8, 9)),
+            TokenKind::GreaterEqual => Some((BinaryOperator::GreaterEqual, 8, 9)),
+            TokenKind::Plus => Some((BinaryOperator::Add, 10, 11)),
+            TokenKind::Minus => Some((BinaryOperator::Subtract, 10, 11)),
+            TokenKind::Star => Some((BinaryOperator::Multiply, 12, 13)),
+            TokenKind::Slash => Some((BinaryOperator::Divide, 12, 13)),
             _ => None,
         }
     }
@@ -1364,6 +1460,50 @@ mod tests {
     }
 
     #[test]
+    fn logical_operators_follow_boolean_precedence() {
+        let program = parse(
+            "fn main() { const result = first || second && !third == fourth + fifth * sixth }",
+        )
+        .expect("logical expression should parse");
+        let Statement::Binding(binding) = &program.functions[0].body.statements[0] else {
+            panic!("expected binding");
+        };
+        let ExpressionKind::Binary {
+            operator: BinaryOperator::LogicalOr,
+            right,
+            ..
+        } = &binding.initializer.kind
+        else {
+            panic!("OR should bind less tightly than AND");
+        };
+        let ExpressionKind::Binary {
+            operator: BinaryOperator::LogicalAnd,
+            right: and_right,
+            ..
+        } = &right.kind
+        else {
+            panic!("AND should bind more tightly than OR");
+        };
+        assert!(matches!(
+            and_right.kind,
+            ExpressionKind::Binary {
+                operator: BinaryOperator::Equal,
+                ..
+            }
+        ));
+        let ExpressionKind::Binary { left, .. } = &and_right.kind else {
+            panic!("expected equality after unary negation");
+        };
+        assert!(matches!(
+            left.kind,
+            ExpressionKind::Unary {
+                operator: ashe_ast::UnaryOperator::Not,
+                ..
+            }
+        ));
+    }
+
+    #[test]
     fn parses_typed_throwing_functions_try_and_do_catch() {
         let program = parse(
             "fn add(left: Int, right: Int) throws OverflowError -> Int { return try left + right } fn main() { do { const value = try add(1, 2) } catch error { print(error) } }",
@@ -1384,6 +1524,23 @@ mod tests {
             panic!("expected do/catch statement");
         };
         assert_eq!(error_name, "error");
+    }
+
+    #[test]
+    fn parses_expression_bodied_functions() {
+        let program = parse("fn triple(value: Int) = value * 3 fn main() { print(triple(4)) }")
+            .expect("expression-bodied function should parse");
+        let function = &program.functions[0];
+        assert!(function.expression_body);
+        assert!(function.return_type.is_none());
+        let Statement::Return {
+            value: Some(expression),
+            ..
+        } = &function.body.statements[0]
+        else {
+            panic!("expression body should lower to a return statement");
+        };
+        assert!(matches!(expression.kind, ExpressionKind::Binary { .. }));
     }
 
     #[test]
@@ -1454,6 +1611,41 @@ mod tests {
             panic!("expected coalescing expression");
         };
         assert!(matches!(optional.kind, ExpressionKind::Binary { .. }));
+    }
+
+    #[test]
+    fn nil_coalescing_binds_less_tightly_than_logical_or() {
+        let program = parse(
+            "fn main() { const first = maybe ?? enabled || fallback const second = enabled || maybe ?? fallback }",
+        )
+        .expect("coalescing and logical OR should compose");
+        let Statement::Binding(first) = &program.functions[0].body.statements[0] else {
+            panic!("expected first binding");
+        };
+        let ExpressionKind::NilCoalescing { fallback, .. } = &first.initializer.kind else {
+            panic!("coalescing should be the outer expression");
+        };
+        assert!(matches!(
+            fallback.kind,
+            ExpressionKind::Binary {
+                operator: BinaryOperator::LogicalOr,
+                ..
+            }
+        ));
+
+        let Statement::Binding(second) = &program.functions[0].body.statements[1] else {
+            panic!("expected second binding");
+        };
+        let ExpressionKind::NilCoalescing { optional, .. } = &second.initializer.kind else {
+            panic!("coalescing should be the outer expression");
+        };
+        assert!(matches!(
+            optional.kind,
+            ExpressionKind::Binary {
+                operator: BinaryOperator::LogicalOr,
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -1751,6 +1943,36 @@ mod tests {
     }
 
     #[test]
+    fn parses_break_and_continue_statements() {
+        let program = parse("fn main() { while true { continue } for i in 0..<2 { break } }")
+            .expect("loop control statements should parse");
+        let Statement::While { body, .. } = &program.functions[0].body.statements[0] else {
+            panic!("expected while loop");
+        };
+        assert!(matches!(body.statements[0], Statement::Continue { .. }));
+        let Statement::ForInRange { body, .. } = &program.functions[0].body.statements[1] else {
+            panic!("expected range loop");
+        };
+        assert!(matches!(body.statements[0], Statement::Break { .. }));
+    }
+
+    #[test]
+    fn parses_do_while_separately_from_do_catch() {
+        let program = parse(
+            "fn main() { do { continue } while true do { print(1) } catch error { print(error) } }",
+        )
+        .expect("both do-while and do-catch should parse");
+        assert!(matches!(
+            program.functions[0].body.statements[0],
+            Statement::DoWhile { .. }
+        ));
+        assert!(matches!(
+            program.functions[0].body.statements[1],
+            Statement::DoCatch { .. }
+        ));
+    }
+
+    #[test]
     fn parses_payload_free_enums_and_exhaustive_switch_branches() {
         let program = parse("enum Direction { case north case south } fn main() { const direction = Direction.north switch direction { case .north { print(1) } case .south { print(2) } } }")
             .expect("enum and switch syntax should parse");
@@ -1771,10 +1993,90 @@ mod tests {
         assert_eq!(
             cases
                 .iter()
-                .map(|case| case.case_name.as_str())
+                .map(|case| case.case_name.as_deref())
                 .collect::<Vec<_>>(),
-            ["north", "south"]
+            [Some("north"), Some("south")]
         );
+    }
+
+    #[test]
+    fn parses_associated_enum_values_and_case_bindings() {
+        let program = parse(
+            "enum Result { case success(String,) case failure(Int) } fn main() { const result = Result.success(\"ok\") switch result { case .success(value) { print(value) } case .failure(code) { print(code) } } }",
+        )
+        .expect("associated enum payloads should parse");
+        assert_eq!(program.enums[0].cases[0].payload_types.len(), 1);
+        assert_eq!(program.enums[0].cases[1].payload_types.len(), 1);
+        let Statement::Switch { cases, .. } = &program.functions[0].body.statements[1] else {
+            panic!("expected switch statement");
+        };
+        assert!(matches!(
+            &cases[0].payload_bindings[0],
+            BindingPattern::Name { name, .. } if name == "value"
+        ));
+        assert!(matches!(
+            &cases[1].payload_bindings[0],
+            BindingPattern::Name { name, .. } if name == "code"
+        ));
+    }
+
+    #[test]
+    fn parses_provisional_wildcard_switch_branch() {
+        let program = parse(
+            "enum Result { case success(String) case failure(Int) } fn main() { const result = Result.success(\"ok\") switch result { case .success(value) { print(value) } case _ { print(\"other\") } } }",
+        )
+        .expect("wildcard switch branch should parse");
+        let Statement::Switch { cases, .. } = &program.functions[0].body.statements[1] else {
+            panic!("expected switch statement");
+        };
+        assert_eq!(cases[0].case_name.as_deref(), Some("success"));
+        assert_eq!(cases[1].case_name, None);
+        assert!(cases[1].payload_bindings.is_empty());
+    }
+
+    #[test]
+    fn parses_discarded_enum_payloads() {
+        let program = parse(
+            "enum Result { case value(String, Int) } fn main() { const result = Result.value(\"ok\", 201) switch result { case .value(_, status) { print(status) } } }",
+        )
+        .expect("discarded enum payload should parse");
+        let Statement::Switch { cases, .. } = &program.functions[0].body.statements[1] else {
+            panic!("expected switch statement");
+        };
+        assert!(matches!(
+            cases[0].payload_bindings[0],
+            BindingPattern::Discard { .. }
+        ));
+        assert!(matches!(
+            &cases[0].payload_bindings[1],
+            BindingPattern::Name { name, .. } if name == "status"
+        ));
+    }
+
+    #[test]
+    fn parses_nested_tuple_patterns_in_enum_payloads() {
+        let program = parse(
+            "enum Event { case record((String, (Int, Bool))) case empty } fn main() { const event = Event.record((\"item\", (3, true))) switch event { case .record((name, (count, _))) { print(name) print(count) } case .empty {} } }",
+        )
+        .expect("nested tuple payload patterns should parse");
+        let Statement::Switch { cases, .. } = &program.functions[0].body.statements[1] else {
+            panic!("expected switch statement");
+        };
+        let BindingPattern::Tuple { elements, .. } = &cases[0].payload_bindings[0] else {
+            panic!("expected outer tuple pattern");
+        };
+        assert!(matches!(
+            &elements[0],
+            BindingPattern::Name { name, .. } if name == "name"
+        ));
+        let BindingPattern::Tuple { elements, .. } = &elements[1] else {
+            panic!("expected nested tuple pattern");
+        };
+        assert!(matches!(
+            &elements[0],
+            BindingPattern::Name { name, .. } if name == "count"
+        ));
+        assert!(matches!(elements[1], BindingPattern::Discard { .. }));
     }
 
     #[test]

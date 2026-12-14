@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use ashe_ir::Span;
 use ashe_ir::{
-    AssignmentTarget, BinaryOperator, BindingPattern, Expression, ExpressionKind, Function,
+    AssignmentTarget, BinaryOperator, BindingPattern, Enum, Expression, ExpressionKind, Function,
     Program, Statement, StringPart, Struct, Type, UnaryOperator,
 };
 
@@ -69,7 +69,7 @@ fn emit_module(
         enums: program
             .enums
             .iter()
-            .map(|enum_| (enum_.name.clone(), enum_.cases.clone()))
+            .map(|enum_| (enum_.name.clone(), enum_.clone()))
             .collect(),
         structs: program
             .structs
@@ -88,6 +88,35 @@ fn emit_module(
     }
 
     let mut output = String::from("; Ashe LLVM IR\nsource_filename = \"ashe\"\n\n");
+    for enum_ in &program.enums {
+        let cases = enum_
+            .cases
+            .iter()
+            .map(|case| {
+                if case.payload_types.is_empty() {
+                    Some("i8".to_owned())
+                } else {
+                    case.payload_types
+                        .iter()
+                        .map(llvm_type)
+                        .collect::<Option<Vec<_>>>()
+                        .map(|types| format!("{{ {} }}", types.join(", ")))
+                }
+            })
+            .collect::<Option<Vec<_>>>();
+        let Some(cases) = cases else {
+            return Err(vec![CodegenError {
+                kind: CodegenErrorKind::UnsupportedType(Type::Enum(enum_.name.clone())),
+                span: Span { start: 0, end: 0 },
+            }]);
+        };
+        let _ = writeln!(
+            output,
+            "%ashe.enum.{} = type {{ i32, {{ {} }} }}",
+            enum_.name,
+            cases.join(", ")
+        );
+    }
     for structure in &program.structs {
         let fields = structure
             .fields
@@ -107,7 +136,7 @@ fn emit_module(
             fields.join(", ")
         );
     }
-    if !program.structs.is_empty() {
+    if !program.enums.is_empty() || !program.structs.is_empty() {
         output.push('\n');
     }
     output.push_str("declare i32 @printf(ptr, ...)\n\n");
@@ -142,7 +171,7 @@ fn emit_module(
     if !module.strings.is_empty() {
         output.push('\n');
     }
-    output.push_str(HEAP_STRING_RUNTIME);
+    output.push_str(HEAP_ALLOCATION_RUNTIME);
     output.push_str(STRING_RUNTIME);
     if module.uses_char_strings {
         output.push_str(CHAR_STRING_RUNTIME);
@@ -153,8 +182,8 @@ fn emit_module(
     }
     output.push_str(CHAR_PRINT_RUNTIME);
     output.push_str("define i32 @main() {\nentry:\n  call void @ashe_main()\n");
-    if module.uses_heap_strings {
-        output.push_str("  call void @ashe_cleanup_strings()\n");
+    if module.uses_heap_allocations {
+        output.push_str("  call void @ashe_cleanup_allocations()\n");
     }
     output.push_str("  ret i32 0\n}\n");
     if let Some(debug_info) = debug_info {
@@ -270,7 +299,9 @@ fn collect_statement_locations(
                 collect_nested_locations(body, function_name, scope_id, source, nodes, locations);
             }
         }
-        Statement::While { body, .. } | Statement::ForInRange { body, .. } => {
+        Statement::While { body, .. }
+        | Statement::DoWhile { body, .. }
+        | Statement::ForInRange { body, .. } => {
             collect_nested_locations(body, function_name, scope_id, source, nodes, locations);
         }
         Statement::DoCatch {
@@ -302,6 +333,8 @@ fn collect_statement_locations(
         | Statement::TupleBinding { .. }
         | Statement::Assignment { .. }
         | Statement::Return { .. }
+        | Statement::Break { .. }
+        | Statement::Continue { .. }
         | Statement::Expression(_) => {}
     }
 }
@@ -328,7 +361,10 @@ fn statement_span(statement: &Statement) -> Span {
         | Statement::If { span, .. }
         | Statement::IfLet { span, .. }
         | Statement::While { span, .. }
+        | Statement::DoWhile { span, .. }
         | Statement::ForInRange { span, .. }
+        | Statement::Break { span }
+        | Statement::Continue { span }
         | Statement::DoCatch { span, .. }
         | Statement::Switch { span, .. } => *span,
         Statement::Expression(expression) => expression.span,
@@ -374,10 +410,10 @@ fn llvm_metadata_string(value: &str) -> String {
 struct ModuleEmitter {
     strings: BTreeMap<String, String>,
     functions: HashMap<String, FunctionSignature>,
-    enums: HashMap<String, Vec<String>>,
+    enums: HashMap<String, Enum>,
     structs: HashMap<String, Struct>,
     errors: Vec<CodegenError>,
-    uses_heap_strings: bool,
+    uses_heap_allocations: bool,
     uses_char_strings: bool,
     uses_array_streams: bool,
 }
@@ -391,13 +427,13 @@ struct FunctionSignature {
 
 const CHAR_PRINT_RUNTIME: &str = "define internal void @ashe_print_char(i32 %scalar) {\nentry:\n  %one = icmp ule i32 %scalar, 127\n  br i1 %one, label %onebyte, label %check.two\nonebyte:\n  call i32 @putchar(i32 %scalar)\n  br label %done\ncheck.two:\n  %two = icmp ule i32 %scalar, 2047\n  br i1 %two, label %twobyte, label %check.three\ntwobyte:\n  %two.high = lshr i32 %scalar, 6\n  %two.first = or i32 %two.high, 192\n  call i32 @putchar(i32 %two.first)\n  %two.low = and i32 %scalar, 63\n  %two.second = or i32 %two.low, 128\n  call i32 @putchar(i32 %two.second)\n  br label %done\ncheck.three:\n  %three = icmp ule i32 %scalar, 65535\n  br i1 %three, label %threebyte, label %fourbyte\nthreebyte:\n  %three.high = lshr i32 %scalar, 12\n  %three.first = or i32 %three.high, 224\n  call i32 @putchar(i32 %three.first)\n  %three.mid.raw = lshr i32 %scalar, 6\n  %three.mid = and i32 %three.mid.raw, 63\n  %three.second = or i32 %three.mid, 128\n  call i32 @putchar(i32 %three.second)\n  %three.low = and i32 %scalar, 63\n  %three.third = or i32 %three.low, 128\n  call i32 @putchar(i32 %three.third)\n  br label %done\nfourbyte:\n  %four.high = lshr i32 %scalar, 18\n  %four.first = or i32 %four.high, 240\n  call i32 @putchar(i32 %four.first)\n  %four.high.mid.raw = lshr i32 %scalar, 12\n  %four.high.mid = and i32 %four.high.mid.raw, 63\n  %four.second = or i32 %four.high.mid, 128\n  call i32 @putchar(i32 %four.second)\n  %four.low.mid.raw = lshr i32 %scalar, 6\n  %four.low.mid = and i32 %four.low.mid.raw, 63\n  %four.third = or i32 %four.low.mid, 128\n  call i32 @putchar(i32 %four.third)\n  %four.low = and i32 %scalar, 63\n  %four.fourth = or i32 %four.low, 128\n  call i32 @putchar(i32 %four.fourth)\n  br label %done\ndone:\n  ret void\n}\n\n";
 
-const HEAP_STRING_RUNTIME: &str = r#"declare ptr @malloc(i64)
+const HEAP_ALLOCATION_RUNTIME: &str = r#"declare ptr @malloc(i64)
 declare void @free(ptr)
 declare void @abort() noreturn
 declare i32 @asprintf(ptr, ptr, ...)
 @.ashe.allocations = internal global ptr null
 
-define internal void @ashe_track_string(ptr %memory) {
+define internal void @ashe_track_allocation(ptr %memory) {
 entry:
   %node = call ptr @malloc(i64 16)
   %failed = icmp eq ptr %node, null
@@ -407,8 +443,8 @@ allocation.failed:
   call void @abort()
   unreachable
 record:
-  %string.slot = getelementptr { ptr, ptr }, ptr %node, i32 0, i32 0
-  store ptr %memory, ptr %string.slot
+  %allocation.slot = getelementptr { ptr, ptr }, ptr %node, i32 0, i32 0
+  store ptr %memory, ptr %allocation.slot
   %next.slot = getelementptr { ptr, ptr }, ptr %node, i32 0, i32 1
   %old.head = load ptr, ptr @.ashe.allocations
   store ptr %old.head, ptr %next.slot
@@ -416,7 +452,7 @@ record:
   ret void
 }
 
-define internal void @ashe_cleanup_strings() {
+define internal void @ashe_cleanup_allocations() {
 entry:
   %head = load ptr, ptr @.ashe.allocations
   br label %loop
@@ -425,11 +461,11 @@ loop:
   %finished = icmp eq ptr %node, null
   br i1 %finished, label %done, label %release
 release:
-  %string.slot = getelementptr { ptr, ptr }, ptr %node, i32 0, i32 0
-  %string = load ptr, ptr %string.slot
+  %allocation.slot = getelementptr { ptr, ptr }, ptr %node, i32 0, i32 0
+  %allocation = load ptr, ptr %allocation.slot
   %next.slot = getelementptr { ptr, ptr }, ptr %node, i32 0, i32 1
   %next = load ptr, ptr %next.slot
-  call void @free(ptr %string)
+  call void @free(ptr %allocation)
   call void @free(ptr %node)
   br label %loop
 done:
@@ -495,8 +531,8 @@ record:
   store i64 %length, ptr %length.slot
   %data.slot = getelementptr { i64, ptr }, ptr %descriptor, i32 0, i32 1
   store ptr %data, ptr %data.slot
-  call void @ashe_track_string(ptr %data)
-  call void @ashe_track_string(ptr %descriptor)
+  call void @ashe_track_allocation(ptr %data)
+  call void @ashe_track_allocation(ptr %descriptor)
   ret ptr %descriptor
 }
 
@@ -636,6 +672,12 @@ struct CatchTarget {
     error_slot: String,
 }
 
+#[derive(Clone)]
+struct LoopTarget {
+    break_label: String,
+    continue_label: String,
+}
+
 struct FunctionEmitter<'function, 'module, 'debug> {
     function: &'function Function,
     module: &'module mut ModuleEmitter,
@@ -650,6 +692,7 @@ struct FunctionEmitter<'function, 'module, 'debug> {
     current_label: String,
     terminated: bool,
     catch_targets: Vec<CatchTarget>,
+    loop_targets: Vec<LoopTarget>,
 }
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
@@ -676,6 +719,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             current_label: "entry".to_owned(),
             terminated: false,
             catch_targets: Vec::new(),
+            loop_targets: Vec::new(),
         }
     }
 
@@ -882,6 +926,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 body,
                 span,
             } => self.emit_while(condition, body, *span),
+            Statement::DoWhile {
+                body,
+                condition,
+                span,
+            } => self.emit_do_while(body, condition, *span),
             Statement::ForInRange {
                 name,
                 start,
@@ -890,6 +939,28 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 body,
                 span,
             } => self.emit_for_in_range(name, start, end, *inclusive, body, *span),
+            Statement::Break { span } => {
+                if let Some(target) = self.loop_targets.last() {
+                    let _ = writeln!(self.output, "  br label %{}", target.break_label);
+                    self.terminated = true;
+                } else {
+                    self.report(
+                        CodegenErrorKind::UnsupportedStatement("`break` is outside a loop"),
+                        *span,
+                    );
+                }
+            }
+            Statement::Continue { span } => {
+                if let Some(target) = self.loop_targets.last() {
+                    let _ = writeln!(self.output, "  br label %{}", target.continue_label);
+                    self.terminated = true;
+                } else {
+                    self.report(
+                        CodegenErrorKind::UnsupportedStatement("`continue` is outside a loop"),
+                        *span,
+                    );
+                }
+            }
             Statement::DoCatch {
                 body,
                 error_name,
@@ -922,6 +993,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
     fn bind_tuple_pattern(&mut self, pattern: &BindingPattern, value: Value, span: Span) {
         match pattern {
+            BindingPattern::Discard => {}
             BindingPattern::Name(name) => {
                 let Some(ty) = llvm_type(&value.type_) else {
                     self.report(CodegenErrorKind::UnsupportedType(value.type_), span);
@@ -958,6 +1030,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 }
                 let aggregate_type = llvm_type(&value.type_).expect("tuple has LLVM type");
                 for (index, (pattern, type_)) in patterns.iter().zip(types).enumerate() {
+                    if matches!(pattern, BindingPattern::Discard) {
+                        continue;
+                    }
                     let element = self.temp();
                     let _ = writeln!(
                         self.output,
@@ -1106,40 +1181,97 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     fn emit_switch(&mut self, value: &Expression, cases: &[ashe_ir::SwitchCase], span: Span) {
-        let value = self.expression(value);
-        let Type::Enum(_) = value.type_ else {
+        let enum_value = self.expression(value);
+        let Type::Enum(enum_name) = &enum_value.type_ else {
             self.report(
                 CodegenErrorKind::UnsupportedStatement("switch value must be an enum"),
                 span,
             );
             return;
         };
-        let default_label = self.label("switch.invalid");
+        let enum_type = llvm_type(&enum_value.type_).expect("enum has an LLVM representation");
+        let tag = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {tag} = extractvalue {enum_type} {}, 0",
+            enum_value.operand
+        );
         let case_labels = cases
             .iter()
             .map(|_| self.label("switch.case"))
             .collect::<Vec<_>>();
+        let wildcard_index = cases.iter().position(|case| case.tag.is_none());
+        let invalid_label = self.label("switch.invalid");
+        let default_label = wildcard_index
+            .map(|index| case_labels[index].clone())
+            .unwrap_or(invalid_label);
         let end_label = self.label("switch.end");
-        let _ = write!(
-            self.output,
-            "  switch i32 {}, label %{default_label} [",
-            value.operand
-        );
+        let _ = write!(self.output, "  switch i32 {tag}, label %{default_label} [");
         for (case, label) in cases.iter().zip(&case_labels) {
-            let _ = write!(self.output, " i32 {}, label %{label}", case.tag);
+            if let Some(case_tag) = case.tag {
+                let _ = write!(self.output, " i32 {case_tag}, label %{label}");
+            }
         }
         self.output.push_str(" ]\n");
         self.terminated = true;
 
         let outer_locals = self.locals.clone();
-        self.start_block(&default_label);
-        self.output.push_str("  unreachable\n");
-        self.terminated = true;
+        if wildcard_index.is_none() {
+            self.start_block(&default_label);
+            self.output.push_str("  unreachable\n");
+            self.terminated = true;
+        }
 
         let mut any_fallthrough = false;
         for (case, label) in cases.iter().zip(case_labels) {
             self.locals = outer_locals.clone();
             self.start_block(&label);
+            let case_info = case.tag.and_then(|case_tag| {
+                self.module
+                    .enums
+                    .get(enum_name)
+                    .and_then(|enum_| enum_.cases.get(case_tag as usize))
+                    .cloned()
+            });
+            if let Some(case_info) = case_info {
+                if case_info.payload_types.len() != case.payload_bindings.len() {
+                    self.report(
+                        CodegenErrorKind::UnsupportedStatement(
+                            "enum payload binding count does not match its case",
+                        ),
+                        span,
+                    );
+                }
+                for (index, (pattern, type_)) in case
+                    .payload_bindings
+                    .iter()
+                    .zip(&case_info.payload_types)
+                    .enumerate()
+                {
+                    if matches!(pattern, BindingPattern::Discard) {
+                        continue;
+                    }
+                    let value = self.temp();
+                    let _ = writeln!(
+                        self.output,
+                        "  {value} = extractvalue {enum_type} {}, 1, {}, {index}",
+                        enum_value.operand,
+                        case.tag.expect("payload case has a tag")
+                    );
+                    if llvm_type(type_).is_some() {
+                        self.bind_tuple_pattern(
+                            pattern,
+                            Value {
+                                type_: type_.clone(),
+                                operand: value,
+                            },
+                            span,
+                        );
+                    } else {
+                        self.report(CodegenErrorKind::UnsupportedType(type_.clone()), span);
+                    }
+                }
+            }
             for statement in &case.body {
                 self.statement(statement);
             }
@@ -1258,10 +1390,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             ExpressionKind::Try(inner) => self.expression(inner),
             ExpressionKind::ArrayLiteral(elements) => self.array_literal(expression, elements),
             ExpressionKind::TupleLiteral(elements) => self.tuple_literal(expression, elements),
-            ExpressionKind::EnumCase(tag) => Value {
-                type_: expression.type_.clone(),
-                operand: tag.to_string(),
-            },
+            ExpressionKind::EnumCase { tag, payloads } => {
+                self.enum_case(expression, *tag, payloads)
+            }
             ExpressionKind::Subscript { target, index } => {
                 self.subscript(expression, target, index)
             }
@@ -1365,6 +1496,24 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     return value;
                 }
                 let operand = self.expression(operand);
+                if *operator == UnaryOperator::Not {
+                    if operand.type_ != Type::Bool {
+                        self.report(
+                            CodegenErrorKind::UnsupportedExpression("`!` operand must be Bool"),
+                            expression.span,
+                        );
+                        return Value {
+                            type_: expression.type_.clone(),
+                            operand: "undef".to_owned(),
+                        };
+                    }
+                    let result = self.temp();
+                    let _ = writeln!(self.output, "  {result} = xor i1 {}, true", operand.operand);
+                    return Value {
+                        type_: Type::Bool,
+                        operand: result,
+                    };
+                }
                 let ty = llvm_type(&operand.type_).unwrap_or_else(|| "i64".to_owned());
                 let result = self.temp();
                 let opcode = match (operator, &operand.type_) {
@@ -1423,8 +1572,45 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             };
         };
         let element_llvm = llvm_type(element_type).expect("validated array element type");
-        let storage_type = format!("[{} x {element_llvm}]", elements.len());
-        let storage = self.stack_slot(&storage_type);
+        self.module.uses_heap_allocations = true;
+        let storage = if elements.is_empty() {
+            let pointer = self.temp();
+            let _ = writeln!(self.output, "  {pointer} = call ptr @malloc(i64 1)");
+            pointer
+        } else {
+            let end = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {end} = getelementptr {element_llvm}, ptr null, i64 {}",
+                elements.len()
+            );
+            let bytes = self.temp();
+            let _ = writeln!(self.output, "  {bytes} = ptrtoint ptr {end} to i64");
+            let pointer = self.temp();
+            let _ = writeln!(self.output, "  {pointer} = call ptr @malloc(i64 {bytes})");
+            pointer
+        };
+        let allocation_failed = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {allocation_failed} = icmp eq ptr {storage}, null"
+        );
+        let failure_label = self.label("array.allocation.failed");
+        let success_label = self.label("array.allocation.ok");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {allocation_failed}, label %{failure_label}, label %{success_label}"
+        );
+        self.terminated = true;
+        self.start_block(&failure_label);
+        self.output
+            .push_str("  call void @abort()\n  unreachable\n");
+        self.terminated = true;
+        self.start_block(&success_label);
+        let _ = writeln!(
+            self.output,
+            "  call void @ashe_track_allocation(ptr {storage})"
+        );
         for (index, element) in elements.iter().enumerate() {
             let value = self.expression(element);
             if value.type_ != **element_type {
@@ -1434,7 +1620,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             let slot = self.temp();
             let _ = writeln!(
                 self.output,
-                "  {slot} = getelementptr {storage_type}, ptr {storage}, i64 0, i64 {index}"
+                "  {slot} = getelementptr {element_llvm}, ptr {storage}, i64 {index}"
             );
             let _ = writeln!(
                 self.output,
@@ -1442,16 +1628,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 value.operand
             );
         }
-        let data = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {data} = getelementptr {storage_type}, ptr {storage}, i64 0, i64 0"
-        );
         let aggregate_type = llvm_type(&expression.type_).expect("array has LLVM representation");
         let pointer = self.temp();
         let _ = writeln!(
             self.output,
-            "  {pointer} = insertvalue {aggregate_type} poison, ptr {data}, 0"
+            "  {pointer} = insertvalue {aggregate_type} poison, ptr {storage}, 0"
         );
         let aggregate = self.temp();
         let _ = writeln!(
@@ -1459,6 +1640,77 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             "  {aggregate} = insertvalue {aggregate_type} {pointer}, i64 {}, 1",
             elements.len()
         );
+        Value {
+            type_: expression.type_.clone(),
+            operand: aggregate,
+        }
+    }
+
+    fn enum_case(&mut self, expression: &Expression, tag: u32, payloads: &[Expression]) -> Value {
+        let Type::Enum(enum_name) = &expression.type_ else {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression("enum case has a non-enum type"),
+                expression.span,
+            );
+            return Value {
+                type_: expression.type_.clone(),
+                operand: "undef".to_owned(),
+            };
+        };
+        let Some(case) = self
+            .module
+            .enums
+            .get(enum_name)
+            .and_then(|enum_| enum_.cases.get(tag as usize))
+            .cloned()
+        else {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression("unknown enum case tag"),
+                expression.span,
+            );
+            return Value {
+                type_: expression.type_.clone(),
+                operand: "undef".to_owned(),
+            };
+        };
+        if payloads.len() != case.payload_types.len() {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression("enum payload arity mismatch"),
+                expression.span,
+            );
+        }
+        let enum_type = llvm_type(&expression.type_).expect("enum type has LLVM representation");
+        let mut aggregate = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {aggregate} = insertvalue {enum_type} undef, i32 {tag}, 0"
+        );
+        for (index, (payload, expected_type)) in
+            payloads.iter().zip(&case.payload_types).enumerate()
+        {
+            let payload_value = self.expression(payload);
+            if payload_value.type_ != *expected_type {
+                self.report(
+                    CodegenErrorKind::UnsupportedType(payload_value.type_),
+                    payload.span,
+                );
+                continue;
+            }
+            let Some(payload_llvm_type) = llvm_type(expected_type) else {
+                self.report(
+                    CodegenErrorKind::UnsupportedType(expected_type.clone()),
+                    payload.span,
+                );
+                continue;
+            };
+            let next = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {next} = insertvalue {enum_type} {aggregate}, {payload_llvm_type} {}, 1, {}, {index}",
+                payload_value.operand, tag
+            );
+            aggregate = next;
+        }
         Value {
             type_: expression.type_.clone(),
             operand: aggregate,
@@ -1758,6 +2010,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         operator: BinaryOperator,
         right: &Expression,
     ) -> Value {
+        if matches!(
+            operator,
+            BinaryOperator::LogicalAnd | BinaryOperator::LogicalOr
+        ) {
+            return self.logical(expression, left, operator, right);
+        }
         let left_value = self.expression(left);
         let right_value = self.expression(right);
         if left_value.type_ != right_value.type_ {
@@ -1789,6 +2047,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 | BinaryOperator::LessEqual
                 | BinaryOperator::Greater
                 | BinaryOperator::GreaterEqual => unreachable!("comparisons returned above"),
+                BinaryOperator::LogicalAnd | BinaryOperator::LogicalOr => {
+                    unreachable!("logical operators use short-circuit lowering")
+                }
                 BinaryOperator::Add => "llvm.sadd.with.overflow.i64",
                 BinaryOperator::Subtract => "llvm.ssub.with.overflow.i64",
                 BinaryOperator::Multiply => "llvm.smul.with.overflow.i64",
@@ -1835,6 +2096,67 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
     }
 
+    fn logical(
+        &mut self,
+        _expression: &Expression,
+        left: &Expression,
+        operator: BinaryOperator,
+        right: &Expression,
+    ) -> Value {
+        let left_value = self.expression(left);
+        if left_value.type_ != Type::Bool {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression("logical operand must be Bool"),
+                left.span,
+            );
+            return Value {
+                type_: Type::Bool,
+                operand: "false".to_owned(),
+            };
+        }
+
+        let right_label = self.label("logical.rhs");
+        let merge_label = self.label("logical.end");
+        let short_block = self.current_label.clone();
+        let (true_label, false_label, short_value) = match operator {
+            BinaryOperator::LogicalAnd => (right_label.clone(), merge_label.clone(), "false"),
+            BinaryOperator::LogicalOr => (merge_label.clone(), right_label.clone(), "true"),
+            _ => unreachable!("logical emitter received a non-logical operator"),
+        };
+        let _ = writeln!(
+            self.output,
+            "  br i1 {}, label %{true_label}, label %{false_label}",
+            left_value.operand
+        );
+        self.terminated = true;
+
+        self.start_block(&right_label);
+        let right_value = self.expression(right);
+        if right_value.type_ != Type::Bool {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression("logical operand must be Bool"),
+                right.span,
+            );
+        }
+        let right_block = self.current_label.clone();
+        if !self.terminated {
+            let _ = writeln!(self.output, "  br label %{merge_label}");
+            self.terminated = true;
+        }
+
+        self.start_block(&merge_label);
+        let result = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {result} = phi i1 [ {}, %{right_block} ], [ {short_value}, %{short_block} ]",
+            right_value.operand
+        );
+        Value {
+            type_: Type::Bool,
+            operand: result,
+        }
+    }
+
     fn comparison(
         &mut self,
         expression: &Expression,
@@ -1853,12 +2175,31 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         };
         let result = self.temp();
         match left.type_ {
-            Type::Int | Type::Bool | Type::Char | Type::Enum(_) => {
+            Type::Int | Type::Bool | Type::Char => {
                 let ty = llvm_type(&left.type_).expect("comparable primitive type");
                 let _ = writeln!(
                     self.output,
                     "  {result} = icmp {predicate} {ty} {}, {}",
                     left.operand, right.operand
+                );
+            }
+            Type::Enum(_) => {
+                let enum_type = llvm_type(&left.type_).expect("enum has LLVM type");
+                let left_tag = self.temp();
+                let right_tag = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {left_tag} = extractvalue {enum_type} {}, 0",
+                    left.operand
+                );
+                let _ = writeln!(
+                    self.output,
+                    "  {right_tag} = extractvalue {enum_type} {}, 0",
+                    right.operand
+                );
+                let _ = writeln!(
+                    self.output,
+                    "  {result} = icmp {predicate} i32 {left_tag}, {right_tag}"
                 );
             }
             Type::Float64 => {
@@ -2431,7 +2772,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 operand: pieces.pop().expect("one interpolation piece"),
             };
         }
-        self.module.uses_heap_strings = true;
+        self.module.uses_heap_allocations = true;
         let (stream, buffer_slot, size_slot) = self.open_string_stream("interpolation.string");
         for piece in &pieces {
             self.emit_stream_write(&stream, piece);
@@ -2452,7 +2793,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             | Type::ConversionError
             | Type::BoundsError
             | Type::Error => {
-                self.module.uses_heap_strings = true;
+                self.module.uses_heap_allocations = true;
                 let descriptor = self.temp();
                 let _ = writeln!(
                     self.output,
@@ -2467,7 +2808,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             }
             Type::Bool => Some(self.boolean_string_pointer(&value.operand)),
             Type::Char => {
-                self.module.uses_heap_strings = true;
+                self.module.uses_heap_allocations = true;
                 self.module.uses_char_strings = true;
                 let string = self.temp();
                 let _ = writeln!(
@@ -2488,14 +2829,26 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
     }
 
-    fn enum_string_value(&mut self, tag: String, enum_name: &str, span: Span) -> Option<String> {
-        let Some(cases) = self.module.enums.get(enum_name).cloned() else {
+    fn enum_string_value(
+        &mut self,
+        enum_value: String,
+        enum_name: &str,
+        span: Span,
+    ) -> Option<String> {
+        let Some(enum_) = self.module.enums.get(enum_name).cloned() else {
             self.report(
                 CodegenErrorKind::UnsupportedType(Type::Enum(enum_name.to_owned())),
                 span,
             );
             return None;
         };
+        let enum_type = llvm_type(&Type::Enum(enum_name.to_owned()))?;
+        let tag = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {tag} = extractvalue {enum_type} {enum_value}, 0"
+        );
+        let cases = enum_.cases;
         let labels = cases
             .iter()
             .map(|_| self.label("enum.format.case"))
@@ -2510,7 +2863,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
         let strings = cases
             .iter()
-            .map(|case| self.module.string_pointer(case))
+            .map(|case| self.module.string_pointer(&case.name))
             .collect::<Vec<_>>();
         for label in &labels {
             self.start_block(label);
@@ -2560,7 +2913,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             pieces.push(string);
         }
         pieces.push(self.module.string_pointer(")"));
-        self.module.uses_heap_strings = true;
+        self.module.uses_heap_allocations = true;
         let (stream, buffer_slot, size_slot) = self.open_string_stream("interpolation.tuple");
         for piece in &pieces {
             self.emit_stream_write(&stream, piece);
@@ -2570,7 +2923,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
     fn open_string_stream(&mut self, prefix: &str) -> (String, String, String) {
         self.module.uses_array_streams = true;
-        self.module.uses_heap_strings = true;
+        self.module.uses_heap_allocations = true;
         let buffer_slot = self.stack_slot("ptr");
         let size_slot = self.stack_slot("i64");
         let _ = writeln!(self.output, "  store ptr null, ptr {buffer_slot}");
@@ -2799,7 +3152,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     fn emit_asprintf(&mut self, format: &str, arguments: &[(String, String)]) -> String {
-        self.module.uses_heap_strings = true;
+        self.module.uses_heap_allocations = true;
         let format_pointer = self.module.c_string_pointer(format);
         let output_slot = self.stack_slot("ptr");
         let status = self.temp();
@@ -3084,14 +3437,53 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
         let outer_locals = self.locals.clone();
         self.start_block(&body_label);
+        self.loop_targets.push(LoopTarget {
+            break_label: end_label.clone(),
+            continue_label: condition_label.clone(),
+        });
         for statement in body {
             self.statement(statement);
         }
+        self.loop_targets.pop();
         if !self.terminated {
             let _ = writeln!(self.output, "  br label %{condition_label}");
             self.terminated = true;
         }
         self.locals = outer_locals;
+        self.start_block(&end_label);
+    }
+
+    fn emit_do_while(&mut self, body: &[Statement], condition: &Expression, _span: Span) {
+        let body_label = self.label("do.body");
+        let condition_label = self.label("do.cond");
+        let end_label = self.label("do.end");
+        let _ = writeln!(self.output, "  br label %{body_label}");
+        self.terminated = true;
+
+        let outer_locals = self.locals.clone();
+        self.start_block(&body_label);
+        self.loop_targets.push(LoopTarget {
+            break_label: end_label.clone(),
+            continue_label: condition_label.clone(),
+        });
+        for statement in body {
+            self.statement(statement);
+        }
+        self.loop_targets.pop();
+        if !self.terminated {
+            let _ = writeln!(self.output, "  br label %{condition_label}");
+            self.terminated = true;
+        }
+
+        self.locals = outer_locals;
+        self.start_block(&condition_label);
+        let condition_value = self.expression(condition);
+        let _ = writeln!(
+            self.output,
+            "  br i1 {}, label %{body_label}, label %{end_label}",
+            condition_value.operand
+        );
+        self.terminated = true;
         self.start_block(&end_label);
     }
 
@@ -3146,6 +3538,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
         let outer_locals = self.locals.clone();
         self.start_block(&body_label);
+        self.loop_targets.push(LoopTarget {
+            break_label: end_label.clone(),
+            continue_label: next_label.clone(),
+        });
         self.locals.insert(
             name.to_owned(),
             Local {
@@ -3156,6 +3552,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         for statement in body {
             self.statement(statement);
         }
+        self.loop_targets.pop();
         if !self.terminated {
             let _ = writeln!(self.output, "  br label %{next_label}");
             self.terminated = true;
@@ -3246,7 +3643,7 @@ fn llvm_type(type_: &Type) -> Option<String> {
         Type::Bool => Some("i1".to_owned()),
         Type::Char => Some("i32".to_owned()),
         Type::String => Some("ptr".to_owned()),
-        Type::Enum(_) => Some("i32".to_owned()),
+        Type::Enum(name) => Some(format!("%ashe.enum.{name}")),
         Type::OverflowError
         | Type::DivisionError
         | Type::ConversionError

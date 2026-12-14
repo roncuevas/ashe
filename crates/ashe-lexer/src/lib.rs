@@ -24,6 +24,8 @@ pub enum TokenKind {
     While,
     For,
     In,
+    Break,
+    Continue,
     Do,
     Catch,
     Throws,
@@ -54,6 +56,9 @@ pub enum TokenKind {
     Equal,
     EqualEqual,
     NotEqual,
+    Bang,
+    AndAnd,
+    OrOr,
     QuestionMark,
     NilCoalescing,
     Plus,
@@ -153,6 +158,16 @@ impl<'source> Lexer<'source> {
                         self.push(TokenKind::GreaterEqual, start);
                     }
                     '>' => self.single(TokenKind::Greater, start),
+                    '&' if self.peek_next() == Some('&') => {
+                        self.advance();
+                        self.advance();
+                        self.push(TokenKind::AndAnd, start);
+                    }
+                    '|' if self.peek_next() == Some('|') => {
+                        self.advance();
+                        self.advance();
+                        self.push(TokenKind::OrOr, start);
+                    }
                     ',' => self.single(TokenKind::Comma, start),
                     '.' if self.source[self.offset..].starts_with("..<") => {
                         for _ in 0..3 {
@@ -178,6 +193,7 @@ impl<'source> Lexer<'source> {
                         self.advance();
                         self.push(TokenKind::NotEqual, start);
                     }
+                    '!' => self.single(TokenKind::Bang, start),
                     '?' if self.peek_next() == Some('?') => {
                         self.advance();
                         self.advance();
@@ -248,6 +264,8 @@ impl<'source> Lexer<'source> {
             "while" => TokenKind::While,
             "for" => TokenKind::For,
             "in" => TokenKind::In,
+            "break" => TokenKind::Break,
+            "continue" => TokenKind::Continue,
             "do" => TokenKind::Do,
             "catch" => TokenKind::Catch,
             "throws" => TokenKind::Throws,
@@ -537,7 +555,7 @@ mod tests {
     #[test]
     fn recognizes_keywords_and_operator_pair() {
         assert_eq!(
-            kinds("var ready = true\nreturn false -> nil"),
+            kinds("var ready = true\nreturn false -> nil\nbreak continue"),
             [
                 TokenKind::Var,
                 TokenKind::Identifier,
@@ -547,6 +565,8 @@ mod tests {
                 TokenKind::False,
                 TokenKind::Arrow,
                 TokenKind::Nil,
+                TokenKind::Break,
+                TokenKind::Continue,
                 TokenKind::Eof,
             ]
         );
@@ -566,6 +586,29 @@ mod tests {
                 TokenKind::Eof,
             ]
         );
+    }
+
+    #[test]
+    fn recognizes_logical_operators_without_redefining_word_or() {
+        assert_eq!(
+            kinds("!ready && left || right != false value or fallback"),
+            [
+                TokenKind::Bang,
+                TokenKind::Identifier,
+                TokenKind::AndAnd,
+                TokenKind::Identifier,
+                TokenKind::OrOr,
+                TokenKind::Identifier,
+                TokenKind::NotEqual,
+                TokenKind::False,
+                TokenKind::Identifier,
+                TokenKind::NilCoalescing,
+                TokenKind::Identifier,
+                TokenKind::Eof,
+            ]
+        );
+        assert!(lex("left & right").is_err());
+        assert!(lex("left | right").is_err());
     }
 
     #[test]

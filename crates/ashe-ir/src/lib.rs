@@ -33,7 +33,13 @@ pub struct StructField {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Enum {
     pub name: String,
-    pub cases: Vec<String>,
+    pub cases: Vec<EnumCase>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EnumCase {
+    pub name: String,
+    pub payload_types: Vec<Type>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -116,12 +122,23 @@ pub enum Statement {
         body: Vec<Statement>,
         span: Span,
     },
+    DoWhile {
+        body: Vec<Statement>,
+        condition: Expression,
+        span: Span,
+    },
     ForInRange {
         name: String,
         start: Expression,
         end: Expression,
         inclusive: bool,
         body: Vec<Statement>,
+        span: Span,
+    },
+    Break {
+        span: Span,
+    },
+    Continue {
         span: Span,
     },
     DoCatch {
@@ -141,6 +158,7 @@ pub enum Statement {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BindingPattern {
     Name(String),
+    Discard,
     Tuple(Vec<BindingPattern>),
 }
 
@@ -152,7 +170,8 @@ pub enum AssignmentTarget {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SwitchCase {
-    pub tag: u32,
+    pub tag: Option<u32>,
+    pub payload_bindings: Vec<BindingPattern>,
     pub body: Vec<Statement>,
 }
 
@@ -198,7 +217,10 @@ pub enum ExpressionKind {
     Try(Box<Expression>),
     ArrayLiteral(Vec<Expression>),
     TupleLiteral(Vec<Expression>),
-    EnumCase(u32),
+    EnumCase {
+        tag: u32,
+        payloads: Vec<Expression>,
+    },
     Subscript {
         target: Box<Expression>,
         index: Box<Expression>,
@@ -219,10 +241,13 @@ pub enum StringPart {
 pub enum UnaryOperator {
     Positive,
     Negative,
+    Not,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BinaryOperator {
+    LogicalOr,
+    LogicalAnd,
     Equal,
     NotEqual,
     Less,
@@ -270,7 +295,21 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
             .iter()
             .map(|decl| Enum {
                 name: decl.name.clone(),
-                cases: decl.cases.iter().map(|case| case.name.clone()).collect(),
+                cases: decl
+                    .cases
+                    .iter()
+                    .map(|case| EnumCase {
+                        name: case.name.clone(),
+                        payload_types: analysis
+                            .enum_payloads
+                            .get(&(decl.name.clone(), case.name.clone()))
+                            .cloned()
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(from_semantic_type)
+                            .collect(),
+                    })
+                    .collect(),
             })
             .collect(),
         struct_names: program
@@ -279,6 +318,7 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
             .map(|declaration| declaration.name.clone())
             .collect(),
         substitutions: std::collections::HashMap::new(),
+        current_specialized_name: String::new(),
     };
     let structs = program
         .structs
@@ -342,10 +382,15 @@ struct Lowerer<'a> {
     enums: Vec<Enum>,
     struct_names: Vec<String>,
     substitutions: std::collections::HashMap<String, Type>,
+    current_specialized_name: String,
 }
 
 impl Lowerer<'_> {
     fn function(&mut self, function: &AstFunction, specialized_name: Option<&str>) -> Function {
+        let previous_specialized_name = std::mem::replace(
+            &mut self.current_specialized_name,
+            specialized_name.unwrap_or_default().to_owned(),
+        );
         let parameters = function
             .parameters
             .iter()
@@ -355,10 +400,20 @@ impl Lowerer<'_> {
                 span: parameter.span,
             })
             .collect();
-        let return_type = function
-            .return_type
-            .as_ref()
-            .map_or(Type::Unit, |type_name| self.type_name(type_name));
+        let return_type = self
+            .analysis
+            .inferred_function_returns
+            .get(&function.name)
+            .cloned()
+            .map(from_semantic_type)
+            .map(|type_| substitute_ir_type(type_, &self.substitutions))
+            .or_else(|| {
+                function
+                    .return_type
+                    .as_ref()
+                    .map(|type_name| self.type_name(type_name))
+            })
+            .unwrap_or(Type::Unit);
         let throws_type = function
             .throws_type
             .as_ref()
@@ -369,6 +424,7 @@ impl Lowerer<'_> {
             .iter()
             .map(|statement| self.statement(statement))
             .collect();
+        self.current_specialized_name = previous_specialized_name;
         Function {
             name: specialized_name.unwrap_or(&function.name).to_owned(),
             parameters,
@@ -457,6 +513,7 @@ impl Lowerer<'_> {
                         value,
                         span: binding.span,
                     },
+                    AstBindingPattern::Discard { .. } => Statement::Expression(value),
                 }
             }
             AstStatement::Assignment(assignment) => Statement::Assignment {
@@ -526,6 +583,19 @@ impl Lowerer<'_> {
                     .collect(),
                 span: *span,
             },
+            AstStatement::DoWhile {
+                body,
+                condition,
+                span,
+            } => Statement::DoWhile {
+                body: body
+                    .statements
+                    .iter()
+                    .map(|statement| self.statement(statement))
+                    .collect(),
+                condition: self.expression(condition),
+                span: *span,
+            },
             AstStatement::ForInRange {
                 name,
                 start,
@@ -545,6 +615,8 @@ impl Lowerer<'_> {
                     .collect(),
                 span: *span,
             },
+            AstStatement::Break { span } => Statement::Break { span: *span },
+            AstStatement::Continue { span } => Statement::Continue { span: *span },
             AstStatement::DoCatch {
                 body,
                 error_name,
@@ -574,14 +646,23 @@ impl Lowerer<'_> {
                     cases: cases
                         .iter()
                         .map(|case| SwitchCase {
-                            tag: self
-                                .enums
+                            tag: case.case_name.as_ref().and_then(|case_name| {
+                                self.enums
+                                    .iter()
+                                    .find(|enum_| enum_.name == enum_name)
+                                    .and_then(|enum_| {
+                                        enum_
+                                            .cases
+                                            .iter()
+                                            .position(|enum_case| enum_case.name == *case_name)
+                                    })
+                                    .map(|tag| tag as u32)
+                            }),
+                            payload_bindings: case
+                                .payload_bindings
                                 .iter()
-                                .find(|enum_| enum_.name == enum_name)
-                                .and_then(|enum_| {
-                                    enum_.cases.iter().position(|name| name == &case.case_name)
-                                })
-                                .unwrap_or(0) as u32,
+                                .map(lower_binding_pattern)
+                                .collect(),
                             body: case
                                 .body
                                 .statements
@@ -669,6 +750,7 @@ impl Lowerer<'_> {
                 operator: match operator {
                     AstUnaryOperator::Positive => UnaryOperator::Positive,
                     AstUnaryOperator::Negative => UnaryOperator::Negative,
+                    AstUnaryOperator::Not => UnaryOperator::Not,
                 },
                 operand: Box::new(self.expression(operand)),
             },
@@ -679,6 +761,8 @@ impl Lowerer<'_> {
             } => ExpressionKind::Binary {
                 left: Box::new(self.expression(left)),
                 operator: match operator {
+                    AstBinaryOperator::LogicalOr => BinaryOperator::LogicalOr,
+                    AstBinaryOperator::LogicalAnd => BinaryOperator::LogicalAnd,
                     AstBinaryOperator::Equal => BinaryOperator::Equal,
                     AstBinaryOperator::NotEqual => BinaryOperator::NotEqual,
                     AstBinaryOperator::Less => BinaryOperator::Less,
@@ -693,11 +777,31 @@ impl Lowerer<'_> {
                 right: Box::new(self.expression(right)),
             },
             AstExpressionKind::Call { callee, arguments } => {
-                let function = self
+                if let AstExpressionKind::MemberAccess { target, member } = &callee.kind
+                    && let AstExpressionKind::Identifier(enum_name) = &target.kind
+                    && let Type::Enum(checked_enum_name) = type_
+                    && checked_enum_name == enum_name
+                    && let Some(tag) = self
+                        .enums
+                        .iter()
+                        .find(|enum_| enum_.name == *enum_name)
+                        .and_then(|enum_| enum_.cases.iter().position(|case| case.name == *member))
+                {
+                    return ExpressionKind::EnumCase {
+                        tag: tag as u32,
+                        payloads: arguments
+                            .iter()
+                            .map(|argument| self.expression(argument))
+                            .collect(),
+                    };
+                }
+                let specialized_target = self
                     .analysis
-                    .generic_call_targets
-                    .get(&span)
-                    .cloned()
+                    .specialized_generic_call_targets
+                    .get(&(self.current_specialized_name.clone(), span))
+                    .cloned();
+                let function = specialized_target
+                    .or_else(|| self.analysis.generic_call_targets.get(&span).cloned())
                     .unwrap_or_else(|| match &callee.kind {
                         AstExpressionKind::Identifier(function) => function.clone(),
                         _ => {
@@ -734,9 +838,12 @@ impl Lowerer<'_> {
                         .enums
                         .iter()
                         .find(|enum_| enum_.name == *enum_name)
-                        .and_then(|enum_| enum_.cases.iter().position(|case| case == member))
+                        .and_then(|enum_| enum_.cases.iter().position(|case| case.name == *member))
                         .unwrap_or(0) as u32;
-                    ExpressionKind::EnumCase(tag)
+                    ExpressionKind::EnumCase {
+                        tag,
+                        payloads: Vec::new(),
+                    }
                 } else {
                     ExpressionKind::MemberAccess {
                         target: Box::new(self.expression(target)),
@@ -799,6 +906,7 @@ impl Lowerer<'_> {
 fn lower_binding_pattern(pattern: &AstBindingPattern) -> BindingPattern {
     match pattern {
         AstBindingPattern::Name { name, .. } => BindingPattern::Name(name.clone()),
+        AstBindingPattern::Discard { .. } => BindingPattern::Discard,
         AstBindingPattern::Tuple { elements, .. } => {
             BindingPattern::Tuple(elements.iter().map(lower_binding_pattern).collect())
         }

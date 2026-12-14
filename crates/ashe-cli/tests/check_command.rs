@@ -160,6 +160,209 @@ fn main() {
 }
 
 #[test]
+fn runs_inferred_expression_body_functions() {
+    let source = SourceFile::new(
+        r#"fn echo(value: Int) = value
+fn identity<T>(value: T) = value
+fn later(value: Int) = value
+fn forward(value: Int) = later(value)
+fn main() {
+    print(echo(4))
+    print(identity("Ashe"))
+    print(forward(8))
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run expression-bodied functions");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "4\nAshe\n8\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn short_circuits_logical_operators_and_evaluates_bool_expressions() {
+    let source = SourceFile::new(
+        r#"fn touched() -> Bool { print("right side ran") return true }
+fn main() {
+    const skippedAnd = false && touched()
+    const skippedOr = true || touched()
+    const negated = !false
+    const grouped = (1 < 2) && (2 < 3) || false
+    print(skippedAnd)
+    print(skippedOr)
+    print(negated)
+    print(grouped)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run logical expression program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "false\ntrue\ntrue\ntrue\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn runs_wildcard_enum_switch_and_rejects_nonfinal_wildcard() {
+    let source = SourceFile::new(
+        r#"enum Outcome { case accepted(String) case rejected(Int) case pending }
+fn main() {
+    const outcome = Outcome.rejected(409)
+    switch outcome {
+    case .accepted(message) { print(message) }
+    case _ { print("not accepted") }
+    }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run wildcard switch program");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "not accepted\n");
+
+    let invalid = SourceFile::new(
+        "enum Outcome { case accepted case rejected } fn main() { switch Outcome.accepted { case _ {} case .rejected {} } }",
+    );
+    let output = run_check(invalid.path());
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("case _` must be the last"));
+
+    let duplicate = SourceFile::new(
+        "enum Outcome { case accepted case rejected } fn main() { switch Outcome.accepted { case _ {} case _ {} } }",
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(duplicate.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("check duplicate wildcard diagnostics");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("semantic.duplicate_switch_case"));
+}
+
+#[test]
+fn runs_enum_switch_with_discarded_associated_value() {
+    let source = SourceFile::new(
+        r#"enum Outcome { case accepted(String, Int) case rejected }
+fn main() {
+    const outcome = Outcome.accepted("saved", 201)
+    switch outcome {
+    case .accepted(_, status) { print(status) }
+    case .rejected { print("rejected") }
+    }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run discarded-payload switch program");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "201\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn runs_break_and_continue_in_nested_loops() {
+    let source = SourceFile::new(
+        r#"fn main() {
+    var once = false
+    while once == false {
+        once = true
+        continue
+    }
+    while true { break }
+    for outer in 0..<3 {
+        for inner in 0..<3 {
+            if inner == 1 { continue }
+            if inner == 2 { break }
+            print(inner)
+        }
+        if outer == 1 { continue }
+        print(outer)
+    }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run nested loop control program");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "0\n0\n0\n0\n2\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn runs_do_while_at_least_once_and_honors_loop_control() {
+    let source = SourceFile::new(
+        r#"fn main() {
+    var keepGoing = true
+    var first = true
+    do {
+        if first {
+            first = false
+            continue
+        }
+        print("again")
+        keepGoing = false
+    } while keepGoing
+    var stop = false
+    do { print("once") } while stop
+    do { print("break") break } while true
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run do-while program");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "again\nonce\nbreak\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn destructures_nested_tuples_once_with_binding_mutability() {
     let source = SourceFile::new(
         r#"fn makeValue() -> (Int, (String, Int)) {
@@ -327,6 +530,83 @@ fn main() {
         String::from_utf8_lossy(&output.stdout),
         "true\nnorth\ndirection=north\nnorth\n"
     );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn runs_associated_enum_payloads_and_switch_bindings() {
+    let source = SourceFile::new(
+        r#"struct Receipt { code: Int }
+enum Outcome { case accepted(String, Receipt) case rejected(Int) case noContent }
+enum Batch { case items(Array<Int>) }
+fn makeMessage() -> String { print("message") return "saved" }
+fn makeReceipt() -> Receipt { print("receipt") return Receipt(code: 201) }
+fn makeOutcome() -> Outcome { return Outcome.accepted(makeMessage(), makeReceipt()) }
+fn main() {
+    const outcome = makeOutcome()
+    switch outcome {
+        case .accepted(message, receipt) {
+            print(message)
+            print(receipt.code)
+        }
+        case .rejected(reason) { print(reason) }
+        case .noContent { print("empty") }
+    }
+    const batch = Batch.items([10, 20, 30])
+    switch batch {
+        case .items(values) { print(values.count) }
+    }
+    const rejected = Outcome.rejected(409)
+    switch rejected {
+        case .accepted(message, receipt) { print(message) }
+        case .rejected(reason) { print(reason) }
+        case .noContent { print("empty") }
+    }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run associated enum program");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "message\nreceipt\nsaved\n201\n3\n409\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn runs_nested_tuple_patterns_in_enum_payloads() {
+    let source = SourceFile::new(
+        r#"enum Event { case record((String, (Int, Bool))) case empty }
+fn main() {
+    const event = Event.record(("order", (202, true)))
+    switch event {
+        case .record((name, (code, _))) { print(name) print(code) }
+        case .empty { print("empty") }
+    }
+    const (_, retained) = (false, 7)
+    print(retained)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run nested tuple enum pattern program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "order\n202\n7\n");
     assert!(output.stderr.is_empty());
 }
 
@@ -679,6 +959,34 @@ fn specializes_generic_functions_for_distinct_argument_types() {
 }
 
 #[test]
+fn runs_generic_calls_between_generic_functions() {
+    let source = SourceFile::new(
+        r#"fn identity<T>(value: T) -> T { return value }
+fn select<T>(value: T, fallback: T?, unused: Array<T>) -> T { return fallback or value }
+fn wrap<U>(value: U) -> U { return select(identity(value), nil, []) }
+fn reset<T>(value: T, recurse: Bool) { if recurse { reset(0, false) } }
+fn main() {
+    reset("start", true)
+    print(wrap(42))
+    print(wrap("Ashe"))
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run nested generic calls");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "42\nAshe\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn compiles_positional_tuples_as_structural_value_types() {
     let source = SourceFile::new(
         r#"fn swap(pair: (Int, String)) -> (String, Int) {
@@ -756,10 +1064,6 @@ fn rejects_invalid_tuple_arity_types_and_element_indices() {
         (
             "fn accept(value: (Int?)?) {} fn main() {}",
             "parser.unexpected_token",
-        ),
-        (
-            "fn make() -> (Int, Array<Int>) { return (1, [2]) } fn main() {}",
-            "semantic.array_return_requires_owned_storage",
         ),
     ] {
         let source = SourceFile::new(source_text);
@@ -1334,12 +1638,49 @@ fn runs_read_only_arrays_and_reports_catchable_bounds_errors() {
 }
 
 #[test]
+fn returns_heap_backed_arrays_through_functions_and_compound_values() {
+    let source = SourceFile::new(
+        r#"enum Packet { case values(Array<Int>) }
+fn makeValues() -> Array<Int> { return [10, 20] }
+fn identity<T>(value: T) -> T { return value }
+fn makePacket() -> (String, Array<Int>, Packet) {
+    return ("saved", identity(makeValues()), Packet.values([30, 40]))
+}
+fn main() {
+    const (label, values, packet) = makePacket()
+    print(label)
+    print(values.count)
+    do { print(try values[1]) } catch error { print(error) }
+    switch packet { case .values(nested) { print(nested.count) } }
+    const empty = makeEmpty()
+    print(empty.count)
+}
+fn makeEmpty() -> Array<Int> { return [] }"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run program that returns heap-backed arrays");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "saved\n2\n20\n2\n0\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn rejects_heterogeneous_arrays_and_unhandled_subscripts() {
     for source in [
         "fn main() { const values = [1, true] }",
         "fn main() { const values = [] }",
         "fn main() { const values = [1] print(values[0]) }",
-        "fn values() -> Array<Int> { return [1] } fn main() {}",
     ] {
         let file = SourceFile::new(source);
         let output = run_check(file.path());
@@ -1360,17 +1701,18 @@ fn reports_machine_readable_semantic_diagnostics() {
             "semantic.cannot_infer_type_parameter",
         ),
         (
-            "fn identity<T>(value: T) -> T { return value } fn wrap<U>(value: U) -> U { return identity(value) } fn main() {}",
-            "semantic.generic_instantiation_must_be_concrete",
+            "fn unresolved() = unresolved() fn main() {}",
+            "semantic.cannot_infer_return_type",
+        ),
+        (
+            "fn grow<T>(value: T) { grow((value, 0)) } fn main() { grow(1) }",
+            "semantic.recursive_generic_instantiation",
         ),
         (
             "fn main() { const values = [] }",
             "semantic.cannot_infer_array",
         ),
-        (
-            "fn values() -> Array<Int> { return [1] } fn main() {}",
-            "semantic.array_return_requires_owned_storage",
-        ),
+        ("fn main() { break }", "semantic.loop_control_outside_loop"),
         (
             "fn main() { const values = [1] print(values[0]) }",
             "semantic.missing_try",
@@ -1414,6 +1756,14 @@ fn reports_machine_readable_semantic_diagnostics() {
         (
             "enum Direction { case north case north } fn main() {}",
             "semantic.duplicate_enum_case",
+        ),
+        (
+            "enum Result { case value(String, Int) } fn main() { const result = Result.value(\"ok\") }",
+            "semantic.enum_payload_arity",
+        ),
+        (
+            "enum Node { case next(Node) } fn main() {}",
+            "semantic.recursive_value_type",
         ),
         (
             "enum Direction { case north } fn main() { const direction = Direction.east }",

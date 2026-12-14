@@ -88,6 +88,7 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::CannotInferArray => "semantic.cannot_infer_array",
                 SemanticErrorKind::ExpectedOptional => "semantic.expected_optional",
                 SemanticErrorKind::ReturnTypeRequired => "semantic.return_type_required",
+                SemanticErrorKind::CannotInferReturnType(_) => "semantic.cannot_infer_return_type",
                 SemanticErrorKind::MissingReturnValue => "semantic.missing_return_value",
                 SemanticErrorKind::MissingReturn => "semantic.missing_return",
                 SemanticErrorKind::NotCallable => "semantic.not_callable",
@@ -97,15 +98,20 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::UnnecessaryTry => "semantic.unnecessary_try",
                 SemanticErrorKind::UnhandledError(_) => "semantic.unhandled_error",
                 SemanticErrorKind::UnsupportedThrownType(_) => "semantic.unsupported_thrown_type",
-                SemanticErrorKind::ArrayReturnRequiresOwnedStorage => {
-                    "semantic.array_return_requires_owned_storage"
-                }
                 SemanticErrorKind::DuplicateEnum(_) => "semantic.duplicate_enum",
                 SemanticErrorKind::DuplicateEnumCase(_) => "semantic.duplicate_enum_case",
                 SemanticErrorKind::UnknownEnumCase { .. } => "semantic.unknown_enum_case",
                 SemanticErrorKind::SwitchRequiresEnum(_) => "semantic.switch_requires_enum",
                 SemanticErrorKind::DuplicateSwitchCase(_) => "semantic.duplicate_switch_case",
+                SemanticErrorKind::WildcardSwitchCaseMustBeLast => {
+                    "semantic.wildcard_switch_case_must_be_last"
+                }
+                SemanticErrorKind::LoopControlOutsideLoop(_) => {
+                    "semantic.loop_control_outside_loop"
+                }
                 SemanticErrorKind::MissingSwitchCases(_) => "semantic.missing_switch_cases",
+                SemanticErrorKind::EnumPayloadArity { .. } => "semantic.enum_payload_arity",
+                SemanticErrorKind::RecursiveValueType(_) => "semantic.recursive_value_type",
                 SemanticErrorKind::DuplicateStruct(_) => "semantic.duplicate_struct",
                 SemanticErrorKind::DuplicateStructField(_) => "semantic.duplicate_struct_field",
                 SemanticErrorKind::UnknownStruct(_) => "semantic.unknown_struct",
@@ -119,8 +125,8 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::CannotInferTypeParameter(_) => {
                     "semantic.cannot_infer_type_parameter"
                 }
-                SemanticErrorKind::GenericInstantiationMustBeConcrete => {
-                    "semantic.generic_instantiation_must_be_concrete"
+                SemanticErrorKind::RecursiveGenericInstantiation(_) => {
+                    "semantic.recursive_generic_instantiation"
                 }
             };
             diagnostic(

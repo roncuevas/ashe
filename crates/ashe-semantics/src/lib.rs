@@ -35,9 +35,12 @@ pub enum Type {
 pub struct Analysis {
     pub expression_types: HashMap<Span, Type>,
     pub constant_integers: HashMap<Span, i64>,
+    pub enum_payloads: HashMap<(String, String), Vec<Type>>,
     pub struct_fields: HashMap<String, Vec<(String, Type)>>,
     pub generic_instances: Vec<GenericInstance>,
     pub generic_call_targets: HashMap<Span, String>,
+    pub specialized_generic_call_targets: HashMap<(String, Span), String>,
+    pub inferred_function_returns: HashMap<String, Type>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -45,6 +48,18 @@ pub struct GenericInstance {
     pub function_name: String,
     pub specialized_name: String,
     pub type_arguments: Vec<Type>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GenericCallTarget {
+    pub function_name: String,
+    pub type_arguments: Vec<Type>,
+}
+
+#[derive(Clone)]
+struct GenericExpansionPathEntry {
+    function_name: String,
+    type_arguments: Vec<Type>,
 }
 
 impl Analysis {
@@ -96,6 +111,7 @@ pub enum SemanticErrorKind {
     CannotInferArray,
     ExpectedOptional,
     ReturnTypeRequired,
+    CannotInferReturnType(String),
     MissingReturnValue,
     MissingReturn,
     NotCallable,
@@ -105,7 +121,6 @@ pub enum SemanticErrorKind {
     UnnecessaryTry,
     UnhandledError(Type),
     UnsupportedThrownType(Type),
-    ArrayReturnRequiresOwnedStorage,
     DuplicateEnum(String),
     DuplicateEnumCase(String),
     UnknownEnumCase {
@@ -114,7 +129,16 @@ pub enum SemanticErrorKind {
     },
     SwitchRequiresEnum(Type),
     DuplicateSwitchCase(String),
+    WildcardSwitchCaseMustBeLast,
+    LoopControlOutsideLoop(String),
     MissingSwitchCases(Vec<String>),
+    EnumPayloadArity {
+        enum_name: String,
+        case_name: String,
+        expected: usize,
+        actual: usize,
+    },
+    RecursiveValueType(String),
     DuplicateStruct(String),
     DuplicateStructField(String),
     UnknownStruct(String),
@@ -127,7 +151,7 @@ pub enum SemanticErrorKind {
     RecursiveStruct(String),
     DuplicateTypeParameter(String),
     CannotInferTypeParameter(String),
-    GenericInstantiationMustBeConcrete,
+    RecursiveGenericInstantiation(String),
 }
 
 impl fmt::Display for SemanticError {
@@ -201,6 +225,9 @@ impl SemanticError {
             SemanticErrorKind::ReturnTypeRequired => {
                 "this function needs an explicit return type".to_owned()
             }
+            SemanticErrorKind::CannotInferReturnType(name) => {
+                format!("cannot infer the return type of `{name}`; add an explicit `->` type")
+            }
             SemanticErrorKind::MissingReturnValue => {
                 "this return statement needs a value".to_owned()
             }
@@ -226,10 +253,6 @@ impl SemanticError {
             SemanticErrorKind::UnsupportedThrownType(error) => {
                 format!("`throws {error}` is not supported in this compiler version")
             }
-            SemanticErrorKind::ArrayReturnRequiresOwnedStorage => {
-                "returning an array is not supported until owned array storage is implemented"
-                    .to_owned()
-            }
             SemanticErrorKind::DuplicateEnum(name) => format!(
                 "enum `{name}` is declared more than once or conflicts with a built-in type"
             ),
@@ -244,7 +267,17 @@ impl SemanticError {
                 format!("`switch` requires an enum value, found {actual}")
             }
             SemanticErrorKind::DuplicateSwitchCase(name) => {
-                format!("switch case `.{name}` appears more than once")
+                if name == "_" {
+                    "switch wildcard `case _` appears more than once".to_owned()
+                } else {
+                    format!("switch case `.{name}` appears more than once")
+                }
+            }
+            SemanticErrorKind::WildcardSwitchCaseMustBeLast => {
+                "wildcard `case _` must be the last switch branch".to_owned()
+            }
+            SemanticErrorKind::LoopControlOutsideLoop(keyword) => {
+                format!("`{keyword}` can only be used inside a loop")
             }
             SemanticErrorKind::MissingSwitchCases(names) => format!(
                 "switch is missing case(s): {}",
@@ -254,6 +287,17 @@ impl SemanticError {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
+            SemanticErrorKind::EnumPayloadArity {
+                enum_name,
+                case_name,
+                expected,
+                actual,
+            } => format!(
+                "enum case `{enum_name}.{case_name}` expects {expected} payload value(s), but received {actual}"
+            ),
+            SemanticErrorKind::RecursiveValueType(name) => {
+                format!("value type `{name}` has an infinitely sized recursive layout")
+            }
             SemanticErrorKind::DuplicateStruct(name) => {
                 format!("struct `{name}` is declared more than once or conflicts with another type")
             }
@@ -281,9 +325,9 @@ impl SemanticError {
             SemanticErrorKind::CannotInferTypeParameter(name) => {
                 format!("cannot infer generic type parameter `{name}` from the arguments")
             }
-            SemanticErrorKind::GenericInstantiationMustBeConcrete => {
-                "generic calls inside generic functions are not supported in this slice".to_owned()
-            }
+            SemanticErrorKind::RecursiveGenericInstantiation(name) => format!(
+                "recursive generic instantiation of `{name}` changes type arguments and cannot be monomorphized finitely"
+            ),
         }
     }
 }
@@ -376,6 +420,97 @@ fn contains_type_parameter(type_: &Type) -> bool {
     }
 }
 
+fn first_type_parameter_name(type_: &Type) -> Option<String> {
+    match type_ {
+        Type::TypeParameter(name) => Some(name.clone()),
+        Type::Array(inner) | Type::Optional(inner) => first_type_parameter_name(inner),
+        Type::Tuple(elements) => elements.iter().find_map(first_type_parameter_name),
+        _ => None,
+    }
+}
+
+fn homeomorphically_embeds(older: &Type, newer: &Type) -> bool {
+    if older == newer {
+        return true;
+    }
+
+    let embeds_child = match newer {
+        Type::Array(inner) | Type::Optional(inner) => homeomorphically_embeds(older, inner),
+        Type::Tuple(elements) => elements
+            .iter()
+            .any(|element| homeomorphically_embeds(older, element)),
+        _ => false,
+    };
+    if embeds_child {
+        return true;
+    }
+
+    match (older, newer) {
+        (Type::Array(old), Type::Array(new)) | (Type::Optional(old), Type::Optional(new)) => {
+            homeomorphically_embeds(old, new)
+        }
+        (Type::Tuple(old), Type::Tuple(new)) if old.len() == new.len() => old
+            .iter()
+            .zip(new)
+            .all(|(old, new)| homeomorphically_embeds(old, new)),
+        _ => false,
+    }
+}
+
+fn type_arguments_embed(older: &[Type], newer: &[Type]) -> bool {
+    fn assign(
+        old_index: usize,
+        older: &[Type],
+        newer: &[Type],
+        matched: &mut [Option<usize>],
+        visited: &mut [bool],
+    ) -> bool {
+        for new_index in 0..newer.len() {
+            if visited[new_index] || !homeomorphically_embeds(&older[old_index], &newer[new_index])
+            {
+                continue;
+            }
+            visited[new_index] = true;
+            if matched[new_index].is_none()
+                || assign(
+                    matched[new_index].expect("matched index is present"),
+                    older,
+                    newer,
+                    matched,
+                    visited,
+                )
+            {
+                matched[new_index] = Some(old_index);
+                return true;
+            }
+        }
+        false
+    }
+
+    if older.len() != newer.len() {
+        return false;
+    }
+    let mut matched = vec![None; newer.len()];
+    for old_index in 0..older.len() {
+        let mut visited = vec![false; newer.len()];
+        if !assign(old_index, older, newer, &mut matched, &mut visited) {
+            return false;
+        }
+    }
+    true
+}
+
+fn contains_named_type_parameter(type_: &Type, names: &HashSet<String>) -> bool {
+    match type_ {
+        Type::TypeParameter(name) => names.contains(name),
+        Type::Array(inner) | Type::Optional(inner) => contains_named_type_parameter(inner, names),
+        Type::Tuple(elements) => elements
+            .iter()
+            .any(|element| contains_named_type_parameter(element, names)),
+        _ => false,
+    }
+}
+
 fn requires_generic_type_context(expression: &Expression) -> bool {
     match &expression.kind {
         ExpressionKind::NilLiteral => true,
@@ -394,6 +529,7 @@ struct Signature {
     type_parameters: Vec<String>,
     parameter_types: Vec<Option<Type>>,
     has_return_annotation: bool,
+    infer_return_type: bool,
     return_type: Option<Type>,
     throws_type: Option<Type>,
 }
@@ -405,6 +541,7 @@ struct LocalBinding {
     constant_integer: Option<i128>,
 }
 
+#[derive(Clone)]
 struct Analyzer<'source, 'program> {
     source: &'source str,
     program: &'program Program,
@@ -415,14 +552,19 @@ struct Analyzer<'source, 'program> {
     constant_integers: HashMap<Span, i64>,
     current_function_throws: Option<Type>,
     current_function_is_generic: bool,
+    current_function_name: String,
+    loop_depth: usize,
     caught_errors: Vec<Type>,
     try_depth: usize,
     enum_cases: HashMap<String, Vec<String>>,
+    enum_payloads: HashMap<(String, String), Vec<Type>>,
     struct_names: HashSet<String>,
     struct_fields: HashMap<String, Vec<(String, Type)>>,
     current_type_parameters: HashSet<String>,
     generic_instances: Vec<GenericInstance>,
     generic_call_targets: HashMap<Span, String>,
+    generic_call_templates: HashMap<(String, Span), GenericCallTarget>,
+    specialized_generic_call_targets: HashMap<(String, Span), String>,
 }
 
 impl<'source, 'program> Analyzer<'source, 'program> {
@@ -437,21 +579,29 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             constant_integers: HashMap::new(),
             current_function_throws: None,
             current_function_is_generic: false,
+            current_function_name: String::new(),
+            loop_depth: 0,
             caught_errors: Vec::new(),
             try_depth: 0,
             enum_cases: HashMap::new(),
+            enum_payloads: HashMap::new(),
             struct_names: HashSet::new(),
             struct_fields: HashMap::new(),
             current_type_parameters: HashSet::new(),
             generic_instances: Vec::new(),
             generic_call_targets: HashMap::new(),
+            generic_call_templates: HashMap::new(),
+            specialized_generic_call_targets: HashMap::new(),
         }
     }
 
     fn run(mut self) -> Result<Analysis, Vec<SemanticError>> {
         self.collect_enums();
         self.collect_structs();
+        self.collect_enum_payloads();
+        self.validate_value_type_layouts();
         self.collect_signatures();
+        self.infer_expression_body_returns();
         self.validate_entry_point();
         for (function, signature) in self
             .program
@@ -463,12 +613,30 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
 
         if self.errors.is_empty() {
+            self.expand_generic_instances();
+        }
+
+        if self.errors.is_empty() {
             Ok(Analysis {
                 expression_types: self.expression_types,
                 constant_integers: self.constant_integers,
+                enum_payloads: self.enum_payloads,
                 struct_fields: self.struct_fields,
                 generic_instances: self.generic_instances,
                 generic_call_targets: self.generic_call_targets,
+                specialized_generic_call_targets: self.specialized_generic_call_targets,
+                inferred_function_returns: self
+                    .program
+                    .functions
+                    .iter()
+                    .filter(|function| function.expression_body)
+                    .filter_map(|function| {
+                        self.signatures
+                            .get(&function.name)
+                            .and_then(|signature| signature.return_type.clone())
+                            .map(|return_type| (function.name.clone(), return_type))
+                    })
+                    .collect(),
             })
         } else {
             Err(self.errors)
@@ -564,14 +732,34 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
             self.struct_fields.insert(declaration.name.clone(), fields);
         }
+    }
 
-        let mut reported = HashSet::new();
-        for declaration in &self.program.structs {
-            if !self.struct_names.contains(&declaration.name) {
-                continue;
+    fn collect_enum_payloads(&mut self) {
+        for declaration in &self.program.enums {
+            for case in &declaration.cases {
+                let payload_types = case
+                    .payload_types
+                    .iter()
+                    .filter_map(|type_name| self.resolve_type(type_name))
+                    .collect::<Vec<_>>();
+                self.enum_payloads
+                    .insert((declaration.name.clone(), case.name.clone()), payload_types);
             }
+        }
+    }
+
+    fn validate_value_type_layouts(&mut self) {
+        let mut roots = self
+            .struct_names
+            .iter()
+            .cloned()
+            .chain(self.enum_cases.keys().cloned())
+            .collect::<Vec<_>>();
+        roots.sort();
+        let mut reported = HashSet::new();
+        for name in roots {
             let mut visiting = Vec::new();
-            if let Some(cycle_member) = self.struct_cycle(&declaration.name, &mut visiting)
+            if let Some(cycle_member) = self.value_type_cycle(&name, &mut visiting)
                 && reported.insert(cycle_member.clone())
             {
                 let span = self
@@ -579,21 +767,44 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     .structs
                     .iter()
                     .find(|candidate| candidate.name == cycle_member)
-                    .map_or(declaration.span, |candidate| candidate.span);
-                self.error(SemanticErrorKind::RecursiveStruct(cycle_member), span);
+                    .map(|candidate| candidate.span)
+                    .or_else(|| {
+                        self.program
+                            .enums
+                            .iter()
+                            .find(|candidate| candidate.name == cycle_member)
+                            .map(|candidate| candidate.span)
+                    })
+                    .unwrap_or(self.program.span);
+                let kind = if self.struct_names.contains(&cycle_member) {
+                    SemanticErrorKind::RecursiveStruct(cycle_member)
+                } else {
+                    SemanticErrorKind::RecursiveValueType(cycle_member)
+                };
+                self.error(kind, span);
             }
         }
     }
 
-    fn struct_cycle(&self, name: &str, visiting: &mut Vec<String>) -> Option<String> {
+    fn value_type_cycle(&self, name: &str, visiting: &mut Vec<String>) -> Option<String> {
         if visiting.iter().any(|visited| visited == name) {
             return Some(name.to_owned());
         }
         visiting.push(name.to_owned());
-        let fields = self.struct_fields.get(name)?;
-        for (_, type_) in fields {
-            for nested in inline_struct_types(type_) {
-                if let Some(cycle) = self.struct_cycle(&nested, visiting) {
+        let struct_fields = self
+            .struct_fields
+            .get(name)
+            .into_iter()
+            .flatten()
+            .map(|(_, type_)| type_);
+        let enum_payloads = self
+            .enum_payloads
+            .iter()
+            .filter(|((enum_name, _), _)| enum_name == name)
+            .flat_map(|(_, payload_types)| payload_types.iter());
+        for type_ in struct_fields.chain(enum_payloads) {
+            for nested in inline_value_types(type_) {
+                if let Some(cycle) = self.value_type_cycle(&nested, visiting) {
                     return Some(cycle);
                 }
             }
@@ -634,6 +845,18 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         main.span,
                     );
                 }
+                if main.expression_body
+                    && self
+                        .signatures
+                        .get("main")
+                        .and_then(|signature| signature.return_type.as_ref())
+                        .is_some_and(|return_type| *return_type != Type::Unit)
+                {
+                    self.error(
+                        SemanticErrorKind::InvalidEntryPoint("`main` must not return a value"),
+                        main.span,
+                    );
+                }
                 if main.throws_type.is_some() {
                     self.error(
                         SemanticErrorKind::InvalidEntryPoint("`main` cannot throw errors"),
@@ -669,12 +892,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 .return_type
                 .as_ref()
                 .and_then(|type_name| self.resolve_type(type_name));
-            if return_type.as_ref().is_some_and(contains_array) {
-                self.error(
-                    SemanticErrorKind::ArrayReturnRequiresOwnedStorage,
-                    function.span,
-                );
-            }
             let throws_type = function
                 .throws_type
                 .as_ref()
@@ -697,6 +914,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 type_parameters,
                 parameter_types,
                 has_return_annotation: function.return_type.is_some(),
+                infer_return_type: function.expression_body,
                 return_type,
                 throws_type,
             };
@@ -715,9 +933,113 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         self.current_type_parameters.clear();
     }
 
+    fn infer_expression_body_returns(&mut self) {
+        let functions = self
+            .program
+            .functions
+            .iter()
+            .filter(|function| function.expression_body)
+            .collect::<Vec<_>>();
+        let mut unresolved_without_other_errors = HashSet::new();
+
+        // Revisit inferred bodies so a function can call a later declaration whose
+        // inferred return type becomes available in an earlier pass.
+        for _ in 0..=functions.len() {
+            let mut inferred = Vec::new();
+            for function in &functions {
+                let Some(signature) = self.signatures.get(&function.name).cloned() else {
+                    continue;
+                };
+                if signature.return_type.is_some() {
+                    continue;
+                }
+                let Some(Statement::Return {
+                    value: Some(expression),
+                    ..
+                }) = function.body.statements.first()
+                else {
+                    continue;
+                };
+
+                let mut probe = self.clone();
+                probe.errors.clear();
+                probe.expression_types.clear();
+                probe.constant_integers.clear();
+                probe.current_function_throws = signature.throws_type.clone();
+                probe.current_function_is_generic = !signature.type_parameters.is_empty();
+                probe.current_function_name.clone_from(&function.name);
+                probe.current_type_parameters = signature.type_parameters.iter().cloned().collect();
+                let symbols = function
+                    .parameters
+                    .iter()
+                    .zip(&signature.parameter_types)
+                    .map(|(parameter, type_)| {
+                        (
+                            parameter.name.clone(),
+                            LocalBinding {
+                                type_: type_.clone(),
+                                mutable: false,
+                                constant_integer: None,
+                            },
+                        )
+                    })
+                    .collect();
+                if let Some(return_type) = probe.expression_type(expression, &symbols) {
+                    unresolved_without_other_errors.remove(&function.name);
+                    inferred.push((function.name.clone(), return_type));
+                } else if probe.errors.is_empty() {
+                    unresolved_without_other_errors.insert(function.name.clone());
+                } else {
+                    unresolved_without_other_errors.remove(&function.name);
+                }
+            }
+
+            if inferred.is_empty() {
+                break;
+            }
+            for (name, return_type) in inferred {
+                if self
+                    .signatures
+                    .get(&name)
+                    .is_some_and(|signature| signature.return_type.is_none())
+                {
+                    if let Some(signature) = self.signatures.get_mut(&name) {
+                        signature.return_type = Some(return_type.clone());
+                    }
+                    if let Some(signature) = self
+                        .program
+                        .functions
+                        .iter()
+                        .position(|function| function.name == name)
+                        .and_then(|index| self.function_signatures.get_mut(index))
+                    {
+                        signature.return_type = Some(return_type);
+                    }
+                }
+            }
+        }
+
+        for function in functions {
+            if self
+                .signatures
+                .get(&function.name)
+                .is_some_and(|signature| {
+                    signature.infer_return_type && signature.return_type.is_none()
+                })
+                && unresolved_without_other_errors.contains(&function.name)
+            {
+                self.error(
+                    SemanticErrorKind::CannotInferReturnType(function.name.clone()),
+                    function.span,
+                );
+            }
+        }
+    }
+
     fn check_function(&mut self, function: &FunctionDecl, signature: &Signature) {
         self.current_function_throws = signature.throws_type.clone();
         self.current_function_is_generic = !signature.type_parameters.is_empty();
+        self.current_function_name.clone_from(&function.name);
         self.current_type_parameters = signature.type_parameters.iter().cloned().collect();
         let mut symbols = HashMap::new();
         for (parameter, parameter_type) in
@@ -752,6 +1074,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
         self.current_type_parameters.clear();
         self.current_function_is_generic = false;
+        self.current_function_name.clear();
     }
 
     fn check_assignment(
@@ -899,6 +1222,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                             );
                         }
                     }
+                    BindingPattern::Discard { .. } => {}
                 }
             }
             Statement::Assignment(assignment) => {
@@ -912,7 +1236,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         signature.return_type.as_ref(),
                     );
                     self.check_constant_overflows(expression, symbols);
-                    if !signature.has_return_annotation {
+                    if !signature.has_return_annotation && !signature.infer_return_type {
                         self.error(SemanticErrorKind::ReturnTypeRequired, expression.span);
                     } else if let (Some(expected), Some(actual)) =
                         (signature.return_type.clone(), actual)
@@ -994,9 +1318,24 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 clear_mutable_constants(symbols);
                 self.check_condition(condition, symbols);
                 let mut body_symbols = symbols.clone();
+                self.loop_depth += 1;
                 for statement in &body.statements {
                     self.check_statement(statement, &mut body_symbols, signature);
                 }
+                self.loop_depth -= 1;
+                clear_mutable_constants(symbols);
+            }
+            Statement::DoWhile {
+                body, condition, ..
+            } => {
+                let mut body_symbols = symbols.clone();
+                self.loop_depth += 1;
+                for statement in &body.statements {
+                    self.check_statement(statement, &mut body_symbols, signature);
+                }
+                self.loop_depth -= 1;
+                clear_mutable_constants(symbols);
+                self.check_condition(condition, symbols);
                 clear_mutable_constants(symbols);
             }
             Statement::ForInRange {
@@ -1030,10 +1369,25 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         constant_integer: None,
                     },
                 );
+                self.loop_depth += 1;
                 for statement in &body.statements {
                     self.check_statement(statement, &mut body_symbols, signature);
                 }
+                self.loop_depth -= 1;
                 clear_mutable_constants(symbols);
+            }
+            Statement::Break { span } | Statement::Continue { span } => {
+                if self.loop_depth == 0 {
+                    let keyword = if matches!(statement, Statement::Break { .. }) {
+                        "break"
+                    } else {
+                        "continue"
+                    };
+                    self.error(
+                        SemanticErrorKind::LoopControlOutsideLoop(keyword.to_owned()),
+                        *span,
+                    );
+                }
             }
             Statement::DoCatch {
                 body,
@@ -1075,33 +1429,69 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 };
                 let declared_cases = self.enum_cases.get(&enum_name).cloned().unwrap_or_default();
                 let mut seen = Vec::new();
-                for case in cases {
-                    if seen.contains(&case.case_name) {
+                let mut has_wildcard = false;
+                for (index, case) in cases.iter().enumerate() {
+                    let wildcard = case.case_name.is_none();
+                    let case_name = case.case_name.as_deref().unwrap_or("_");
+                    if wildcard && has_wildcard {
                         self.error(
-                            SemanticErrorKind::DuplicateSwitchCase(case.case_name.clone()),
+                            SemanticErrorKind::DuplicateSwitchCase("_".to_owned()),
+                            case.span,
+                        );
+                    } else if wildcard {
+                        has_wildcard = true;
+                    } else if seen.iter().any(|name| name == case_name) {
+                        self.error(
+                            SemanticErrorKind::DuplicateSwitchCase(case_name.to_owned()),
                             case.span,
                         );
                     } else {
-                        seen.push(case.case_name.clone());
+                        seen.push(case_name.to_owned());
                     }
-                    if !declared_cases.contains(&case.case_name) {
+                    if wildcard && index + 1 != cases.len() {
+                        self.error(SemanticErrorKind::WildcardSwitchCaseMustBeLast, case.span);
+                    }
+                    if !wildcard && !declared_cases.iter().any(|name| name == case_name) {
                         self.error(
                             SemanticErrorKind::UnknownEnumCase {
                                 enum_name: enum_name.clone(),
-                                case_name: case.case_name.clone(),
+                                case_name: case_name.to_owned(),
                             },
                             case.span,
                         );
                     }
                     let mut branch_symbols = symbols.clone();
+                    let payload_types = self
+                        .enum_payloads
+                        .get(&(enum_name.clone(), case_name.to_owned()))
+                        .cloned()
+                        .unwrap_or_default();
+                    if payload_types.len() != case.payload_bindings.len() {
+                        self.error(
+                            SemanticErrorKind::EnumPayloadArity {
+                                enum_name: enum_name.clone(),
+                                case_name: case_name.to_owned(),
+                                expected: payload_types.len(),
+                                actual: case.payload_bindings.len(),
+                            },
+                            case.span,
+                        );
+                    }
+                    for (pattern, type_) in case.payload_bindings.iter().zip(payload_types) {
+                        self.bind_pattern(pattern, Some(&type_), false, &mut branch_symbols);
+                    }
                     for statement in &case.body.statements {
                         self.check_statement(statement, &mut branch_symbols, signature);
                     }
                 }
-                let missing = declared_cases
-                    .into_iter()
-                    .filter(|name| !seen.contains(name))
-                    .collect::<Vec<_>>();
+                let missing = if has_wildcard {
+                    Vec::new()
+                } else {
+                    declared_cases
+                        .into_iter()
+                        .filter(|name| !seen.contains(name))
+                        .collect::<Vec<_>>()
+                };
                 if !missing.is_empty() {
                     self.error(SemanticErrorKind::MissingSwitchCases(missing), value.span);
                 }
@@ -1122,6 +1512,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         symbols: &mut HashMap<String, LocalBinding>,
     ) {
         match pattern {
+            BindingPattern::Discard { .. } => {}
             BindingPattern::Name { name, span } => {
                 if symbols.contains_key(name) {
                     self.error(SemanticErrorKind::DuplicateName(name.clone()), *span);
@@ -1416,7 +1807,21 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
             ExpressionKind::Unary { operator, operand } => {
                 let operand_type = self.expression_type(operand, symbols)?;
-                if is_numeric(&operand_type) {
+                if *operator == UnaryOperator::Not {
+                    if operand_type == Type::Bool {
+                        Some(Type::Bool)
+                    } else {
+                        self.error(
+                            SemanticErrorKind::InvalidOperands {
+                                operator: unary_name(*operator).to_owned(),
+                                left: operand_type,
+                                right: None,
+                            },
+                            expression.span,
+                        );
+                        None
+                    }
+                } else if is_numeric(&operand_type) {
                     if operand_type == Type::Int
                         && *operator == UnaryOperator::Negative
                         && self.try_depth == 0
@@ -1446,10 +1851,18 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 let left_type = self.expression_type(left, symbols);
                 let right_type = self.expression_type(right, symbols);
                 match (left_type, right_type) {
+                    (Some(Type::Bool), Some(Type::Bool))
+                        if matches!(
+                            operator,
+                            BinaryOperator::LogicalAnd | BinaryOperator::LogicalOr
+                        ) =>
+                    {
+                        Some(Type::Bool)
+                    }
                     (Some(left_type), Some(right_type))
                         if left_type == right_type
                             && is_comparison(*operator)
-                            && is_comparable(&left_type) =>
+                            && self.is_comparable_type(&left_type) =>
                     {
                         Some(Type::Bool)
                     }
@@ -1565,7 +1978,24 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     && let Some(cases) = self.enum_cases.get(enum_name).cloned()
                 {
                     if cases.contains(member) {
-                        Some(Type::Enum(enum_name.clone()))
+                        let payload_count = self
+                            .enum_payloads
+                            .get(&(enum_name.clone(), member.clone()))
+                            .map_or(0, Vec::len);
+                        if payload_count != 0 {
+                            self.error(
+                                SemanticErrorKind::EnumPayloadArity {
+                                    enum_name: enum_name.clone(),
+                                    case_name: member.clone(),
+                                    expected: payload_count,
+                                    actual: 0,
+                                },
+                                expression.span,
+                            );
+                            None
+                        } else {
+                            Some(Type::Enum(enum_name.clone()))
+                        }
                     } else {
                         self.error(
                             SemanticErrorKind::UnknownEnumCase {
@@ -1646,6 +2076,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         call_span: Span,
         symbols: &HashMap<String, LocalBinding>,
     ) -> Option<Type> {
+        if let ExpressionKind::MemberAccess { target, member } = &callee.kind
+            && let ExpressionKind::Identifier(enum_name) = &target.kind
+            && self.enum_cases.contains_key(enum_name)
+        {
+            return self
+                .enum_case_constructor_type(enum_name, member, arguments, call_span, symbols);
+        }
+
         let ExpressionKind::Identifier(name) = &callee.kind else {
             self.expression_type(callee, symbols);
             for argument in arguments {
@@ -1757,13 +2195,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     self.expression_type(argument, symbols)
                 });
             }
-            if self.current_function_is_generic {
-                self.error(
-                    SemanticErrorKind::GenericInstantiationMustBeConcrete,
-                    call_span,
-                );
-                return None;
-            }
             let mut substitutions = HashMap::new();
             for ((argument, expected), actual) in arguments
                 .iter()
@@ -1791,17 +2222,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     );
                 }
             }
-            if signature.type_parameters.iter().any(|parameter| {
-                substitutions
-                    .get(parameter)
-                    .is_some_and(contains_type_parameter)
-            }) {
-                self.error(
-                    SemanticErrorKind::GenericInstantiationMustBeConcrete,
-                    call_span,
-                );
-            }
-
             for (index, (argument, expected)) in
                 arguments.iter().zip(&signature.parameter_types).enumerate()
             {
@@ -1809,10 +2229,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     continue;
                 };
                 let expected = substitute_type(expected, &substitutions);
-                if actual_types[index].is_none()
-                    && requires_generic_type_context(argument)
-                    && !contains_type_parameter(&expected)
-                {
+                if actual_types[index].is_none() && requires_generic_type_context(argument) {
                     actual_types[index] =
                         self.expression_type_expected(argument, symbols, Some(&expected));
                 }
@@ -1834,24 +2251,46 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 .iter()
                 .filter_map(|parameter| substitutions.get(parameter).cloned())
                 .collect::<Vec<_>>();
-            let specialized_name = self.register_generic_instance(name, type_arguments);
-            self.generic_call_targets
-                .insert(call_span, specialized_name);
+            if self.current_function_is_generic {
+                self.generic_call_templates.insert(
+                    (self.current_function_name.clone(), call_span),
+                    GenericCallTarget {
+                        function_name: name.clone(),
+                        type_arguments,
+                    },
+                );
+            } else if type_arguments.iter().any(contains_type_parameter) {
+                self.error(
+                    SemanticErrorKind::CannotInferTypeParameter(
+                        signature
+                            .type_parameters
+                            .iter()
+                            .find(|parameter| {
+                                substitutions
+                                    .get(*parameter)
+                                    .is_some_and(contains_type_parameter)
+                            })
+                            .cloned()
+                            .unwrap_or_default(),
+                    ),
+                    call_span,
+                );
+            } else {
+                let specialized_name = self.register_generic_instance(name, type_arguments);
+                self.generic_call_targets
+                    .insert(call_span, specialized_name);
+            }
 
             let return_type = signature
                 .return_type
                 .as_ref()
                 .map(|type_| substitute_type(type_, &substitutions));
-            if return_type.as_ref().is_some_and(contains_array) {
-                self.error(
-                    SemanticErrorKind::ArrayReturnRequiresOwnedStorage,
-                    call_span,
-                );
-            }
             if signature.throws_type.is_some() && self.try_depth == 0 {
                 self.error(SemanticErrorKind::MissingTry, call_span);
             }
-            return if signature.has_return_annotation && return_type.is_none() {
+            return if (signature.has_return_annotation || signature.infer_return_type)
+                && return_type.is_none()
+            {
                 None
             } else {
                 Some(return_type.unwrap_or(Type::Unit))
@@ -1888,10 +2327,84 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             self.error(SemanticErrorKind::MissingTry, call_span);
         }
 
-        if signature.has_return_annotation && signature.return_type.is_none() {
+        if (signature.has_return_annotation || signature.infer_return_type)
+            && signature.return_type.is_none()
+        {
             None
         } else {
             Some(signature.return_type.unwrap_or(Type::Unit))
+        }
+    }
+
+    fn enum_case_constructor_type(
+        &mut self,
+        enum_name: &str,
+        case_name: &str,
+        arguments: &[Expression],
+        call_span: Span,
+        symbols: &HashMap<String, LocalBinding>,
+    ) -> Option<Type> {
+        let cases = self.enum_cases.get(enum_name)?;
+        if !cases.iter().any(|declared| declared == case_name) {
+            for argument in arguments {
+                self.expression_type(argument, symbols);
+            }
+            self.error(
+                SemanticErrorKind::UnknownEnumCase {
+                    enum_name: enum_name.to_owned(),
+                    case_name: case_name.to_owned(),
+                },
+                call_span,
+            );
+            return None;
+        }
+        let payload_types = self
+            .enum_payloads
+            .get(&(enum_name.to_owned(), case_name.to_owned()))
+            .cloned()
+            .unwrap_or_default();
+        if payload_types.len() != arguments.len() {
+            self.error(
+                SemanticErrorKind::EnumPayloadArity {
+                    enum_name: enum_name.to_owned(),
+                    case_name: case_name.to_owned(),
+                    expected: payload_types.len(),
+                    actual: arguments.len(),
+                },
+                call_span,
+            );
+        }
+        for (index, argument) in arguments.iter().enumerate() {
+            if let Some(expected) = payload_types.get(index) {
+                if let Some(actual) =
+                    self.expression_type_expected(argument, symbols, Some(expected))
+                    && !is_assignable(expected, &actual)
+                {
+                    self.error(
+                        SemanticErrorKind::TypeMismatch {
+                            expected: expected.clone(),
+                            actual,
+                        },
+                        argument.span,
+                    );
+                }
+            } else {
+                self.expression_type(argument, symbols);
+            }
+        }
+        Some(Type::Enum(enum_name.to_owned()))
+    }
+
+    fn is_comparable_type(&self, type_: &Type) -> bool {
+        match type_ {
+            Type::Enum(name) => self.enum_cases.get(name).is_some_and(|cases| {
+                cases.iter().all(|case| {
+                    self.enum_payloads
+                        .get(&(name.clone(), case.clone()))
+                        .is_none_or(Vec::is_empty)
+                })
+            }),
+            _ => is_comparable(type_),
         }
     }
 
@@ -1912,6 +2425,118 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             type_arguments,
         });
         specialized_name
+    }
+
+    fn expand_generic_instances(&mut self) {
+        let mut pending = Vec::new();
+        for instance in self.generic_instances.iter().cloned() {
+            let path = vec![GenericExpansionPathEntry {
+                function_name: instance.function_name.clone(),
+                type_arguments: instance.type_arguments.clone(),
+            }];
+            pending.push((instance, path));
+        }
+        let mut expanded = HashSet::new();
+        let mut next = 0;
+
+        while next < pending.len() && self.errors.is_empty() {
+            let (instance, path) = pending[next].clone();
+            next += 1;
+            let key = (
+                instance.function_name.clone(),
+                instance.type_arguments.clone(),
+            );
+            if !expanded.insert(key.clone()) {
+                continue;
+            }
+
+            let Some(function) = self
+                .program
+                .functions
+                .iter()
+                .find(|function| function.name == instance.function_name)
+            else {
+                continue;
+            };
+            let substitutions = function
+                .type_parameters
+                .iter()
+                .map(|parameter| parameter.name.clone())
+                .zip(instance.type_arguments.iter().cloned())
+                .collect::<HashMap<_, _>>();
+            let current_type_parameters = function
+                .type_parameters
+                .iter()
+                .map(|parameter| parameter.name.clone())
+                .collect::<HashSet<_>>();
+            let mut call_sites = self
+                .generic_call_templates
+                .iter()
+                .filter(|((caller, _), _)| caller == &instance.function_name)
+                .map(|((_, span), target)| (*span, target.clone()))
+                .collect::<Vec<_>>();
+            call_sites.sort_unstable_by_key(|(span, _)| (span.start, span.end));
+
+            for (span, target) in call_sites {
+                let type_arguments = target
+                    .type_arguments
+                    .iter()
+                    .map(|type_| substitute_type(type_, &substitutions))
+                    .collect::<Vec<_>>();
+                if let Some(parameter) = type_arguments.iter().find_map(first_type_parameter_name) {
+                    self.error(SemanticErrorKind::CannotInferTypeParameter(parameter), span);
+                    break;
+                }
+
+                let Some(signature) = self.signatures.get(&target.function_name).cloned() else {
+                    continue;
+                };
+                if signature.type_parameters.len() != type_arguments.len() {
+                    continue;
+                }
+                let recursive_call_depends_on_caller = target
+                    .type_arguments
+                    .iter()
+                    .any(|type_| contains_named_type_parameter(type_, &current_type_parameters));
+                let previous_arguments_grow = recursive_call_depends_on_caller
+                    && path.iter().any(|ancestor| {
+                        ancestor.function_name == target.function_name
+                            && ancestor.type_arguments != type_arguments
+                            && type_arguments_embed(&ancestor.type_arguments, &type_arguments)
+                    });
+                if previous_arguments_grow {
+                    self.error(
+                        SemanticErrorKind::RecursiveGenericInstantiation(
+                            target.function_name.clone(),
+                        ),
+                        span,
+                    );
+                    break;
+                }
+
+                let specialized_name =
+                    self.register_generic_instance(&target.function_name, type_arguments.clone());
+                self.specialized_generic_call_targets.insert(
+                    (instance.specialized_name.clone(), span),
+                    specialized_name.clone(),
+                );
+                let next_key = (target.function_name.clone(), type_arguments.clone());
+                if !expanded.contains(&next_key) {
+                    let specialized = self
+                        .generic_instances
+                        .iter()
+                        .find(|candidate| candidate.specialized_name == specialized_name)
+                        .expect("registered generic instance exists")
+                        .clone();
+                    let mut next_path = path.clone();
+                    next_path.push(GenericExpansionPathEntry {
+                        function_name: target.function_name.clone(),
+                        type_arguments: type_arguments.clone(),
+                    });
+                    pending.push((specialized, next_path));
+                }
+            }
+        }
     }
 
     fn error_type_of_expression(&self, expression: &Expression) -> Option<Type> {
@@ -2105,6 +2730,7 @@ fn const_integer_value(
                 UnaryOperator::Negative => value
                     .checked_neg()
                     .ok_or(ConstIntError::Overflow(expression.span))?,
+                UnaryOperator::Not => return Ok(None),
             };
             if fits_int(value) {
                 Ok(Some(value))
@@ -2124,6 +2750,7 @@ fn const_integer_value(
                 return Ok(None);
             };
             let value = match operator {
+                BinaryOperator::LogicalOr | BinaryOperator::LogicalAnd => return Ok(None),
                 BinaryOperator::Equal
                 | BinaryOperator::NotEqual
                 | BinaryOperator::Less
@@ -2250,6 +2877,7 @@ fn statement_definitely_returns(statement: &Statement) -> bool {
         Statement::DoCatch {
             body, catch_body, ..
         } => block_definitely_returns(body) && block_definitely_returns(catch_body),
+        Statement::DoWhile { body, .. } => block_definitely_returns(body),
         Statement::Switch { cases, .. } => {
             !cases.is_empty()
                 && cases
@@ -2262,6 +2890,8 @@ fn statement_definitely_returns(statement: &Statement) -> bool {
         | Statement::IfLet { .. }
         | Statement::While { .. }
         | Statement::ForInRange { .. }
+        | Statement::Break { .. }
+        | Statement::Continue { .. }
         | Statement::Expression(_) => false,
     }
 }
@@ -2270,22 +2900,12 @@ fn is_assignable(expected: &Type, actual: &Type) -> bool {
     expected == actual || matches!(expected, Type::Optional(inner) if inner.as_ref() == actual)
 }
 
-fn contains_array(type_: &Type) -> bool {
+fn inline_value_types(type_: &Type) -> Vec<String> {
     match type_ {
-        Type::Array(_) => true,
-        Type::Tuple(elements) => elements.iter().any(contains_array),
-        Type::Optional(inner) => contains_array(inner),
-        _ => false,
-    }
-}
-
-fn inline_struct_types(type_: &Type) -> Vec<String> {
-    match type_ {
-        Type::Struct(name) => vec![name.clone()],
-        Type::Tuple(elements) => elements.iter().flat_map(inline_struct_types).collect(),
-        Type::Optional(inner) => inline_struct_types(inner),
-        // Arrays own their elements through heap storage, so `Node { children: Array<Node> }`
-        // has a finite inline representation even though allocation ownership is provisional.
+        Type::Struct(name) | Type::Enum(name) => vec![name.clone()],
+        Type::Tuple(elements) => elements.iter().flat_map(inline_value_types).collect(),
+        Type::Optional(inner) => inline_value_types(inner),
+        // Array storage is indirect, so it breaks inline layout cycles.
         Type::Array(_) => Vec::new(),
         _ => Vec::new(),
     }
@@ -2295,11 +2915,14 @@ fn unary_name(operator: UnaryOperator) -> &'static str {
     match operator {
         UnaryOperator::Positive => "+",
         UnaryOperator::Negative => "-",
+        UnaryOperator::Not => "!",
     }
 }
 
 fn binary_name(operator: BinaryOperator) -> &'static str {
     match operator {
+        BinaryOperator::LogicalOr => "||",
+        BinaryOperator::LogicalAnd => "&&",
         BinaryOperator::Equal => "==",
         BinaryOperator::NotEqual => "!=",
         BinaryOperator::Less => "<",
@@ -2334,6 +2957,63 @@ mod tests {
             panic!("expected language binding");
         };
         assert_eq!(analysis.type_of(&language.initializer), Some(Type::String));
+    }
+
+    #[test]
+    fn infers_expression_body_return_types_through_forward_and_generic_calls() {
+        let source = "fn forward(value: Int) = later(value) fn later(value: Int) = value fn identity<T>(value: T) = value fn wrapped<U>(value: U) = identity(value) fn main() { const number: Int = forward(4) const text: String = wrapped(\"Ashe\") print(number) print(text) }";
+        let analysis = analyze_source(source).expect("expression body types should infer");
+        assert_eq!(
+            analysis.inferred_function_returns.get("forward"),
+            Some(&Type::Int)
+        );
+        assert_eq!(
+            analysis.inferred_function_returns.get("identity"),
+            Some(&Type::TypeParameter("T".into()))
+        );
+        assert_eq!(
+            analysis.inferred_function_returns.get("wrapped"),
+            Some(&Type::TypeParameter("U".into()))
+        );
+        assert_eq!(analysis.generic_instances.len(), 2);
+    }
+
+    #[test]
+    fn requires_annotations_when_expression_return_type_cannot_be_inferred() {
+        let errors = analyze_source("fn unresolved() = unresolved() fn main() {}")
+            .expect_err("recursive inference must be diagnosed");
+        assert!(errors.iter().any(|error| matches!(
+            &error.kind,
+            SemanticErrorKind::CannotInferReturnType(name) if name == "unresolved"
+        )));
+
+        let errors = analyze_source("fn value() = missing fn main() {}")
+            .expect_err("unknown names should retain their direct diagnostic");
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::UnknownName(_)))
+        );
+        assert!(
+            !errors
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::CannotInferReturnType(_)))
+        );
+
+        let errors =
+            analyze_source("fn main() = 1").expect_err("the entry point cannot return a value");
+        assert!(errors.iter().any(|error| matches!(
+            &error.kind,
+            SemanticErrorKind::InvalidEntryPoint(reason) if *reason == "`main` must not return a value"
+        )));
+
+        let errors = analyze_source("fn value() { return 1 } fn main() {}")
+            .expect_err("block bodies retain explicit return annotation requirements");
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.kind == SemanticErrorKind::ReturnTypeRequired)
+        );
     }
 
     #[test]
@@ -2377,13 +3057,78 @@ mod tests {
         );
 
         let nested = analyze_source(
-            "fn identity<T>(value: T) -> T { return value } fn wrap<U>(value: U) -> U { return identity(value) } fn main() {}",
+            "fn identity<T>(value: T) -> T { return value } fn wrap<U>(value: U) -> U { return identity(value) } fn main() { const value = wrap(42) }",
         )
-        .expect_err("generic-to-generic calls are deferred");
-        assert!(
-            nested.iter().any(|error| {
-                error.kind == SemanticErrorKind::GenericInstantiationMustBeConcrete
-            })
+        .expect("generic calls should expand through concrete instantiations");
+        assert_eq!(nested.generic_instances.len(), 2);
+        let wrapper = nested
+            .generic_instances
+            .iter()
+            .find(|instance| instance.function_name == "wrap")
+            .expect("wrapper specialization exists");
+        let identity = nested
+            .generic_instances
+            .iter()
+            .find(|instance| instance.function_name == "identity")
+            .expect("nested identity specialization exists");
+        assert_eq!(
+            nested.specialized_generic_call_targets.values().next(),
+            Some(&identity.specialized_name)
+        );
+        assert_ne!(wrapper.specialized_name, identity.specialized_name);
+
+        let repeated =
+            analyze_source("fn repeat<T>(value: T) { repeat(value) } fn main() { repeat(1) }")
+                .expect("same-type recursive specialization is finite");
+        assert_eq!(repeated.generic_instances.len(), 1);
+        assert_eq!(
+            repeated.specialized_generic_call_targets.values().next(),
+            Some(&repeated.generic_instances[0].specialized_name)
+        );
+
+        let finite_change =
+            analyze_source("fn reset<T>(value: T) { reset(0) } fn main() { reset(\"start\") }")
+                .expect("a type-changing recursion that reaches a fixed type is finite");
+        assert_eq!(finite_change.generic_instances.len(), 2);
+        assert_eq!(
+            finite_change
+                .generic_instances
+                .iter()
+                .map(|instance| instance.type_arguments.clone())
+                .collect::<Vec<_>>(),
+            [vec![Type::String], vec![Type::Int]]
+        );
+
+        let finite_aggregate_change =
+            analyze_source("fn fixed<T>(value: T) { fixed([0]) } fn main() { fixed(1) }")
+                .expect("constant aggregate recursion reaches a finite specialization");
+        assert_eq!(finite_aggregate_change.generic_instances.len(), 2);
+
+        let changing =
+            analyze_source(
+                "fn grow<T>(value: T) { advance(value) } fn advance<U>(value: U) { grow((value, 0)) } fn main() { grow(1) }",
+            )
+            .expect_err("mutual type-growing recursion cannot be monomorphized finitely");
+        assert!(changing.iter().any(|error| {
+            error.kind == SemanticErrorKind::RecursiveGenericInstantiation("grow".into())
+        }));
+    }
+
+    #[test]
+    fn expands_nested_generic_calls_deterministically_in_source_order() {
+        let source = "fn identity<T>(value: T) -> T { return value } fn pair<A, B>(left: A, right: B) -> (A, B) { return (left, right) } fn wrap<U>(value: U) -> U { const first = identity(value) const second = pair(first, 0) return identity(second.0) } fn main() { print(wrap(\"Ashe\")) }";
+        let first = analyze_source(source).expect("generic call graph should specialize");
+        let second = analyze_source(source).expect("repeated analysis should specialize");
+
+        assert_eq!(first.generic_instances, second.generic_instances);
+        assert_eq!(first.generic_instances.len(), 3);
+        assert_eq!(
+            first
+                .generic_instances
+                .iter()
+                .map(|instance| instance.function_name.as_str())
+                .collect::<Vec<_>>(),
+            ["wrap", "identity", "pair"]
         );
     }
 
@@ -2966,13 +3711,11 @@ mod tests {
     }
 
     #[test]
-    fn rejects_array_returns_until_storage_can_escape_safely() {
-        let errors = analyze_source("fn values() -> Array<Int> { return [1] } fn main() {}")
-            .expect_err("stack-backed array cannot escape its function");
-        assert!(errors.iter().any(|error| matches!(
-            error.kind,
-            SemanticErrorKind::ArrayReturnRequiresOwnedStorage
-        )));
+    fn allows_array_values_to_escape_stack_frames_in_return_types() {
+        analyze_source(
+            "enum Packet { case values(Array<Int>) } fn values() -> Array<Int> { return [1] } fn forward() -> Array<Int> { return values() } fn grouped() -> (String, Array<Int>, Packet) { return (\"ok\", forward(), Packet.values(values())) } fn identity<T>(value: T) -> T { return value } fn generic() -> Array<Int> { return identity(values()) } fn main() { const direct = values() const tuple = grouped() const genericValue = generic() }",
+        )
+        .expect("heap-backed arrays may be returned directly or in compound types");
     }
 
     #[test]
@@ -2988,6 +3731,41 @@ mod tests {
                 .iter()
                 .any(|error| matches!(error.kind, SemanticErrorKind::InvalidOperands { .. }))
         );
+    }
+
+    #[test]
+    fn logical_operators_require_bool_operands() {
+        analyze_source("fn main() { const result = true && !false || 1 < 2 }")
+            .expect("logical operators should compose Bool expressions");
+
+        for source in [
+            "fn main() { const result = true && 1 }",
+            "fn main() { const result = !1 }",
+        ] {
+            let errors = analyze_source(source).expect_err("logical operators require Bool");
+            assert!(
+                errors
+                    .iter()
+                    .any(|error| matches!(error.kind, SemanticErrorKind::InvalidOperands { .. }))
+            );
+        }
+    }
+
+    #[test]
+    fn types_parenthesized_comparison_operands_in_logical_expressions() {
+        let source = "fn main() { const result = (1 < 2) && (2 < 3) || false }";
+        let program = parse(source).expect("logical expression should parse");
+        let analysis = analyze(source, &program).expect("logical expression should type check");
+        let Statement::Binding(binding) = &program.functions[0].body.statements[0] else {
+            panic!("expected binding");
+        };
+        let ExpressionKind::Binary { left, .. } = &binding.initializer.kind else {
+            panic!("expected top-level logical expression");
+        };
+        let ExpressionKind::Binary { left, .. } = &left.kind else {
+            panic!("expected conjunction");
+        };
+        assert_eq!(analysis.type_of(left), Some(Type::Bool));
     }
 
     #[test]
@@ -3013,6 +3791,38 @@ mod tests {
             SemanticErrorKind::TypeMismatch {
                 expected: Type::Int,
                 ..
+            }
+        )));
+    }
+
+    #[test]
+    fn loop_control_is_scoped_to_enclosing_loops() {
+        analyze_source(
+            "fn main() { while true { for index in 0..<3 { if index == 1 { continue } break } } }",
+        )
+        .expect("break and continue should be allowed inside loops");
+        let errors = analyze_source("fn main() { break continue }")
+            .expect_err("loop control outside a loop should fail");
+        assert_eq!(
+            errors
+                .iter()
+                .filter(|error| matches!(error.kind, SemanticErrorKind::LoopControlOutsideLoop(_)))
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn do_while_checks_its_condition_after_the_body() {
+        analyze_source("fn main() { do { continue } while true }")
+            .expect("do-while should accept a Bool condition and loop control");
+        let errors = analyze_source("fn main() { do {} while 1 }")
+            .expect_err("do-while condition must be Bool");
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::TypeMismatch {
+                expected: Type::Bool,
+                actual: Type::Int
             }
         )));
     }
@@ -3056,5 +3866,106 @@ mod tests {
             error.kind,
             SemanticErrorKind::DuplicateEnumCase(ref name) if name == "north"
         )));
+    }
+
+    #[test]
+    fn checks_associated_enum_payload_types_bindings_and_layout() {
+        analyze_source(
+            "enum Outcome { case success(String) case failed(Int) case idle } fn main() { const result = Outcome.success(\"ok\") switch result { case .success(value) { print(value) } case .failed(code) { print(code) } case .idle {} } }",
+        )
+        .expect("payload values and switch bindings should type check");
+
+        let wrong_type = analyze_source(
+            "enum Outcome { case success(String) } fn main() { const result = Outcome.success(1) }",
+        )
+        .expect_err("payload types should be checked");
+        assert!(
+            wrong_type
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::TypeMismatch { .. }))
+        );
+
+        let wrong_arity = analyze_source(
+            "enum Outcome { case success(String, Int) } fn main() { const result = Outcome.success(\"ok\") }",
+        )
+        .expect_err("constructor payload arity should be checked");
+        assert!(
+            wrong_arity
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::EnumPayloadArity { .. }))
+        );
+
+        let missing_binding = analyze_source(
+            "enum Outcome { case success(String) } fn main() { const result = Outcome.success(\"ok\") switch result { case .success {} } }",
+        )
+        .expect_err("payload patterns should bind each associated value");
+        assert!(
+            missing_binding
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::EnumPayloadArity { .. }))
+        );
+
+        analyze_source(
+            "enum Outcome { case success(String, Int) } fn main() { const result = Outcome.success(\"ok\", 200) switch result { case .success(_, status) { print(status) } } }",
+        )
+        .expect("wildcard payload pattern should discard exactly one value");
+
+        analyze_source(
+            "enum Event { case record((String, (Int, Bool))) case empty } fn main() { const event = Event.record((\"item\", (3, true))) switch event { case .record((name, (count, _))) { print(name) print(count) } case .empty {} } }",
+        )
+        .expect("nested tuple payload patterns should bind immutable values");
+
+        let wrong_tuple_arity = analyze_source(
+            "enum Event { case record((String, (Int, Bool))) case empty } fn main() { const event = Event.record((\"item\", (3, true))) switch event { case .record((name, (count, flag, other))) {} case .empty {} } }",
+        )
+        .expect_err("nested tuple patterns must match their payload type");
+        assert!(
+            wrong_tuple_arity
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::TuplePatternArity { .. }))
+        );
+
+        analyze_source("fn main() { const (_, retained) = (false, 7) print(retained) }")
+            .expect("tuple binding wildcards should discard a value without binding a name");
+
+        let immutable_binding = analyze_source(
+            "enum Outcome { case success(Int) } fn main() { const result = Outcome.success(1) switch result { case .success(value) { value = 2 } } }",
+        )
+        .expect_err("enum payload bindings should be immutable");
+        assert!(
+            immutable_binding
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::ImmutableAssignment(_)))
+        );
+
+        let immutable_nested_binding = analyze_source(
+            "enum Event { case record((String, (Int, Bool))) } fn main() { const event = Event.record((\"item\", (3, true))) switch event { case .record((name, (count, _))) { count = 4 } } }",
+        )
+        .expect_err("nested tuple payload bindings should be immutable");
+        assert!(immutable_nested_binding.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::ImmutableAssignment(ref name) if name == "count"
+        )));
+
+        let recursive_enum = analyze_source("enum Node { case end case next(Node) } fn main() {}")
+            .expect_err("inline recursive enums should be rejected");
+        assert!(recursive_enum.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::RecursiveValueType(ref name) if name == "Node"
+        )));
+
+        let recursive_struct_enum = analyze_source(
+            "struct Box { item: Maybe } enum Maybe { case value(Box) } fn main() {}",
+        )
+        .expect_err("indirect enum and struct recursion should be rejected");
+        assert!(recursive_struct_enum.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::RecursiveStruct(ref name) if name == "Box"
+        )));
+
+        analyze_source(
+            "enum Container { case values(Array<Int>) } fn make() -> Container { return Container.values([1]) } fn main() {}",
+        )
+        .expect("heap-backed array payloads may escape in enum values");
     }
 }
