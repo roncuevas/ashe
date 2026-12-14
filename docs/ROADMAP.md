@@ -13,7 +13,7 @@ This is a proposed order of work, not a delivery schedule. Keep each milestone s
 - Comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=` are parsed and lowered; native tests cover integer, floating-point, Boolean, character, and string equality plus mutable comparison-driven loops.
 - Functions with declared return values are checked for fallthrough; exhaustive `if`, `if let`, and `do/catch` return paths compile to native code, while loops are not assumed to run.
 - Integer `for` range loops support half-open `..<` and inclusive `...` bounds with scoped immutable iteration variables. Collection iteration and `break`/`continue` remain deferred.
-- macOS Apple Silicon and Fedora 44 x86_64 are verified in local development and GitHub Actions respectively. CI run `49188841395` passed formatting, all workspace tests, and Clippy on both jobs; Fedora reported Rust/Cargo 1.100.1, Clang 22.1.8, and Git 2.56.1. A local Fedora host remains untested.
+- macOS Apple Silicon and Fedora 44 x86_64 are verified in local development and GitHub Actions respectively. The last published baseline, `c1d3b3e`, passed formatting, all workspace tests, and Clippy on both jobs in CI run `49189467420`; Fedora reported Rust/Cargo 1.100.1, Clang 22.1.8, and Git 2.56.1. A local Fedora host remains untested.
 
 ## Proposed release sequence
 
