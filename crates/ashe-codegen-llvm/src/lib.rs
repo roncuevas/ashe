@@ -3760,7 +3760,7 @@ fn llvm_bytes(bytes: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use ashe_ir::{Expression, ExpressionKind, Function, Program, Statement, Type};
+    use ashe_ir::{Expression, ExpressionKind, Function, Program, Statement, Type, ValueOwnership};
 
     use super::{emit, emit_with_debug_info};
     use ashe_ir::Span;
@@ -3786,10 +3786,12 @@ mod tests {
                             arguments: vec![Expression {
                                 kind: ExpressionKind::StringLiteral("\"Hello, Ashe!\"".to_owned()),
                                 type_: Type::String,
+                                ownership: ValueOwnership::Owned,
                                 span: span(),
                             }],
                         },
                         type_: Type::Unit,
+                        ownership: ValueOwnership::Owned,
                         span: span(),
                     }),
                     Statement::Expression(Expression {
@@ -3798,10 +3800,12 @@ mod tests {
                             arguments: vec![Expression {
                                 kind: ExpressionKind::FloatLiteral("0.1".to_owned()),
                                 type_: Type::Float64,
+                                ownership: ValueOwnership::Owned,
                                 span: span(),
                             }],
                         },
                         type_: Type::Unit,
+                        ownership: ValueOwnership::Owned,
                         span: span(),
                     }),
                 ],
@@ -3834,6 +3838,7 @@ mod tests {
                     value: Expression {
                         kind: ExpressionKind::IntegerLiteral("1".to_owned()),
                         type_: Type::Int,
+                        ownership: ValueOwnership::Owned,
                         span: statement_span,
                     },
                     span: statement_span,
@@ -3873,6 +3878,7 @@ mod tests {
                     condition: Expression {
                         kind: ExpressionKind::BooleanLiteral(true),
                         type_: Type::Bool,
+                        ownership: ValueOwnership::Owned,
                         span: span(),
                     },
                     body: vec![Statement::Binding {
@@ -3882,6 +3888,7 @@ mod tests {
                         value: Expression {
                             kind: ExpressionKind::IntegerLiteral("1".to_owned()),
                             type_: Type::Int,
+                            ownership: ValueOwnership::Owned,
                             span: span(),
                         },
                         span: span(),

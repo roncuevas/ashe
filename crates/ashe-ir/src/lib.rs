@@ -179,7 +179,14 @@ pub struct SwitchCase {
 pub struct Expression {
     pub kind: ExpressionKind,
     pub type_: Type,
+    pub ownership: ValueOwnership,
     pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ValueOwnership {
+    Borrowed,
+    Owned,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -496,6 +503,7 @@ impl Lowerer<'_> {
                     value = Expression {
                         kind: ExpressionKind::OptionalSome(Box::new(value)),
                         type_: type_.clone(),
+                        ownership: ValueOwnership::Owned,
                         span: binding.initializer.span,
                     };
                 }
@@ -702,7 +710,26 @@ impl Lowerer<'_> {
         Expression {
             kind,
             type_,
+            ownership: self.expression_ownership(expression),
             span: expression.span,
+        }
+    }
+
+    fn expression_ownership(&self, expression: &AstExpression) -> ValueOwnership {
+        match &expression.kind {
+            AstExpressionKind::Identifier(_) | AstExpressionKind::Subscript { .. } => {
+                ValueOwnership::Borrowed
+            }
+            AstExpressionKind::Try(value) => self.expression_ownership(value),
+            AstExpressionKind::MemberAccess { target, member }
+                if matches!(&target.kind, AstExpressionKind::Identifier(enum_name)
+                    if self.enums.iter().any(|enum_| enum_.name == *enum_name
+                        && enum_.cases.iter().any(|case| case.name == *member))) =>
+            {
+                ValueOwnership::Owned
+            }
+            AstExpressionKind::MemberAccess { .. } => ValueOwnership::Borrowed,
+            _ => ValueOwnership::Owned,
         }
     }
 
@@ -896,6 +923,7 @@ impl Lowerer<'_> {
             return Expression {
                 kind: ExpressionKind::OptionalSome(Box::new(value.clone())),
                 type_: expected.clone(),
+                ownership: ValueOwnership::Owned,
                 span: value.span,
             };
         }
@@ -987,7 +1015,7 @@ mod tests {
     use ashe_parser::parse;
     use ashe_semantics::analyze;
 
-    use super::{ExpressionKind, Statement, Type, lower};
+    use super::{ExpressionKind, Statement, Type, ValueOwnership, lower};
 
     #[test]
     fn lowers_typed_program_with_control_flow_and_calls() {
@@ -1008,5 +1036,39 @@ mod tests {
         };
         assert!(matches!(value.kind, ExpressionKind::NilCoalescing { .. }));
         assert_eq!(value.type_, Type::String);
+    }
+
+    #[test]
+    fn records_borrowed_and_owned_expression_values() {
+        let source = "fn echo(values: Array<Int>) -> Array<Int> { return values } fn main() { const values = [1] const alias = values const returned = echo(alias) const pair = (returned, values) }";
+        let ast = parse(source).expect("source parses");
+        let analysis = analyze(source, &ast).expect("source type checks");
+        let ir = lower(&ast, &analysis).expect("typed source lowers");
+        let [echo, main] = ir.functions.as_slice() else {
+            panic!("expected two functions");
+        };
+        let Statement::Return {
+            value: Some(returned),
+            ..
+        } = &echo.body[0]
+        else {
+            panic!("expected returned parameter");
+        };
+        assert_eq!(returned.ownership, ValueOwnership::Borrowed);
+
+        let [
+            Statement::Binding { value: literal, .. },
+            Statement::Binding { value: alias, .. },
+            Statement::Binding { value: call, .. },
+            Statement::Binding { value: tuple, .. },
+        ] = main.body.as_slice()
+        else {
+            panic!("expected four bindings");
+        };
+        assert_eq!(literal.ownership, ValueOwnership::Owned);
+        assert_eq!(alias.ownership, ValueOwnership::Borrowed);
+        assert_eq!(call.ownership, ValueOwnership::Owned);
+        assert_eq!(tuple.ownership, ValueOwnership::Owned);
+        assert!(matches!(tuple.kind, ExpressionKind::TupleLiteral(_)));
     }
 }
