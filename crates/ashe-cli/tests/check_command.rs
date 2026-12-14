@@ -40,6 +40,33 @@ impl Drop for BuiltFile {
     }
 }
 
+fn snapshot_files(root: &std::path::Path) -> Vec<(PathBuf, Vec<u8>)> {
+    fn collect(
+        root: &std::path::Path,
+        directory: &std::path::Path,
+        files: &mut Vec<(PathBuf, Vec<u8>)>,
+    ) {
+        for entry in fs::read_dir(directory).expect("read artifact directory") {
+            let path = entry.expect("read artifact entry").path();
+            if path.is_dir() {
+                collect(root, &path, files);
+            } else if path.is_file() {
+                files.push((
+                    path.strip_prefix(root)
+                        .expect("artifact file is inside root")
+                        .to_path_buf(),
+                    fs::read(path).expect("read artifact file"),
+                ));
+            }
+        }
+    }
+
+    let mut files = Vec::new();
+    collect(root, root, &mut files);
+    files.sort_by(|left, right| left.0.cmp(&right.0));
+    files
+}
+
 fn run_check(path: &std::path::Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_ashe"))
         .arg("check")
@@ -967,6 +994,82 @@ fn builds_with_dwarf_source_line_tables() {
     assert!(!dump.contains(previous_source_name.as_ref()), "{dump}");
     assert!(dump.contains("2") && dump.contains("3"), "{dump}");
     drop(output_file);
+}
+
+#[test]
+fn produces_identical_artifacts_when_rebuilding_the_same_source() {
+    let source = SourceFile::new("fn main() {\n    print(42)\n}");
+    let output_path = source.path().with_extension("reproducible-native");
+    let output_file = BuiltFile(output_path.clone());
+    let build = || {
+        Command::new(env!("CARGO_BIN_EXE_ashe"))
+            .arg("build")
+            .arg(source.path())
+            .arg("-o")
+            .arg(&output_path)
+            .output()
+            .expect("build reproducible native executable")
+    };
+
+    let first_build = build();
+    assert!(
+        first_build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first_build.stderr)
+    );
+    let first_executable = fs::read(&output_path).expect("read first executable");
+    let first_debug_bundle = if cfg!(target_os = "macos") {
+        let debug_bundle = PathBuf::from(format!("{}.dSYM", output_path.display()));
+        let files = snapshot_files(&debug_bundle);
+        assert!(!files.is_empty(), "dSYM bundle has no files");
+        Some(files)
+    } else {
+        None
+    };
+
+    let second_build = build();
+    assert!(
+        second_build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&second_build.stderr)
+    );
+    assert_eq!(
+        fs::read(&output_path).expect("read rebuilt executable"),
+        first_executable,
+        "rebuilding the same input changed executable bytes"
+    );
+    if let Some(first_debug_bundle) = first_debug_bundle {
+        let debug_bundle = PathBuf::from(format!("{}.dSYM", output_path.display()));
+        assert_eq!(
+            snapshot_files(&debug_bundle),
+            first_debug_bundle,
+            "rebuilding the same input changed dSYM bundle contents"
+        );
+        let uuid_dump = Command::new("dwarfdump")
+            .arg("--uuid")
+            .arg(&output_path)
+            .arg(&debug_bundle)
+            .output()
+            .expect("inspect executable and dSYM UUIDs");
+        assert!(
+            uuid_dump.status.success(),
+            "{}",
+            String::from_utf8_lossy(&uuid_dump.stderr)
+        );
+        let uuid_output = String::from_utf8_lossy(&uuid_dump.stdout);
+        let uuids = uuid_output
+            .lines()
+            .filter_map(|line| line.split_whitespace().nth(1))
+            .collect::<Vec<_>>();
+        assert_eq!(uuids.len(), 2, "{uuid_dump:?}");
+        assert_eq!(uuids[0], uuids[1], "executable and dSYM UUIDs differ");
+    }
+
+    let run = Command::new(&output_file.0)
+        .output()
+        .expect("run reproducibly built executable");
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
 }
 
 #[test]

@@ -245,42 +245,24 @@ fn build_file_inner(
         return false;
     }
 
-    let staged_output = staged_output_path(output);
-    let _cleanup_output = TemporaryPath(staged_output.clone());
-    let _cleanup_debug_info = TemporaryPath(debug_bundle_path(&staged_output));
-    let clang = match Command::new("clang")
-        .arg("-g")
-        .arg(profile.optimization_flag())
-        .arg("-Wno-override-module")
-        .arg("-x")
-        .arg("ir")
-        .arg(&llvm_file)
-        .arg("-o")
-        .arg(&staged_output)
-        .output()
-    {
-        Ok(output) => output,
+    let (staged_output, staging_directory) = match create_staged_output(output) {
+        Ok(paths) => paths,
         Err(error) => {
             report_external_error(
                 path,
                 command,
                 json_diagnostics,
-                "native.clang_unavailable",
-                format!(
-                    "unable to start clang; install LLVM/Clang and ensure `clang` is on PATH: {error}"
-                ),
+                "io.create_staging_directory",
+                format!("error creating a temporary build directory: {error}"),
             );
             return false;
         }
     };
-    if !clang.status.success() {
-        report_external_error(
-            path,
-            command,
-            json_diagnostics,
-            "native.clang_failed",
-            String::from_utf8_lossy(&clang.stderr).into_owned(),
-        );
+    let _cleanup_staging_directory = TemporaryPath(staging_directory.clone());
+    let _cleanup_output = TemporaryPath(staged_output.clone());
+    let _cleanup_debug_info = TemporaryPath(debug_bundle_path(&staged_output));
+    if let Err(error) = compile_native(&llvm_file, &staged_output, &staging_directory, profile) {
+        report_external_error(path, command, json_diagnostics, error.code, error.message);
         return false;
     }
     if let Err(error) = promote_compiled_output(&staged_output, output) {
@@ -297,6 +279,121 @@ fn build_file_inner(
         return false;
     }
     true
+}
+
+struct ToolFailure {
+    code: &'static str,
+    message: String,
+}
+
+fn compile_native(
+    llvm_file: &Path,
+    output: &Path,
+    staging_directory: &Path,
+    profile: BuildProfile,
+) -> Result<(), ToolFailure> {
+    if cfg!(target_os = "macos") {
+        let mut object_name = output
+            .file_name()
+            .unwrap_or(OsStr::new("ashe-output"))
+            .to_os_string();
+        object_name.push(".o");
+        let object_file = staging_directory.join(object_name);
+
+        let mut compiler = Command::new("clang");
+        compiler
+            .arg("-g")
+            .arg(profile.optimization_flag())
+            .arg("-Wno-override-module")
+            .arg("-x")
+            .arg("ir")
+            .arg("-c")
+            .arg(llvm_file)
+            .arg("-o")
+            .arg(&object_file);
+        run_tool(&mut compiler, "clang", "compiling LLVM IR")?;
+
+        let mut oso_prefix = staging_directory.as_os_str().to_os_string();
+        oso_prefix.push(std::path::MAIN_SEPARATOR.to_string());
+        let mut linker = Command::new("clang");
+        linker
+            .arg("-g")
+            .arg(profile.optimization_flag())
+            .arg("-Wl,-reproducible")
+            .arg("-Xlinker")
+            .arg("-oso_prefix")
+            .arg("-Xlinker")
+            .arg(oso_prefix)
+            .arg(&object_file)
+            .arg("-o")
+            .arg(output);
+        run_tool(&mut linker, "clang", "linking the native executable")?;
+
+        let output_name = output.file_name().unwrap_or(OsStr::new("ashe-output"));
+        let mut debug_bundle_name = output_name.to_os_string();
+        debug_bundle_name.push(".dSYM");
+        let mut dsymutil = Command::new("dsymutil");
+        dsymutil
+            .arg(output_name)
+            .arg("-o")
+            .arg(debug_bundle_name)
+            .current_dir(staging_directory);
+        run_tool(&mut dsymutil, "dsymutil", "generating the dSYM bundle")?;
+    } else {
+        let mut clang = Command::new("clang");
+        clang
+            .arg("-g")
+            .arg(profile.optimization_flag())
+            .arg("-Wno-override-module")
+            .arg("-x")
+            .arg("ir")
+            .arg(llvm_file)
+            .arg("-o")
+            .arg(output);
+        run_tool(
+            &mut clang,
+            "clang",
+            "compiling and linking the native executable",
+        )?;
+    }
+    Ok(())
+}
+
+fn run_tool(
+    command: &mut Command,
+    tool: &'static str,
+    action: &'static str,
+) -> Result<(), ToolFailure> {
+    let output = command.output().map_err(|error| ToolFailure {
+        code: tool_unavailable_code(tool),
+        message: format!(
+            "unable to start {tool} while {action}; ensure it is installed and on PATH: {error}"
+        ),
+    })?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(ToolFailure {
+            code: tool_failed_code(tool),
+            message: String::from_utf8_lossy(&output.stderr).into_owned(),
+        })
+    }
+}
+
+fn tool_unavailable_code(tool: &str) -> &'static str {
+    match tool {
+        "clang" => "native.clang_unavailable",
+        "dsymutil" => "native.dsymutil_unavailable",
+        _ => "native.tool_unavailable",
+    }
+}
+
+fn tool_failed_code(tool: &str) -> &'static str {
+    match tool {
+        "clang" => "native.clang_failed",
+        "dsymutil" => "native.dsymutil_failed",
+        _ => "native.tool_failed",
+    }
 }
 
 fn report_frontend_error(
@@ -463,7 +560,7 @@ fn promote_compiled_output(staged: &Path, output: &Path) -> std::io::Result<()> 
 
     let staged_debug = debug_bundle_path(staged);
     let output_debug = debug_bundle_path(output);
-    let backup_output = staged_output_path(output);
+    let backup_output = temporary_backup_path(output);
     let backup_debug = debug_bundle_path(&backup_output);
     let had_output = output.exists();
     let had_debug = output_debug.exists();
@@ -489,36 +586,12 @@ fn promote_compiled_output(staged: &Path, output: &Path) -> std::io::Result<()> 
         restore_artifact(&backup_output, output, had_output);
         return Err(error);
     }
-    if output_debug.exists()
-        && let Err(error) = rename_dsym_debug_file(&output_debug, staged, output)
-    {
-        remove_artifact(output);
-        remove_artifact(&output_debug);
-        restore_artifact(&backup_debug, &output_debug, had_debug);
-        restore_artifact(&backup_output, output, had_output);
-        return Err(error);
-    }
 
     if had_output {
         remove_artifact(&backup_output);
     }
     if had_debug {
         remove_artifact(&backup_debug);
-    }
-    Ok(())
-}
-
-fn rename_dsym_debug_file(bundle: &Path, staged: &Path, output: &Path) -> std::io::Result<()> {
-    let dwarf_directory = bundle.join("Contents/Resources/DWARF");
-    let Some(staged_name) = staged.file_name() else {
-        return Ok(());
-    };
-    let Some(output_name) = output.file_name() else {
-        return Ok(());
-    };
-    let staged_debug_file = dwarf_directory.join(staged_name);
-    if staged_debug_file.exists() {
-        fs::rename(staged_debug_file, dwarf_directory.join(output_name))?;
     }
     Ok(())
 }
@@ -534,17 +607,34 @@ fn temporary_path(prefix: &str, extension: &str) -> PathBuf {
     env::temp_dir().join(format!("{prefix}-{}-{id}{extension}", std::process::id()))
 }
 
-fn staged_output_path(output: &Path) -> PathBuf {
+fn create_staged_output(output: &Path) -> std::io::Result<(PathBuf, PathBuf)> {
     let parent = output
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let name = output
-        .file_name()
-        .and_then(OsStr::to_str)
-        .unwrap_or("ashe-output");
+    let output_name = output.file_name().unwrap_or(OsStr::new("ashe-output"));
+    for _ in 0..32 {
+        let id = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
+        let staging_directory = parent.join(format!(".ashe-stage-{}-{id}", std::process::id()));
+        match fs::create_dir(&staging_directory) {
+            Ok(()) => return Ok((staging_directory.join(output_name), staging_directory)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "unable to allocate a unique build directory",
+    ))
+}
+
+fn temporary_backup_path(output: &Path) -> PathBuf {
+    let parent = output
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
     let id = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
-    parent.join(format!(".{name}.ashe-tmp-{}-{id}", std::process::id()))
+    parent.join(format!(".ashe-backup-{}-{id}", std::process::id()))
 }
 
 fn usage() {
