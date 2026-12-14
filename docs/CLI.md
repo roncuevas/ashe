@@ -9,9 +9,9 @@ ashe run <source-file> [--release]
 ashe check <source-file> --diagnostics json
 ```
 
-`check` runs lexing, parsing, and semantic analysis. `build` lowers the checked program through Ashe IR, emits LLVM IR, and invokes `clang` to create a native executable. By default, the output path is the source path without its extension. `-o` selects a different path. Compilation writes a staging file beside the requested output and renames it after a successful link.
+`check` runs lexing, parsing, and semantic analysis. `build` lowers the checked program through Ashe IR, emits LLVM IR, and invokes `clang` to create a native executable. By default, the output path is the source path without its extension. `-o` selects a different path. Compilation uses a unique staging directory beside the requested output, keeps the final executable basename during linking, and promotes the completed artifact after success. On macOS, the linker strips that unique directory from its debug map so repeated builds of the same source and output path produce byte-identical executables and DWARF bundles.
 
-`run` builds into a temporary executable, runs it, and removes it. It returns the program's exit status. `build` and `run` require a compatible `clang` on `PATH`; frontend-only `check` does not require LLVM.
+`run` builds into a temporary executable, runs it, and removes it. It returns the program's exit status. `build` and `run` require a compatible `clang` on `PATH`; macOS also requires `dsymutil` on `PATH`. Frontend-only `check` does not require LLVM.
 
 `build` and `run` use the Debug profile by default (`clang -O0 -g`). Pass `--release` to request `clang -O2 -g`; the option is not valid for `check`. Generated DWARF metadata maps functions and statements to Ashe source lines. On macOS, `build` promotes the `.dSYM` bundle together with the executable; `run` removes its temporary bundle. Variable locations, type descriptions, and optimized variable tracking are not emitted, so source-level stepping is limited. The compile unit uses DWARF's user-defined language range (`0x8000`) because LLVM 22 does not accept its textual `DW_LANG_lo_user` spelling; this code is provisional and not a standardized Ashe identifier.
 
