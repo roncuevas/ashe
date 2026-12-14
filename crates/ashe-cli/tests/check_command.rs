@@ -317,6 +317,43 @@ fn main() {
 }
 
 #[test]
+fn interpolates_arrays_as_readable_lists() {
+    let source = SourceFile::new(
+        r#"fn describe(values: Array<Int>) -> String {
+    return "values: \(values)"
+}
+
+fn main() {
+    const values = [4, 8, 15]
+    print("local \(values)")
+    print(describe(values))
+    const empty: Array<Int> = []
+    print("empty \(empty)")
+    const words = ["100%", "Ashe"]
+    print("words \(words)")
+    const groups = [[1, 2], [3]]
+    print("groups \(groups)")
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run array interpolation program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "local [4, 8, 15]\nvalues: [4, 8, 15]\nempty []\nwords [100%, Ashe]\ngroups [[1, 2], [3]]\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn executes_mutable_while_and_if_else_control_flow() {
     let source = SourceFile::new(
         r#"fn main() {

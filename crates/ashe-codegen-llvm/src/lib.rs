@@ -62,6 +62,11 @@ pub fn emit(program: &Program) -> Result<String, Vec<CodegenError>> {
     output.push_str("declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)\n");
     output.push_str("declare { i64, i1 } @llvm.ssub.with.overflow.i64(i64, i64)\n");
     output.push_str("declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)\n\n");
+    if module.uses_array_streams {
+        output.push_str("declare ptr @open_memstream(ptr, ptr)\n");
+        output.push_str("declare i32 @fprintf(ptr, ptr, ...)\n");
+        output.push_str("declare i32 @fclose(ptr)\n\n");
+    }
     for (bytes, name) in &module.strings {
         let _ = writeln!(
             output,
@@ -99,6 +104,7 @@ struct ModuleEmitter {
     errors: Vec<CodegenError>,
     uses_heap_strings: bool,
     uses_char_strings: bool,
+    uses_array_streams: bool,
 }
 
 #[derive(Clone)]
@@ -1464,7 +1470,7 @@ impl<'a, 'module> FunctionEmitter<'a, 'module> {
                 }
                 StringPart::Interpolation(expression) => {
                     let value = self.expression(expression);
-                    if matches!(value.type_, Type::Char | Type::Optional(_)) {
+                    if matches!(value.type_, Type::Char | Type::Array(_) | Type::Optional(_)) {
                         if let Some(string) = self.string_value(value, expression.span) {
                             self.emit_printf("%s", "ptr", &string);
                         }
@@ -1558,12 +1564,197 @@ impl<'a, 'module> FunctionEmitter<'a, 'module> {
                 );
                 Some(string)
             }
+            Type::Array(inner) => self.array_string_value(value.operand, &inner, span),
             Type::Optional(inner) => self.optional_string_value(value.operand, &inner, span),
             unsupported => {
                 self.report(CodegenErrorKind::UnsupportedType(unsupported), span);
                 None
             }
         }
+    }
+
+    fn array_string_value(
+        &mut self,
+        array: String,
+        element_type: &Type,
+        span: Span,
+    ) -> Option<String> {
+        let array_type = Type::Array(Box::new(element_type.clone()));
+        let llvm_array_type = llvm_type(&array_type).expect("array has an LLVM representation");
+        let data = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {data} = extractvalue {llvm_array_type} {array}, 0"
+        );
+        let length = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {length} = extractvalue {llvm_array_type} {array}, 1"
+        );
+
+        self.module.uses_array_streams = true;
+        self.module.uses_heap_strings = true;
+        let buffer_slot = self.stack_slot("ptr");
+        let size_slot = self.stack_slot("i64");
+        let _ = writeln!(self.output, "  store ptr null, ptr {buffer_slot}");
+        let _ = writeln!(self.output, "  store i64 0, ptr {size_slot}");
+        let stream = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {stream} = call ptr @open_memstream(ptr {buffer_slot}, ptr {size_slot})"
+        );
+        let stream_failed = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {stream_failed} = icmp eq ptr {stream}, null"
+        );
+        let open_failed = self.label("interpolation.array.stream.failed");
+        let opened = self.label("interpolation.array.stream.opened");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {stream_failed}, label %{open_failed}, label %{opened}"
+        );
+        self.terminated = true;
+        self.start_block(&open_failed);
+        self.output
+            .push_str("  call void @abort()\n  unreachable\n");
+        self.terminated = true;
+        self.start_block(&opened);
+        let opening = self.module.string_pointer("[");
+        self.emit_array_stream_write(&stream, "%s", &[("ptr".to_owned(), opening)]);
+
+        let preheader = self.current_label.clone();
+        let condition_label = self.label("interpolation.array.condition");
+        let body_label = self.label("interpolation.array.body");
+        let end_label = self.label("interpolation.array.end");
+        let _ = writeln!(self.output, "  br label %{condition_label}");
+        self.terminated = true;
+
+        self.start_block(&condition_label);
+        let index = self.temp();
+        let phi_insertion = self.output.len();
+        let has_element = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {has_element} = icmp ult i64 {index}, {length}"
+        );
+        let _ = writeln!(
+            self.output,
+            "  br i1 {has_element}, label %{body_label}, label %{end_label}"
+        );
+        self.terminated = true;
+
+        self.start_block(&body_label);
+        let element_llvm_type = llvm_type(element_type).expect("array element has LLVM type");
+        let element_pointer = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {element_pointer} = getelementptr {element_llvm_type}, ptr {data}, i64 {index}"
+        );
+        let element_operand = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {element_operand} = load {element_llvm_type}, ptr {element_pointer}"
+        );
+        let element = self.string_value(
+            Value {
+                type_: element_type.clone(),
+                operand: element_operand,
+            },
+            span,
+        )?;
+        let first_element = self.temp();
+        let _ = writeln!(self.output, "  {first_element} = icmp eq i64 {index}, 0");
+        let separator = self.temp();
+        let empty = self.module.string_pointer("");
+        let comma = self.module.string_pointer(", ");
+        let _ = writeln!(
+            self.output,
+            "  {separator} = select i1 {first_element}, ptr {empty}, ptr {comma}"
+        );
+        self.emit_array_stream_write(
+            &stream,
+            "%s%s",
+            &[("ptr".to_owned(), separator), ("ptr".to_owned(), element)],
+        );
+        let index_next = self.temp();
+        let _ = writeln!(self.output, "  {index_next} = add i64 {index}, 1");
+        let body_end = self.current_label.clone();
+        let _ = writeln!(self.output, "  br label %{condition_label}");
+        self.terminated = true;
+
+        let phis =
+            format!("  {index} = phi i64 [ 0, %{preheader} ], [ {index_next}, %{body_end} ]\n");
+        self.output.insert_str(phi_insertion, &phis);
+
+        self.start_block(&end_label);
+        let closing = self.module.string_pointer("]");
+        self.emit_array_stream_write(&stream, "%s", &[("ptr".to_owned(), closing)]);
+        let close_status = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {close_status} = call i32 @fclose(ptr {stream})"
+        );
+        let close_failed = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {close_failed} = icmp ne i32 {close_status}, 0"
+        );
+        let close_failure = self.label("interpolation.array.close.failed");
+        let closed = self.label("interpolation.array.closed");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {close_failed}, label %{close_failure}, label %{closed}"
+        );
+        self.terminated = true;
+        self.start_block(&close_failure);
+        self.output
+            .push_str("  call void @abort()\n  unreachable\n");
+        self.terminated = true;
+        self.start_block(&closed);
+        let result = self.temp();
+        let _ = writeln!(self.output, "  {result} = load ptr, ptr {buffer_slot}");
+        self.output
+            .push_str(&format!("  call void @ashe_track_string(ptr {result})\n"));
+        Some(result)
+    }
+
+    fn emit_array_stream_write(
+        &mut self,
+        stream: &str,
+        format: &str,
+        arguments: &[(String, String)],
+    ) {
+        let format_pointer = self.module.string_pointer(format);
+        let arguments = arguments
+            .iter()
+            .map(|(type_, operand)| format!("{type_} {operand}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let suffix = if arguments.is_empty() {
+            String::new()
+        } else {
+            format!(", {arguments}")
+        };
+        let status = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {status} = call i32 (ptr, ptr, ...) @fprintf(ptr {stream}, ptr {format_pointer}{suffix})"
+        );
+        let failed = self.temp();
+        let _ = writeln!(self.output, "  {failed} = icmp slt i32 {status}, 0");
+        let failure = self.label("interpolation.array.write.failed");
+        let success = self.label("interpolation.array.write.ok");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {failed}, label %{failure}, label %{success}"
+        );
+        self.terminated = true;
+        self.start_block(&failure);
+        self.output
+            .push_str("  call void @abort()\n  unreachable\n");
+        self.terminated = true;
+        self.start_block(&success);
     }
 
     fn optional_string_value(
