@@ -257,7 +257,7 @@ def main() -> int:
         "records": rows,
         "limitations": [
             "Counts source files independently; totals across files are not included because token counts are not additive across concatenation boundaries.",
-            "The fixtures cover scalar arithmetic and a single-file collection, optional fallback, and checked-access task; they do not represent HTTP, JSON, generics, ownership, async, modules, or multi-file projects.",
+            "The fixtures cover scalar arithmetic, a single-file collection with optional fallback and checked access, and generic identity over integer and string arrays; they do not measure ownership behavior, HTTP, JSON, async, modules, or multi-file projects.",
             "Token counts do not measure correctness, reasoning, retries, cost, runtime, or memory.",
         ],
     }
@@ -265,7 +265,7 @@ def main() -> int:
     args.output_csv.parent.mkdir(parents=True, exist_ok=True)
     args.output_json.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     with args.output_csv.open("w", newline="", encoding="utf-8") as output:
-        writer = csv.DictWriter(output, fieldnames=list(rows[0]))
+        writer = csv.DictWriter(output, fieldnames=list(rows[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
     print(f"Wrote {len(rows)} source/tokenizer counts to {args.output_json} and {args.output_csv}")

@@ -1,0 +1,18 @@
+// Reuse a generic identity function with integer and string arrays.
+fn identity<T>(value: T) -> T {
+    return value
+}
+
+fn main() {
+    const numbers = [7, 12, 19]
+    const words = ["ashe", "swift"]
+    const numberCopy = identity(numbers)
+    const wordCopy = identity(words)
+    do {
+        const firstNumber = try numberCopy[0]
+        const firstWord = try wordCopy[0]
+        print("first=\(firstNumber),\(firstWord),count=\(numberCopy.count),\(wordCopy.count)")
+    } catch error {
+        print(error)
+    }
+}

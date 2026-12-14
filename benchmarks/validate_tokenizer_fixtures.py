@@ -20,6 +20,7 @@ FIXTURE_ROOT = ROOT / "benchmarks" / "fixtures" / "tokenizer"
 EXPECTED_STDOUT = {
     "summary": "total=53.25\n",
     "invoice": "subtotal=61.25\ntotal=56.25\n",
+    "generics": "first=7,ashe,count=3,2\n",
 }
 VARIANTS = {
     "canonical",
@@ -110,6 +111,10 @@ def main() -> int:
             "invoice": {
                 "description": "sum line-item tuples and apply an optional coupon fallback",
                 "expected_stdout": EXPECTED_STDOUT["invoice"],
+            },
+            "generics": {
+                "description": "pass integer and string arrays through one inferred generic identity function",
+                "expected_stdout": EXPECTED_STDOUT["generics"],
             },
         },
         "captured_at_utc": datetime.now(timezone.utc).isoformat(),
