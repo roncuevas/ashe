@@ -14,11 +14,11 @@ Verified user environment:
 - Homebrew LLVM path observed: `/opt/homebrew/Cellar/llvm@22/22.1.8/bin`.
 - VS Code and IntelliJ IDEA Ultimate available.
 - Codex is intended as the primary coding agent.
-- The current worktree passes formatting, all 187 workspace tests, and Clippy with warnings denied natively on macOS ARM64. CLI integration tests cover dynamic string aliases and returned values, optional and array nesting, repeated loop temporaries, and cleanup when a later call argument throws. Array copy-on-write has separate integration coverage. A temporary native array COW sample passed AddressSanitizer and LeakSanitizer with `detect_leaks=1`; that harness was not added to CI.
+- The current worktree passes formatting, all 188 workspace tests, and Clippy with warnings denied natively on macOS ARM64. CLI integration tests cover dynamic string aliases and returned values, optional and array nesting, repeated loop temporaries, cleanup when a later call argument throws, and replacement of dynamic strings in mutable bindings and struct fields. Array copy-on-write has separate integration coverage. A temporary native array COW sample passed AddressSanitizer and LeakSanitizer with `detect_leaks=1`; that harness was not added to CI.
 
 ### Fedora
-- Fedora 44 aarch64 in Docker Desktop on macOS Apple Silicon passed formatting, all 187 workspace tests, and Clippy with warnings denied on the current dynamic-string lifecycle slice. It used Rust/Cargo 1.100.1 and Clang 22.1.8.
-- Fedora 44 x86_64 under Docker emulation on macOS Apple Silicon passed formatting, all 187 workspace tests, and Clippy with warnings denied on the current dynamic-string lifecycle slice. It used Rust/Cargo 1.100.1 and Clang 22.1.8; this is emulated-container coverage, not native Fedora hardware.
+- Fedora 44 aarch64 in Docker Desktop on macOS Apple Silicon passed formatting, all 188 workspace tests, and Clippy with warnings denied on the current dynamic-string lifecycle slice. It used Rust/Cargo 1.100.1 and Clang 22.1.8.
+- Fedora 44 x86_64 under Docker emulation on macOS Apple Silicon passed formatting, all 188 workspace tests, and Clippy with warnings denied on the current dynamic-string lifecycle slice. It used Rust/Cargo 1.100.1 and Clang 22.1.8; this is emulated-container coverage, not native Fedora hardware.
 - Fedora 44 x86_64 also passed hosted GitHub Actions CI at baseline `0d3811e` (run `49228946928`). The current worktree has not yet run in hosted CI.
 - Clang/LLVM 22.1.8 is installed from Fedora 44 (`22.1.8-4.fc44`); targets are `x86_64-redhat-linux-gnu` and `aarch64-redhat-linux-gnu`, respectively.
 - Git 2.56.1.
