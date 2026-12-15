@@ -13,7 +13,7 @@ For compiler reuse, performance, tokenizer, or AI-facing tooling work, also read
 ## Documentation map
 - Product direction: [`docs/VISION.md`](docs/VISION.md), [`docs/AI_NATIVE_DESIGN.md`](docs/AI_NATIVE_DESIGN.md), and [`docs/ROADMAP.md`](docs/ROADMAP.md).
 - Licensing: [`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE), and [`docs/LICENSES.md`](docs/LICENSES.md).
-- Language rules: [`docs/LANGUAGE_OVERVIEW.md`](docs/LANGUAGE_OVERVIEW.md), [`docs/SYNTAX.md`](docs/SYNTAX.md), [`docs/SEMANTICS.md`](docs/SEMANTICS.md), [`docs/LEXER.md`](docs/LEXER.md), and [`docs/PARSER.md`](docs/PARSER.md).
+- Language rules: [`docs/LANGUAGE_OVERVIEW.md`](docs/LANGUAGE_OVERVIEW.md), [`docs/SYNTAX.md`](docs/SYNTAX.md), [`docs/SEMANTICS.md`](docs/SEMANTICS.md), [`docs/ARGUMENT_LABELS.md`](docs/ARGUMENT_LABELS.md), [`docs/LEXER.md`](docs/LEXER.md), and [`docs/PARSER.md`](docs/PARSER.md).
 - Compiler and tools: [`docs/COMPILER_ARCHITECTURE.md`](docs/COMPILER_ARCHITECTURE.md), [`docs/C_RUNTIME_BOUNDARY.md`](docs/C_RUNTIME_BOUNDARY.md), [`docs/CLI.md`](docs/CLI.md), and [`docs/DIAGNOSTICS.md`](docs/DIAGNOSTICS.md).
 - Frontend fuzzing: [`fuzz/README.md`](fuzz/README.md).
 - Runtime and boundaries: [`docs/MEMORY_MODEL.md`](docs/MEMORY_MODEL.md), [`docs/CONCURRENCY.md`](docs/CONCURRENCY.md), [`docs/PLATFORMS.md`](docs/PLATFORMS.md), [`docs/INTEROPERABILITY.md`](docs/INTEROPERABILITY.md), and [`docs/PACKAGES_AND_MODULES.md`](docs/PACKAGES_AND_MODULES.md).
@@ -82,6 +82,11 @@ For compiler reuse, performance, tokenizer, or AI-facing tooling work, also read
 - Native performance.
 - Future Swift and Kotlin interoperability, especially iOS and Android.
 - The design is incremental; do not pull future features into v0.1 without an explicit scope decision.
+- Apply the durable review guidance in [`docs/agent-review-guidelines.md`](docs/agent-review-guidelines.md): ordinary integer arithmetic traps safely by default in every profile; optional binding is `if const`; approved symbolic and textual operator spellings remain equivalent; new public syntax/API names require a decision. Keep open proposals distinct from confirmed rules.
+- Checked arithmetic must return `Result`; `throws`/`try` are for recoverable errors and cannot make ordinary arithmetic or array subscripting recoverable. Keep wrapping/saturating behavior explicit and never use unchecked LLVM overflow flags without proven preconditions.
+- Confirmed arithmetic and array-safety rules: ordinary integer arithmetic and ordinary array subscripting trap on overflow or invalid bounds in Debug and Release, without `try`/`throws`. Checked integer operations return `Result<T, E>` with `success` and `failure`; use `checkedAdd`, `checkedSubtract`, `checkedMultiply`, and `checkedDivide`, distinguishing division by zero from quotient overflow. Provide explicit wrapping and saturating add/subtract/multiply operations. `Array.checkedAt(index)` returns `Result<Element, BoundsError>`. Apply equivalent integer rules as other integer types are implemented. LLVM may remove checks only when it proves the preconditions; never introduce undefined or silent overflow behavior. See `docs/STATUS.md` for implementation and platform evidence.
+- Confirmed function argument-label rules: preserve current unlabeled calls by defaulting `name: Type` parameters to external label `_`; support independent external/internal names and explicit `_`, with mixed labeled and unlabeled parameters. Labels are compile-time checked and erased during typed-IR lowering. Overload identity is defined by base name, arity, ordered labels, and parameter types, never return type, internal name, ownership mode, or generic constraints. Parser and semantic checking are implemented; overload resolution and ownership modes remain pending. See [`docs/ARGUMENT_LABELS.md`](docs/ARGUMENT_LABELS.md).
+- Keep ownership forms (`borrow`, `borrow mutable`, `own`, `copy`) and macOS/Fedora portability intact. Sanitizers and container runs are evidence for tested cases, not proof of complete memory safety or native-platform coverage.
 
 ## Before editing
 State briefly:

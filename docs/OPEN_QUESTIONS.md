@@ -10,7 +10,7 @@ Do not silently resolve these questions in code. Propose a decision and record t
 Fedora 44 platform details have been collected from hosted CI: x86_64, Rust/Cargo 1.100.1, Clang/LLVM 22.1.8, and Git 2.56.1. A local Fedora host has not been tested.
 
 ## Language specification questions
-1. Exact runtime error messages and presentation policy; the prototype currently prints `integer overflow`, `division by zero`, `integer division overflow`, and `conversion error` for its tested built-in errors. Stdout write failures provisionally produce process status 1 without a diagnostic; a typed I/O error and final presentation policy remain open.
+1. **Release-blocking arithmetic implementation:** the public design and first `Int`/`Array<T>` slice are implemented. `Result<T, E>` has `success`/`failure`; checked APIs are `checkedAdd`, `checkedSubtract`, `checkedMultiply`, and `checkedDivide`; checked division distinguishes zero from quotient overflow. Wrapping and saturating APIs cover addition, subtraction, and multiplication. Ordinary arithmetic and subscripting trap in every profile. `checkedAt(index)` returns `Result<Element, BoundsError>`. Remaining work is cross-platform release validation and applying equivalent rules as other integer types are added. Stdout write failures provisionally produce process status 1 without a diagnostic; a typed I/O error and final presentation policy remain open.
 2. Conversion range/failure rules for fixed-width integers and floating-point special values.
 3. Grapheme-cluster operations for strings.
 4. Collection ownership and mutation details. The provisional array implementation policy is recorded in [`MEMORY_MODEL.md`](MEMORY_MODEL.md); `Set` and `Dictionary` semantics remain open.
@@ -27,7 +27,31 @@ Fedora 44 platform details have been collected from hosted CI: x86_64, Rust/Carg
 15. WASM support and timing.
 16. Package version/range semantics, registries, and dependency source resolution.
 
-The array prototype provisionally uses `BoundsError` for negative or out-of-range subscripts, follows the existing `try`/`throws`/`do/catch` model, and requires callers to handle the error. This choice is implemented and documented, but remains open for confirmation before the language specification is stabilized.
+## Confirmed arithmetic and array-safety design
+
+The approved design keeps failures inspectable with exhaustive `switch`:
+
+```ashe
+enum Result<Success, Failure> {
+    case success(Success)
+    case failure(Failure)
+}
+
+enum ArithmeticError {
+    case overflow
+    case divisionByZero
+}
+
+const result = value.checkedAdd(1) // Result<Int, ArithmeticError>
+switch result {
+case .success(sum) { print(sum) }
+case .failure(error) { print(error) }
+}
+```
+
+The confirmed operations are `checkedAdd`, `checkedSubtract`, `checkedMultiply`, and `checkedDivide`. Division by zero returns `divisionByZero`; an unrepresentable quotient, including `Int.min / -1`, returns `overflow`. Wrapping and saturating variants cover addition, subtraction, and multiplication. Division and negation are not included in those APIs. Ordinary arithmetic traps in Debug and Release without `try` or `throws`.
+
+For arrays, ordinary reads and writes trap on negative or out-of-range indices in every build profile. `checkedAt(index)` returns `Result<Element, BoundsError>` for recoverable reads. Checked mutation remains out of the initial API until borrowing rules express it safely. `try`/`throws` do not change ordinary bounds behavior.
 
 ## Provisional array copy direction
 
@@ -35,7 +59,7 @@ The array prototype provisionally uses `BoundsError` for negative or out-of-rang
 
 This follows Swift `Array`'s documented copy-on-write value semantics, while Rust `Vec` provides a contrasting owned-buffer model with deep `Clone` and cheap ownership moves. Mojo's evolving copy/move initializer design reinforces keeping copy and move behavior in the type and ownership model; Ashe should not expose Mojo's implementation-specific initializer names. References checked at exact revisions: [Swift `Array.swift` at `8053674`](https://github.com/swiftlang/swift/blob/80536744958ecf461e160a9666aefcfc300af9f7/stdlib/public/core/Array.swift) (Apache-2.0 with Runtime Library Exception), [Rust `Vec` at `f25449c`](https://github.com/rust-lang/rust/blob/f25449cec7c301a1bebd93f6acd67df777e9483f/library/alloc/src/vec/mod.rs) (Apache-2.0 or MIT), and [Mojo struct guide at `8339734`](https://github.com/modular/modular/blob/83397341b85f8cdef2a9770f47b7a42aeb239a2b/Mojo/docs/site/manual/tour/structs.mdx) (Mojo repository Apache-2.0 with LLVM Exceptions). No code was copied and no dependency was added.
 
-This is a provisional direction with an initial implementation. Arrays use heap-backed storage and support returns, checked subscripting, replacement, and append through mutable local roots with copy-on-write detachment. The hidden header stores reference count and capacity; append grows geometrically and keeps copied values independent. Typed IR and LLVM release owned locals at lexical exits, returns, loop exits, `try` error routes, and replacement of owned bindings or aggregate members. Runtime tests cover copied arrays, nested arrays and structs, returned arrays, branch and loop writes, append growth and nested values, and handled or propagated bounds errors. Broader temporary-expression lifetime work and cross-thread safety still need to mature before copy-on-write becomes a stable language guarantee. Atomic counts remain deferred until concurrent sharing is designed.
+This is a provisional direction with an initial implementation. Arrays use heap-backed storage and support returns, checked reads, replacement, and append through mutable local roots with copy-on-write detachment. The hidden header stores reference count and capacity; append grows geometrically and keeps copied values independent. Typed IR and LLVM release owned locals at lexical exits, returns, loop exits, `try` error routes, and replacement of owned bindings or aggregate members. Runtime tests cover copied arrays, nested arrays and structs, returned arrays, branch and loop writes, append growth and nested values, checked bounds results, and ordinary bounds traps. Broader temporary-expression lifetime work and cross-thread safety still need to mature before copy-on-write becomes a stable language guarantee. Atomic counts remain deferred until concurrent sharing is designed.
 
 The initial comparison subset supports equality for matching primitive scalar/string types, enums whose payloads are comparable, provisionally comparable structs, and optionals whose wrapped value is comparable, plus ordering for matching numeric types. Struct and enum equality recursively compare active fields; optional equality compares payloads only when both are present. None of these rules establishes protocol conformance. Equality for collections and the eventual interaction with protocols or user-defined operators remain open. The provisional protocol direction is explicit conformance and compile-time constrained generic calls; see [`LANGUAGE_OVERVIEW.md`](LANGUAGE_OVERVIEW.md).
 
@@ -51,7 +75,7 @@ The initial `for` implementation supports integer ranges and provisional collect
 - Associated enum payload syntax, individual `_` payload discards, tuple destructuring within tuple payloads, and inline layout recursion rules are provisionally implemented with immutable bindings. Nested enum-case, literal, and range patterns remain open, along with payload ownership and explicit move/borrow patterns.
 - Tuple labels and destructuring patterns remain open. Positional member mutation is implemented provisionally through mutable root bindings; see `SEMANTICS.md`.
 - Struct field mutation rules and copy semantics for reference-backed fields. The current provisional slice is documented below; custom initializers and the long-term protocol or operator model for equality remain open.
-- Operator precedence/associativity table and whether user-defined operators or overloads are allowed.
+- Operator precedence/associativity table and whether user-defined operator overloads are allowed. Function overload identity is confirmed in [`ARGUMENT_LABELS.md`](ARGUMENT_LABELS.md), but function overload resolution remains unimplemented.
 - Computed property, initializer/deinitializer, and subscript semantics.
 - Generic type aliases and broader inference boundaries remain open. File-level non-generic transparent aliases are implemented provisionally, while unconstrained function generics use type parameters in signatures and transitively monomorphized concrete instances; protocol requirements, generic type declarations, and explicit type arguments remain open. Recursive type-argument growth is provisionally rejected when expansion shows structural growth; finite changes that reach an existing specialization are allowed.
 - Dynamic type support, if any, and protocol dispatch strategy.

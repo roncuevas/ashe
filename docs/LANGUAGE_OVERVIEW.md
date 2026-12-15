@@ -50,6 +50,8 @@ fn echo(message: String) = message
 
 Ordinary function parameters use immutable borrowing by default. Explicit ownership modes are described in `MEMORY_MODEL.md`.
 
+Function arguments may use external labels independent of local parameter names; the parser and type checker enforce the confirmed defaults and source-compatibility rule. Labels are erased during lowering. Function overloading remains unimplemented; its identity and future binding behavior are documented in [`ARGUMENT_LABELS.md`](ARGUMENT_LABELS.md).
+
 ## Numeric types
 
 Intended types:
@@ -59,7 +61,7 @@ Intended types:
 - `Float32`, `Float64`
 - `Float` as an intended alias for `Float64`
 
-The v0.1 compiler supports target-sized `Int` (currently represented as 64-bit on supported hosts) and `Float64`. Integer literals infer `Int`; fractional literals infer `Float64`; integer arithmetic is checked. Integer division truncates toward zero and can raise `DivisionError`; `Float64` division follows IEEE 754. Other fixed-width types remain planned. See `STATUS.md` for the current conversion and overflow rules.
+The v0.1 compiler supports target-sized `Int` (currently represented as 64-bit on supported hosts) and `Float64`. Integer literals infer `Int`; fractional literals infer `Float64`; ordinary integer arithmetic traps on overflow in Debug and Release. Integer division truncates toward zero and traps for zero divisors or `Int.min / -1`. The confirmed checked APIs return `Result<T, E>` with `success` and `failure`: `checkedAdd`, `checkedSubtract`, `checkedMultiply`, and `checkedDivide`; checked division distinguishes zero from quotient overflow. Explicit wrapping and saturating variants cover addition, subtraction, and multiplication. Ordinary array subscripts trap on invalid bounds; `checkedAt(index)` returns `Result<Element, BoundsError>`. These approved behaviors are still being implemented; see `STATUS.md`. Other fixed-width types remain planned and must follow equivalent integer rules when implemented. `Float64` division follows IEEE 754.
 
 ## Other primitive types
 
@@ -84,7 +86,7 @@ const users: Dictionary<Int, String> = [
 
 The language intends `Set<T>` and `Dictionary<K, V>` as value types, but these examples are design sketches: the current compiler supports only the documented `Array<T>` subset. Set and dictionary literals, mutation, and ownership behavior remain future work.
 
-The current native compiler implements a provisional `Array<T>` subset: homogeneous literals, `.count`, checked integer indexing, replacement, and `values.append(value)` through a mutable local root. Write replacement with `try values[index] = replacement`; negative and out-of-range indices raise `BoundsError`. Append grows hidden capacity geometrically and detaches shared storage, so copies keep independent values. Handle bounds errors with `do/catch` or propagate them from a matching `throws` function. Owned local arrays are released at normal scope exits and on error routes; process tracking remains a safety net for unfinished temporary expression ownership. Iteration over non-array collections is deferred.
+The current native compiler implements a provisional `Array<T>` subset: homogeneous literals, `.count`, integer indexing, replacement, and `values.append(value)` through a mutable local root. Ordinary reads and writes trap for invalid bounds. `checkedAt(index) -> Result<Element, BoundsError>` returns checked success/failure. `try` cannot make ordinary subscripting recoverable. Append grows hidden capacity geometrically and detaches shared storage, so copies keep independent values. Owned local arrays are released at normal scope exits and on error routes; process tracking remains a safety net for unfinished temporary expression ownership. Iteration over non-array collections is deferred.
 
 ## Structs
 
@@ -99,12 +101,12 @@ Tuples are ordered, heterogeneous value types with structural types. A tuple has
 The initial implementation supports nominal enums with positional associated values:
 
 ```ashe
-enum Result {
+enum Outcome {
     case success(String)
     case failure(Int)
 }
 
-const result = Result.success("saved")
+const result = Outcome.success("saved")
 switch result {
 case .success(message) { print(message) }
 case .failure(code) { print(code) }
@@ -125,7 +127,7 @@ const surname: String? = nil
 The implemented subset includes safe optional binding and nil coalescing (`??` or `otherwise`). These two spellings are equivalent; logical OR uses `||` or its word alias `or`. A value can be wrapped automatically when a binding, argument, return, or struct field expects its optional type. Optional chaining remains planned. Example syntax:
 
 ```ashe
-if let name = user.name {
+if const name = user.name {
     print(name)
 }
 

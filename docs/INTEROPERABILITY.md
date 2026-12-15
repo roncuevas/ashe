@@ -57,6 +57,8 @@ public fn authenticateUser() throws User {
 
 This annotation grammar is not finalized.
 
+Confirmed argument labels are source-level call conventions. Swift wrappers can preserve them directly. Kotlin wrappers may expose internal parameter names and translate calls to the positional native ABI; overloads that collide after JVM type erasure need distinct generated bridge names or a binding diagnostic. See [`ARGUMENT_LABELS.md`](ARGUMENT_LABELS.md).
+
 ## Incremental plan
 - v0.1: no generated Swift/Kotlin bindings required.
 - Later: define stable C ABI and primitive/string/record mapping.

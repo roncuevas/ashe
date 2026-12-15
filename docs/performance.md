@@ -2,19 +2,19 @@
 
 Measure cold/warm compilation, incremental builds, peak RSS, runtime, startup, binary size, and memory usage. Compare equivalent programs with Rust and Swift. Record hardware, OS, toolchain, flags, workload, repetitions and variability.
 
-## Initial Ashe baseline
+## macOS ARM64 CLI baseline (2026-12-15)
 
-The first end-to-end baseline was captured on macOS 27.2 ARM64 with Rust 1.99.1, Python 3.14.7, and Clang 22.1.8. It uses four small single-file fixtures; each measurement includes two warmups. `check` and native `run` use 30 samples, while full `build` uses 15. These are warm-host smoke measurements, not comparisons against Rust/Swift or a previous Ashe release.
+Refreshed on the current worktree on macOS 27.2.1 ARM64 with Rust 1.99.1, Python 3.14.7, and Clang 22.1.8. It uses four small single-file fixtures, two warmups, 30 samples for `check`/`run`, and 10 samples for full `build`. These are warm-host smoke measurements, not comparisons against Rust/Swift or a previous Ashe release.
 
 | Mode / profile | p50 latency across fixtures | p50 peak RSS | Binary size |
 | --- | --- | --- | --- |
-| `check` | 4.14–4.24 ms | 2.75–2.81 MiB | — |
-| `build` debug | 172–176 ms | 44.80–44.88 MiB | 35.8–35.9 kB |
-| `build --release` | 176–179 ms | 44.78–45.02 MiB | 34.0–34.3 kB |
-| native `run` debug | 2.96–3.12 ms | 1.64–1.66 MiB | 35.8–35.9 kB (build setup) |
-| native `run --release` | 2.97–3.07 ms | 1.64–1.66 MiB | 34.0–34.3 kB (build setup) |
+| `check` | 4.04–4.71 ms | 2.83–2.91 MiB | — |
+| `build` debug | 172.86–178.52 ms | 44.91–45.11 MiB | 35.8–36.0 kB |
+| `build --release` | 174.70–188.11 ms | 44.97–45.12 MiB | 34.0–34.3 kB |
+| native `run` debug | 3.17–3.64 ms | 1.61–1.64 MiB | 35.8–36.0 kB (build setup) |
+| native `run --release` | 3.22–3.40 ms | 1.61–1.64 MiB | 34.0–34.3 kB (build setup) |
 
-The timing reports retain all per-fixture samples, hashes, p95, toolchain metadata, RSS samples, and executable sizes in [`benchmarks/results/`](../benchmarks/results/). RSS uses POSIX child resource accounting: it reports the largest resident set observed for the command/children, not the sum of their simultaneous memory. The 100,000-iteration fixture checks native loop execution and result correctness; process startup still dominates these short runs. Fedora measurements, cold builds, incremental builds, allocation counts, and broad equivalent Rust/Swift workloads remain outstanding; one checked-sum comparison is recorded below.
+The timing reports retain all per-fixture samples, hashes, p95, toolchain metadata, RSS samples, and executable sizes in [`benchmarks/results/`](../benchmarks/results/). RSS uses POSIX child resource accounting: it reports the largest resident set observed for the command/children, not the sum of their simultaneous memory. The 100,000-iteration fixture checks native loop execution and result correctness; process startup still dominates these short runs. Cold builds, incremental builds, allocation counts, native Fedora measurements, and broad equivalent Rust/Swift workloads remain outstanding; one checked-sum comparison is recorded below.
 
 ## Checked-sum runtime comparison
 

@@ -74,6 +74,7 @@ Ashe-authored code and documentation are available under MIT OR Apache-2.0. See 
 - `docs/V0.1_SCOPE.md` — proposed first release scope.
 - `docs/SYNTAX.md` — syntax examples and conventions.
 - `docs/SEMANTICS.md` — implemented language behavior and known limits.
+- `docs/ARGUMENT_LABELS.md` — confirmed function argument-label and overload rules.
 - `docs/LEXER.md` — lexical rules and source spans.
 - `docs/PARSER.md` — grammar and parser design.
 - `docs/MEMORY_MODEL.md` — ownership, borrowing, copying, and lifetimes.

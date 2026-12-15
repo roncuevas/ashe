@@ -121,7 +121,9 @@ The compiler implements `==`, `!=`, `<`, `<=`, `>`, and `>=`. Comparisons return
 
 Boolean logic uses `!`, `&&`, and `||`; reserved word `or` is an alias for `||`. Every operand must be `Bool`; `&&` and both spellings of OR short-circuit, `&&` binds more tightly than OR, and both bind more tightly than nil coalescing.
 
-Integer `/` truncates toward zero and requires `try` when its result is not known at compile time. A zero divisor or quotient overflow raises `DivisionError`; a constant zero divisor is diagnosed during compilation. `Float64` `/` follows IEEE 754 and does not throw.
+Integer `+`, `-`, `*`, unary `-`, and `/` trap on overflow in Debug and Release; division by zero and `Int.min / -1` also trap. No `try` or `throws` is required. Statically invalid constant expressions are diagnosed at compile time. Integer `/` truncates toward zero. `Float64` `/` follows IEEE 754. Checked operations return `Result<T, E>` with `success` and `failure`: `checkedAdd`, `checkedSubtract`, `checkedMultiply`, and `checkedDivide`. Checked division distinguishes zero from quotient overflow. Explicit `wrappingAdd`/`Subtract`/`Multiply` and `saturatingAdd`/`Subtract`/`Multiply` are available by design. LLVM may remove checks only when it proves safety.
+
+Ordinary array reads and writes trap on negative or out-of-range indices in Debug and Release. `checkedAt(index)` returns `Result<Element, BoundsError>` for recoverable reads. Checked mutation is deferred until it can be expressed safely with borrowing.
 
 ## Protocol requirements
 
@@ -156,6 +158,35 @@ fn same<T: Equatable>(left: T, right: T) -> Bool {
 
 Use `= expression` for a single-expression body. Its result type is inferred, including when the body calls a later declaration or returns a generic parameter. A block body uses `{ ... }`; functions returning a value from a block declare `-> Type`. Function type parameters use angle brackets after the function name. Call arguments infer type parameters. Combine `Equatable` and user-declared protocol constraints with `&`, such as `T: Equatable & Identifiable`; every listed constraint must be satisfied. Explicit type arguments are not supported.
 
+Parameters without an explicit external label remain unlabeled to preserve existing call syntax. Add an external label before the internal name when the call should name an argument; use `_` to state that it is omitted. Labels can be mixed and are checked in declaration order:
+
+```ashe
+fn move(from source: Int, to destination: Int) { }
+fn log(_ message: String, at level: Int) { }
+
+move(from: 1, to: 3)
+log("ready", at: 2)
+```
+
+Labels compose with generic type inference and protocol constraints. Parameter ownership forms are not implemented yet; when added, labels will remain independent of ownership. The parser and type checker validate labels in declaration order, and lowering erases them before code generation, so they add no runtime cost. See [`ARGUMENT_LABELS.md`](ARGUMENT_LABELS.md) for overload identity and Swift/Kotlin binding rules. Repeated function names remain unsupported until overload resolution is implemented.
+
+Recursive functions may call themselves. Ordinary arithmetic needs no error annotations or per-operation markers:
+
+### Recursive functions
+
+```ashe
+fn fibonacci(value: Int) -> Int {
+    if value < 2 { return value }
+    const previous = fibonacci(value - 1)
+    const earlier = fibonacci(value - 2)
+    return previous + earlier
+}
+
+fn main() { print(fibonacci(10)) }
+```
+
+This program prints `55`. If arithmetic exceeds the representable range, it traps consistently in Debug and Release. Prefer a checked operation returning `Result` when the program needs to recover; wrapping and saturating behavior must be requested explicitly. `try` cannot turn ordinary arithmetic into a recoverable error.
+
 ## Strings
 
 ```ashe
@@ -181,7 +212,7 @@ const maybeName: String? = nil
 const shownName = maybeName ?? "Anonymous"
 const sameName = maybeName otherwise "Anonymous"
 
-if let name = maybeName {
+if const name = maybeName {
     print(name)
 } else {
     print("Anonymous")
@@ -247,7 +278,7 @@ do {
 
 Each function declares one error type with `throws`; use an enum to group failure cases. `throw` raises a case of that declared enum. Use `try` to propagate an error or handle it with `do/catch`. The catch binding currently contains the rendered error message; typed catch patterns remain open.
 
-Constant arithmetic overflow and constant integer division by zero are diagnosed during compilation. Runtime integer overflow raises `OverflowError`; integer division by zero or an unrepresentable quotient raises `DivisionError`. Both errors must be propagated or caught.
+Constant arithmetic overflow and constant integer division by zero are diagnosed during compilation. Ordinary runtime integer overflow, division by zero, and `Int.min / -1` trap in both Debug and Release. Checked `Int` methods return `Result`; checked division distinguishes division by zero from quotient overflow. Explicit wrapping and saturating methods are available for addition, subtraction, and multiplication.
 
 ## Imports
 
