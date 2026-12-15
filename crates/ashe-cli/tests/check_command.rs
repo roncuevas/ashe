@@ -170,6 +170,30 @@ fn checks_a_valid_program() {
 }
 
 #[test]
+fn check_validates_llvm_ir_without_needing_a_native_toolchain() {
+    let source = SourceFile::new(
+        r#"fn main() {
+    const answer = 40 + 2
+    print(answer)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .env("PATH", "")
+        .output()
+        .expect("run ashe check without a native toolchain on PATH");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Checked"));
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn runs_transparent_type_aliases_in_composed_type_positions() {
     let source = SourceFile::new(
         r#"typealias UserId = Identifier
@@ -4238,6 +4262,18 @@ fn main() {
             const ignored = try failText(1.5)
             print(boundTexts)
         }
+    } catch error {
+        const ignoredError = error
+    }
+    do {
+        const ignoredInterpolation = "prefix \(makeTexts()) \(try failText(1.5))"
+        print(ignoredInterpolation)
+    } catch error {
+        const ignoredError = error
+    }
+    do {
+        const ignoredPacket = Packet.values(makeText(72), [makeText(73), try failText(1.5)])
+        print(ignoredPacket)
     } catch error {
         const ignoredError = error
     }
