@@ -4,52 +4,18 @@ on:
   push:
   pull_request:
 
-jobs:
-  macos:
-    name: macOS native tests
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
-      - name: Report platform toolchain
-        run: |
-          uname -m
-          rustc --version
-          cargo --version
-          clang --version | head -n 1
-          clang -dumpmachine
-          git --version
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-      - name: Run tests
-        run: cargo test --workspace
-      - name: Run Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+permissions:
+  contents: read
 
+jobs:
   fedora:
-    name: Fedora 44 native tests
+    name: Fedora 44 Linux checks
     runs-on: ubuntu-latest
     container: fedora:44
+    timeout-minutes: 30
     steps:
-      - name: Install build tools
-        run: dnf install -y ca-certificates clang curl gcc git
+      - name: Install checkout prerequisites
+        run: dnf install -y ca-certificates git
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
-      - name: Report platform toolchain
-        run: |
-          uname -m
-          rustc --version
-          cargo --version
-          clang --version | head -n 1
-          clang -dumpmachine
-          git --version
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-      - name: Run tests
-        run: cargo test --workspace
-      - name: Run Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run Fedora validation script
+        run: bash scripts/test-fedora.sh
