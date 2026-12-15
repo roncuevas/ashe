@@ -60,6 +60,13 @@ For compiler reuse, performance, tokenizer, or AI-facing tooling work, also read
 - Avoid global mutable compiler state.
 - Preserve cross-platform support for macOS Apple Silicon and Fedora Linux.
 
+## Modularization and file size
+- Review Rust source files above 1,000 lines, especially compiler backends, semantic analysis, and CLI integration tests; split code by cohesive responsibility or feature so contributors can navigate it without loading unrelated implementation context.
+- Aim for 200–500 lines per file where that fits the code's ownership and cohesion. Keep tightly related logic together; do not create thin forwarding modules, arbitrary line-based splits, or abstractions used only once.
+- Keep structural refactors behavior-preserving and separate from language features, diagnostics changes, or other functional work. Preserve public APIs unless the task explicitly requires a change.
+- After each refactoring slice, run the full relevant test suite and formatting/lint checks when feasible. Record any skipped proof and the reason.
+- Make independently reviewable refactors separate atomic Conventional Commits; never add an AI or assistant co-author trailer.
+
 ## Mandatory reuse-first policy
 - Before building a non-trivial component, search the existing codebase, established open-source implementations, and relevant reference language repositories.
 - Prefer mature libraries when they meet Ashe's correctness, safety, portability, and maintenance needs. Reuse existing algorithms only after checking their exact source, license, compatibility, and maintenance status.
