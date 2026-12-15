@@ -3959,6 +3959,7 @@ fn returnOptionalArray(value: Array<String>?) -> Array<String>? {
     if const items = value { return items }
     return nil
 }
+fn combineText(text: String, value: Int) -> String { return text }
 fn throwAfterOptionalBinding(value: String?) throws ConversionError -> String {
     if const text = value {
         const ignored = try failInt(1.5)
@@ -4054,6 +4055,18 @@ fn main() {
         }
     }
     print(borrowedPacket)
+    do {
+        switch borrowedPacket {
+            case .values(errorBorrowedPacketText, errorBorrowedPacketValues) {
+                const ignoredError = try failPacket(1.5)
+                print(errorBorrowedPacketText)
+                print(errorBorrowedPacketValues)
+            }
+        }
+    } catch error {
+        const ignoredError = error
+    }
+    print(borrowedPacket)
     const borrowedTextTuple = makeTextTuple()
     const (borrowedTupleHead, (borrowedTupleMiddle, borrowedTupleTail)) = borrowedTextTuple
     print(borrowedTupleHead)
@@ -4127,6 +4140,16 @@ fn main() {
             case .failure(_) {}
         }
     }
+    const borrowedIterationSource = [makeText(71)]
+    do {
+        for text in borrowedIterationSource {
+            const ignored = try failText(1.5)
+            print(text)
+        }
+    } catch error {
+        const ignoredError = error
+    }
+    print(borrowedIterationSource)
     do {
         for scalar in makeText(50) {
             const errorOwner = makeText(51)
@@ -4197,12 +4220,26 @@ fn main() {
         const ignoredError = error
     }
     do {
+        const unreachableCoalescedArgument = try combineText(optionalText(0) ?? makeText(70), failInt(1.5))
+        print(unreachableCoalescedArgument)
+    } catch error {
+        const ignoredError = error
+    }
+    do {
         if const boundText = optionalText(21) {
             const ignored = try failText(1.5)
             print(boundText)
         }
     } catch error {
         print(error)
+    }
+    do {
+        if const boundTexts = returnOptionalArray(makeTexts()) {
+            const ignored = try failText(1.5)
+            print(boundTexts)
+        }
+    } catch error {
+        const ignoredError = error
     }
 }"#;
     let ast = ashe_parser::parse(source).expect("parse sanitizer program");
@@ -4263,7 +4300,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\nconversion error\n[]\n[item-28, item-28]\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\nitem-31\n[item-32]\nvalues(item-31, [item-32])\nitem-35\nitem-36\nitem-37\n(item-35, (item-36, item-37))\nconversion error\nconversion error\nconversion error\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\nconversion error\ni\nconversion error\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\n"
+        "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\nconversion error\n[]\n[item-28, item-28]\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\nitem-31\n[item-32]\nvalues(item-31, [item-32])\nvalues(item-31, [item-32])\nitem-35\nitem-36\nitem-37\n(item-35, (item-36, item-37))\nconversion error\nconversion error\nconversion error\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\nconversion error\ni\n[item-71]\nconversion error\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\n"
     );
     assert!(output.stderr.is_empty());
 }
