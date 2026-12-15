@@ -2,6 +2,7 @@
 name = "ashe-cli"
 version = "0.1.0"
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 ashe-codegen-llvm = { path = "../ashe-codegen-llvm" }

@@ -1,0 +1,15 @@
+# Licensing
+
+Ashe-authored code and documentation in this repository are available under either the MIT License or Apache License, Version 2.0. A user may choose either license for a copy or derivative work. The full terms are in [`LICENSE-MIT`](../LICENSE-MIT) and [`LICENSE-APACHE`](../LICENSE-APACHE); Cargo packages declare the SPDX expression `MIT OR Apache-2.0`.
+
+This grant applies to Ashe contributions only. Third-party dependencies, tokenizer assets, and any future vendored or generated materials retain their own license terms and notices. The tokenizer benchmark records the licenses and source revisions for its tokenizer packages and model in [`tokenizer-lock.json`](../benchmarks/tokenizer-lock.json). The fuzz harness has development dependencies recorded in [`fuzz/Cargo.lock`](../fuzz/Cargo.lock).
+
+## Current inventory
+
+- Production Rust workspace: `Cargo.lock` contains only Ashe packages; no third-party production crate is vendored.
+- Rust fuzz tooling: Cargo registry metadata reports MIT OR Apache-2.0 for `arbitrary`, `cc`, `cfg-if`, `find-msvc-tools`, `getrandom`, `jobserver`, `libc`, and `shlex`; `r-efi` offers MIT OR Apache-2.0 OR LGPL-2.1-or-later; `libfuzzer-sys` declares `(MIT OR Apache-2.0) AND NCSA`. These are development dependencies, not vendored source.
+- Tokenizer benchmarks: `tiktoken` is MIT; Hugging Face `tokenizers` and the pinned Qwen tokenizer model are Apache-2.0. Exact versions, model revision, and hashes are in [`tokenizer-lock.json`](../benchmarks/tokenizer-lock.json).
+- Python benchmark requirements: the 22 pinned distributions in [`requirements-tokenizers.txt`](../benchmarks/requirements-tokenizers.txt) were checked against PyPI release metadata. Declared licenses are: anyio—MIT; certifi—MPL-2.0; charset-normalizer—MIT; click—BSD-3-Clause; filelock—MIT; fsspec—BSD-3-Clause; h11—MIT; hf-xet—Apache-2.0; httpcore2—BSD-3-Clause; httpx2—BSD-3-Clause; huggingface-hub—Apache-2.0; idna—BSD-3-Clause; packaging—Apache-2.0 OR BSD-2-Clause; PyYAML—MIT; regex—Apache-2.0 AND CNRI-Python; requests—Apache-2.0; tiktoken—MIT; tokenizers—Apache-2.0; tqdm—MPL-2.0 AND MIT; truststore—MIT; typing-extensions—PSF-2.0; urllib3—MIT. Their exact versions are pinned in the requirements file. No package source is vendored in this repository.
+- Distribution: no official release artifacts or Cargo package publication were produced. `cargo package --list` for `ashe-cli` did not include the new workspace-root license files in its crate file list. Before publishing individual Cargo crates, ensure their archives contain the required license texts and dependency notices; before publishing binaries, include the applicable notices. Keep the release license and reuse gates open until those artifact-specific checks pass.
+
+The release checklist still requires a complete compatibility and notice review across production code, development tools, benchmark assets, and distribution artifacts. Declaring the project license does not relicense third-party material or certify that review as complete.

@@ -2,6 +2,7 @@
 name = "ashe-ir"
 version = "0.1.0"
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 ashe-ast = { path = "../ashe-ast" }
