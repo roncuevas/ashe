@@ -36,6 +36,8 @@ pub enum TokenKind {
     True,
     False,
     Nil,
+    Or,
+    Otherwise,
     Identifier,
     IntegerLiteral,
     FloatLiteral,
@@ -281,7 +283,8 @@ impl<'source> Lexer<'source> {
             "true" => TokenKind::True,
             "false" => TokenKind::False,
             "nil" => TokenKind::Nil,
-            "or" => TokenKind::NilCoalescing,
+            "or" => TokenKind::Or,
+            "otherwise" => TokenKind::Otherwise,
             _ => TokenKind::Identifier,
         };
         self.push(kind, start);
@@ -581,36 +584,23 @@ mod tests {
     }
 
     #[test]
-    fn recognizes_word_and_symbolic_nil_coalescing_operators() {
+    fn recognizes_symbolic_and_word_operator_spellings() {
         assert_eq!(
-            kinds("value ?? fallback value or fallback"),
+            kinds("value ?? fallback value otherwise fallback !ready && left || right or third"),
             [
                 TokenKind::Identifier,
                 TokenKind::NilCoalescing,
                 TokenKind::Identifier,
                 TokenKind::Identifier,
-                TokenKind::NilCoalescing,
+                TokenKind::Otherwise,
                 TokenKind::Identifier,
-                TokenKind::Eof,
-            ]
-        );
-    }
-
-    #[test]
-    fn recognizes_logical_operators_without_redefining_word_or() {
-        assert_eq!(
-            kinds("!ready && left || right != false value or fallback"),
-            [
                 TokenKind::Bang,
                 TokenKind::Identifier,
                 TokenKind::AndAnd,
                 TokenKind::Identifier,
                 TokenKind::OrOr,
                 TokenKind::Identifier,
-                TokenKind::NotEqual,
-                TokenKind::False,
-                TokenKind::Identifier,
-                TokenKind::NilCoalescing,
+                TokenKind::Or,
                 TokenKind::Identifier,
                 TokenKind::Eof,
             ]

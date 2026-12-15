@@ -3533,7 +3533,7 @@ mod tests {
 
     #[test]
     fn checks_file_level_type_aliases_as_transparent_types() {
-        let source = "typealias UserKey = Key typealias Key = Int typealias Keys = Array<UserKey> typealias MaybeKey = UserKey? typealias KeyLabel = (UserKey, String) struct User { key: UserKey } fn identity(value: UserKey) -> UserKey { return value } fn select(value: MaybeKey) -> Key { return value or 0 } fn main() { const user = User(key: identity(42)) const keys: Keys = [user.key] const label: KeyLabel = (user.key, \"id\") do { const same: UserKey = try keys[0] print(select(nil)) print(label.1) print(same) } catch error { print(error) } }";
+        let source = "typealias UserKey = Key typealias Key = Int typealias Keys = Array<UserKey> typealias MaybeKey = UserKey? typealias KeyLabel = (UserKey, String) struct User { key: UserKey } fn identity(value: UserKey) -> UserKey { return value } fn select(value: MaybeKey) -> Key { return value otherwise 0 } fn main() { const user = User(key: identity(42)) const keys: Keys = [user.key] const label: KeyLabel = (user.key, \"id\") do { const same: UserKey = try keys[0] print(select(nil)) print(label.1) print(same) } catch error { print(error) } }";
         let program = parse(source).expect("type alias program should parse");
         let analysis =
             analyze(source, &program).expect("type aliases should resolve transparently");
@@ -4385,7 +4385,7 @@ mod tests {
 
     #[test]
     fn checks_optional_binding_coalescing_and_control_flow_scopes() {
-        let source = "fn main() { const maybe: String? = nil const label = maybe ?? \"guest\" if let name = maybe { print(name) } else { print(label) } while false { const local = 1 } }";
+        let source = "fn main() { const maybe: String? = nil const label = maybe ?? \"guest\" const wordLabel = maybe otherwise \"guest\" if let name = maybe { print(name) } else { print(label) } while false { const local = 1 } }";
         let program = parse(source).expect("program parses");
         analyze(source, &program).expect("optionals and control flow type check");
     }
@@ -4669,14 +4669,36 @@ mod tests {
 
     #[test]
     fn logical_operators_require_bool_operands() {
-        analyze_source("fn main() { const result = true && !false || 1 < 2 }")
+        analyze_source("fn main() { const result = true && !false || 1 < 2 const wordResult = true && !false or 1 < 2 }")
             .expect("logical operators should compose Bool expressions");
 
         for source in [
             "fn main() { const result = true && 1 }",
+            "fn main() { const result = true or 1 }",
             "fn main() { const result = !1 }",
+            "fn main() { const maybe: Bool? = nil const result = maybe or false }",
         ] {
             let errors = analyze_source(source).expect_err("logical operators require Bool");
+            assert!(
+                errors
+                    .iter()
+                    .any(|error| matches!(error.kind, SemanticErrorKind::InvalidOperands { .. }))
+            );
+        }
+    }
+
+    #[test]
+    fn nil_coalescing_accepts_otherwise_and_requires_an_optional_left_operand() {
+        analyze_source(
+            "fn main() { const maybe: Int? = nil const value = maybe otherwise 1 const alsoValue = maybe ?? 2 }",
+        )
+        .expect("both nil-coalescing spellings should type check");
+
+        for source in [
+            "fn main() { const value = 1 otherwise 2 }",
+            "fn main() { const maybe: Int? = nil const value = maybe otherwise false }",
+        ] {
+            let errors = analyze_source(source).expect_err("invalid coalescing operands");
             assert!(
                 errors
                     .iter()

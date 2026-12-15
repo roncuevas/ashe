@@ -220,7 +220,7 @@ fn checks_optional_values_and_control_flow() {
 }
 
 #[test]
-fn runs_symbolic_and_word_nil_coalescing_with_lazy_fallbacks() {
+fn runs_both_nil_coalescing_spellings_with_lazy_fallbacks() {
     let source = SourceFile::new(
         r#"fn fallback() -> String {
     print("fallback evaluated")
@@ -231,9 +231,9 @@ fn main() {
     const present: String? = "present"
     const missing: String? = nil
     print(present ?? fallback())
-    print(present or fallback())
+    print(present otherwise fallback())
     print(missing ?? fallback())
-    print(missing or fallback())
+    print(missing otherwise fallback())
 }"#,
     );
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
@@ -289,10 +289,14 @@ fn short_circuits_logical_operators_and_evaluates_bool_expressions() {
 fn main() {
     const skippedAnd = false && touched()
     const skippedOr = true || touched()
+    const skippedWordOr = true or touched()
+    const evaluatedWordOr = false or touched()
     const negated = !false
     const grouped = (1 < 2) && (2 < 3) || false
     print(skippedAnd)
     print(skippedOr)
+    print(skippedWordOr)
+    print(evaluatedWordOr)
     print(negated)
     print(grouped)
 }"#,
@@ -310,7 +314,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "false\ntrue\ntrue\ntrue\n"
+        "right side ran\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\n"
     );
     assert!(output.stderr.is_empty());
 }
@@ -1333,7 +1337,7 @@ fn main() {
 fn runs_generic_calls_between_generic_functions() {
     let source = SourceFile::new(
         r#"fn identity<T>(value: T) -> T { return value }
-fn select<T>(value: T, fallback: T?, unused: Array<T>) -> T { return fallback or value }
+fn select<T>(value: T, fallback: T?, unused: Array<T>) -> T { return fallback otherwise value }
 fn wrap<U>(value: U) -> U { return select(identity(value), nil, []) }
 fn reset<T>(value: T, recurse: Bool) { if recurse { reset(0, false) } }
 fn main() {
@@ -3690,7 +3694,7 @@ fn main() {
     print(optionalText(0) ?? makeText(22))
     print(optionalText(23) ?? makeText(24))
     print("items \(values.count): \(bag.name)")
-    print(optionalText(0) or makeText(11))
+    print(optionalText(0) otherwise makeText(11))
     print(optionalText(12) ?? "fallback")
     print(makeText(16) == makeText(16))
     print(optionalText(17) == optionalText(17))

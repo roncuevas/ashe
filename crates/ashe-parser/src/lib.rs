@@ -955,7 +955,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 continue;
             }
 
-            if self.check(TokenKind::NilCoalescing) {
+            if self.check(TokenKind::NilCoalescing) || self.check(TokenKind::Otherwise) {
                 if minimum_binding_power > 0 {
                     break;
                 }
@@ -1409,7 +1409,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
 
     fn binary_operator(&self) -> Option<(BinaryOperator, u8, u8)> {
         match self.current_token().kind {
-            TokenKind::OrOr => Some((BinaryOperator::LogicalOr, 2, 3)),
+            TokenKind::OrOr | TokenKind::Or => Some((BinaryOperator::LogicalOr, 2, 3)),
             TokenKind::AndAnd => Some((BinaryOperator::LogicalAnd, 4, 5)),
             TokenKind::EqualEqual => Some((BinaryOperator::Equal, 6, 7)),
             TokenKind::NotEqual => Some((BinaryOperator::NotEqual, 6, 7)),
@@ -1629,9 +1629,9 @@ mod tests {
     }
 
     #[test]
-    fn logical_operators_follow_boolean_precedence() {
+    fn symbolic_and_word_logical_or_follow_boolean_precedence() {
         let program = parse(
-            "fn main() { const result = first || second && !third == fourth + fifth * sixth }",
+            "fn main() { const result = first or second && !third == fourth + fifth * sixth }",
         )
         .expect("logical expression should parse");
         let Statement::Binding(binding) = &program.functions[0].body.statements[0] else {
@@ -1740,8 +1740,8 @@ mod tests {
     }
 
     #[test]
-    fn parses_optional_types_coalescing_and_control_flow() {
-        let program = parse("fn main() { const label: String? = nil const name = label ?? \"guest\" const wordName = label or \"guest\" if let value = label { print(value) } else { while false { print(name) } } }").expect("new v0.1 syntax should parse");
+    fn parses_optional_types_coalescing_logical_or_and_control_flow() {
+        let program = parse("fn main() { const label: String? = nil const name = label ?? \"guest\" const wordName = label otherwise \"guest\" const logical = true or false if let value = label { print(value) } else { while false { print(name) } } }").expect("new v0.1 syntax should parse");
         let Statement::Binding(optional) = &program.functions[0].body.statements[0] else {
             panic!("expected optional binding");
         };
@@ -1764,8 +1764,18 @@ mod tests {
             word_coalesced.initializer.kind,
             ExpressionKind::NilCoalescing { .. }
         ));
+        let Statement::Binding(logical) = &program.functions[0].body.statements[3] else {
+            panic!("expected word-form logical OR binding");
+        };
         assert!(matches!(
-            program.functions[0].body.statements[3],
+            logical.initializer.kind,
+            ExpressionKind::Binary {
+                operator: BinaryOperator::LogicalOr,
+                ..
+            }
+        ));
+        assert!(matches!(
+            program.functions[0].body.statements[4],
             Statement::IfLet { .. }
         ));
     }
@@ -1773,7 +1783,7 @@ mod tests {
     #[test]
     fn coalescing_spellings_share_precedence_and_right_associativity() {
         let program = parse(
-            "fn main() { const chained = first ?? second or third const mixed = 1 + 2 or 3 }",
+            "fn main() { const chained = first ?? second otherwise third const mixed = 1 + 2 otherwise 3 }",
         )
         .expect("both coalescing spellings should compose");
         let Statement::Binding(chained) = &program.functions[0].body.statements[0] else {
@@ -1799,7 +1809,7 @@ mod tests {
     #[test]
     fn nil_coalescing_binds_less_tightly_than_logical_or() {
         let program = parse(
-            "fn main() { const first = maybe ?? enabled || fallback const second = enabled || maybe ?? fallback }",
+            "fn main() { const first = maybe ?? enabled or fallback const second = enabled or maybe otherwise fallback }",
         )
         .expect("coalescing and logical OR should compose");
         let Statement::Binding(first) = &program.functions[0].body.statements[0] else {
