@@ -3718,6 +3718,12 @@ fn main() {
     } catch error {
         print(error)
     }
+    do {
+        const ignoredCoalescedStruct = TextPair(first: optionalText(55) ?? makeText(56), second: try failText(0))
+        print(ignoredCoalescedStruct)
+    } catch error {
+        print(error)
+    }
     for text in makeTexts() { print(text) }
     for scalar in makeText(13) { print(scalar) }
     print(firstDynamicText([makeText(38)]))
@@ -3861,7 +3867,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\ndivision by zero\n[]\n[item-28, item-28]\narray index out of bounds\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\ndivision by zero\ndivision by zero\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\ndivision by zero\ni\ndivision by zero\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\ninteger overflow\ndivision by zero\ndivision by zero\narray index out of bounds\ndivision by zero\n"
+        "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\ndivision by zero\n[]\n[item-28, item-28]\narray index out of bounds\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\ndivision by zero\ndivision by zero\ndivision by zero\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\ndivision by zero\ni\ndivision by zero\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\ninteger overflow\ndivision by zero\ndivision by zero\narray index out of bounds\ndivision by zero\n"
     );
     assert!(output.stderr.is_empty());
 }
