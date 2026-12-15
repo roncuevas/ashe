@@ -71,6 +71,7 @@ These version labels are planning only. They do not commit dates, guarantees, or
 ## Cross-cutting engineering work
 
 - The latest ownership regression fixture passes on macOS ARM64 and Fedora 44 aarch64 Docker under ASan/UBSan. It covers `String` iteration through early return, `break`, `continue`, and caught error exits; mutating an array during snapshot iteration; and dropping an initialized `Struct` field when a later field initializer throws. `bash scripts/test-fedora.sh` also passes end to end in Fedora 44 aarch64 Docker (Rust/Cargo 1.100.1, Clang 22.1.8). Native Fedora hardware remains unverified.
+- The sanitizer fixture also verifies that a dynamic `String` produced by optional coalescing is released when a later `Struct` field throws during initialization. The targeted test and complete Fedora script pass on macOS ARM64 and Fedora 44 aarch64 Docker, respectively.
 
 - Run the current worktree on Fedora 44 x86_64 hosted CI and verify on native Fedora hardware when available; current local container checks cover aarch64 on an ARM64 host and emulated x86_64 on macOS.
 - Derive target triple and data layout from the requested target before adding cross-compilation.

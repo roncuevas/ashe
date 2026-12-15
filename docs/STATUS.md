@@ -18,6 +18,8 @@ Array subscript reads inherit the base's ownership: reading through a borrowed b
 
 The latest sanitizer fixture additionally checks temporary `String` iteration when the loop body returns early, breaks, continues, or propagates a caught error; mutation of the source array while iterating its retained snapshot; and cleanup of the first owned `Struct` field when evaluation of a later field throws. These cases pass on macOS ARM64 and Fedora 44 aarch64 Docker, with no tracked allocations remaining before process cleanup. The full `scripts/test-fedora.sh` workflow also passes on Fedora 44 aarch64 Docker with Rust/Cargo 1.100.1 and Clang 22.1.8. Neither run is evidence from native Fedora hardware.
 
+A further ASan/UBSan case stores a dynamically allocated `String` from optional coalescing in the first `Struct` field, then throws while evaluating the next field. Cleanup passes on macOS ARM64 and Fedora 44 aarch64 Docker, leaving no tracked allocations before process cleanup.
+
 The sanitizer regression also covers a dynamically allocated `String` replacement when an array write fails with an out-of-bounds index and the error is caught. The allocation registry is empty afterward on macOS ARM64, Fedora 44 aarch64 Docker, and Fedora 44 x86_64 Docker under emulation.
 
 Array literal, append-growth, and copy-on-write detach allocations now check payload multiplication and the 16-byte header addition with LLVM unsigned overflow intrinsics. The backend computes array element ABI layouts for its supported 64-bit targets and rejects layouts larger than `i64::MAX` before emitting allocation code, avoiding a wrapped LLVM `getelementptr` stride. Unrepresentable runtime counts and allocation failure follow the existing abort policy.
