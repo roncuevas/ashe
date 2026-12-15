@@ -122,7 +122,7 @@ const name: String? = "Aaron"
 const surname: String? = nil
 ```
 
-The implemented subset includes safe optional binding and nil coalescing (`??` or `or`). These two spellings are equivalent; logical OR uses `||`. A value can be wrapped automatically when a binding, argument, return, or struct field expects its optional type. Optional chaining remains planned. Example syntax:
+The implemented subset includes safe optional binding and nil coalescing (`??` or `otherwise`). These two spellings are equivalent; logical OR uses `||` or its word alias `or`. A value can be wrapped automatically when a binding, argument, return, or struct field expects its optional type. Optional chaining remains planned. Example syntax:
 
 ```ashe
 if let name = user.name {

@@ -119,7 +119,7 @@ if name == "Ashe" {
 
 The compiler implements `==`, `!=`, `<`, `<=`, `>`, and `>=`. Comparisons return `Bool`; arithmetic binds more tightly than comparisons. Generic equality requires `T: Equatable`; primitive values conform automatically, and structs/enums opt in with `: Equatable`. See `SEMANTICS.md` for supported operand types.
 
-Boolean logic uses `!`, `&&`, and `||`. Every operand must be `Bool`; `&&` and `||` short-circuit, `&&` binds more tightly than `||`, and both bind more tightly than nil coalescing. The word `or` remains a nil-coalescing alias and does not mean logical OR.
+Boolean logic uses `!`, `&&`, and `||`; reserved word `or` is an alias for `||`. Every operand must be `Bool`; `&&` and both spellings of OR short-circuit, `&&` binds more tightly than OR, and both bind more tightly than nil coalescing.
 
 Integer `/` truncates toward zero and requires `try` when its result is not known at compile time. A zero divisor or quotient overflow raises `DivisionError`; a constant zero divisor is diagnosed during compilation. `Float64` `/` follows IEEE 754 and does not throw.
 
@@ -179,7 +179,7 @@ Strings use UTF-8 storage. Integer subscripting is unavailable because a text po
 ```ashe
 const maybeName: String? = nil
 const shownName = maybeName ?? "Anonymous"
-const sameName = maybeName or "Anonymous"
+const sameName = maybeName otherwise "Anonymous"
 
 if let name = maybeName {
     print(name)
@@ -188,7 +188,7 @@ if let name = maybeName {
 }
 ```
 
-`??` and the word operator `or` are synonymous nil-coalescing spellings. They have the same precedence, associate right to left, and evaluate the fallback only when the optional is `nil`. Nil coalescing binds less tightly than logical `||`; the `or` spelling is reserved for nil coalescing and cannot be used as a logical operator. The `else` branch is optional, and the bound name is available only inside the true branch. Optional chaining is deferred beyond v0.1.
+`??` and the reserved word operator `otherwise` are synonymous nil-coalescing spellings. They have the same precedence, associate right to left, and evaluate the fallback only when the optional is `nil`. Nil coalescing binds less tightly than logical OR (`||` or `or`). The `otherwise` spelling is distinct from `else`, which introduces a control-flow branch. Optional chaining is deferred beyond v0.1.
 
 ## Ranges
 
