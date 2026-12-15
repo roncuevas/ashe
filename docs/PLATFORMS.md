@@ -22,6 +22,7 @@ Verified user environment:
 - The stdout-failure regression passes on macOS ARM64, Fedora 44 aarch64, and Fedora 44 x86_64 under emulation. It confirms each host's libc stdout symbol and verifies exit status 1 after a successful build when the output reader closes.
 - The latest ASan/UBSan run on macOS ARM64, Fedora 44 aarch64 Docker, and Fedora 44 x86_64 Docker under emulation confirms that appending a borrowed `String` subscript value to another array retains it before the source element is replaced, replacing an element with another borrowed element from the same array—including exact self-assignment—preserves the values, and switching over an owned temporary enum transfers its `String` and `Array<String>` payloads into case bindings and drops them when a `try` in the case body throws. The allocation registry is empty before process cleanup.
 - The sanitizer fixture now also checks chained member extraction from a temporary nested tuple containing dynamic strings; the extended test passes on macOS ARM64, Fedora 44 aarch64 Docker, and Fedora 44 x86_64 Docker under emulation, with an empty allocation registry. The x86_64 container ran on the ARM64 Docker host.
+- The sanitizer fixture also checks heap-backed `for-in` snapshots across early `return`, `break`, `continue`, and caught error exits. The expanded probe passes on macOS ARM64 and Fedora 44 aarch64 Docker with no live allocations left before cleanup.
 - ASan/UBSan also verifies cleanup of a dynamic `String` replacement when an array write raises a caught out-of-bounds error; the allocation registry is empty on macOS ARM64, Fedora 44 aarch64 Docker, and Fedora 44 x86_64 Docker under emulation.
 - Fedora 44 x86_64 also passed hosted GitHub Actions CI at baseline `0d3811e` (run `49228946928`). Run `49571489776` tested commit `4f26874`: Fedora passed; macOS failed only in the sanitizer test because the runner rejects `ASAN_OPTIONS=detect_leaks=1` as unsupported. The current macOS-local fix omits leak detection on Apple hosts while retaining the explicit allocation-registry assertion; its targeted sanitizer test passes locally. The fix has not run in hosted CI.
 - GitHub Actions installs Rust/Cargo 1.100.1 and Python 3.13 in both jobs, runs tests and Clippy with `--locked`, and runs the standard-library benchmark harness tests. The current macOS developer environment is Rust/Cargo 1.99.1. The current 240-test worktree passes format, Clippy, and Python harness checks under Fedora Rust/Cargo 1.100.0 in aarch64 and x86_64 Docker. Native Fedora hardware remains pending.
@@ -63,6 +64,10 @@ clang --version
 git --version
 uname -m
 ```
+
+## One-command Fedora check
+
+After downloading and extracting the repository, run `bash scripts/test-fedora.sh` from its root. On first run it uses `sudo dnf` to install rustup-init, Clang, compiler-rt, GCC, and Python 3, bootstraps rustup, installs Rust 1.100.1 for the current user, then runs formatting, the workspace tests, Clippy, benchmark harness tests, the sanitizer ownership test, and a native Ashe sample. It needs network access for Fedora packages and the Rust toolchain; no SSH setup or GitHub Actions run is required. The script passed in a Fedora 44 aarch64 Docker container on an ARM64 host; native Fedora hardware remains unverified.
 
 ## LLVM version policy
 LLVM/Clang 22.1.8 is verified on macOS ARM64 and Fedora 44 x86_64 CI. The current backend invokes the system `clang` directly, so LLVM is a platform toolchain requirement rather than a Rust crate dependency. Recheck the installed version when changing the backend or CI image.

@@ -32,6 +32,8 @@ The workspace currently includes an AST, lexer, parser, semantic checker, typed 
 
 Compiler errors can be requested as structured JSON with `ashe check <source-file> --diagnostics json`; see [`docs/CLI.md`](docs/CLI.md) for the diagnostic schema.
 
+On Fedora, run `bash scripts/test-fedora.sh` from the downloaded repository to install the required toolchain and execute the project checks. See [`docs/PLATFORMS.md`](docs/PLATFORMS.md) for details.
+
 ## Suggested first milestone
 
 Compile and run:
