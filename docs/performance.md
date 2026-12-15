@@ -26,7 +26,7 @@ A matched checked-integer loop was measured on macOS 27.2.1 ARM64 with 5 warmups
 | Rust | 34.23 ms | 35.95 ms | 1,900,544 | 472,296 |
 | Swift | 34.38 ms | 36.74 ms | 1,982,464 | 54,568 |
 
-The p50 differences among all three languages are smaller than the sample-to-sample standard deviation in each series. This single loop is evidence that the tested optimized integer path is in the same range on this host; it does not establish general performance parity or an overall language ranking. Samples include process startup and stdout. Binary sizes are raw outputs built with different toolchains and debug/link settings, so they are not directly comparable. Compilation time, allocations, native Fedora, and broader workloads remain unmeasured.
+The p50 differences among all three languages are smaller than the sample-to-sample standard deviation in each series. This single loop is evidence that the tested optimized integer path is in the same range on this host; it does not establish general performance parity or an overall language ranking. Samples include process startup and stdout. Binary sizes are raw outputs built with different toolchains and debug/link settings, so they are not directly comparable. Compilation time, allocations, native Fedora performance, and broader workloads remain unmeasured.
 
 ## Fedora 44 Docker baseline (emulated)
 
@@ -40,6 +40,6 @@ The same four fixtures were measured in Fedora 44 x86_64 Docker under emulation 
 | native `run` debug | 15.0–15.1 ms | 14.23–14.24 MiB | 14.78–14.98 kB (build setup) |
 | native `run --release` | 14.9–15.1 ms | 14.23 MiB | 14.13–14.72 kB (build setup) |
 
-Reports: [`check`](../benchmarks/results/fedora44-docker-x86_64-check.json), [`build debug`](../benchmarks/results/fedora44-docker-x86_64-build-debug.json), [`run debug`](../benchmarks/results/fedora44-docker-x86_64-run-debug.json), [`build release`](../benchmarks/results/fedora44-docker-x86_64-build-release.json), and [`run release`](../benchmarks/results/fedora44-docker-x86_64-run-release.json). Fedora ARM64 workspace and benchmark checks pass in Docker on Apple Silicon; native Fedora hardware remains unverified.
+Reports: [`check`](../benchmarks/results/fedora44-docker-x86_64-check.json), [`build debug`](../benchmarks/results/fedora44-docker-x86_64-build-debug.json), [`run debug`](../benchmarks/results/fedora44-docker-x86_64-run-debug.json), [`build release`](../benchmarks/results/fedora44-docker-x86_64-build-release.json), and [`run release`](../benchmarks/results/fedora44-docker-x86_64-run-release.json). Fedora ARM64 workspace and benchmark checks pass in Docker on Apple Silicon. The user reports a passing native Fedora validation script, but native performance has not been measured and release/architecture were not recorded.
 
 For AI, reuse tiktoken and Hugging Face Tokenizers; compare Ruby, Julia, Lua, Python, Swift, Rust and Kotlin. Measure formatted and compact source, input/output tokens, total agent tokens, first-attempt correctness and repair cycles. Use identical tasks and model settings. Never claim savings without evidence. Set regression thresholds after establishing baselines; justify exceptions. Do not weaken safety for speed.
