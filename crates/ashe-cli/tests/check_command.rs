@@ -3586,6 +3586,7 @@ fn aborts_before_array_and_string_reference_count_overflow() {
 fn executes_heap_and_c_runtime_paths_under_sanitizers() {
     let source = r#"struct Bag { name: String, values: Array<String> }
 struct Label { text: String }
+struct TextPair { first: String, second: String }
 enum Packet { case values(String, Array<String>) }
 fn makeText(value: Int) -> String { return "item-\(value)" }
 fn makeBag() -> Bag { return Bag(name: makeText(0), values: [makeText(1), makeText(2)]) }
@@ -3597,6 +3598,10 @@ fn makeTextTuple() -> (String, (String, String)) {
 fn firstDynamicText(values: Array<String>) -> String {
     for text in values { return text }
     return ""
+}
+fn firstDynamicChar(text: String) -> Char {
+    for scalar in text { return scalar }
+    return '!'
 }
 fn makePacket() -> Packet { return Packet.values(makeText(31), [makeText(32)]) }
 fn failPacket(divisor: Int) throws DivisionError -> Int { return try (1 / divisor) }
@@ -3707,6 +3712,12 @@ fn main() {
     } catch error {
         print(error)
     }
+    do {
+        const ignoredStruct = TextPair(first: makeText(54), second: try failText(0))
+        print(ignoredStruct)
+    } catch error {
+        print(error)
+    }
     for text in makeTexts() { print(text) }
     for scalar in makeText(13) { print(scalar) }
     print(firstDynamicText([makeText(38)]))
@@ -3728,6 +3739,30 @@ fn main() {
     } catch error {
         print(error)
     }
+    print(firstDynamicChar(makeText(45)))
+    for scalar in makeText(46) {
+        const breakOwner = makeText(47)
+        break
+    }
+    for scalar in makeText(48) {
+        const continueOwner = makeText(49)
+        continue
+    }
+    do {
+        for scalar in makeText(50) {
+            const errorOwner = makeText(51)
+            const ignored = try failText(0)
+            print(scalar)
+        }
+    } catch error {
+        print(error)
+    }
+    var loopMutation = [makeText(52)]
+    for text in loopMutation {
+        print(text)
+        loopMutation.append(makeText(53))
+    }
+    print(loopMutation)
     do {
         print(try firstText(makeTexts()))
         print(bagName(makeBag()))
@@ -3826,7 +3861,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\ndivision by zero\n[]\n[item-28, item-28]\narray index out of bounds\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\ndivision by zero\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\ndivision by zero\nitem-9\nitem-0\nitem-2\ninteger overflow\ndivision by zero\ndivision by zero\narray index out of bounds\ndivision by zero\n"
+        "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\ndivision by zero\n[]\n[item-28, item-28]\narray index out of bounds\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\ndivision by zero\ndivision by zero\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\ndivision by zero\ni\ndivision by zero\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\ninteger overflow\ndivision by zero\ndivision by zero\narray index out of bounds\ndivision by zero\n"
     );
     assert!(output.stderr.is_empty());
 }
