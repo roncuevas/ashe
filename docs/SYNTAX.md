@@ -19,12 +19,24 @@ var attempts = 0
 attempts = attempts + 1
 ```
 
+## Type aliases
+
+File-level `typealias` declarations give an existing type another name. They are transparent synonyms, not new nominal types, and may refer forward to another alias:
+
+```ashe
+typealias UserId = Identifier
+typealias Identifier = Int
+typealias UserIds = Array<UserId>
+```
+
+Aliases can name composed types such as arrays, optionals, and tuples. This initial slice has no generic alias parameters; use the original type name to construct nominal structs and enums.
+
 ## Structs
 
 The provisional v0.2 struct slice uses nominal value types with explicitly typed stored fields, named initialization, and member access:
 
 ```ashe
-struct Point {
+struct Point: Equatable {
     x: Int,
     y: Int,
 }
@@ -36,7 +48,7 @@ var mutablePoint = point
 mutablePoint.x = 3
 ```
 
-Every field must be initialized exactly once; named arguments may appear in any order and their expressions are evaluated in source order. A field can be assigned only when its root binding is `var`; `const` bindings and function parameters remain immutable. Nested struct fields follow the same rule. Custom initializers, recursive inline layouts, and the general value-copy strategy are deferred. See [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md) for the provisional scope.
+Every field must be initialized exactly once; named arguments may appear in any order and their expressions are evaluated in source order. A field can be assigned only when its root binding is `var`; `const` bindings and function parameters remain immutable. Nested struct fields follow the same rule. The built-in `Equatable` conformance can be declared after the type name when every field supports equality. Custom initializers, recursive inline layouts, and the general value-copy strategy are deferred. See [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md) for the provisional scope.
 
 ## Tuples
 
@@ -91,7 +103,7 @@ case .empty {
 
 The provisional final branch `case _ { ... }` handles every enum case not listed above it. It cannot bind payloads and must be last. A named case may discard individual associated values with `_`, as in `case .accepted(_, status) { ... }`, or recursively destructure a tuple payload such as `case .record((name, (count, _)))`. Tuple patterns must match the payload shape and arity exactly. Nested enum-case, literal, and range patterns remain future work.
 
-Payload types are explicit and ordered; bindings are immutable and visible only in their branch. Inline recursive value layouts are rejected. Arrays break inline layout cycles, but an enum carrying arrays can be returned because their storage is heap allocated. Enum equality remains available only when every case is payload-free. Printing or interpolating an enum displays its case name; use a switch to inspect payloads. The backend currently reserves a payload slot for each case, which may use more space than a compact union. This aggregate layout is internal and not a stable ABI. General pattern matching remains future work.
+Payload types are explicit and ordered; bindings are immutable and visible only in their branch. Inline recursive value layouts are rejected. Arrays break inline layout cycles, but an enum carrying arrays can be returned because their storage is heap allocated. Enum equality is provisionally available when every payload field across all cases is comparable; it compares only the active case. Printing or interpolating an enum displays its case name; use a switch to inspect payloads. The backend currently reserves a payload slot for each case, which may use more space than a compact union. This aggregate layout is internal and not a stable ABI. General pattern matching remains future work.
 
 ## Comparisons
 
@@ -105,11 +117,24 @@ if name == "Ashe" {
 }
 ```
 
-The compiler implements `==`, `!=`, `<`, `<=`, `>`, and `>=`. Comparisons return `Bool`; arithmetic binds more tightly than comparisons. See `SEMANTICS.md` for supported operand types.
+The compiler implements `==`, `!=`, `<`, `<=`, `>`, and `>=`. Comparisons return `Bool`; arithmetic binds more tightly than comparisons. Generic equality requires `T: Equatable`; primitive values conform automatically, and structs/enums opt in with `: Equatable`. See `SEMANTICS.md` for supported operand types.
 
 Boolean logic uses `!`, `&&`, and `||`. Every operand must be `Bool`; `&&` and `||` short-circuit, `&&` binds more tightly than `||`, and both bind more tightly than nil coalescing. The word `or` remains a nil-coalescing alias and does not mean logical OR.
 
 Integer `/` truncates toward zero and requires `try` when its result is not known at compile time. A zero divisor or quotient overflow raises `DivisionError`; a constant zero divisor is diagnosed during compilation. `Float64` `/` follows IEEE 754 and does not throw.
+
+## Protocol requirements
+
+Protocols may be empty markers or declare get-only properties:
+
+```ashe
+protocol Identifiable { var id: Int { get } }
+struct User: Identifiable { id: Int }
+
+fn getID<T: Identifiable>(value: T) -> Int { return value.id }
+```
+
+A conforming struct must have a stored field with the same name and type. Enums may conform only to empty protocols. Property setters, computed properties, method requirements, protocol values, and dynamic dispatch are not implemented.
 
 ## Function declarations
 
@@ -123,9 +148,13 @@ fn echo(value: String) = value
 fn identity<T>(value: T) -> T {
     return value
 }
+
+fn same<T: Equatable>(left: T, right: T) -> Bool {
+    return left == right
+}
 ```
 
-Use `= expression` for a single-expression body. Its result type is inferred, including when the body calls a later declaration or returns a generic parameter. A block body uses `{ ... }`; functions returning a value from a block declare `-> Type`. Function type parameters use angle brackets after the function name. In the initial generic slice, call arguments infer type parameters; explicit type arguments and protocol constraints are not supported.
+Use `= expression` for a single-expression body. Its result type is inferred, including when the body calls a later declaration or returns a generic parameter. A block body uses `{ ... }`; functions returning a value from a block declare `-> Type`. Function type parameters use angle brackets after the function name. Call arguments infer type parameters. Combine `Equatable` and user-declared protocol constraints with `&`, such as `T: Equatable & Identifiable`; every listed constraint must be satisfied. Explicit type arguments are not supported.
 
 ## Strings
 
@@ -198,18 +227,25 @@ const tripled = values.map { $0 * 3 }
 ## Error handling
 
 ```ashe
-fn readConfig() throws Config {
-    // ...
+enum ReadError {
+    case missing(String)
+    case denied
+}
+
+fn readConfig(path: String) throws ReadError -> String {
+    if path == "" { throw ReadError.missing(path) }
+    if path == "private" { throw ReadError.denied }
+    return path
 }
 
 do {
-    const config = try readConfig()
+    const config = try readConfig("settings.json")
 } catch error {
     print(error)
 }
 ```
 
-Each function declares one error type with `throws`; group multiple failure cases in an error enum. Use `try` to propagate an error or handle it with `do/catch`. Exact catch patterns and the position of `throws` in a function signature remain open.
+Each function declares one error type with `throws`; use an enum to group failure cases. `throw` raises a case of that declared enum. Use `try` to propagate an error or handle it with `do/catch`. The catch binding currently contains the rendered error message; typed catch patterns remain open.
 
 Constant arithmetic overflow and constant integer division by zero are diagnosed during compilation. Runtime integer overflow raises `OverflowError`; integer division by zero or an unrepresentable quotient raises `DivisionError`. Both errors must be propagated or caught.
 

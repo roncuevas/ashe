@@ -1,6 +1,6 @@
 # AI-Native Design
 
-Ashe is designed for people and AI coding tools. Its syntax draws on Ruby's expressive readability, Swift's clarity and ergonomics, and Rust's memory safety and performance. These are influences, not compatibility promises.
+Ashe is designed for people and AI coding tools. Its syntax draws on Ruby's expressive readability, Swift's clarity and ergonomics, and Rust's memory safety and performance. Mojo and other systems languages are comparative references for selected implementation trade-offs. These are influences, not compatibility promises.
 
 ## Design principles
 

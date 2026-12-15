@@ -10,22 +10,22 @@ Do not silently resolve these questions in code. Propose a decision and record t
 Fedora 44 platform details have been collected from hosted CI: x86_64, Rust/Cargo 1.100.1, Clang/LLVM 22.1.8, and Git 2.56.1. A local Fedora host has not been tested.
 
 ## Language specification questions
-1. Exact runtime error messages and presentation policy; the prototype currently prints `integer overflow`, `division by zero`, `integer division overflow`, and `conversion error` for its tested built-in errors.
+1. Exact runtime error messages and presentation policy; the prototype currently prints `integer overflow`, `division by zero`, `integer division overflow`, and `conversion error` for its tested built-in errors. Stdout write failures provisionally produce process status 1 without a diagnostic; a typed I/O error and final presentation policy remain open.
 2. Conversion range/failure rules for fixed-width integers and floating-point special values.
 3. Grapheme-cluster operations for strings.
 4. Collection ownership and mutation details. The provisional array implementation policy is recorded in [`MEMORY_MODEL.md`](MEMORY_MODEL.md); `Set` and `Dictionary` semantics remain open.
-5. Enum payload ownership, named payload labels, explicit move/borrow patterns, payload-aware equality/printing, and compact target-aware tagged storage; current syntax and recursive-layout rejection are provisional.
-7. Closure capture syntax and default capture semantics.
-8. `extension` syntax, coherence, and conflicting implementations.
-9. Catch patterns and exact placement of `throws` in function signatures.
-10. Protocol composition syntax and dynamic dispatch rules.
-11. `Copyable` / `Cloneable` contracts.
-12. Class reference ownership and cycle handling.
-13. Copy behavior for `Set` and `Dictionary`, and how collection copies interact with ownership and lifetimes.
-14. Lifetime annotation syntax.
-15. `Sendable`, `Shareable`, and `Syncable` semantics.
-16. WASM support and timing.
-17. Package version/range semantics, registries, and dependency source resolution.
+5. Broader enum payload ownership, named payload labels, explicit move/borrow patterns, the eventual protocol/operator model for payload equality, and compact target-aware tagged storage; construction-time cleanup, comparable-payload equality, and recursive payload printing are implemented and tested, while current syntax and recursive-layout rejection remain provisional.
+6. Closure capture syntax and default capture semantics.
+7. `extension` syntax, coherence, and conflicting implementations.
+8. Typed catch patterns and the final placement of `throws` in function signatures. The current parser accepts `fn name() throws ErrorType -> ReturnType`, and a generic `catch error` binding receives rendered error text.
+9. Protocol method requirements, setters, computed properties, conformance coherence, associated types, and dynamic dispatch. Get-only property requirements, empty marker declarations, explicit struct/enum conformance (enums only to empty protocols), and static generic constraints with provisional `&` composition are implemented. Protocol values and dynamic dispatch are deferred.
+10. `Copyable` / `Cloneable` contracts and which built-in types conform. `Equatable` remains the only protocol with defined behavior; marker protocols carry no behavior, and general user-defined requirements remain open.
+11. Class reference ownership and cycle handling.
+12. Copy behavior for `Set` and `Dictionary`, and how collection copies interact with ownership and lifetimes.
+13. Lifetime annotation syntax.
+14. `Sendable`, `Shareable`, and `Syncable` semantics.
+15. WASM support and timing.
+16. Package version/range semantics, registries, and dependency source resolution.
 
 The array prototype provisionally uses `BoundsError` for negative or out-of-range subscripts, follows the existing `try`/`throws`/`do/catch` model, and requires callers to handle the error. This choice is implemented and documented, but remains open for confirmation before the language specification is stabilized.
 
@@ -37,13 +37,12 @@ This follows Swift `Array`'s documented copy-on-write value semantics, while Rus
 
 This is a provisional direction with an initial implementation. Arrays use heap-backed storage and support returns, checked subscripting, replacement, and append through mutable local roots with copy-on-write detachment. The hidden header stores reference count and capacity; append grows geometrically and keeps copied values independent. Typed IR and LLVM release owned locals at lexical exits, returns, loop exits, `try` error routes, and replacement of owned bindings or aggregate members. Runtime tests cover copied arrays, nested arrays and structs, returned arrays, branch and loop writes, append growth and nested values, and handled or propagated bounds errors. Broader temporary-expression lifetime work and cross-thread safety still need to mature before copy-on-write becomes a stable language guarantee. Atomic counts remain deferred until concurrent sharing is designed.
 
-The initial comparison subset supports equality for matching primitive scalar/string types and payload-free enums, plus ordering for matching numeric types. Equality for payload enums and user-defined types, and equality/ordering for optionals and collections, remain open and are not inferred from conformance protocols yet.
+The initial comparison subset supports equality for matching primitive scalar/string types, enums whose payloads are comparable, provisionally comparable structs, and optionals whose wrapped value is comparable, plus ordering for matching numeric types. Struct and enum equality recursively compare active fields; optional equality compares payloads only when both are present. None of these rules establishes protocol conformance. Equality for collections and the eventual interaction with protocols or user-defined operators remain open. The provisional protocol direction is explicit conformance and compile-time constrained generic calls; see [`LANGUAGE_OVERVIEW.md`](LANGUAGE_OVERVIEW.md).
 
-The initial `for` implementation supports integer ranges and a provisional array loop. Array iteration evaluates its source once, retains a value snapshot, and lends immutable elements to the body; changing the original array detaches from that snapshot. Iteration over strings, sets, dictionaries, and user-defined sequences remains open. Do-while provisionally executes its body before checking a Bool condition in the outer scope. Unlabeled `break` and `continue` target the innermost loop; labels remain deferred. Whether range values become first-class types remains open.
+The initial `for` implementation supports integer ranges and provisional collection loops over `Array<T>` and `String`. Array iteration evaluates its source once, retains a value snapshot, and lends immutable elements to the body; changing the original array detaches from that snapshot. String iteration retains a dynamic string snapshot and binds one Unicode scalar `Char` at a time. Runtime tests cover reassignment of the source, `break`, `continue`, early `return`, and caught error propagation. Iteration over sets, dictionaries, and user-defined sequences remains open. Do-while provisionally executes its body before checking a Bool condition in the outer scope. Unlabeled `break` and `continue` target the innermost loop; labels remain deferred. Whether range values become first-class types remains open.
 
 ## Scope questions
 - Which language features must be in v0.1 versus later releases?
-- Should v0.1 include optional syntax/type checking, as currently confirmed, or should full optional support move to v0.2 while v0.1 keeps only its current parser/checker prototype?
 - Which v0.1 executable subset is required beyond the documented `main`/`print` example?
 - Is a small interpreter/reference evaluator useful for testing before LLVM codegen?
 - What standard library functionality is required for the first public prototype?
@@ -51,10 +50,10 @@ The initial `for` implementation supports integer ranges and a provisional array
 ## Core language questions
 - Associated enum payload syntax, individual `_` payload discards, tuple destructuring within tuple payloads, and inline layout recursion rules are provisionally implemented with immutable bindings. Nested enum-case, literal, and range patterns remain open, along with payload ownership and explicit move/borrow patterns.
 - Tuple labels and destructuring patterns remain open. Positional member mutation is implemented provisionally through mutable root bindings; see `SEMANTICS.md`.
-- Struct field mutation rules and copy semantics for reference-backed fields. The current provisional slice is documented below; custom initializers and whole-struct synthesized operations remain open.
+- Struct field mutation rules and copy semantics for reference-backed fields. The current provisional slice is documented below; custom initializers and the long-term protocol or operator model for equality remain open.
 - Operator precedence/associativity table and whether user-defined operators or overloads are allowed.
 - Computed property, initializer/deinitializer, and subscript semantics.
-- Type aliases and broader inference boundaries. Unconstrained function generics use type parameters in signatures and transitively monomorphized concrete instances; protocol constraints, generic type declarations, and explicit type arguments remain open. Recursive type-argument growth is provisionally rejected when expansion shows structural growth; finite changes that reach an existing specialization are allowed.
+- Generic type aliases and broader inference boundaries remain open. File-level non-generic transparent aliases are implemented provisionally, while unconstrained function generics use type parameters in signatures and transitively monomorphized concrete instances; protocol requirements, generic type declarations, and explicit type arguments remain open. Recursive type-argument growth is provisionally rejected when expansion shows structural growth; finite changes that reach an existing specialization are allowed.
 - Dynamic type support, if any, and protocol dispatch strategy.
 - Typed error representation, exhaustive handling rules, and ABI behavior.
 - Macro/metaprogramming scope and compile-time safety model.
@@ -77,6 +76,6 @@ fn main() {
 }
 ```
 
-Construction must initialize every field exactly once; declaration order does not determine argument order. Unknown, duplicate, missing, and incorrectly typed fields are compile-time errors. Initializer expressions run in source order. Structs are nominal types and lower to backend-independent value types; values can be passed to and returned from functions. A field is mutable only through a `var` root binding; parameters and `const` roots stay immutable, including for nested paths. Struct aggregates copy by value in this slice. Computed properties, user-defined initializers, recursive inline layouts, equality, whole-struct printing, and copy semantics for reference-backed fields remain deferred. The implementation has parser and semantic tests, structured diagnostic tests, and native execution coverage; this provisional design is not a stable language commitment yet.
+Construction must initialize every field exactly once; declaration order does not determine argument order. Unknown, duplicate, missing, and incorrectly typed fields are compile-time errors. Initializer expressions run in source order. Structs are nominal types and lower to backend-independent value types; values can be passed to and returned from functions. A field is mutable only through a `var` root binding; parameters and `const` roots stay immutable, including for nested paths. Struct aggregates copy by value in this slice. A provisional display format prints `Type(field: value, ...)` in declaration order, recursively using existing value formatters; strings are unquoted. Fieldwise equality is implemented provisionally when every field is comparable. Computed properties, user-defined initializers, recursive inline layouts, and copy semantics for reference-backed fields remain deferred. The implementation has parser and semantic tests, structured diagnostic tests, and native execution coverage; this provisional design is not a stable language commitment yet.
 
 This design favors named arguments for readability and predictable initialization. It adapts the useful field naming and value-type ideas in the [Swift Language Guide](https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/ClassesAndStructures.md), [Rust Book](https://github.com/rust-lang/book/blob/main/src/ch05-01-defining-structs.md), and [Mojo struct guide](https://github.com/modular/modular/blob/main/Mojo/docs/site/manual/tour/structs.mdx), without copying their initializer or construction syntax wholesale. Ashe owns the final surface syntax and semantics.

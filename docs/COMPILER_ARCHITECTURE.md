@@ -24,19 +24,19 @@ Ashe IR
 LLVM IR
     |
     v
-LLVM optimization
+Clang (LLVM code generation, optimization, assembly and linking)
     |
     v
-Native object / executable
+Native executable
 ```
 
 The frontend and language semantics must remain independent of LLVM.
 
 ## Current implementation
 
-The workspace has `ashe-ast`, `ashe-lexer`, `ashe-parser`, `ashe-semantics`, `ashe-ir`, `ashe-codegen-llvm`, and `ashe-cli`. The codegen crate currently writes textual LLVM IR; the CLI asks `clang` to compile and link it. This prototype uses no Rust LLVM binding. Native compilation is verified on macOS Apple Silicon and Fedora 44 x86_64 in GitHub Actions; a local Fedora host remains untested.
+The workspace has `ashe-ast`, `ashe-lexer`, `ashe-parser`, `ashe-semantics`, `ashe-ir`, `ashe-codegen-llvm`, and `ashe-cli`. The codegen crate emits textual LLVM IR; the CLI invokes `clang` to compile and link it. Ashe currently uses no Rust LLVM binding and does not expose LLVM as a language-level dependency. macOS Apple Silicon and Fedora 44 x86_64 hosted CI have passed at the recorded baseline; the current worktree has passed local macOS and Fedora 44 container checks, while current-worktree hosted CI and native Fedora hardware remain unverified. See [`PLATFORMS.md`](PLATFORMS.md) for evidence and limits.
 
-## Planned Cargo workspace
+## Current and planned workspace
 
 ```text
 ashe/
@@ -56,16 +56,16 @@ ashe/
 └── docs/
 ```
 
-This is a proposed initial decomposition. Adjust crate boundaries if implementation experience shows that a smaller workspace is clearer.
+The compiler crates listed above are implemented. `ashe-runtime`, `std/`, and the broader package, example, and integration-test layouts remain planned; keep this sketch aligned with the actual workspace as they are added.
 
 ## Responsibilities
 
 ### `ashe-cli`
 - Parse CLI commands.
-- Load source/package inputs.
+- Load source files.
 - Invoke compiler pipeline.
 - Display diagnostics.
-- Eventually implement `init`, `add`, `remove`, `build`, `run`, `test`, and `publish`.
+- `check`, `build`, and `run` are implemented; `init`, package management, `test`, and `publish` remain future commands.
 
 ### `ashe-lexer`
 - Convert source text to tokens.
@@ -98,20 +98,19 @@ This is a proposed initial decomposition. Adjust crate boundaries if implementat
 - Convert Ashe IR to LLVM IR.
 - Currently emit textual LLVM IR for a tested initial subset.
 - The CLI currently invokes `clang` for native assembly/linking.
-- Target triples, data layouts, optimization, and object emission are future work.
+- Native host compilation and release/debug optimization flags are implemented through Clang. Cross-compilation and a stable object/ABI interface remain future work.
+- Generated programs call a small internal C runtime surface for allocation, strings, and output. Its supported signatures, layouts, ownership rules, and limits are recorded in [`C_RUNTIME_BOUNDARY.md`](C_RUNTIME_BOUNDARY.md); this is not Ashe's public or stable ABI.
 
 ### `ashe-runtime`
 - Runtime support required by generated programs.
 - Keep host-specific code behind platform abstractions.
 
 ## Build strategy
-- Frontend tests must run without LLVM.
-- LLVM should only be required by the codegen crate and compiler builds that enable it.
-- Prefer feature-gating or build configuration that makes frontend-only development possible.
-- Target triple and data layout must be derived from the requested compilation target, not hardcoded to the host.
-- Cross-compilation requires target-specific linker/sysroot support and must be treated separately from host compilation.
+- Frontend crates remain independent of LLVM and can be tested without LLVM-specific Rust bindings.
+- Native compilation discovers `clang` on `PATH`; do not add host-specific executable paths to shared configuration.
+- Cross-compilation requires target-specific Clang, linker, and sysroot support and must be validated separately from host compilation.
 
 ## LLVM integration
-- LLVM 22.x is the current target line, not yet fully verified across both development machines.
-- Inkwell is a candidate binding; exact version, features, and LLVM discovery strategy must be tested.
-- Do not mix LLVM major versions between build environments without an explicit compatibility decision.
+- The supported development line is LLVM/Clang 22.1.8 in the currently documented environments.
+- LLVM integration is through textual IR and the Clang executable; Inkwell is not selected or required.
+- Keep Clang/LLVM versions consistent across validation environments and record any intentional compatibility change.

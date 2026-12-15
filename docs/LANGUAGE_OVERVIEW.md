@@ -2,6 +2,8 @@
 
 This document describes the intended language surface. Some advanced features are future-facing; consult `STATUS.md` and `V0.1_SCOPE.md` for maturity.
 
+Code blocks are syntax fragments unless identified as a complete program. Future-facing examples illustrate proposed syntax and are not necessarily accepted by the current compiler.
+
 ## Example program
 
 ```ashe
@@ -80,13 +82,13 @@ const users: Dictionary<Int, String> = [
 ]
 ```
 
-Collection mutability, literal inference, iteration semantics, and ownership behavior need detailed specification.
+The language intends `Set<T>` and `Dictionary<K, V>` as value types, but these examples are design sketches: the current compiler supports only the documented `Array<T>` subset. Set and dictionary literals, mutation, and ownership behavior remain future work.
 
 The current native compiler implements a provisional `Array<T>` subset: homogeneous literals, `.count`, checked integer indexing, replacement, and `values.append(value)` through a mutable local root. Write replacement with `try values[index] = replacement`; negative and out-of-range indices raise `BoundsError`. Append grows hidden capacity geometrically and detaches shared storage, so copies keep independent values. Handle bounds errors with `do/catch` or propagate them from a matching `throws` function. Owned local arrays are released at normal scope exits and on error routes; process tracking remains a safety net for unfinished temporary expression ownership. Iteration over non-array collections is deferred.
 
 ## Structs
 
-The provisional first struct slice supports nominal structs with explicitly typed stored fields, complete named initialization, field access and mutation through a `var` binding, and function arguments and returns. For example, `Point(y: 2, x: 1)` initializes fields by name, while `point.x = 3` mutates a `var` value. Field assignment through `const` values or immutable parameters is rejected. Custom initializers, equality, direct printing of a whole struct, and copy semantics for reference-backed fields remain deferred; see [`SEMANTICS.md`](SEMANTICS.md).
+The provisional first struct slice supports nominal structs with explicitly typed stored fields, complete named initialization, field access and mutation through a `var` binding, and function arguments and returns. For example, `Point(y: 2, x: 1)` initializes fields by name, while `point.x = 3` mutates a `var` value. Field assignment through `const` values or immutable parameters is rejected. `print(point)` and interpolation show structs as `Point(x: 1, y: 2)`, using declaration order and recursively formatted field values. Custom initializers, equality, and copy semantics for reference-backed fields remain deferred; see [`SEMANTICS.md`](SEMANTICS.md).
 
 ## Tuples
 
@@ -109,6 +111,8 @@ case .failure(code) { print(code) }
 }
 ```
 
+Printing a payload case shows its name and recursively formatted values, for example `success(saved)`; a case without payloads prints only its name. The same representation is used in string interpolation.
+
 Cases may also omit payloads. Switches are exhaustive; a provisional final `case _` can cover remaining cases, while associated values bind to immutable names or use `_` to discard a payload. Tuple payloads support recursive tuple destructuring with exact shape and arity checks. Recursive inline value layouts are rejected; ownership rules and patterns beyond tuple destructuring remain open.
 
 ## Optionals
@@ -118,7 +122,7 @@ const name: String? = "Aaron"
 const surname: String? = nil
 ```
 
-The implemented subset includes safe optional binding and nil coalescing (`??` or `or`). These two spellings are equivalent; logical OR uses `||`. Optional chaining remains planned. Example syntax:
+The implemented subset includes safe optional binding and nil coalescing (`??` or `or`). These two spellings are equivalent; logical OR uses `||`. A value can be wrapped automatically when a binding, argument, return, or struct field expects its optional type. Optional chaining remains planned. Example syntax:
 
 ```ashe
 if let name = user.name {
@@ -129,7 +133,7 @@ const displayName = user.nickname ?? "Unknown"
 const sameDisplayName = user.nickname or "Unknown"
 ```
 
-This grammar is illustrative pending parser design.
+The parser accepts these forms; see [`SYNTAX.md`](SYNTAX.md) and [`SEMANTICS.md`](SEMANTICS.md) for their current rules.
 
 ## Control flow
 
@@ -147,9 +151,11 @@ for number in 0..<10 {
 while isRunning {
     process()
 }
+```
 
-The v0.1 slice supports `for` over `Int` ranges using `..<` or `...`; the iteration binding is immutable and local to the loop body. A provisional v0.2 slice also supports `for value in values` for arrays. It iterates an immutable borrowed view of a retained snapshot; changing the original array in the body does not change which elements the loop visits. Other collection types remain deferred. The v0.2 control-flow slice adds `do { ... } while condition`, which checks a `Bool` after the body runs once, plus unlabeled `break` and `continue` for the innermost loop.
+The v0.1 slice supports `for` over `Int` ranges using `..<` or `...`; the iteration binding is immutable and local to the loop body. A provisional v0.2 slice also supports `for value in values` for arrays and strings. Array loops borrow immutable elements from a retained snapshot; string loops decode immutable Unicode scalar `Char` values from a retained snapshot. Changing or replacing the source binding in the body does not change which values the loop visits. Other collection types remain deferred. The v0.2 control-flow slice adds `do { ... } while condition`, which checks a `Bool` after the body runs once, plus unlabeled `break` and `continue` for the innermost loop. Example syntax:
 
+```ashe
 do {
     process()
 } while shouldContinue
@@ -228,25 +234,29 @@ The selected direction is typed errors with Swift/Mojo-inspired syntax:
 Illustrative syntax:
 
 ```ashe
-fn findUser(id: Int) throws User {
+enum UserError { case invalidIdentifier }
+
+fn findUser(id: Int) throws UserError -> Int {
     if id < 0 {
-        throw ValidationError()
+        throw UserError.invalidIdentifier
     }
-    return User()
+    return id
 }
 
 do {
-    const user = findUser(25)
+    const user = try findUser(25)
 } catch error {
     print(error)
 }
 ```
 
+The compiler currently supports one user-defined enum error per function. `throw` values are checked against the declared type; the generic catch binding receives their rendered text. Typed catch patterns are still open.
+
 The exact error type grammar and ABI are not finalized.
 
 ## Protocols and generics
 
-Protocols are preferred to traits, inspired by Swift. Generic functions are intended to use protocol constraints and monomorphization. The first provisional compiler slice supports unconstrained function parameters inferred from call arguments:
+Protocols are preferred to traits, inspired by Swift. Generic functions use protocol constraints and monomorphization. The provisional compiler supports function parameters inferred from call arguments, including the built-in `Equatable` constraint:
 
 ```ashe
 fn identity<T>(value: T) -> T {
@@ -254,4 +264,14 @@ fn identity<T>(value: T) -> T {
 }
 ```
 
-Distinct concrete type arguments produce specialized native functions. Generic functions can call other generic functions, and instances are expanded transitively from concrete call sites. Same-type recursion reuses an instance, finite type changes that reach an existing instance are supported, and recursive structural growth is rejected to prevent unbounded specialization. Protocol constraints such as `T: Copyable`, explicit type arguments, and generic structs remain unimplemented. Protocol composition and dynamic dispatch rules need a more complete specification.
+Distinct concrete type arguments produce specialized native functions. Generic functions can call other generic functions, and instances are expanded transitively from concrete call sites. Same-type recursion reuses an instance, finite type changes that reach an existing instance are supported, and recursive structural growth is rejected to prevent unbounded specialization. The compiler supports built-in `Equatable` and user-declared protocols with get-only property requirements. Empty protocols act as markers. Struct conformances must provide every required stored field with the exact declared type; enums may conform only to empty protocols. For example:
+
+```ashe
+protocol Identifiable { var id: Int { get } }
+struct User: Identifiable { id: Int }
+fn getID<T: Identifiable>(value: T) -> Int { return value.id }
+```
+
+Generic functions can read required properties from constrained parameters. Combine generic constraints with `&`, for example `T: Equatable & Identifiable`; a concrete type must conform to every listed protocol. `Equatable` remains special: primitive scalar and string types satisfy it automatically, while structs/enums must declare conformance and have comparable fields or payloads. `Copyable`, method requirements, setters, computed properties, protocol values, dynamic dispatch, protocol inheritance, associated types, and conformance coherence remain unimplemented.
+
+**Provisional protocol direction:** declarations and conformances are explicit, and generic constraints use `T: ProtocolA & ProtocolB`. Constrained calls resolve at compile time and use monomorphization, avoiding runtime protocol objects. Property requirements are get-only and satisfied by exact matching struct fields. This direction is informed by Swift protocol requirements and composition, plus Rust trait bounds, but does not promise compatibility with either.
