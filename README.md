@@ -3,13 +3,15 @@
 **Status:** early native compiler prototype; see `docs/STATUS.md` for verified support and gaps
 **Current target:** Ashe v0.1
 **Compiler implementation language:** Rust Edition 2024
-**Code generation backend:** LLVM 22.x (planned)
+**Code generation backend:** textual LLVM IR compiled and linked with Clang 22.x
 **Primary development platforms:** macOS Apple Silicon and Fedora Linux
 **Project language name:** Ashe (provisional; trademark/domain/project-name checks remain outstanding)
+**License:** MIT OR Apache-2.0; see [`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE), and [`docs/LICENSES.md`](docs/LICENSES.md)
 
 Ashe is a general-purpose compiled programming language intended to combine:
 - Ruby-inspired expressiveness and readability with Swift-like clarity and ergonomics.
 - Rust-inspired memory safety and ownership/borrowing.
+- Mojo and other systems languages are comparative references for selected implementation and performance trade-offs, not compatibility targets.
 - Native performance through LLVM.
 - A future interoperability layer, especially for Swift/iOS and Kotlin/Android.
 - AI-native tooling and source design that reduce development effort while preserving readability and safety.
@@ -52,6 +54,10 @@ ashe build main.ashe --release
 ashe run main.ashe
 ashe test
 ```
+
+## License
+
+Ashe-authored code and documentation are available under MIT OR Apache-2.0. See [`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE), and [the third-party licensing notes](docs/LICENSES.md). Third-party dependencies and benchmark assets retain their own terms.
 
 ## Documentation map
 

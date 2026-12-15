@@ -12,10 +12,33 @@ For compiler reuse, performance, tokenizer, or AI-facing tooling work, also read
 
 ## Documentation map
 - Product direction: [`docs/VISION.md`](docs/VISION.md), [`docs/AI_NATIVE_DESIGN.md`](docs/AI_NATIVE_DESIGN.md), and [`docs/ROADMAP.md`](docs/ROADMAP.md).
+- Licensing: [`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE), and [`docs/LICENSES.md`](docs/LICENSES.md).
 - Language rules: [`docs/LANGUAGE_OVERVIEW.md`](docs/LANGUAGE_OVERVIEW.md), [`docs/SYNTAX.md`](docs/SYNTAX.md), [`docs/SEMANTICS.md`](docs/SEMANTICS.md), [`docs/LEXER.md`](docs/LEXER.md), and [`docs/PARSER.md`](docs/PARSER.md).
-- Compiler and tools: [`docs/COMPILER_ARCHITECTURE.md`](docs/COMPILER_ARCHITECTURE.md), [`docs/CLI.md`](docs/CLI.md), and [`docs/DIAGNOSTICS.md`](docs/DIAGNOSTICS.md).
+- Compiler and tools: [`docs/COMPILER_ARCHITECTURE.md`](docs/COMPILER_ARCHITECTURE.md), [`docs/C_RUNTIME_BOUNDARY.md`](docs/C_RUNTIME_BOUNDARY.md), [`docs/CLI.md`](docs/CLI.md), and [`docs/DIAGNOSTICS.md`](docs/DIAGNOSTICS.md).
+- Frontend fuzzing: [`fuzz/README.md`](fuzz/README.md).
 - Runtime and boundaries: [`docs/MEMORY_MODEL.md`](docs/MEMORY_MODEL.md), [`docs/CONCURRENCY.md`](docs/CONCURRENCY.md), [`docs/PLATFORMS.md`](docs/PLATFORMS.md), [`docs/INTEROPERABILITY.md`](docs/INTEROPERABILITY.md), and [`docs/PACKAGES_AND_MODULES.md`](docs/PACKAGES_AND_MODULES.md).
 - Scope and status: [`docs/STATUS.md`](docs/STATUS.md), [`docs/V0.1_SCOPE.md`](docs/V0.1_SCOPE.md), and [`docs/OPEN_QUESTIONS.md`](docs/OPEN_QUESTIONS.md).
+- Release governance: [`docs/release-gates.md`](docs/release-gates.md), [`docs/definition-of-done.md`](docs/definition-of-done.md), [`docs/acceptance-tests.md`](docs/acceptance-tests.md), [`docs/performance.md`](docs/performance.md), and [`docs/release-report-template.md`](docs/release-report-template.md).
+
+## Before work for a new version
+- Before starting work for **each new version or roadmap stage**, read `docs/ROADMAP.md`, `docs/STATUS.md`, the applicable [`docs/release-gates.md`](docs/release-gates.md), and that version's checklist in `docs/releases/` (see the index below). Treat this as a required release-pack review, not an optional final-review step. Recheck them before proposing, validating, tagging, or publishing the version. Also consult the definition of done, acceptance tests, performance criteria, and release report template.
+- Confirm the upcoming version has a checklist in `docs/releases/` and is indexed below before work begins. For a version not covered yet, add its checklist from the supplied `ASHE_RELEASE_CHECKLISTS/docs/releases/` pack and update this index. Reconcile with existing progress and evidence; do not overwrite an in-progress checklist with an unchecked source copy.
+- Version checklists are release gates, not proof of completion or replacements for Ashe's roadmap and language specifications. Audit each item against current code and test evidence; keep unchecked items unchecked, and justify any N/A item in the release report. If a checklist's proposed stage title conflicts with the current roadmap, follow the roadmap's stage scope and document the mismatch before release review.
+- Complete the report in [`docs/release-report-template.md`](docs/release-report-template.md). Failed mandatory gates or missing evidence mean the version is not ready. Do not tag or publish a release without explicit user authorization.
+
+| Version | Checklist |
+| --- | --- |
+| v0.1.0 | [`docs/releases/v0.1.0-checklist.md`](docs/releases/v0.1.0-checklist.md) |
+| v0.2.0 | [`docs/releases/v0.2.0-checklist.md`](docs/releases/v0.2.0-checklist.md) |
+| v0.3.0 | [`docs/releases/v0.3.0-checklist.md`](docs/releases/v0.3.0-checklist.md) |
+| v0.4.0 | [`docs/releases/v0.4.0-checklist.md`](docs/releases/v0.4.0-checklist.md) |
+| v0.5.0 | [`docs/releases/v0.5.0-checklist.md`](docs/releases/v0.5.0-checklist.md) |
+| v0.6.0 | [`docs/releases/v0.6.0-checklist.md`](docs/releases/v0.6.0-checklist.md) |
+| v0.7.0 | [`docs/releases/v0.7.0-checklist.md`](docs/releases/v0.7.0-checklist.md) |
+| v0.8.0 | [`docs/releases/v0.8.0-checklist.md`](docs/releases/v0.8.0-checklist.md) |
+| v0.9.0 | [`docs/releases/v0.9.0-checklist.md`](docs/releases/v0.9.0-checklist.md) |
+| v1.0.0-rc | [`docs/releases/v1.0.0-rc-checklist.md`](docs/releases/v1.0.0-rc-checklist.md) |
+| v1.0.0 | [`docs/releases/v1.0.0-checklist.md`](docs/releases/v1.0.0-checklist.md) |
 
 ## How to work
 - Work incrementally. Do not generate the entire compiler in one pass.
@@ -25,10 +48,12 @@ For compiler reuse, performance, tokenizer, or AI-facing tooling work, also read
 - Do not add a dependency without explaining why it is needed.
 - Pin or constrain toolchain dependencies deliberately and document platform requirements.
 - Add unit tests for lexer/parser/semantic behavior and integration tests for language programs.
+- Run the bounded lexer and parser fuzz targets when changing frontend tokenization or grammar; see [`fuzz/README.md`](fuzz/README.md).
 - Run formatting, linting, and tests after changes when feasible.
 - Do not claim a feature works until a test demonstrates it.
 - Do not silently change syntax or semantics already marked confirmed.
 - Do not change public grammar, ABI, safety rules, or licensing policy without explicit user approval. If prior delegation specifically covers the decision, record the provisional choice and limits in the design docs.
+- Ashe-authored code is dual-licensed under MIT OR Apache-2.0. Keep third-party code, packages, benchmark assets, and generated materials under their own licenses and preserve required notices; see [`docs/LICENSES.md`](docs/LICENSES.md).
 - If a language feature is only a proposal, do not treat it as finalized. Ask for a decision or isolate it behind an explicitly provisional implementation.
 - Keep error messages useful, deterministic, and source-located.
 - Avoid unnecessary unsafe Rust. Any `unsafe` code requires a clear safety explanation.
@@ -44,10 +69,9 @@ For compiler reuse, performance, tokenizer, or AI-facing tooling work, also read
 ## Current technical direction
 - Compiler implementation: Rust Edition 2024.
 - Workspace: Cargo workspace.
-- Backend: LLVM, intended LLVM 22.x initially.
-- LLVM integration: Inkwell was considered, but exact dependency/version/configuration is not yet locked.
-- Initial target hosts: macOS ARM64 and Fedora Linux (Fedora machine architecture still needs confirmation).
-- Frontend must not require LLVM to run its unit tests.
+- Backend: textual LLVM IR compiled and linked by Clang/LLVM 22.1.8; no Rust LLVM binding is selected or required.
+- Verified development targets: macOS ARM64 and Fedora 44 x86_64/aarch64 containers. Hosted CI has passed Fedora x86_64 at a recorded baseline; the current worktree has not yet run in hosted CI, and native Fedora hardware remains unverified. See [`docs/PLATFORMS.md`](docs/PLATFORMS.md).
+- Frontend crates remain independent of LLVM-specific Rust bindings and must be testable without loading LLVM.
 
 ## Language design principles
 - Readable, Swift-inspired syntax.
