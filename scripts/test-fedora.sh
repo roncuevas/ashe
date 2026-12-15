@@ -63,4 +63,22 @@ cargo +1.100.1 test -p ashe-cli --test check_command executes_heap_and_c_runtime
 printf '\n==> Native sample\n'
 cargo +1.100.1 run --locked --quiet -p ashe-cli -- run benchmarks/fixtures/ashe/core.ashe
 
+printf '\n==> Install and run CLI from a fresh root\n'
+install_root="$(mktemp -d)"
+trap 'rm -rf "$install_root"' EXIT
+cargo +1.100.1 install --path crates/ashe-cli --locked --offline --root "$install_root"
+installed_ashe="$install_root/bin/ashe"
+installed_version="$("$installed_ashe" --version)"
+if [[ "$installed_version" != "ashe 0.1.0" ]]; then
+    printf 'Expected installed CLI version "ashe 0.1.0"; found "%s".\n' "$installed_version" >&2
+    exit 1
+fi
+"$installed_ashe" check benchmarks/fixtures/ashe/core.ashe
+installed_output="$("$installed_ashe" run benchmarks/fixtures/ashe/core.ashe)"
+expected_output=$'sample\nposition: 12, 7\nwest'
+if [[ "$installed_output" != "$expected_output" ]]; then
+    printf 'Installed CLI produced unexpected sample output:\n%s\n' "$installed_output" >&2
+    exit 1
+fi
+
 printf '\nAll Fedora checks passed.\n'
