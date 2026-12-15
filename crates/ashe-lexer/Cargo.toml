@@ -1,6 +1,8 @@
 [package]
 name = "ashe-lexer"
 version = "0.1.0"
+description = "UTF-8 lexer for the Ashe programming language"
+repository.workspace = true
 edition.workspace = true
 license.workspace = true
 

@@ -1,15 +1,17 @@
 [package]
 name = "ashe-cli"
 version = "0.1.0"
+description = "Command line compiler for the Ashe programming language"
+repository.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-ashe-codegen-llvm = { path = "../ashe-codegen-llvm" }
-ashe-ir = { path = "../ashe-ir" }
-ashe-lexer = { path = "../ashe-lexer" }
-ashe-parser = { path = "../ashe-parser" }
-ashe-semantics = { path = "../ashe-semantics" }
+ashe-codegen-llvm = { path = "../ashe-codegen-llvm", version = "0.1.0" }
+ashe-ir = { path = "../ashe-ir", version = "0.1.0" }
+ashe-lexer = { path = "../ashe-lexer", version = "0.1.0" }
+ashe-parser = { path = "../ashe-parser", version = "0.1.0" }
+ashe-semantics = { path = "../ashe-semantics", version = "0.1.0" }
 
 [[bin]]
 name = "ashe"

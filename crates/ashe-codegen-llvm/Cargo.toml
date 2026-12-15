@@ -1,11 +1,13 @@
 [package]
 name = "ashe-codegen-llvm"
 version = "0.1.0"
+description = "LLVM IR code generator for the Ashe programming language"
+repository.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-ashe-ir = { path = "../ashe-ir" }
+ashe-ir = { path = "../ashe-ir", version = "0.1.0" }
 
 [lib]
 name = "ashe_codegen_llvm"

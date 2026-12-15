@@ -1,14 +1,16 @@
 [package]
 name = "ashe-semantics"
 version = "0.1.0"
+description = "Name resolution and type checking for the Ashe programming language"
+repository.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-ashe-ast = { path = "../ashe-ast" }
+ashe-ast = { path = "../ashe-ast", version = "0.1.0" }
 
 [dev-dependencies]
-ashe-parser = { path = "../ashe-parser" }
+ashe-parser = { path = "../ashe-parser", version = "0.1.0" }
 
 [lib]
 name = "ashe_semantics"
