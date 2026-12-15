@@ -20,7 +20,7 @@ The sanitizer regression also covers a dynamically allocated `String` replacemen
 
 Array literal, append-growth, and copy-on-write detach allocations now check payload multiplication and the 16-byte header addition with LLVM unsigned overflow intrinsics. The backend computes array element ABI layouts for its supported 64-bit targets and rejects layouts larger than `i64::MAX` before emitting allocation code, avoiding a wrapped LLVM `getelementptr` stride. Unrepresentable runtime counts and allocation failure follow the existing abort policy.
 
-The isolated [`cargo-fuzz` harness](../fuzz/README.md) has separate lexer and parser targets and runs in a capped GitHub Actions workflow. A fresh campaign on the current macOS ARM64 worktree with `cargo-fuzz` 0.13.2 and nightly Rust 1.102.0 completed 1,346,253 lexer executions and 1,115,248 parser executions in 30 seconds per target with seed `20261215`, without a crash. The parser count used the expanded local corpus generated in this session, so it is environment-specific rather than a clean-seed baseline. A Fedora 44 aarch64 Docker campaign with the same cargo-fuzz and nightly versions completed 1,298,058 lexer executions and 1,087,484 parser executions, also without a crash. Inputs are mapped from arbitrary bytes to valid UTF-8 for these `&str` APIs; this does not fuzz invalid file decoding. The hosted fuzz workflow has not yet run in CI. `cargo-audit` 0.23.0 scanned the 7 workspace packages in production `Cargo.lock` and the 14 dependencies in `fuzz/Cargo.lock` against 1,650 RustSec advisories; neither scan found vulnerabilities. These scans do not cover the internal C runtime, every FFI behavior, or repository-wide license compatibility.
+The isolated [`cargo-fuzz` harness](../fuzz/README.md) has separate lexer and parser targets. A fresh campaign on the current macOS ARM64 worktree with `cargo-fuzz` 0.13.2 and nightly Rust 1.102.0 completed 1,346,253 lexer executions and 1,115,248 parser executions in 30 seconds per target with seed `20261215`, without a crash. The parser count used the expanded local corpus generated in this session, so it is environment-specific rather than a clean-seed baseline. A Fedora 44 aarch64 Docker campaign with the same cargo-fuzz and nightly versions completed 1,298,058 lexer executions and 1,087,484 parser executions, also without a crash. Inputs are mapped from arbitrary bytes to valid UTF-8 for these `&str` APIs; this does not fuzz invalid file decoding. No hosted fuzz workflow is active or has run. `cargo-audit` 0.23.0 scanned the 7 workspace packages in production `Cargo.lock` and the 14 dependencies in `fuzz/Cargo.lock` against 1,650 RustSec advisories; neither scan found vulnerabilities. These scans do not cover the internal C runtime, every FFI behavior, or repository-wide license compatibility.
 
 Tuple destructuring now evaluates every field, including `_` entries. Owned discarded values pass through recursive drop glue so nested arrays, strings, structs, optionals, and enums are released.
 
@@ -154,7 +154,7 @@ Desired CLI commands include:
 - `ashe publish`
 
 ## Proposals, not finalized
-- LLVM/Clang 22.1.8 is verified on macOS ARM64 and Fedora 44 x86_64 CI and Docker emulation. Native Fedora hardware and a hosted CI run for the current worktree remain unverified.
+- LLVM/Clang 22.1.8 is verified on macOS ARM64 and Fedora 44 x86_64 CI and Docker emulation. GitHub Actions run 49571489776 tested commit `4f26874`: Fedora passed, while the macOS sanitizer test failed because that runner does not support AddressSanitizer's `detect_leaks` option. A local portability fix passes the targeted sanitizer test on macOS; this fix has not run in hosted CI. Native Fedora hardware remains unverified.
 - Final LLVM integration/link strategy; the prototype emits textual LLVM IR and calls `clang`, with no Rust LLVM binding dependency.
 - Final crate boundaries and LLVM integration strategy.
 - Exact v0.1 feature list and implementation order.
@@ -184,9 +184,9 @@ Desired CLI commands include:
 ### Fedora
 - Fedora 44 x86_64 container in GitHub Actions.
 - Rust 1.100.1, Cargo 1.100.1, Clang/LLVM 22.1.8, Git 2.56.1.
-- Native workspace format, test, Clippy, build, and run checks passed in CI at the recorded x86_64 baseline. Fedora 44 aarch64 Docker and x86_64 Docker under emulation pass formatting, all 240 current-worktree tests, Clippy, and all 8 Python harness tests with Fedora Rust/Cargo 1.100.0 and Clang 22.1.8. Both containers ran on an ARM64 Docker host; x86_64 used emulation. Hosted CI for the current worktree and native Fedora hardware remain unverified.
+- Native workspace format, test, Clippy, build, and run checks passed in CI at the recorded x86_64 baseline. Fedora 44 aarch64 Docker and x86_64 Docker under emulation pass formatting, all 240 current-worktree tests, Clippy, and all 8 Python harness tests with Fedora Rust/Cargo 1.100.0 and Clang 22.1.8. Both containers ran on an ARM64 Docker host; x86_64 used emulation. Hosted run 49571489776 passed the Fedora job on commit `4f26874`; native Fedora hardware remains unverified.
 
 ## Immediate next actions
 1. Keep v0.1.0 at NO-GO and close its required implementation and release gates before starting the next roadmap stage; continue auditing temporary-expression ownership and fix demonstrated gaps in end-to-end slices.
-2. Run hosted CI for the release candidate and verify on native Fedora hardware when available; current local Docker results do not replace either check.
+2. After hosted CI is re-enabled for the release candidate, rerun it with the macOS sanitizer portability fix; verify on native Fedora hardware when available. Local Docker results do not replace either check.
 3. Verify required notices in the actual release distribution for the selected MIT OR Apache-2.0 policy; current dependency license metadata is inventoried in the v0.1.0 report.
