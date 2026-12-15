@@ -26,6 +26,14 @@ The sanitizer fixture switches over a borrowed enum with dynamic `String` and `A
 
 The latest ownership regression runs `makeTexts().checkedAt(try failIndex())` with an owned temporary array and a throwing index. This exposed duplicate LLVM SSA names in enum drop glue for `Result<String, BoundsError>`; drop glue now includes both case and payload indexes. The sanitizer test passes on macOS ARM64, Fedora 44 aarch64 Docker, and Fedora 44 x86_64 Docker under emulation; both full Fedora scripts pass, with the allocation registry empty before process cleanup.
 
+An additional sanitizer regression passes on macOS ARM64 and Fedora 44 aarch64/x86_64 Docker: a string from `??` is passed as an earlier call argument while a later argument propagates an error. The allocation probe confirms that the coalesced temporary is released. This extends tested cleanup paths but does not prove complete temporary ownership coverage.
+
+The same probe now switches over a borrowed enum with owned string/array payloads, propagates an error inside the case, and uses the original enum afterward. It passes on macOS ARM64 and both Fedora 44 Docker architectures with no live allocations reported.
+
+It also iterates a borrowed `Array<String>`, propagates an error from the loop body, then prints the source array. ASan/UBSan passes on macOS ARM64 and Fedora 44 aarch64/x86_64 Docker, and the allocation probe is empty.
+
+Optional binding coverage includes an owned `Array<String>?` whose binding body propagates an error. The wrapper and nested dynamic strings are released; ASan/UBSan passes on macOS ARM64 and both Fedora 44 Docker architectures with no tracked allocations remaining.
+
 The sanitizer fixture also constructs an owned tuple containing a `String` and `Bag` before a later tuple element throws, and constructs the same owned aggregate as an earlier call argument before the next argument throws. Both error paths pass the allocation-registry check on macOS ARM64, Fedora 44 aarch64 Docker, and Fedora 44 x86_64 Docker under emulation on an ARM64 host.
 
 The same pre-redesign fixture passed the full `bash scripts/test-fedora.sh` workflow in Fedora 44 aarch64 Docker and Fedora 44 x86_64 Docker under emulation on the ARM64 host, both with Rust/Cargo 1.100.1 and Clang 22.1.8. The run covers formatting, 242 workspace tests, Clippy, crate packaging/license verification, the 8-test benchmark harness, the expanded sanitizer fixture, the native sample, and a fresh offline CLI install verified by `--version`, `check`, and `run`. These container results do not establish native Fedora hardware validation.
