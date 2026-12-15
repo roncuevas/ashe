@@ -26,7 +26,7 @@ Verified user environment:
 - The sanitizer fixture now also checks chained member extraction from a temporary nested tuple containing dynamic strings; the extended test passes on macOS ARM64, Fedora 44 aarch64 Docker, and Fedora 44 x86_64 Docker under emulation, with an empty allocation registry. The x86_64 container ran on the ARM64 Docker host.
 - The sanitizer fixture also checks heap-backed `for-in` snapshots across early `return`, `break`, `continue`, and caught error exits. The expanded probe passes on macOS ARM64 and Fedora 44 aarch64 Docker with no live allocations left before cleanup.
 - ASan/UBSan also verifies cleanup of a dynamic `String` replacement when an array write raises a caught out-of-bounds error; the allocation registry is empty on macOS ARM64, Fedora 44 aarch64 Docker, and Fedora 44 x86_64 Docker under emulation.
-- Fedora 44 x86_64 also passed hosted GitHub Actions CI at baseline `0d3811e` (run `49228946928`). Run `49571489776` tested commit `4f26874`: Fedora passed; macOS failed only in the sanitizer test because the runner rejects `ASAN_OPTIONS=detect_leaks=1` as unsupported. The current macOS-local fix omits leak detection on Apple hosts while retaining the explicit allocation-registry assertion; its targeted sanitizer test passes locally. The fix has not run in hosted CI.
+- Fedora 44 x86_64 also passed hosted GitHub Actions CI at baseline `0d3811e` (run `49228946928`). Run `49571489776` tested commit `4f26874`: Fedora passed; macOS failed only in the sanitizer test because the runner rejects `ASAN_OPTIONS=detect_leaks=1` as unsupported. The macOS-local fix omits leak detection on Apple hosts while retaining the explicit allocation-registry assertion; its targeted sanitizer test passes locally. Later Linux-only run 49593029827 passed the Fedora 44 validation script on commit e2e5027; GitHub Actions no longer runs a macOS job.
 - GitHub Actions installs Rust/Cargo 1.100.1 and Python 3.13 in both jobs, runs tests and Clippy with `--locked`, and runs the standard-library benchmark harness tests. The current macOS developer environment is Rust/Cargo 1.99.1. The current 240-test worktree passes format, Clippy, and Python harness checks under Fedora Rust/Cargo 1.100.0 in aarch64 and x86_64 Docker. Native Fedora script validation is user-reported; release and architecture are unknown.
 - Clang/LLVM 22.1.8 is installed from Fedora 44 (`22.1.8-4.fc44`); targets are `x86_64-redhat-linux-gnu` and `aarch64-redhat-linux-gnu`, respectively.
 - Git 2.56.1.
@@ -47,7 +47,7 @@ Verified user environment:
 ## Initial target matrix
 Verified development/test environments:
 - macOS ARM64 with the current worktree.
-- The current worktree passes Rust workspace gates and benchmark harness tests in Fedora 44 aarch64 and x86_64 Docker; x86_64 ran under emulation on macOS Apple Silicon. Hosted CI on the current worktree remains unverified. Native Fedora script validation is user-reported; release and architecture are unknown.
+- The current worktree passes Rust workspace gates and benchmark harness tests in Fedora 44 aarch64 and x86_64 Docker; x86_64 ran under emulation on macOS Apple Silicon. Linux-only hosted CI run 49593029827 passed on commit e2e5027; no macOS runner is configured. Native Fedora script validation is user-reported; release and architecture are unknown.
 
 Potential compilation targets, subject to support and toolchain validation:
 - macOS ARM64.

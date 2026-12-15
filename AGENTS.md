@@ -70,7 +70,7 @@ For compiler reuse, performance, tokenizer, or AI-facing tooling work, also read
 - Compiler implementation: Rust Edition 2024.
 - Workspace: Cargo workspace.
 - Backend: textual LLVM IR compiled and linked by Clang/LLVM 22.1.8; no Rust LLVM binding is selected or required.
-- Verified development targets: macOS ARM64 and Fedora 44 x86_64/aarch64 containers. Hosted CI has passed Fedora x86_64 at a recorded baseline; the current worktree has not yet run in hosted CI, and native Fedora hardware remains unverified. See [`docs/PLATFORMS.md`](docs/PLATFORMS.md).
+- Verified development targets: macOS ARM64 and Fedora 44 x86_64/aarch64 containers. GitHub Actions CI is Linux-only: run 49593029827 passed the Fedora 44 container checks on commit e2e5027, and fuzz run 49593030361 passed both Linux targets. No macOS runner is configured; native Fedora hardware remains unverified. See [`docs/PLATFORMS.md`](docs/PLATFORMS.md).
 - Frontend crates remain independent of LLVM-specific Rust bindings and must be testable without loading LLVM.
 
 ## Language design principles

@@ -34,7 +34,7 @@ The frontend and language semantics must remain independent of LLVM.
 
 ## Current implementation
 
-The workspace has `ashe-ast`, `ashe-lexer`, `ashe-parser`, `ashe-semantics`, `ashe-ir`, `ashe-codegen-llvm`, and `ashe-cli`. The codegen crate emits textual LLVM IR; the CLI invokes `clang` to compile and link it. Ashe currently uses no Rust LLVM binding and does not expose LLVM as a language-level dependency. macOS Apple Silicon and Fedora 44 x86_64 hosted CI have passed at the recorded baseline; the current worktree has passed local macOS and Fedora 44 container checks, while current-worktree hosted CI and native Fedora hardware remain unverified. See [`PLATFORMS.md`](PLATFORMS.md) for evidence and limits.
+The workspace has `ashe-ast`, `ashe-lexer`, `ashe-parser`, `ashe-semantics`, `ashe-ir`, `ashe-codegen-llvm`, and `ashe-cli`. The codegen crate emits textual LLVM IR; the CLI invokes `clang` to compile and link it. Ashe currently uses no Rust LLVM binding and does not expose LLVM as a language-level dependency. macOS Apple Silicon passes local checks. Linux-only GitHub Actions run 49593029827 passed the Fedora 44 container checks on commit e2e5027, and fuzz run 49593030361 passed both Linux targets. Native Fedora hardware remains unverified. See [`PLATFORMS.md`](PLATFORMS.md) for evidence and limits.
 
 ## Current and planned workspace
 
