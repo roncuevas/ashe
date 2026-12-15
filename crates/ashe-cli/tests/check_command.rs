@@ -79,6 +79,24 @@ impl Drop for SourceFile {
     }
 }
 
+fn markdown_file(path: &str) -> String {
+    let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    fs::read_to_string(repository.join(path))
+        .unwrap_or_else(|error| panic!("read documentation file {path}: {error}"))
+}
+
+fn first_ashe_code_block(markdown: &str, path: &str) -> String {
+    markdown
+        .split_once("```ashe\n")
+        .and_then(|(_, remainder)| remainder.split_once("\n```"))
+        .map(|(example, _)| example.to_owned())
+        .unwrap_or_else(|| panic!("documentation file {path} has no Ashe code block"))
+}
+
+fn first_ashe_markdown_example(path: &str) -> String {
+    first_ashe_code_block(&markdown_file(path), path)
+}
+
 struct BuiltFile(PathBuf);
 
 impl Drop for BuiltFile {
@@ -135,7 +153,7 @@ fn checks_a_valid_program() {
     print(version)
     const maybeName: String? = language
     const displayName = maybeName ?? "Guest"
-    if let name = maybeName {
+    if const name = maybeName {
         print(name)
     } else {
         print(displayName)
@@ -168,7 +186,7 @@ fn main() {
     const ids: UserIds = [user.id]
     const event = Event.created(user.id)
     do {
-        const first = try ids[0]
+        const first = ids[0]
         const label: UserLabel = (first, "primary")
         const maybe: MaybeId = label.0
         print(maybe ?? 0)
@@ -202,7 +220,7 @@ fn checks_optional_values_and_control_flow() {
         r#"fn main() {
     const nickname: String? = nil
     const displayName = nickname ?? "Guest"
-    if let name = nickname {
+    if const name = nickname {
         print(name)
     } else {
         print(displayName)
@@ -280,6 +298,41 @@ fn main() {
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "4\nAshe\n8\n");
     assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn runs_mixed_labeled_calls_and_reports_missing_call_labels() {
+    let source_text = r#"fn combine(from left: Int, _ right: Int, with suffix: String) -> String {
+    return "\(left + right)\(suffix)"
+}
+fn main() { print(combine(from: 2, 3, with: "!")) }"#;
+    let source = SourceFile::new(source_text);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run labeled function call");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"5!\n");
+
+    let invalid_source = "fn greet(to target: Int) {} fn main() { greet(1) }";
+    let invalid = SourceFile::new(invalid_source);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(invalid.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("check missing argument label");
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("\"code\":\"semantic.argument_label\""));
+    assert!(stderr.contains("missing label `to`"));
+    assert!(stderr.contains("\"location\":{\"line\":1,"));
 }
 
 #[test]
@@ -557,7 +610,7 @@ line two""")
     printCharacter('😀')
     const maybeName: String? = language
     const displayName = maybeName ?? "Guest"
-    if let name = maybeName {
+    if const name = maybeName {
         print(name)
     } else {
         print(displayName)
@@ -590,6 +643,76 @@ fn printCharacter(value: Char) { print(value) }"#,
         String::from_utf8_lossy(&output.stdout),
         "Hello, Ashe!\nline one\nline two\n0.1\ntrue\nfalse\ntrue\nA\nñ\nλ\n😀\nAshe\nAshe\nAshe\nAshe\n"
     );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn runs_canonical_documentation_programs() {
+    let paths = [
+        "README.md",
+        "docs/LANGUAGE_OVERVIEW.md",
+        "docs/V0.1_SCOPE.md",
+    ];
+    let examples = paths.map(first_ashe_markdown_example);
+    assert!(
+        examples.windows(2).all(|pair| pair[0] == pair[1]),
+        "canonical getting-started examples drifted across documentation files"
+    );
+
+    let source = SourceFile::new(&examples[0]);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run the canonical documentation program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "Hello, Ashe!\n0.1\n"
+    );
+    assert!(output.stderr.is_empty());
+
+    let syntax_example = SourceFile::new(&first_ashe_markdown_example("docs/SYNTAX.md"));
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(syntax_example.path())
+        .output()
+        .expect("run the basic program documented in the syntax guide");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "Hello, Ashe!\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn runs_recursive_fibonacci() {
+    let path = "docs/SYNTAX.md";
+    let markdown = markdown_file(path);
+    let recursion_section = markdown
+        .split_once("### Recursive functions\n")
+        .map(|(_, section)| section)
+        .unwrap_or_else(|| panic!("documentation file {path} has no recursion section"));
+    let source = SourceFile::new(&first_ashe_code_block(recursion_section, path));
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run recursive Fibonacci program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "55\n");
     assert!(output.stderr.is_empty());
 }
 
@@ -719,9 +842,9 @@ fn main() {
 fn formats_enum_payloads_recursively_in_print_and_interpolation() {
     let source = SourceFile::new(
         r#"enum Detail { case values(Array<Int>, (Bool, String)) case empty }
-enum Result { case success(Detail, String) case failure(Int) }
-fn makeResult() -> Result {
-    return Result.success(Detail.values([1, 2], (true, "ready")), "ok")
+enum Outcome { case success(Detail, String) case failure(Int) }
+fn makeResult() -> Outcome {
+    return Outcome.success(Detail.values([1, 2], (true, "ready")), "ok")
 }
 fn main() {
     print(makeResult())
@@ -1015,20 +1138,20 @@ fn main() {
 fn runs_functions_that_return_from_if_let_and_do_catch_branches() {
     let source = SourceFile::new(
         r#"fn unwrap(value: String?) -> String {
-    if let text = value {
+    if const text = value {
         return text
     } else {
         return "missing"
     }
 }
 
-fn increment(value: Int) throws OverflowError -> Int {
-    return try value + 1
+fn increment(value: Int) -> Int {
+    return value + 1
 }
 
-fn recover(value: Int) -> Int {
+fn recover(value: Float64) -> Int {
     do {
-        return try increment(value)
+        return try Int(value)
     } catch error {
         return 0
     }
@@ -1037,8 +1160,9 @@ fn recover(value: Int) -> Int {
 fn main() {
     print(unwrap("Ashe"))
     print(unwrap(nil))
-    print(recover(41))
-    print(recover(9223372036854775807))
+    print(increment(41))
+    print(recover(41.0))
+    print(recover(9223372036854775808.0))
 }"#,
     );
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
@@ -1054,7 +1178,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "Ashe\nmissing\n42\n0\n"
+        "Ashe\nmissing\n42\n41\n0\n"
     );
     assert!(output.stderr.is_empty());
 }
@@ -1062,14 +1186,16 @@ fn main() {
 #[test]
 fn runs_float_and_checked_integer_division() {
     let source = SourceFile::new(
-        r#"fn quotient(left: Int, right: Int) throws DivisionError -> Int {
-    return try left / right
+        r#"fn show(result: Result<Int, ArithmeticError>) {
+    switch result {
+        case .success(value) { print("success \(value)") }
+        case .failure(error) { print("failure \(error)") }
+    }
 }
-
 fn main() {
-    do { print(try quotient(-7, 3)) } catch error { print(error) }
-    do { print(try quotient(10, 0)) } catch error { print(error) }
-    do { print(try quotient(-9223372036854775808, -1)) } catch error { print(error) }
+    print(-7 / 3)
+    show(10.checkedDivide(0))
+    show((-9223372036854775808).checkedDivide(-1))
     print(7.0 / 2.0)
     print(1.0 / 0.0)
 }"#,
@@ -1087,7 +1213,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "-2\ndivision by zero\ninteger division overflow\n3.5\ninf\n"
+        "-2\nfailure divisionByZero\nfailure overflow\n3.5\ninf\n"
     );
     assert!(output.stderr.is_empty());
 }
@@ -1386,7 +1512,7 @@ fn main() {
     print(fallback.0)
     print(fallback.1)
     const lifted = optionalize(("value", 3))
-    if let value = lifted.0 {
+    if const value = lifted.0 {
         print(value)
     }
     const optionalWords: Array<String?> = ["first", nil]
@@ -1467,7 +1593,7 @@ fn executes_mutable_while_and_if_else_control_flow() {
     do {
         while shouldRun {
             const previous = value
-            value = try value + 1
+            value = value + 1
             print(previous)
             shouldRun = false
         }
@@ -1498,28 +1624,17 @@ fn executes_mutable_while_and_if_else_control_flow() {
 }
 
 #[test]
-fn propagates_and_catches_checked_integer_overflow() {
+fn checked_integer_overflow_returns_a_result() {
     let source = SourceFile::new(
-        r#"fn increment(value: Int) throws OverflowError -> Int {
-    return try value + 1
+        r#"fn show(result: Result<Int, ArithmeticError>) {
+    switch result {
+        case .success(value) { print(value) }
+        case .failure(error) { print(error) }
+    }
 }
-
-fn incrementTwice(value: Int) throws OverflowError -> Int {
-    return try increment(value) + 1
-}
-
 fn main() {
-    do {
-        print(try incrementTwice(40))
-    } catch error {
-        print(error)
-    }
-
-    do {
-        print(try incrementTwice(9223372036854775806))
-    } catch error {
-        print(error)
-    }
+    show(41.checkedAdd(1))
+    show(9223372036854775807.checkedAdd(1))
 }"#,
     );
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
@@ -1533,10 +1648,7 @@ fn main() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        "42\ninteger overflow\n"
-    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "42\noverflow\n");
     assert!(output.stderr.is_empty());
 }
 
@@ -1544,10 +1656,10 @@ fn main() {
 fn retains_caught_errors_returned_through_generic_functions() {
     let source = SourceFile::new(
         r#"fn identity<T>(value: T) -> T { return value }
-fn increment(value: Int) throws OverflowError -> Int { return try value + 1 }
+fn failConversion(value: Float64) throws ConversionError -> Int { return try Int(value) }
 fn main() {
     do {
-        print(try increment(9223372036854775807))
+        print(try failConversion(1.5))
     } catch error {
         const escaped = identity(error)
         print(escaped)
@@ -1568,7 +1680,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "integer overflow\ninteger overflow\n"
+        "conversion error\nconversion error\n"
     );
     assert!(output.stderr.is_empty());
 }
@@ -1878,6 +1990,237 @@ fn release_profile_runs_and_builds_with_the_same_program_behavior() {
 }
 
 #[test]
+fn ordinary_integer_overflow_traps_in_debug_and_release() {
+    let cases = [
+        (
+            "addition",
+            format!(
+                "fn calculate(value: Int) -> Int {{ return value + 1 }} fn main() {{ print(calculate({})) }}",
+                i64::MAX
+            ),
+        ),
+        (
+            "subtraction",
+            format!(
+                "fn calculate(value: Int) -> Int {{ return value - 1 }} fn main() {{ print(calculate({})) }}",
+                i64::MIN
+            ),
+        ),
+        (
+            "multiplication",
+            format!(
+                "fn calculate(value: Int) -> Int {{ return value * 2 }} fn main() {{ print(calculate({})) }}",
+                i64::MAX
+            ),
+        ),
+        (
+            "unary negation",
+            format!(
+                "fn calculate(value: Int) -> Int {{ return -value }} fn main() {{ print(calculate({})) }}",
+                i64::MIN
+            ),
+        ),
+    ];
+
+    for (operation, source_text) in cases {
+        let source = SourceFile::new(&source_text);
+        for profile in [None, Some("--release")] {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_ashe"));
+            command.arg("run").arg(source.path());
+            if let Some(profile) = profile {
+                command.arg(profile);
+            }
+            let output = command.output().expect("run overflowing integer program");
+            assert!(
+                !output.status.success(),
+                "{operation} overflow must trap in {profile:?}"
+            );
+            assert!(output.stdout.is_empty());
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                !stderr.contains("semantic error") && !stderr.contains("unhandled error"),
+                "{operation} overflow must not become a recoverable language error: {stderr}"
+            );
+        }
+    }
+}
+
+#[test]
+fn ordinary_integer_division_traps_in_debug_and_release() {
+    for (numerator, denominator) in [(1, 0), (i64::MIN, -1)] {
+        let source = SourceFile::new(&format!(
+            "fn divide(left: Int, right: Int) -> Int {{ return left / right }} fn main() {{ print(divide({numerator}, {denominator})) }}"
+        ));
+        for profile in [None, Some("--release")] {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_ashe"));
+            command.arg("run").arg(source.path());
+            if let Some(profile) = profile {
+                command.arg(profile);
+            }
+            let output = command.output().expect("run invalid integer division");
+            assert!(
+                !output.status.success(),
+                "division must trap in {profile:?}"
+            );
+            assert!(output.stdout.is_empty());
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                !stderr.contains("semantic error") && !stderr.contains("unhandled error"),
+                "division must not become a recoverable language error: {stderr}"
+            );
+        }
+    }
+}
+
+#[test]
+fn ordinary_array_reads_and_writes_trap_on_invalid_bounds_without_try() {
+    let valid = SourceFile::new(
+        "fn main() { var values = [10, 20] print(values[1]) values[0] = 30 print(values[0]) }",
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(valid.path())
+        .output()
+        .expect("run ordinary array reads and writes");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "20\n30\n");
+
+    for (operation, source_text) in [
+        ("read", "fn main() { const values = [1] print(values[1]) }"),
+        ("write", "fn main() { var values = [1] values[-1] = 2 }"),
+    ] {
+        let source = SourceFile::new(source_text);
+        for profile in [None, Some("--release")] {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_ashe"));
+            command.arg("run").arg(source.path());
+            if let Some(profile) = profile {
+                command.arg(profile);
+            }
+            let output = command.output().expect("run invalid array access");
+            assert!(
+                !output.status.success(),
+                "ordinary array {operation} must trap in {profile:?}"
+            );
+            assert!(output.stdout.is_empty());
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                !stderr.contains("semantic error") && !stderr.contains("unhandled error"),
+                "array bounds violations must trap, not become recoverable errors: {stderr}"
+            );
+        }
+    }
+}
+
+#[test]
+fn integer_wrapping_and_saturating_operations_cover_boundaries() {
+    let source = SourceFile::new(
+        "fn main() { const max = 9223372036854775807 const min = -9223372036854775808 print(max.wrappingAdd(1)) print(min.wrappingSubtract(1)) print(max.wrappingMultiply(2)) print(max.saturatingAdd(1)) print(min.saturatingSubtract(1)) print(max.saturatingMultiply(2)) print(min.saturatingMultiply(2)) }",
+    );
+    for profile in [None, Some("--release")] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ashe"));
+        command.arg("run").arg(source.path());
+        if let Some(profile) = profile {
+            command.arg(profile);
+        }
+        let output = command
+            .output()
+            .expect("run wrapping and saturating integer operations");
+        assert!(
+            output.status.success(),
+            "profile {profile:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "-9223372036854775808\n9223372036854775807\n-2\n9223372036854775807\n-9223372036854775808\n9223372036854775807\n-9223372036854775808\n"
+        );
+    }
+}
+
+#[test]
+fn checked_integer_operations_return_result_cases() {
+    let source = SourceFile::new(
+        r#"fn show(result: Result<Int, ArithmeticError>) {
+    switch result {
+        case .success(value) { print("success \(value)") }
+        case .failure(error) { print("failure \(error)") }
+    }
+}
+fn main() {
+    const maximum = 9223372036854775807
+    const minimum = -9223372036854775808
+    show(1.checkedAdd(2))
+    show(maximum.checkedAdd(1))
+    show(minimum.checkedSubtract(1))
+    show(maximum.checkedMultiply(2))
+    show(1.checkedDivide(0))
+    show(minimum.checkedDivide(-1))
+    show(12.checkedDivide(3))
+}"#,
+    );
+    for profile in [None, Some("--release")] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ashe"));
+        command.arg("run").arg(source.path());
+        if let Some(profile) = profile {
+            command.arg(profile);
+        }
+        let output = command.output().expect("run checked integer operations");
+        assert!(
+            output.status.success(),
+            "status: {:?}\nstderr: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "success 3\nfailure overflow\nfailure overflow\nfailure overflow\nfailure divisionByZero\nfailure overflow\nsuccess 4\n"
+        );
+        assert!(output.stderr.is_empty());
+    }
+}
+
+#[test]
+fn checked_array_access_returns_success_or_bounds_failure() {
+    let source = SourceFile::new(
+        r#"fn show(result: Result<Int, BoundsError>) {
+    switch result {
+        case .success(value) { print("success \(value)") }
+        case .failure(error) { print("failure \(error)") }
+    }
+}
+fn main() {
+    const values = [10, 20]
+    show(values.checkedAt(1))
+    show(values.checkedAt(-1))
+    show(values.checkedAt(2))
+}"#,
+    );
+    for profile in [None, Some("--release")] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ashe"));
+        command.arg("run").arg(source.path());
+        if let Some(profile) = profile {
+            command.arg(profile);
+        }
+        let output = command.output().expect("run checked array access");
+        assert!(
+            output.status.success(),
+            "status: {:?}\nstderr: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "success 20\nfailure array index out of bounds\nfailure array index out of bounds\n"
+        );
+        assert!(output.stderr.is_empty());
+    }
+}
+
+#[test]
 fn emits_structured_json_diagnostics_with_stable_codes_and_ranges() {
     let source_text = "fn main() {\n    const value = missing\n}";
     let source = SourceFile::new(source_text);
@@ -1994,9 +2337,7 @@ fn reports_compiler_failures_with_json_codes() {
 
 #[test]
 fn builds_integer_division_with_json_diagnostics_enabled() {
-    let source = SourceFile::new(
-        "fn divide(left: Int, right: Int) throws DivisionError -> Int { return try left / right } fn main() { do { print(try divide(10, 2)) } catch error { print(error) } }",
-    );
+    let source = SourceFile::new("fn main() { print(10 / 2) }");
     let output_path = source.path().with_extension("native");
     let output_file = BuiltFile(output_path.clone());
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
@@ -2111,10 +2452,24 @@ fn help_returns_success() {
 }
 
 #[test]
-fn runs_read_only_arrays_and_reports_catchable_bounds_errors() {
+fn runs_read_only_arrays_and_checked_bounds_results() {
     let source = SourceFile::new(
-        "fn read(values: Array<Int>, index: Int) throws BoundsError -> Int { return try values[index] }\
-         fn main() { const values: Array<Int> = [10, 20, 30] print(values.count) do { print(try read(values, 1)) } catch error { print(error) } do { print(try read(values, 3)) } catch error { print(error) } do { print(try read(values, -1)) } catch error { print(error) } const empty: Array<Int> = [] print(empty.count) do { print(try empty[0]) } catch error { print(error) } }",
+        r#"fn show(result: Result<Int, BoundsError>) {
+    switch result {
+        case .success(value) { print("success \(value)") }
+        case .failure(error) { print("failure \(error)") }
+    }
+}
+fn main() {
+    const values: Array<Int> = [10, 20, 30]
+    print(values.count)
+    show(values.checkedAt(1))
+    show(values.checkedAt(3))
+    show(values.checkedAt(-1))
+    const empty: Array<Int> = []
+    print(empty.count)
+    show(empty.checkedAt(0))
+}"#,
     );
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
         .arg("run")
@@ -2128,7 +2483,7 @@ fn runs_read_only_arrays_and_reports_catchable_bounds_errors() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "3\n20\narray index out of bounds\narray index out of bounds\n0\narray index out of bounds\n"
+        "3\nsuccess 20\nfailure array index out of bounds\nfailure array index out of bounds\n0\nfailure array index out of bounds\n"
     );
     assert!(output.stderr.is_empty());
 }
@@ -2251,12 +2606,12 @@ fn array_append_rejects_immutable_roots_and_type_mismatches() {
 #[test]
 fn array_append_propagates_errors_from_the_value_expression() {
     let source = SourceFile::new(
-        r#"fn makeValues(divisor: Int) throws DivisionError -> Array<Int> {
-    return [try (10 / divisor)]
+        r#"fn makeValues(value: Float64) throws ConversionError -> Array<Int> {
+    return [try Int(value)]
 }
 fn main() {
     var groups = [[1]]
-    do { groups.append(try makeValues(0)) } catch error { print(error) }
+    do { groups.append(try makeValues(1.5)) } catch error { print(error) }
     print(groups)
 }"#,
     );
@@ -2273,7 +2628,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "division by zero\n[[1]]\n"
+        "conversion error\n[[1]]\n"
     );
     assert!(output.stderr.is_empty());
 }
@@ -2307,7 +2662,7 @@ fn catches_errors_from_values_inside_interpolated_string_expressions() {
     let source = SourceFile::new(
         r#"fn makeText(value: Int) -> String { return "text=\(value)" }
 fn makeValues() -> Array<String> { return [makeText(1)] }
-fn fail() throws BoundsError -> String { return try makeValues()[4] }
+fn fail() throws ConversionError -> String { const ignored = try Int(1.5) return "unreachable" }
 fn main() {
     do {
         const message = "prefix \(makeText(2)) \(try fail())"
@@ -2330,7 +2685,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "array index out of bounds\n"
+        "conversion error\n"
     );
     assert!(output.stderr.is_empty());
 }
@@ -2338,7 +2693,7 @@ fn main() {
 #[test]
 fn interpolates_caught_error_without_freeing_static_error_text() {
     let source = SourceFile::new(
-        r#"fn fail() throws BoundsError -> Int { return try [1][4] }
+        r#"fn fail() throws ConversionError -> Int { return try Int(1.5) }
 fn main() {
     do { const value = try fail() }
     catch error {
@@ -2362,7 +2717,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "caught: array index out of bounds\n"
+        "caught: conversion error\n"
     );
     assert!(output.stderr.is_empty());
 }
@@ -2409,7 +2764,7 @@ fn main() {
     const alias = first
     const returned = forward(alias)
     const maybe: String? = returned
-    if let visible = maybe { print(visible) }
+    if const visible = maybe { print(visible) }
     const values = [first, alias, returned]
     var changed = values
     changed.append(makeText(9))
@@ -2455,7 +2810,7 @@ fn main() {
     const envelope = Envelope.box(returned)
     var replaceable = original
     replaceable = alias
-    if let unwrapped = optional { print(unwrapped.items.count) } else { print(0) }
+    if const unwrapped = optional { print(unwrapped.items.count) } else { print(0) }
     switch envelope { case .box(value) { print(value.items.count) } }
     print(pair.0.items.count)
     print(replaceable.items.count)
@@ -2489,7 +2844,7 @@ fn main() {
     const (label, values, packet) = makePacket()
     print(label)
     print(values.count)
-    do { print(try values[1]) } catch error { print(error) }
+    print(values[1])
     switch packet { case .values(nested) { print(nested.count) } }
     const empty = makeEmpty()
     print(empty.count)
@@ -2538,7 +2893,7 @@ fn releases_array_temporaries_after_reading_their_count() {
 fn releases_owned_string_arguments_when_later_argument_throws() {
     let source = SourceFile::new(
         r#"fn makeText(value: Int) -> String { return "value=\(value)" }
-fn fail() throws BoundsError -> Int { return try [0][4] }
+fn fail() throws ConversionError -> Int { return try Int(1.5) }
 fn combine(text: String, value: Int) -> String { return text }
 fn main() {
     do { print(try combine(makeText(7), fail())) } catch error { print(error) }
@@ -2557,7 +2912,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "array index out of bounds\n"
+        "conversion error\n"
     );
     assert!(output.stderr.is_empty());
 }
@@ -2566,7 +2921,7 @@ fn main() {
 fn releases_earlier_owned_call_arguments_when_a_later_argument_throws() {
     let source = SourceFile::new(
         r#"fn makeValues() -> Array<Int> { return [10, 20] }
-fn fail() throws BoundsError -> Int { return try makeValues()[3] }
+fn fail() throws ConversionError -> Int { return try Int(1.5) }
 fn combine(values: Array<Int>, value: Int) -> Int { return value }
 fn main() {
     do { print(try combine(makeValues(), fail())) } catch error { print(error) }
@@ -2585,7 +2940,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "array index out of bounds\n"
+        "conversion error\n"
     );
     assert!(output.stderr.is_empty());
 }
@@ -2594,10 +2949,10 @@ fn main() {
 fn cleans_up_owned_enum_payloads_when_a_later_payload_throws() {
     let source = SourceFile::new(
         r#"enum Packet { case contents(Array<Int>, Int) }
-fn fail(divisor: Int) throws DivisionError -> Int { return try (1 / divisor) }
+fn fail(value: Float64) throws ConversionError -> Int { return try Int(value) }
 fn main() {
     do {
-        const packet = Packet.contents([10, 20], try fail(0))
+        const packet = Packet.contents([10, 20], try fail(1.5))
         print(packet)
     } catch error { print(error) }
     print("continued")
@@ -2616,7 +2971,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "division by zero\ncontinued\n"
+        "conversion error\ncontinued\n"
     );
     assert!(output.stderr.is_empty());
 }
@@ -2625,16 +2980,15 @@ fn main() {
 fn transfers_array_elements_before_releasing_temporary_subscript_bases() {
     let source = SourceFile::new(
         r#"fn makeGroups() -> Array<Array<Int>> { return [[10, 20], [30]] }
-fn read(index: Int) throws BoundsError -> Array<Int> {
-    return try makeGroups()[index]
+fn read(index: Int) -> Array<Int> {
+    return makeGroups()[index]
 }
-fn failIndex() throws BoundsError -> Int { return try [0][4] }
-fn readWithFailingIndex() throws BoundsError -> Int {
+fn failIndex() throws ConversionError -> Int { return try Int(1.5) }
+fn readWithFailingIndex() throws ConversionError -> Int {
     return try [10][try failIndex()]
 }
 fn main() {
-    do { print(try read(0)) } catch error { print(error) }
-    do { print(try read(4)) } catch error { print(error) }
+    print(read(0))
     do { print(try readWithFailingIndex()) } catch error { print(error) }
 }"#,
     );
@@ -2651,7 +3005,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "[10, 20]\narray index out of bounds\narray index out of bounds\n"
+        "[10, 20]\nconversion error\n"
     );
     assert!(output.stderr.is_empty());
 }
@@ -2754,7 +3108,7 @@ fn releases_owned_values_built_before_later_aggregate_elements_throw() {
         r#"struct Pair { first: Array<Int>, second: Array<Int> }
 enum Packet { case pair(Array<Int>, Array<Int>) }
 fn makeNested() -> Array<Array<Int>> { return [[9]] }
-fn fail() throws BoundsError -> Array<Int> { return try makeNested()[2] }
+fn fail() throws ConversionError -> Array<Int> { const ignored = try Int(1.5) return [] }
 fn main() {
     do { const value = [[1], try fail()] } catch error { print(error) }
     do { const value = ([1], try fail()) } catch error { print(error) }
@@ -2775,7 +3129,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "array index out of bounds\n".repeat(4)
+        "conversion error\n".repeat(4)
     );
     assert!(output.stderr.is_empty());
 }
@@ -2793,8 +3147,8 @@ fn makePayload() -> Payload { return Payload.values([3, 4]) }
 fn main() {
     const coalesced = makeValues() ?? [9]
     print(coalesced)
-    if let values = makeValues() { print(values) }
-    if let absent = makeNone() { print(absent) } else { print("none") }
+    if const values = makeValues() { print(values) }
+    if const absent = makeNone() { print(absent) } else { print("none") }
     print(makePayload())
     switch makePayload() {
         case .empty { print("empty") }
@@ -2829,7 +3183,7 @@ fn retains_returned_local_arrays_before_dropping_the_callee_scope() {
 }
 fn main() {
     const values = makeValues()
-    do { print(try values[1]) } catch error { print(error) }
+    print(values[1])
 }"#,
     );
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
@@ -2850,9 +3204,9 @@ fn main() {
 #[test]
 fn drops_owned_arrays_when_errors_are_propagated_and_caught() {
     let source = SourceFile::new(
-        r#"fn fail() throws BoundsError -> Int {
+        r#"fn fail() throws ConversionError -> Int {
     const local = [10]
-    return try local[2]
+    return try Int(1.5)
 }
 fn main() {
     const outer = [1]
@@ -2889,8 +3243,8 @@ fn main() {
     var values = [30]
     values = [40]
     do {
-        print(try box.values[0])
-        print(try values[0])
+        print(box.values[0])
+        print(values[0])
     } catch error {
         print(error)
     }
@@ -2912,11 +3266,11 @@ fn main() {
 }
 
 #[test]
-fn rejects_heterogeneous_arrays_and_unhandled_subscripts() {
+fn rejects_heterogeneous_arrays_and_invalid_subscript_types() {
     for source in [
         "fn main() { const values = [1, true] }",
         "fn main() { const values = [] }",
-        "fn main() { const values = [1] print(values[0]) }",
+        "fn main() { const values = [1] print(values[true]) }",
     ] {
         let file = SourceFile::new(source);
         let output = run_check(file.path());
@@ -2936,41 +3290,34 @@ enum Payload {
 fn main() {
     var values = [10, 20]
     var copy = values
-    do {
-        try values[0] = 90
-        try values[1] = 80
-    } catch error { print(error) }
+    values[0] = 90
+    values[1] = 80
     print(values)
     print(copy)
 
     var groups = [[1], [2]]
     var groupsCopy = groups
-    do { try groups[0] = [9] } catch error { print(error) }
-    do { try groups[9] = [100] } catch error { print(error) }
+    groups[0] = [9]
     print(groups)
     print(groupsCopy)
 
     var boxes = [Box(values: [4])]
     var boxesCopy = boxes
-    do { try boxes[0] = Box(values: [8]) } catch error { print(error) }
-    do {
-        print(try boxes[0].values)
-        print(try boxesCopy[0].values)
-    } catch error { print(error) }
+    boxes[0] = Box(values: [8])
+    print(boxes[0].values)
+    print(boxesCopy[0].values)
 
     var payloads = [Payload.values([5])]
     var payloadsCopy = payloads
-    do { try payloads[0] = Payload.values([6]) } catch error { print(error) }
-    do {
-        switch try payloads[0] {
+    payloads[0] = Payload.values([6])
+    switch payloads[0] {
             case .values(items) { print(items) }
             case .empty { print("empty") }
         }
-        switch try payloadsCopy[0] {
+        switch payloadsCopy[0] {
             case .values(items) { print(items) }
             case .empty { print("empty") }
         }
-    } catch error { print(error) }
 }"#,
     );
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
@@ -2986,66 +3333,42 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "[90, 80]\n[10, 20]\narray index out of bounds\n[[9], [2]]\n[[1], [2]]\n[8]\n[4]\n[6]\n[5]\n"
+        "[90, 80]\n[10, 20]\n[[9], [2]]\n[[1], [2]]\n[8]\n[4]\n[6]\n[5]\n"
     );
     assert!(output.stderr.is_empty());
 }
 
 #[test]
-fn array_element_replacement_reports_bounds_errors_and_rejects_immutable_roots() {
-    let source = SourceFile::new(
-        "fn main() { var values = [1] do { try values[4] = 2 } catch error { print(error) } print(values) }",
-    );
-    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
-        .arg("run")
-        .arg(source.path())
-        .output()
-        .expect("run array write with an invalid index");
-
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        "array index out of bounds\n[1]\n"
-    );
-    assert!(output.stderr.is_empty());
-
-    let immutable = SourceFile::new("fn main() { const values = [1] try values[0] = 2 }");
+fn array_element_replacement_rejects_immutable_roots() {
+    let immutable = SourceFile::new("fn main() { const values = [1] values[0] = 2 }");
     let rejected = run_check(immutable.path());
     assert_eq!(rejected.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("immutable"));
 
-    let unhandled = SourceFile::new("fn main() { var values = [1] values[0] = 2 }");
-    let rejected = run_check(unhandled.path());
-    assert_eq!(rejected.status.code(), Some(1));
-    let stderr = String::from_utf8_lossy(&rejected.stderr);
-    assert!(stderr.contains("handle it with `try`"), "{stderr}");
+    let ordinary = SourceFile::new("fn main() { var values = [1] values[0] = 2 }");
+    let accepted = run_check(ordinary.path());
+    assert!(
+        accepted.status.success(),
+        "ordinary array writes need no try: {}",
+        String::from_utf8_lossy(&accepted.stderr)
+    );
 }
 
 #[test]
 fn array_element_replacement_handles_returned_arrays_branches_loops_and_propagation() {
     let source = SourceFile::new(
         r#"fn makeValues() -> Array<Int> { return [1, 2] }
-fn failWrite() throws BoundsError {
-    var values = [3]
-    try values[4] = 5
-}
 fn main() {
     var values = makeValues()
     var original = values
     if true {
-        do { try values[0] = 7 } catch error { print(error) }
+        values[0] = 7
     }
     for index in 0..<1 {
-        do { try values[1] = index } catch error { print(error) }
+        values[1] = index
     }
-    do { try values[9] = 10 } catch error { print(error) }
     print(values)
     print(original)
-    do { try failWrite() } catch error { print(error) }
 }"#,
     );
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
@@ -3059,10 +3382,7 @@ fn main() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        "array index out of bounds\n[7, 0]\n[1, 2]\narray index out of bounds\n"
-    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "[7, 0]\n[1, 2]\n");
     assert!(output.stderr.is_empty());
 }
 
@@ -3079,12 +3399,12 @@ fn firstCharacter(text: String) -> Char {
     return '!'
 }
 fn makeValues() -> Array<Int> { print("source") return [12, 13] }
-fn fail(divisor: Int) throws DivisionError -> Int { return try (1 / divisor) }
+fn fail(value: Float64) throws ConversionError -> Int { return try Int(value) }
 fn main() {
     const values = [1, 2, 3]
     var sum = 0
     for value in values {
-        do { try sum = sum + value } catch error { print(error) }
+        sum = sum + value
     }
     print(sum)
 
@@ -3134,14 +3454,14 @@ fn main() {
         break
     }
     do {
-        for character in makeText() { const ignored = try fail(0) }
+        for character in makeText() { const ignored = try fail(1.5) }
     } catch error { print(error) }
     for value in [10] {
-        do { const ignored = try fail(0) } catch error { print(error) }
+        do { const ignored = try fail(1.5) } catch error { print(error) }
         print(value)
     }
     do {
-        for value in [11] { const ignored = try fail(0) }
+        for value in [11] { const ignored = try fail(1.5) }
     } catch error { print(error) }
 }"#,
     );
@@ -3158,7 +3478,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "6\n1\n2\n3\n[1, 2, 3, 4]\n[8, 9]\nsource\n12\n13\nA\né\n水\n🙂\n4\n2\nchanged\nA\nA\né\ndivision by zero\ndivision by zero\n10\ndivision by zero\n"
+        "6\n1\n2\n3\n[1, 2, 3, 4]\n[8, 9]\nsource\n12\n13\nA\né\n水\n🙂\n4\n2\nchanged\nA\nA\né\nconversion error\nconversion error\n10\nconversion error\n"
     );
     assert!(output.stderr.is_empty());
 }
@@ -3260,8 +3580,8 @@ fn reports_machine_readable_semantic_diagnostics() {
             "semantic.for_in_requires_iterable",
         ),
         (
-            "fn main() { const values = [1] print(values[0]) }",
-            "semantic.missing_try",
+            "fn main() { const values = [1] print(values[true]) }",
+            "semantic.type_mismatch",
         ),
         (
             "fn main() { const result = 1 / 0 }",
@@ -3304,7 +3624,7 @@ fn reports_machine_readable_semantic_diagnostics() {
             "semantic.duplicate_enum_case",
         ),
         (
-            "enum Result { case value(String, Int) } fn main() { const result = Result.value(\"ok\") }",
+            "enum Response { case value(String, Int) } fn main() { const result = Response.value(\"ok\") }",
             "semantic.enum_payload_arity",
         ),
         (
@@ -3350,7 +3670,7 @@ fn compares_values_and_reevaluates_mutable_loop_conditions() {
     do {
         while count < 3 {
             print(count)
-            count = try count + 1
+            count = count + 1
         }
     } catch error { print(error) }
     if count == 3 { print("equal") }
@@ -3445,16 +3765,16 @@ fn main() {
 #[test]
 fn compares_enum_payloads_only_after_matching_tags() {
     let source = SourceFile::new(
-        r#"enum Result { case success(String, Int) case failure(Int) case empty }
+        r#"enum Outcome { case success(String, Int) case failure(Int) case empty }
 fn makeText(value: Int) -> String { return "value=\(value)" }
 fn main() {
-    const first = Result.success(makeText(1), 7)
-    const same = Result.success(makeText(1), 7)
-    const changed = Result.success(makeText(2), 7)
-    const failure = Result.failure(7)
-    const sameFailure = Result.failure(7)
-    const empty = Result.empty
-    const anotherEmpty = Result.empty
+    const first = Outcome.success(makeText(1), 7)
+    const same = Outcome.success(makeText(1), 7)
+    const changed = Outcome.success(makeText(2), 7)
+    const failure = Outcome.failure(7)
+    const sameFailure = Outcome.failure(7)
+    const empty = Outcome.empty
+    const anotherEmpty = Outcome.empty
     if first == same { print("equal payload") }
     if first != changed { print("different payload") }
     if first != failure { print("different case") }
@@ -3608,26 +3928,30 @@ fn firstDynamicChar(text: String) -> Char {
     return '!'
 }
 fn makePacket() -> Packet { return Packet.values(makeText(31), [makeText(32)]) }
-fn failPacket(divisor: Int) throws DivisionError -> Int { return try (1 / divisor) }
-fn failIndex() throws BoundsError -> Int { return try [0][4] }
-fn readWithFailingIndex() throws BoundsError -> Array<String> {
+fn failPacket(value: Float64) throws ConversionError -> Int { return try Int(value) }
+fn failIndex() throws ConversionError -> Int { return try Int(1.5) }
+fn readWithFailingIndex() throws ConversionError -> Array<String> {
     return try makeNestedTexts()[try failIndex()]
 }
-fn failText(divisor: Int) throws DivisionError -> String {
-    const ignored = try (1 / divisor)
+fn readCheckedWithFailingIndex() throws ConversionError -> Result<String, BoundsError> {
+    return try makeTexts().checkedAt(try failIndex())
+}
+fn failText(value: Float64) throws ConversionError -> String {
+    const ignored = try Int(value)
     return "unreachable"
 }
-fn makeThrowingTexts() throws DivisionError -> Array<String> {
-    return [makeText(14), try failText(0)]
+fn makeThrowingTexts() throws ConversionError -> Array<String> {
+    return [makeText(14), try failText(1.5)]
 }
-fn firstText(values: Array<String>) throws BoundsError -> String { return try values[0] }
-fn secondText(bag: Bag) throws BoundsError -> String { return try bag.values[1] }
+fn firstText(values: Array<String>) -> String { return values[0] }
+fn secondText(bag: Bag) -> String { return bag.values[1] }
 fn bagName(value: Bag) -> String { return value.name }
+fn ignorePair(pair: (String, Bag), later: String) {}
 fn optionalText(value: Int) -> String? {
     if value == 0 { return nil }
     return makeText(value)
 }
-fn add(left: Int, right: Int) throws OverflowError -> Int { return try left + right }
+fn failInt(value: Float64) throws ConversionError -> Int { return try Int(value) }
 fn maximum() -> Int { return 9223372036854775807 }
 fn main() {
     var bag = makeBag()
@@ -3635,7 +3959,7 @@ fn main() {
     const snapshot = values
     values.append(makeText(3))
     do {
-        try values[1] = makeText(4)
+        values[1] = makeText(4)
     } catch error {
         print(error)
     }
@@ -3646,8 +3970,8 @@ fn main() {
     var stringValues = makeTexts()
     var stringCopy = stringValues
     do {
-        try stringValues[0] = makeText(20)
-        try stringValues[1] = makeText(21)
+        stringValues[0] = makeText(20)
+        stringValues[1] = makeText(21)
     } catch error {
         print(error)
     }
@@ -3656,8 +3980,8 @@ fn main() {
     var sourceStrings = [makeText(25)]
     var appendedStrings: Array<String> = []
     do {
-        appendedStrings.append(try sourceStrings[0])
-        try sourceStrings[0] = makeText(26)
+        appendedStrings.append(sourceStrings[0])
+        sourceStrings[0] = makeText(26)
     } catch error {
         print(error)
     }
@@ -3665,30 +3989,24 @@ fn main() {
     print(sourceStrings)
     var nestedAppend: Array<Array<String>> = []
     do {
-        nestedAppend.append([makeText(43), try failText(0)])
+        nestedAppend.append([makeText(43), try failText(1.5)])
     } catch error {
         print(error)
     }
     print(nestedAppend)
     var selfAliasingStrings = [makeText(27), makeText(28)]
     do {
-        try selfAliasingStrings[0] = try selfAliasingStrings[1]
-        try selfAliasingStrings[0] = try selfAliasingStrings[0]
+        selfAliasingStrings[0] = selfAliasingStrings[1]
+        selfAliasingStrings[0] = selfAliasingStrings[0]
     } catch error {
         print(error)
     }
     print(selfAliasingStrings)
-    var invalidTarget = [makeText(29)]
-    do {
-        try invalidTarget[3] = makeText(30)
-    } catch error {
-        print(error)
-    }
     const pair = (makeText(5), [makeText(6), makeText(7)])
     print(pair)
     print(makeBag().name)
     print(makeTextTuple().1.0)
-    do { print(try makeNestedTexts()[0][0]) } catch error { print(error) }
+    print(makeNestedTexts()[0][0])
     const optional: String? = makeText(8)
     print(optional ?? "empty")
     print(optionalText(0) ?? makeText(22))
@@ -3705,10 +4023,24 @@ fn main() {
             print(packetValues)
         }
     }
+    const borrowedPacket = makePacket()
+    switch borrowedPacket {
+        case .values(borrowedPacketText, borrowedPacketValues) {
+            print(borrowedPacketText)
+            print(borrowedPacketValues)
+        }
+    }
+    print(borrowedPacket)
+    const borrowedTextTuple = makeTextTuple()
+    const (borrowedTupleHead, (borrowedTupleMiddle, borrowedTupleTail)) = borrowedTextTuple
+    print(borrowedTupleHead)
+    print(borrowedTupleMiddle)
+    print(borrowedTupleTail)
+    print(borrowedTextTuple)
     do {
         switch makePacket() {
             case .values(errorPacketText, errorPacketValues) {
-                const enumErrorIgnored = try failPacket(0)
+                const enumErrorIgnored = try failPacket(1.5)
                 print(errorPacketText)
                 print(errorPacketValues)
             }
@@ -3717,13 +4049,13 @@ fn main() {
         print(error)
     }
     do {
-        const ignoredStruct = TextPair(first: makeText(54), second: try failText(0))
+        const ignoredStruct = TextPair(first: makeText(54), second: try failText(1.5))
         print(ignoredStruct)
     } catch error {
         print(error)
     }
     do {
-        const ignoredCoalescedStruct = TextPair(first: optionalText(55) ?? makeText(56), second: try failText(0))
+        const ignoredCoalescedStruct = TextPair(first: optionalText(55) ?? makeText(56), second: try failText(1.5))
         print(ignoredCoalescedStruct)
     } catch error {
         print(error)
@@ -3743,7 +4075,7 @@ fn main() {
     do {
         for text in [makeText(43)] {
             const errorOwner = makeText(44)
-            const ignored = try failText(0)
+            const ignored = try failText(1.5)
             print(text)
         }
     } catch error {
@@ -3758,10 +4090,24 @@ fn main() {
         const continueOwner = makeText(49)
         continue
     }
+    for index in 0..<16 {
+        makeText(index)
+        makeTexts()
+        makeTextTuple()
+        makeBag()
+        makePacket()
+        optionalText(index)
+    }
+    for index in 0..<4 {
+        switch makeTexts().checkedAt(index) {
+            case .success(_) {}
+            case .failure(_) {}
+        }
+    }
     do {
         for scalar in makeText(50) {
             const errorOwner = makeText(51)
-            const ignored = try failText(0)
+            const ignored = try failText(1.5)
             print(scalar)
         }
     } catch error {
@@ -3774,14 +4120,14 @@ fn main() {
     }
     print(loopMutation)
     do {
-        print(try firstText(makeTexts()))
+        print(firstText(makeTexts()))
         print(bagName(makeBag()))
-        print(try secondText(makeBag()))
+        print(secondText(makeBag()))
     } catch error {
         print(error)
     }
     do {
-        const result = try add(maximum(), 1)
+        const result = try failInt(1.5)
         print(result)
     } catch error {
         print(error)
@@ -3793,10 +4139,21 @@ fn main() {
         print(error)
     }
     do {
-        const equal = makeText(15) == (try failText(0))
+        const equal = makeText(15) == (try failText(1.5))
         print(equal)
     } catch error {
         print(error)
+    }
+    do {
+        const ignoredTuple = (makeText(57), makeBag(), try failText(1.5))
+        print(ignoredTuple)
+    } catch error {
+        const ignoredError = error
+    }
+    do {
+        ignorePair((makeText(58), makeBag()), try failText(1.5))
+    } catch error {
+        const ignoredError = error
     }
     do {
         const unreachable = try readWithFailingIndex()
@@ -3805,8 +4162,14 @@ fn main() {
         print(error)
     }
     do {
-        if let boundText = optionalText(21) {
-            const ignored = try failText(0)
+        const unreachableChecked = try readCheckedWithFailingIndex()
+        print(unreachableChecked)
+    } catch error {
+        print(error)
+    }
+    do {
+        if const boundText = optionalText(21) {
+            const ignored = try failText(1.5)
             print(boundText)
         }
     } catch error {
@@ -3871,7 +4234,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\ndivision by zero\n[]\n[item-28, item-28]\narray index out of bounds\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\ndivision by zero\ndivision by zero\ndivision by zero\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\ndivision by zero\ni\ndivision by zero\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\ninteger overflow\ndivision by zero\ndivision by zero\narray index out of bounds\ndivision by zero\n"
+        "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\nconversion error\n[]\n[item-28, item-28]\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\nitem-31\n[item-32]\nvalues(item-31, [item-32])\nitem-35\nitem-36\nitem-37\n(item-35, (item-36, item-37))\nconversion error\nconversion error\nconversion error\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\nconversion error\ni\nconversion error\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\n"
     );
     assert!(output.stderr.is_empty());
 }

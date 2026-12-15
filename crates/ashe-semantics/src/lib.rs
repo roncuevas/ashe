@@ -37,11 +37,24 @@ pub struct Analysis {
     pub constant_integers: HashMap<Span, i64>,
     pub type_aliases: HashMap<String, Type>,
     pub enum_payloads: HashMap<(String, String), Vec<Type>>,
+    pub synthetic_enums: Vec<SyntheticEnum>,
     pub struct_fields: HashMap<String, Vec<(String, Type)>>,
     pub generic_instances: Vec<GenericInstance>,
     pub generic_call_targets: HashMap<Span, String>,
     pub specialized_generic_call_targets: HashMap<(String, Span), String>,
     pub inferred_function_returns: HashMap<String, Type>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SyntheticEnum {
+    pub name: String,
+    pub cases: Vec<SyntheticEnumCase>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SyntheticEnumCase {
+    pub name: String,
+    pub payload_types: Vec<Type>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -99,6 +112,12 @@ pub enum SemanticErrorKind {
         function: String,
         expected: usize,
         actual: usize,
+    },
+    ArgumentLabel {
+        function: String,
+        index: usize,
+        expected: Option<String>,
+        actual: Option<String>,
     },
     TypeMismatch {
         expected: Type,
@@ -221,6 +240,26 @@ impl SemanticError {
             } => format!(
                 "function `{function}` expects {expected} argument(s), but received {actual}"
             ),
+            SemanticErrorKind::ArgumentLabel {
+                function,
+                index,
+                expected,
+                actual,
+            } => match (expected, actual) {
+                (Some(expected), Some(actual)) => format!(
+                    "argument {} of `{function}` must use label `{expected}`, not `{actual}`",
+                    index + 1
+                ),
+                (Some(expected), None) => format!(
+                    "argument {} of `{function}` is missing label `{expected}`",
+                    index + 1
+                ),
+                (None, Some(actual)) => format!(
+                    "argument {} of `{function}` does not accept label `{actual}`",
+                    index + 1
+                ),
+                (None, None) => unreachable!("matching labels do not produce a diagnostic"),
+            },
             SemanticErrorKind::TypeMismatch { expected, actual } => {
                 format!("expected type {expected}, found {actual}")
             }
@@ -587,6 +626,7 @@ struct Signature {
     type_parameters: Vec<String>,
     protocol_constraints: BTreeMap<String, Vec<String>>,
     parameter_types: Vec<Option<Type>>,
+    argument_labels: Vec<Option<String>>,
     has_return_annotation: bool,
     infer_return_type: bool,
     return_type: Option<Type>,
@@ -617,6 +657,8 @@ struct Analyzer<'source, 'program> {
     try_depth: usize,
     enum_cases: HashMap<String, Vec<String>>,
     enum_payloads: HashMap<(String, String), Vec<Type>>,
+    synthetic_enums: Vec<SyntheticEnum>,
+    result_enum_names: HashMap<(Type, Type), String>,
     struct_names: HashSet<String>,
     struct_fields: HashMap<String, Vec<(String, Type)>>,
     type_alias_declarations: HashMap<String, TypeAliasDecl>,
@@ -651,8 +693,25 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             loop_depth: 0,
             caught_errors: Vec::new(),
             try_depth: 0,
-            enum_cases: HashMap::new(),
+            enum_cases: HashMap::from([(
+                "ArithmeticError".to_owned(),
+                vec!["overflow".to_owned(), "divisionByZero".to_owned()],
+            )]),
             enum_payloads: HashMap::new(),
+            synthetic_enums: vec![SyntheticEnum {
+                name: "ArithmeticError".to_owned(),
+                cases: vec![
+                    SyntheticEnumCase {
+                        name: "overflow".to_owned(),
+                        payload_types: Vec::new(),
+                    },
+                    SyntheticEnumCase {
+                        name: "divisionByZero".to_owned(),
+                        payload_types: Vec::new(),
+                    },
+                ],
+            }],
+            result_enum_names: HashMap::new(),
             struct_names: HashSet::new(),
             struct_fields: HashMap::new(),
             type_alias_declarations: HashMap::new(),
@@ -704,6 +763,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 constant_integers: self.constant_integers,
                 type_aliases: self.type_aliases,
                 enum_payloads: self.enum_payloads,
+                synthetic_enums: self.synthetic_enums,
                 struct_fields: self.struct_fields,
                 generic_instances: self.generic_instances,
                 generic_call_targets: self.generic_call_targets,
@@ -780,6 +840,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             "DivisionError",
             "ConversionError",
             "BoundsError",
+            "ArithmeticError",
+            "Result",
             "Error",
             "Unit",
         ];
@@ -821,6 +883,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             "DivisionError",
             "ConversionError",
             "BoundsError",
+            "ArithmeticError",
+            "Result",
             "Error",
             "Unit",
         ];
@@ -850,6 +914,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             "DivisionError",
             "ConversionError",
             "BoundsError",
+            "ArithmeticError",
+            "Result",
             "Error",
             "Unit",
         ];
@@ -1218,6 +1284,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 type_parameters,
                 protocol_constraints,
                 parameter_types,
+                argument_labels: function
+                    .parameters
+                    .iter()
+                    .map(|parameter| parameter.external_label.clone())
+                    .collect(),
                 has_return_annotation: function.return_type.is_some(),
                 infer_return_type: function.expression_body,
                 return_type,
@@ -2223,14 +2294,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         None
                     }
                 } else if is_numeric(&operand_type) {
-                    if operand_type == Type::Int
-                        && *operator == UnaryOperator::Negative
-                        && self.try_depth == 0
-                        && const_integer_value(expression, symbols)
-                            .is_ok_and(|constant| constant.is_none())
-                    {
-                        self.error(SemanticErrorKind::MissingTry, expression.span);
-                    }
                     Some(operand_type)
                 } else {
                     self.error(
@@ -2277,27 +2340,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     (Some(left_type), Some(right_type))
                         if left_type == right_type && is_numeric(&left_type) =>
                     {
-                        if left_type == Type::Int
-                            && *operator == BinaryOperator::Divide
-                            && self.try_depth == 0
-                            && const_integer_value(expression, symbols)
-                                .is_ok_and(|constant| constant.is_none())
-                        {
-                            self.error(SemanticErrorKind::MissingTry, expression.span);
-                        }
-                        if left_type == Type::Int
-                            && matches!(
-                                operator,
-                                BinaryOperator::Add
-                                    | BinaryOperator::Subtract
-                                    | BinaryOperator::Multiply
-                            )
-                            && self.try_depth == 0
-                            && const_integer_value(expression, symbols)
-                                .is_ok_and(|constant| constant.is_none())
-                        {
-                            self.error(SemanticErrorKind::MissingTry, expression.span);
-                        }
                         Some(left_type)
                     }
                     (Some(left_type), Some(right_type)) => {
@@ -2344,9 +2386,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             ExpressionKind::Subscript { target, index } => {
                 let target_type = self.expression_type(target, symbols);
                 let index_type = self.expression_type(index, symbols);
-                if self.try_depth == 0 {
-                    self.error(SemanticErrorKind::MissingTry, expression.span);
-                }
                 if let Some(actual) = &index_type
                     && *actual != Type::Int
                 {
@@ -2463,7 +2502,29 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 }
             }
             ExpressionKind::Call { callee, arguments } => {
-                self.call_type(callee, arguments, expression.span, symbols)
+                self.call_type(callee, arguments, None, None, expression.span, symbols)
+            }
+            ExpressionKind::LabeledCall { callee, arguments } => {
+                let labels = arguments
+                    .iter()
+                    .map(|argument| argument.label.clone())
+                    .collect::<Vec<_>>();
+                let label_spans = arguments
+                    .iter()
+                    .map(|argument| argument.span)
+                    .collect::<Vec<_>>();
+                let values = arguments
+                    .iter()
+                    .map(|argument| argument.value.clone())
+                    .collect::<Vec<_>>();
+                self.call_type(
+                    callee,
+                    &values,
+                    Some(&labels),
+                    Some(&label_spans),
+                    expression.span,
+                    symbols,
+                )
             }
         };
 
@@ -2477,15 +2538,92 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         &mut self,
         callee: &Expression,
         arguments: &[Expression],
+        argument_labels: Option<&[Option<String>]>,
+        argument_label_spans: Option<&[Span]>,
         call_span: Span,
         symbols: &HashMap<String, LocalBinding>,
     ) -> Option<Type> {
+        let name = match &callee.kind {
+            ExpressionKind::Identifier(name) => Some(name.as_str()),
+            _ => None,
+        };
+        let signature = name.and_then(|name| self.signatures.get(name)).cloned();
+        let actual_labels = argument_labels
+            .map(<[Option<String>]>::to_vec)
+            .unwrap_or_else(|| vec![None; arguments.len()]);
+        if let Some(signature) = &signature {
+            for (index, argument) in arguments.iter().enumerate() {
+                let expected = signature.argument_labels.get(index).cloned().flatten();
+                let actual = actual_labels.get(index).cloned().flatten();
+                if expected != actual {
+                    self.error(
+                        SemanticErrorKind::ArgumentLabel {
+                            function: name.unwrap_or_default().to_owned(),
+                            index,
+                            expected,
+                            actual,
+                        },
+                        argument_label_spans
+                            .and_then(|spans| spans.get(index).copied())
+                            .unwrap_or(argument.span),
+                    );
+                }
+            }
+        } else if argument_labels.is_some() {
+            for (index, actual) in actual_labels.iter().enumerate() {
+                if let Some(actual) = actual {
+                    self.error(
+                        SemanticErrorKind::ArgumentLabel {
+                            function: name.unwrap_or("call target").to_owned(),
+                            index,
+                            expected: None,
+                            actual: Some(actual.clone()),
+                        },
+                        argument_label_spans
+                            .and_then(|spans| spans.get(index).copied())
+                            .unwrap_or(call_span),
+                    );
+                }
+            }
+        }
         if let ExpressionKind::MemberAccess { target, member } = &callee.kind
             && let ExpressionKind::Identifier(enum_name) = &target.kind
             && self.enum_cases.contains_key(enum_name)
         {
             return self
                 .enum_case_constructor_type(enum_name, member, arguments, call_span, symbols);
+        }
+
+        if let ExpressionKind::MemberAccess { target, member } = &callee.kind
+            && member == "checkedAt"
+            && let Some(Type::Array(element_type)) = self.expression_type(target, symbols)
+        {
+            if arguments.len() != 1 {
+                for argument in arguments {
+                    self.expression_type(argument, symbols);
+                }
+                self.error(
+                    SemanticErrorKind::ArgumentCount {
+                        function: "Array.checkedAt".to_owned(),
+                        expected: 1,
+                        actual: arguments.len(),
+                    },
+                    call_span,
+                );
+                return Some(self.result_enum_type(*element_type, Type::BoundsError));
+            }
+            if let Some(actual) = self.expression_type(&arguments[0], symbols)
+                && actual != Type::Int
+            {
+                self.error(
+                    SemanticErrorKind::TypeMismatch {
+                        expected: Type::Int,
+                        actual,
+                    },
+                    arguments[0].span,
+                );
+            }
+            return Some(self.result_enum_type(*element_type, Type::BoundsError));
         }
 
         if let ExpressionKind::MemberAccess { target, member } = &callee.kind
@@ -2535,6 +2673,68 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 );
             }
             return Some(Type::Unit);
+        }
+
+        if let ExpressionKind::MemberAccess { target, member } = &callee.kind
+            && matches!(
+                member.as_str(),
+                "wrappingAdd"
+                    | "wrappingSubtract"
+                    | "wrappingMultiply"
+                    | "saturatingAdd"
+                    | "saturatingSubtract"
+                    | "saturatingMultiply"
+                    | "checkedAdd"
+                    | "checkedSubtract"
+                    | "checkedMultiply"
+                    | "checkedDivide"
+            )
+        {
+            let receiver_type = self.expression_type(target, symbols);
+            if arguments.len() != 1 {
+                for argument in arguments {
+                    self.expression_type(argument, symbols);
+                }
+                self.error(
+                    SemanticErrorKind::ArgumentCount {
+                        function: format!("Int.{member}"),
+                        expected: 1,
+                        actual: arguments.len(),
+                    },
+                    call_span,
+                );
+                return Some(Type::Int);
+            }
+            let argument_type = self.expression_type(&arguments[0], symbols);
+            if receiver_type
+                .as_ref()
+                .is_some_and(|type_| *type_ != Type::Int)
+            {
+                self.error(
+                    SemanticErrorKind::TypeMismatch {
+                        expected: Type::Int,
+                        actual: receiver_type.expect("checked receiver type exists"),
+                    },
+                    target.span,
+                );
+            }
+            if argument_type
+                .as_ref()
+                .is_some_and(|type_| *type_ != Type::Int)
+            {
+                self.error(
+                    SemanticErrorKind::TypeMismatch {
+                        expected: Type::Int,
+                        actual: argument_type.expect("checked argument type exists"),
+                    },
+                    arguments[0].span,
+                );
+            }
+            return if member.starts_with("checked") {
+                Some(self.result_enum_type(Type::Int, Type::Enum("ArithmeticError".to_owned())))
+            } else {
+                Some(Type::Int)
+            };
         }
 
         let ExpressionKind::Identifier(name) = &callee.kind else {
@@ -3106,24 +3306,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     fn error_type_of_expression(&self, expression: &Expression) -> Option<Type> {
         match &expression.kind {
             ExpressionKind::Try(inner) => self.error_type_of_expression(inner),
-            ExpressionKind::Unary {
-                operator: UnaryOperator::Negative,
-                ..
-            } if self.expression_types.get(&expression.span) == Some(&Type::Int) => {
-                Some(Type::OverflowError)
-            }
-            ExpressionKind::Binary {
-                operator: BinaryOperator::Divide,
-                ..
-            } if self.expression_types.get(&expression.span) == Some(&Type::Int) => {
-                Some(Type::DivisionError)
-            }
-            ExpressionKind::Binary {
-                operator: BinaryOperator::Add | BinaryOperator::Subtract | BinaryOperator::Multiply,
-                ..
-            } if self.expression_types.get(&expression.span) == Some(&Type::Int) => {
-                Some(Type::OverflowError)
-            }
             ExpressionKind::Call { callee, arguments } => {
                 if let ExpressionKind::Identifier(name) = &callee.kind
                     && name == "Int"
@@ -3146,7 +3328,23 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         .find_map(|argument| self.error_type_of_expression(argument))
                 })
             }
-            ExpressionKind::Subscript { .. } => Some(Type::BoundsError),
+            ExpressionKind::LabeledCall { callee, arguments } => {
+                let error = if let ExpressionKind::Identifier(name) = &callee.kind {
+                    self.signatures
+                        .get(name)
+                        .and_then(|signature| signature.throws_type.clone())
+                } else {
+                    None
+                };
+                error.or_else(|| {
+                    arguments
+                        .iter()
+                        .find_map(|argument| self.error_type_of_expression(&argument.value))
+                })
+            }
+            ExpressionKind::Subscript { target, index } => self
+                .error_type_of_expression(target)
+                .or_else(|| self.error_type_of_expression(index)),
             ExpressionKind::NilCoalescing { optional, fallback } => self
                 .error_type_of_expression(optional)
                 .or_else(|| self.error_type_of_expression(fallback)),
@@ -3201,6 +3399,16 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     "DivisionError" => Some(Type::DivisionError),
                     "ConversionError" => Some(Type::ConversionError),
                     "BoundsError" => Some(Type::BoundsError),
+                    "Result" if arguments.len() == 2 => {
+                        let success = self.resolve_type(&arguments[0]);
+                        let failure = self.resolve_type(&arguments[1]);
+                        match (success, failure) {
+                            (Some(success), Some(failure)) => {
+                                Some(self.result_enum_type(success, failure))
+                            }
+                            _ => None,
+                        }
+                    }
                     "Array" if arguments.len() == 1 => self
                         .resolve_type(&arguments[0])
                         .map(|inner| Type::Array(Box::new(inner))),
@@ -3230,6 +3438,38 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 type_
             }
         })
+    }
+
+    fn result_enum_type(&mut self, success: Type, failure: Type) -> Type {
+        let key = (success.clone(), failure.clone());
+        if let Some(name) = self.result_enum_names.get(&key) {
+            return Type::Enum(name.clone());
+        }
+
+        let name = format!("__AsheResult{}", self.result_enum_names.len());
+        self.result_enum_names.insert(key, name.clone());
+        self.enum_cases.insert(
+            name.clone(),
+            vec!["success".to_owned(), "failure".to_owned()],
+        );
+        self.enum_payloads
+            .insert((name.clone(), "success".to_owned()), vec![success.clone()]);
+        self.enum_payloads
+            .insert((name.clone(), "failure".to_owned()), vec![failure.clone()]);
+        self.synthetic_enums.push(SyntheticEnum {
+            name: name.clone(),
+            cases: vec![
+                SyntheticEnumCase {
+                    name: "success".to_owned(),
+                    payload_types: vec![success],
+                },
+                SyntheticEnumCase {
+                    name: "failure".to_owned(),
+                    payload_types: vec![failure],
+                },
+            ],
+        });
+        Type::Enum(name)
     }
 
     fn error(&mut self, kind: SemanticErrorKind, span: Span) {
@@ -3368,6 +3608,9 @@ fn expression_children(expression: &Expression) -> Vec<&Expression> {
         ExpressionKind::Binary { left, right, .. } => vec![left, right],
         ExpressionKind::Call { callee, arguments } => std::iter::once(callee.as_ref())
             .chain(arguments.iter())
+            .collect(),
+        ExpressionKind::LabeledCall { callee, arguments } => std::iter::once(callee.as_ref())
+            .chain(arguments.iter().map(|argument| &argument.value))
             .collect(),
         ExpressionKind::ArrayLiteral(elements) | ExpressionKind::TupleLiteral(elements) => {
             elements.iter().collect()
@@ -3533,7 +3776,7 @@ mod tests {
 
     #[test]
     fn checks_file_level_type_aliases_as_transparent_types() {
-        let source = "typealias UserKey = Key typealias Key = Int typealias Keys = Array<UserKey> typealias MaybeKey = UserKey? typealias KeyLabel = (UserKey, String) struct User { key: UserKey } fn identity(value: UserKey) -> UserKey { return value } fn select(value: MaybeKey) -> Key { return value otherwise 0 } fn main() { const user = User(key: identity(42)) const keys: Keys = [user.key] const label: KeyLabel = (user.key, \"id\") do { const same: UserKey = try keys[0] print(select(nil)) print(label.1) print(same) } catch error { print(error) } }";
+        let source = "typealias UserKey = Key typealias Key = Int typealias Keys = Array<UserKey> typealias MaybeKey = UserKey? typealias KeyLabel = (UserKey, String) struct User { key: UserKey } fn identity(value: UserKey) -> UserKey { return value } fn select(value: MaybeKey) -> Key { return value otherwise 0 } fn main() { const user = User(key: identity(42)) const keys: Keys = [user.key] const label: KeyLabel = (user.key, \"id\") const same: UserKey = keys[0] print(select(nil)) print(label.1) print(same) }";
         let program = parse(source).expect("type alias program should parse");
         let analysis =
             analyze(source, &program).expect("type aliases should resolve transparently");
@@ -3980,7 +4223,7 @@ mod tests {
         );
 
         analyze_source(
-            "enum Result { case success(String, Int) case failure(Int) } fn main() { const first = Result.success(\"ok\", 1) const second = Result.failure(1) const same = first == first const different = first != second }",
+            "enum Outcome { case success(String, Int) case failure(Int) } fn main() { const first = Outcome.success(\"ok\", 1) const second = Outcome.failure(1) const same = first == first const different = first != second }",
         )
         .expect("enums with comparable payloads should support equality");
 
@@ -4131,13 +4374,10 @@ mod tests {
 
     #[test]
     fn checks_function_arguments_and_return_types() {
-        let source = "fn add(left: Int, right: Int) throws OverflowError -> Int { return try left + right }\nfn main() { do { const sum = try add(1, 2) print(sum) } catch error { print(error) } }";
+        let source = "fn add(left: Int, right: Int) -> Int { return left + right }\nfn main() { const sum = add(1, 2) print(sum) }";
         let program = parse(source).expect("program should parse");
         let analysis = analyze(source, &program).expect("program should type check");
-        let Statement::DoCatch { body, .. } = &program.functions[1].body.statements[0] else {
-            panic!("expected do/catch statement");
-        };
-        let Statement::Binding(sum) = &body.statements[0] else {
+        let Statement::Binding(sum) = &program.functions[1].body.statements[0] else {
             panic!("expected sum binding in do block");
         };
         assert_eq!(analysis.type_of(&sum.initializer), Some(Type::Int));
@@ -4160,7 +4400,7 @@ mod tests {
     }
 
     #[test]
-    fn checks_literal_and_multiplication_overflow_but_accepts_int_min() {
+    fn checks_literal_and_operation_overflow_but_accepts_int_min() {
         let literal = format!("fn main() {{ const tooLarge = {} }}", i64::MAX as i128 + 1);
         let errors = analyze_source(&literal).expect_err("literal does not fit Int");
         assert!(
@@ -4176,6 +4416,25 @@ mod tests {
                 .iter()
                 .any(|error| { error.kind == SemanticErrorKind::IntegerOverflow })
         );
+
+        for (source, operation) in [
+            (
+                "fn main() { const minimum = -9223372036854775808 const underflow = minimum - 1 }",
+                "constant subtraction",
+            ),
+            (
+                "fn main() { const minimum = -9223372036854775808 const overflow = -minimum }",
+                "constant unary negation",
+            ),
+        ] {
+            let errors = analyze_source(source).expect_err(operation);
+            assert!(
+                errors
+                    .iter()
+                    .any(|error| error.kind == SemanticErrorKind::IntegerOverflow),
+                "{operation} should report integer overflow: {errors:?}"
+            );
+        }
 
         let minimum = format!(
             "fn main() {{ const minimum: Int = -{} }}",
@@ -4193,31 +4452,25 @@ mod tests {
         analyze_source(&assigned).expect("assignment updates the tracked value");
 
         let branched = format!(
-            "fn main() {{ var value = {} if true {{ value = 0 }} do {{ const next = try value + 1 }} catch error {{ }} }}",
+            "fn main() {{ var value = {} if true {{ value = 0 }} const next = value + 1 }}",
             i64::MAX
         );
         analyze_source(&branched).expect("branch mutation invalidates the old value");
     }
 
     #[test]
-    fn requires_try_and_an_error_handler_for_dynamic_overflow() {
-        let missing_try =
-            analyze_source("fn increment(value: Int) -> Int { return value + 1 } fn main() {}")
-                .expect_err("dynamic integer arithmetic must be explicit");
-        assert!(
-            missing_try
-                .iter()
-                .any(|error| { error.kind == SemanticErrorKind::MissingTry })
-        );
+    fn ordinary_dynamic_integer_arithmetic_needs_no_error_annotation() {
+        analyze_source("fn increment(value: Int) -> Int { return value + 1 } fn main() {}")
+            .expect("ordinary arithmetic traps safely without `try` or `throws`");
 
         let unhandled = analyze_source(
-            "fn increment(value: Int) throws OverflowError -> Int { return try value + 1 } fn main() { const result = try increment(1) }",
+            "fn increment(value: Int) throws OverflowError -> Int { return try value + 1 } fn main() {}",
         )
-        .expect_err("main must catch a propagated error");
+        .expect_err("ordinary arithmetic cannot be made throwing with `try`");
         assert!(
-            unhandled.iter().any(|error| {
-                error.kind == SemanticErrorKind::UnhandledError(Type::OverflowError)
-            })
+            unhandled
+                .iter()
+                .any(|error| error.kind == SemanticErrorKind::UnnecessaryTry)
         );
     }
 
@@ -4307,30 +4560,30 @@ mod tests {
     }
 
     #[test]
-    fn integer_division_requires_handling_and_reports_constant_failures() {
-        analyze_source(
+    fn integer_division_traps_by_default_and_reports_constant_failures() {
+        let division_try = analyze_source(
             "fn divide(left: Int, right: Int) throws DivisionError -> Int { return try left / right } fn main() {}",
         )
-        .expect("dynamic integer division can propagate DivisionError");
+        .expect_err("ordinary division cannot be made throwing with `try`");
+        assert!(
+            division_try
+                .iter()
+                .any(|error| error.kind == SemanticErrorKind::UnnecessaryTry)
+        );
 
-        let missing_try = analyze_source(
+        analyze_source(
             "fn divide(left: Int, right: Int) -> Int { return left / right } fn main() {}",
         )
-        .expect_err("dynamic integer division requires error handling");
-        assert!(
-            missing_try
-                .iter()
-                .any(|error| error.kind == SemanticErrorKind::MissingTry)
-        );
+        .expect("ordinary division traps safely without `try` or `throws`");
 
         let wrong_error = analyze_source(
             "fn divide(left: Int, right: Int) throws OverflowError -> Int { return try left / right } fn main() {}",
         )
         .expect_err("division error cannot be propagated as overflow error");
         assert!(
-            wrong_error.iter().any(|error| {
-                error.kind == SemanticErrorKind::UnhandledError(Type::DivisionError)
-            })
+            wrong_error
+                .iter()
+                .any(|error| error.kind == SemanticErrorKind::UnnecessaryTry)
         );
 
         let zero = analyze_source("fn main() { const result = 1 / 0 }")
@@ -4385,7 +4638,7 @@ mod tests {
 
     #[test]
     fn checks_optional_binding_coalescing_and_control_flow_scopes() {
-        let source = "fn main() { const maybe: String? = nil const label = maybe ?? \"guest\" const wordLabel = maybe otherwise \"guest\" if let name = maybe { print(name) } else { print(label) } while false { const local = 1 } }";
+        let source = "fn main() { const maybe: String? = nil const label = maybe ?? \"guest\" const wordLabel = maybe otherwise \"guest\" if const name = maybe { print(name) } else { print(label) } while false { const local = 1 } }";
         let program = parse(source).expect("program parses");
         analyze(source, &program).expect("optionals and control flow type check");
     }
@@ -4399,7 +4652,7 @@ mod tests {
 
     #[test]
     fn rejects_non_bool_conditions_and_non_optional_if_let_values() {
-        let errors = analyze_source("fn main() { if 1 { } if let name = true { } }")
+        let errors = analyze_source("fn main() { if 1 { } if const name = true { } }")
             .expect_err("invalid conditions");
         assert!(errors.iter().any(|error| matches!(
             error.kind,
@@ -4417,7 +4670,7 @@ mod tests {
 
     #[test]
     fn limits_optional_binding_name_to_true_branch() {
-        let errors = analyze_source("fn main() { const maybe: String? = nil if let value = maybe { print(value) } print(value) }").expect_err("binding should be scoped to branch");
+        let errors = analyze_source("fn main() { const maybe: String? = nil if const value = maybe { print(value) } print(value) }").expect_err("binding should be scoped to branch");
         assert!(errors.iter().any(
             |error| matches!(error.kind, SemanticErrorKind::UnknownName(ref name) if name == "value")
         ));
@@ -4442,7 +4695,7 @@ mod tests {
         .expect("both if branches return a value");
 
         analyze_source(
-            "fn unwrap(value: String?) -> String { if let text = value { return text } else { return \"missing\" } } fn main() {}",
+            "fn unwrap(value: String?) -> String { if const text = value { return text } else { return \"missing\" } } fn main() {}",
         )
         .expect("both optional binding branches return a value");
     }
@@ -4503,6 +4756,51 @@ mod tests {
                 expected: Type::Int,
                 actual: Type::String
             }
+        )));
+    }
+
+    #[test]
+    fn checks_mixed_argument_labels_before_generic_type_inference() {
+        let valid = "fn same<T: Equatable>(lhs left: T, _ right: T) -> Bool { return left == right } fn main() { print(same(lhs: 1, 1)) }";
+        analyze_source(valid).expect("labeled generic calls should infer types");
+
+        let invalid = "fn same<T: Equatable>(lhs left: T, rhs right: T) -> Bool { return left == right } fn main() { print(same(1, rhs: 1)) }";
+        let errors = analyze_source(invalid).expect_err("required label should be diagnosed");
+        let label_error = errors
+            .iter()
+            .find(|error| matches!(error.kind, SemanticErrorKind::ArgumentLabel { .. }))
+            .expect("missing argument label diagnostic");
+        assert!(matches!(
+            label_error.kind,
+            SemanticErrorKind::ArgumentLabel {
+                index: 0,
+                expected: Some(ref expected),
+                actual: None,
+                ..
+            } if expected == "lhs"
+        ));
+        assert_eq!(label_error.column, invalid.find("same(1").unwrap() + 6);
+
+        let out_of_order = "fn place(from source: Int, to destination: Int) {} fn main() { place(to: 1, from: 2) }";
+        let errors =
+            analyze_source(out_of_order).expect_err("labels must follow declaration order");
+        assert_eq!(
+            errors
+                .iter()
+                .filter(|error| matches!(error.kind, SemanticErrorKind::ArgumentLabel { .. }))
+                .count(),
+            2
+        );
+
+        let unexpected = analyze_source("fn show(value: Int) {} fn main() { show(named: 1) }")
+            .expect_err("unlabeled parameters reject external labels");
+        assert!(unexpected.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::ArgumentLabel {
+                expected: None,
+                actual: Some(ref actual),
+                ..
+            } if actual == "named"
         )));
     }
 
@@ -4589,19 +4887,32 @@ mod tests {
     }
 
     #[test]
-    fn checks_array_elements_access_and_bounds_error_handling() {
-        let source = "fn read(values: Array<Int>, index: Int) throws BoundsError -> Int { return try values[index] } fn main() { const values: Array<Int> = [10, 20] print(values.count) do { print(try read(values, 1)) } catch error { print(error) } }";
-        analyze_source(source).expect("typed arrays and caught subscripting should type check");
+    fn checks_array_elements_access_without_catchable_bounds_errors() {
+        let source = "fn read(values: Array<Int>, index: Int) -> Int { return values[index] } fn main() { const values: Array<Int> = [10, 20] print(values.count) print(read(values, 1)) }";
+        analyze_source(source).expect("ordinary array access should type check without `try`");
+
+        analyze_source("fn main() { const values = [10] const result = values.checkedAt(4) }")
+            .expect("checked access returns Result without throws or try");
 
         for source in [
             "fn main() { const values = [1, true] }",
             "fn main() { const values = [] }",
             "fn main() { const values = [1] print(values[true]) }",
-            "fn main() { const values = [1] print(values[0]) }",
         ] {
             let errors = analyze_source(source).expect_err("invalid array use should fail");
             assert!(!errors.is_empty());
         }
+        analyze_source("fn main() { const values = [1] print(values[0]) }")
+            .expect("ordinary array access must not require try");
+
+        let unnecessary_try =
+            analyze_source("fn main() { const values = [1] const result = try values[0] }")
+                .expect_err("ordinary subscripting cannot be made recoverable with `try`");
+        assert!(
+            unnecessary_try
+                .iter()
+                .any(|error| error.kind == SemanticErrorKind::UnnecessaryTry)
+        );
     }
 
     #[test]

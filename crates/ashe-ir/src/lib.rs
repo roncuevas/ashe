@@ -36,7 +36,7 @@ fn type_contains_owned_storage(
     visiting: &mut std::collections::HashSet<String>,
 ) -> bool {
     match type_ {
-        Type::Array(_) | Type::String | Type::Error => true,
+        Type::Array(_) | Type::String | Type::Error | Type::BoundsError => true,
         Type::Optional(inner) => type_contains_owned_storage(inner, enums, structs, visiting),
         Type::Tuple(elements) => elements
             .iter()
@@ -421,6 +421,24 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
                     })
                     .collect(),
             })
+            .chain(analysis.synthetic_enums.iter().map(|enum_| {
+                Enum {
+                    name: enum_.name.clone(),
+                    cases: enum_
+                        .cases
+                        .iter()
+                        .map(|case| EnumCase {
+                            name: case.name.clone(),
+                            payload_types: case
+                                .payload_types
+                                .iter()
+                                .cloned()
+                                .map(from_semantic_type)
+                                .collect(),
+                        })
+                        .collect(),
+                }
+            }))
             .collect(),
         struct_names: program
             .structs
@@ -566,6 +584,29 @@ impl Lowerer<'_> {
                 "DivisionError" => Some(Type::DivisionError),
                 "ConversionError" => Some(Type::ConversionError),
                 "BoundsError" => Some(Type::BoundsError),
+                "Result" if arguments.len() == 2 => {
+                    let success_type = self.type_name(&arguments[0]);
+                    let failure_type = self.type_name(&arguments[1]);
+                    self.analysis
+                        .synthetic_enums
+                        .iter()
+                        .find(|enum_| {
+                            enum_.name.starts_with("__AsheResult")
+                                && enum_
+                                    .cases
+                                    .first()
+                                    .and_then(|case| case.payload_types.first().cloned())
+                                    .map(from_semantic_type)
+                                    == Some(success_type.clone())
+                                && enum_
+                                    .cases
+                                    .get(1)
+                                    .and_then(|case| case.payload_types.first().cloned())
+                                    .map(from_semantic_type)
+                                    == Some(failure_type.clone())
+                        })
+                        .map(|enum_| Type::Enum(enum_.name.clone()))
+                }
                 "Array" if arguments.len() == 1 => {
                     let inner = self.type_name(&arguments[0]);
                     Some(Type::Array(Box::new(inner)))
@@ -962,6 +1003,19 @@ impl Lowerer<'_> {
                 },
                 right: Box::new(self.expression(right)),
             },
+            AstExpressionKind::LabeledCall { callee, arguments } => {
+                let positional = AstExpression {
+                    kind: AstExpressionKind::Call {
+                        callee: callee.clone(),
+                        arguments: arguments
+                            .iter()
+                            .map(|argument| argument.value.clone())
+                            .collect(),
+                    },
+                    span,
+                };
+                self.expression(&positional).kind
+            }
             AstExpressionKind::Call { callee, arguments } => {
                 if let AstExpressionKind::MemberAccess { target, member } = &callee.kind
                     && let AstExpressionKind::Identifier(enum_name) = &target.kind
@@ -1005,6 +1059,28 @@ impl Lowerer<'_> {
                     .or_else(|| self.analysis.generic_call_targets.get(&span).cloned())
                     .unwrap_or_else(|| match &callee.kind {
                         AstExpressionKind::Identifier(function) => function.clone(),
+                        AstExpressionKind::MemberAccess { target, member }
+                            if matches!(
+                                member.as_str(),
+                                "wrappingAdd"
+                                    | "wrappingSubtract"
+                                    | "wrappingMultiply"
+                                    | "saturatingAdd"
+                                    | "saturatingSubtract"
+                                    | "saturatingMultiply"
+                                    | "checkedAdd"
+                                    | "checkedSubtract"
+                                    | "checkedMultiply"
+                                    | "checkedDivide"
+                                    | "checkedAt"
+                            ) =>
+                        {
+                            if member == "checkedAt" {
+                                "__ashe_array_checkedAt".to_owned()
+                            } else {
+                                format!("__ashe_int_{member}")
+                            }
+                        }
                         _ => {
                             self.errors.push(LoweringError {
                                 kind: LoweringErrorKind::UnsupportedCallee,
@@ -1015,10 +1091,32 @@ impl Lowerer<'_> {
                     });
                 ExpressionKind::Call {
                     function,
-                    arguments: arguments
-                        .iter()
-                        .map(|argument| self.expression(argument))
-                        .collect(),
+                    arguments: match &callee.kind {
+                        AstExpressionKind::MemberAccess { target, member }
+                            if matches!(
+                                member.as_str(),
+                                "wrappingAdd"
+                                    | "wrappingSubtract"
+                                    | "wrappingMultiply"
+                                    | "saturatingAdd"
+                                    | "saturatingSubtract"
+                                    | "saturatingMultiply"
+                                    | "checkedAdd"
+                                    | "checkedSubtract"
+                                    | "checkedMultiply"
+                                    | "checkedDivide"
+                                    | "checkedAt"
+                            ) =>
+                        {
+                            std::iter::once(self.expression(target))
+                                .chain(arguments.iter().map(|argument| self.expression(argument)))
+                                .collect()
+                        }
+                        _ => arguments
+                            .iter()
+                            .map(|argument| self.expression(argument))
+                            .collect(),
+                    },
                 }
             }
             AstExpressionKind::Try(expression) => ExpressionKind::Try {
@@ -1985,7 +2083,7 @@ mod tests {
 
     #[test]
     fn lowers_typed_program_with_control_flow_and_calls() {
-        let source = "fn main() { const maybe: String? = nil const label = maybe ?? \"guest\" if let name = maybe { print(name) } else { while false { print(label) } } }";
+        let source = "fn main() { const maybe: String? = nil const label = maybe ?? \"guest\" if const name = maybe { print(name) } else { while false { print(label) } } }";
         let ast = parse(source).expect("source parses");
         let analysis = analyze(source, &ast).expect("source type checks");
         let ir = lower(&ast, &analysis).expect("typed source lowers");
@@ -2002,6 +2100,31 @@ mod tests {
         };
         assert!(matches!(value.kind, ExpressionKind::NilCoalescing { .. }));
         assert_eq!(value.type_, Type::String);
+    }
+
+    #[test]
+    fn erases_argument_labels_before_typed_ir() {
+        let source = "fn sum(lhs left: Int, _ right: Int) -> Int { return left + right } fn main() { const result = sum(lhs: 20, 22) print(result) }";
+        let ast = parse(source).expect("labeled source parses");
+        let analysis = analyze(source, &ast).expect("labeled source type checks");
+        let ir = lower(&ast, &analysis).expect("labeled source lowers");
+        let main = ir
+            .functions
+            .iter()
+            .find(|function| function.name == "main")
+            .unwrap();
+        let Statement::Binding { value, .. } = &main.body[0] else {
+            panic!("expected result binding");
+        };
+        let ExpressionKind::Call {
+            function,
+            arguments,
+        } = &value.kind
+        else {
+            panic!("expected positional IR call");
+        };
+        assert_eq!(function, "sum");
+        assert_eq!(arguments.len(), 2);
     }
 
     #[test]
@@ -2161,9 +2284,9 @@ fn main() {
     #[test]
     fn attaches_error_cleanup_to_try_and_places_return_drops_after_value_evaluation() {
         let source = r#"
-fn readOwned(index: Int) throws BoundsError -> Int {
+fn readOwned(index: Int) throws ConversionError -> Int {
     const values = [10]
-    return try values[index]
+    return try Int(1.5)
 }
 fn main() {
     const outer = [1]
@@ -2238,11 +2361,12 @@ fn main() {
     }
 
     #[test]
-    fn records_active_owner_cleanup_for_throwing_array_element_assignment() {
+    fn records_active_owner_cleanup_for_throwing_array_element_assignment_value() {
         let source = r#"
-fn update(index: Int) throws BoundsError {
+fn failArray() throws ConversionError -> Array<Int> { return [try Int(1.5)] }
+fn update(index: Int) throws ConversionError {
     var groups = [[1]]
-    try groups[index] = [2]
+    try groups[index] = failArray()
 }
 fn main() {}
 "#;

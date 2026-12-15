@@ -101,6 +101,7 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::UnknownName(_) => "semantic.unknown_name",
                 SemanticErrorKind::UnknownFunction(_) => "semantic.unknown_function",
                 SemanticErrorKind::ArgumentCount { .. } => "semantic.argument_count",
+                SemanticErrorKind::ArgumentLabel { .. } => "semantic.argument_label",
                 SemanticErrorKind::TypeMismatch { .. } => "semantic.type_mismatch",
                 SemanticErrorKind::ImmutableAssignment(_) => "semantic.immutable_assignment",
                 SemanticErrorKind::InvalidAssignmentTarget => "semantic.invalid_assignment_target",

@@ -100,6 +100,8 @@ pub struct TypeParameter {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Parameter {
+    /// External call-site label; `None` means positional.
+    pub external_label: Option<String>,
     pub name: String,
     pub type_name: TypeName,
     pub span: Span,
@@ -267,6 +269,10 @@ pub enum ExpressionKind {
         callee: Box<Expression>,
         arguments: Vec<Expression>,
     },
+    LabeledCall {
+        callee: Box<Expression>,
+        arguments: Vec<CallArgument>,
+    },
     Try(Box<Expression>),
     ArrayLiteral(Vec<Expression>),
     TupleLiteral(Vec<Expression>),
@@ -278,6 +284,14 @@ pub enum ExpressionKind {
         target: Box<Expression>,
         member: String,
     },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CallArgument {
+    /// `None` means this argument is positional.
+    pub label: Option<String>,
+    pub value: Expression,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

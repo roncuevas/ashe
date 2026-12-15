@@ -112,15 +112,24 @@ impl std::error::Error for ParseError {}
 struct Parser<'source, 'tokens> {
     source: &'source str,
     tokens: &'tokens [Token],
+    known_struct_names: Vec<String>,
     current: usize,
     interpolation_depth: usize,
 }
 
 impl<'source, 'tokens> Parser<'source, 'tokens> {
     fn new(source: &'source str, tokens: &'tokens [Token]) -> Self {
+        let known_struct_names = tokens
+            .windows(2)
+            .filter(|pair| {
+                pair[0].kind == TokenKind::Struct && pair[1].kind == TokenKind::Identifier
+            })
+            .map(|pair| source[pair[1].span.start..pair[1].span.end].to_owned())
+            .collect();
         Self {
             source,
             tokens,
+            known_struct_names,
             current: 0,
             interpolation_depth: 0,
         }
@@ -427,10 +436,18 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
     }
 
     fn parameter(&mut self) -> Result<Parameter, ParseError> {
-        let (name, start, end) = self.identifier("parameter name")?;
+        let (first_name, start, first_end) = self.identifier("parameter name")?;
+        let (external_label, name, end) = if self.check(TokenKind::Identifier) {
+            let (name, _, end) = self.identifier("internal parameter name")?;
+            let label = (first_name != "_").then_some(first_name);
+            (label, name, end)
+        } else {
+            (None, first_name, first_end)
+        };
         self.expect(TokenKind::Colon, "`:` after parameter name")?;
         let type_name = self.type_name()?;
         Ok(Parameter {
+            external_label,
             name,
             span: Span {
                 start,
@@ -637,7 +654,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
 
     fn if_statement(&mut self) -> Result<Statement, ParseError> {
         let if_token = self.expect(TokenKind::If, "`if`")?;
-        if self.take(TokenKind::Let) {
+        if self.take(TokenKind::Const) {
             let (name, target_start, target_end) = self.identifier("optional binding name")?;
             self.expect(TokenKind::Equal, "`=` in optional binding")?;
             let value = self.expression(0)?;
@@ -1310,6 +1327,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         let mut parser = Parser {
             source: self.source,
             tokens: &tokens,
+            known_struct_names: self.known_struct_names.clone(),
             current: 0,
             interpolation_depth: self.interpolation_depth + 1,
         };
@@ -1321,8 +1339,11 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
     }
 
     fn call(&mut self, callee: Expression) -> Result<Expression, ParseError> {
+        let start = callee.span.start;
         self.expect(TokenKind::LeftParen, "`(`")?;
+        // Preserve named-field constructor syntax for types declared anywhere in the file.
         if let ExpressionKind::Identifier(name) = &callee.kind
+            && self.is_declared_struct(name)
             && self.check(TokenKind::Identifier)
             && self.check_next(TokenKind::Colon)
         {
@@ -1348,10 +1369,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 .span
                 .end;
             return Ok(Expression {
-                span: Span {
-                    start: callee.span.start,
-                    end,
-                },
+                span: Span { start, end },
                 kind: ExpressionKind::StructLiteral {
                     name: name.clone(),
                     fields,
@@ -1359,9 +1377,29 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             });
         }
         let mut arguments = Vec::new();
+        let mut labeled_arguments = Vec::new();
+        let mut has_labels = false;
         if !self.check(TokenKind::RightParen) {
             loop {
-                arguments.push(self.expression(0)?);
+                let (label, argument_start) =
+                    if self.check(TokenKind::Identifier) && self.check_next(TokenKind::Colon) {
+                        let (label, label_start, _) = self.identifier("argument label")?;
+                        self.expect(TokenKind::Colon, "`:` after argument label")?;
+                        has_labels = true;
+                        ((label != "_").then_some(label), label_start)
+                    } else {
+                        (None, self.current_token().span.start)
+                    };
+                let value = self.expression(0)?;
+                arguments.push(value.clone());
+                labeled_arguments.push(ashe_ast::CallArgument {
+                    label,
+                    span: Span {
+                        start: argument_start,
+                        end: value.span.end,
+                    },
+                    value,
+                });
                 if !self.take(TokenKind::Comma) {
                     break;
                 }
@@ -1371,16 +1409,25 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             }
         }
         let end = self.expect(TokenKind::RightParen, "`)`")?.span.end;
-        Ok(Expression {
-            span: Span {
-                start: callee.span.start,
-                end,
-            },
-            kind: ExpressionKind::Call {
+        let kind = if has_labels {
+            ExpressionKind::LabeledCall {
+                callee: Box::new(callee),
+                arguments: labeled_arguments,
+            }
+        } else {
+            ExpressionKind::Call {
                 callee: Box::new(callee),
                 arguments,
-            },
+            }
+        };
+        Ok(Expression {
+            span: Span { start, end },
+            kind,
         })
+    }
+
+    fn is_declared_struct(&self, name: &str) -> bool {
+        self.known_struct_names.iter().any(|known| known == name)
     }
 
     fn array_literal(&mut self) -> Result<Expression, ParseError> {
@@ -1612,6 +1659,31 @@ mod tests {
     }
 
     #[test]
+    fn parses_mixed_external_and_positional_argument_labels() {
+        let program = parse(
+            "fn combine(first left: Int, _ middle: Int, last: Int) {} fn main() { combine(first: 1, 2, last: 3) }",
+        )
+        .expect("argument labels should parse");
+        let parameters = &program.functions[0].parameters;
+        assert_eq!(parameters[0].external_label.as_deref(), Some("first"));
+        assert_eq!(parameters[1].external_label, None);
+        assert_eq!(parameters[2].external_label, None);
+        let Statement::Expression(call) = &program.functions[1].body.statements[0] else {
+            panic!("expected a function call");
+        };
+        let ExpressionKind::LabeledCall { arguments, .. } = &call.kind else {
+            panic!("expected labeled call syntax");
+        };
+        assert_eq!(
+            arguments
+                .iter()
+                .map(|arg| arg.label.as_deref())
+                .collect::<Vec<_>>(),
+            [Some("first"), None, Some("last")]
+        );
+    }
+
+    #[test]
     fn comparisons_bind_below_arithmetic() {
         let program = parse("fn main() { const result = 1 + 2 * 3 >= 7 }")
             .expect("comparison expression should parse");
@@ -1741,7 +1813,7 @@ mod tests {
 
     #[test]
     fn parses_optional_types_coalescing_logical_or_and_control_flow() {
-        let program = parse("fn main() { const label: String? = nil const name = label ?? \"guest\" const wordName = label otherwise \"guest\" const logical = true or false if let value = label { print(value) } else { while false { print(name) } } }").expect("new v0.1 syntax should parse");
+        let program = parse("fn main() { const label: String? = nil const name = label ?? \"guest\" const wordName = label otherwise \"guest\" const logical = true or false if const value = label { print(value) } else { while false { print(name) } } }").expect("new v0.1 syntax should parse");
         let Statement::Binding(optional) = &program.functions[0].body.statements[0] else {
             panic!("expected optional binding");
         };
@@ -1778,6 +1850,17 @@ mod tests {
             program.functions[0].body.statements[4],
             Statement::IfLet { .. }
         ));
+    }
+
+    #[test]
+    fn optional_binding_uses_const_and_does_not_accept_let_alias() {
+        parse("fn main() { const maybe: Int? = 1 if const value = maybe { print(value) } }")
+            .expect("optional binding should use `if const`");
+        assert!(
+            parse("fn main() { const maybe: Int? = 1 if let value = maybe { print(value) } }")
+                .is_err(),
+            "`if let` is not a supported alias"
+        );
     }
 
     #[test]
@@ -2274,7 +2357,7 @@ mod tests {
     #[test]
     fn parses_associated_enum_values_and_case_bindings() {
         let program = parse(
-            "enum Result { case success(String,) case failure(Int) } fn main() { const result = Result.success(\"ok\") switch result { case .success(value) { print(value) } case .failure(code) { print(code) } } }",
+            "enum Outcome { case success(String,) case failure(Int) } fn main() { const result = Outcome.success(\"ok\") switch result { case .success(value) { print(value) } case .failure(code) { print(code) } } }",
         )
         .expect("associated enum payloads should parse");
         assert_eq!(program.enums[0].cases[0].payload_types.len(), 1);
@@ -2295,7 +2378,7 @@ mod tests {
     #[test]
     fn parses_provisional_wildcard_switch_branch() {
         let program = parse(
-            "enum Result { case success(String) case failure(Int) } fn main() { const result = Result.success(\"ok\") switch result { case .success(value) { print(value) } case _ { print(\"other\") } } }",
+            "enum Outcome { case success(String) case failure(Int) } fn main() { const result = Outcome.success(\"ok\") switch result { case .success(value) { print(value) } case _ { print(\"other\") } } }",
         )
         .expect("wildcard switch branch should parse");
         let Statement::Switch { cases, .. } = &program.functions[0].body.statements[1] else {
@@ -2309,7 +2392,7 @@ mod tests {
     #[test]
     fn parses_discarded_enum_payloads() {
         let program = parse(
-            "enum Result { case value(String, Int) } fn main() { const result = Result.value(\"ok\", 201) switch result { case .value(_, status) { print(status) } } }",
+            "enum Response { case value(String, Int) } fn main() { const result = Response.value(\"ok\", 201) switch result { case .value(_, status) { print(status) } } }",
         )
         .expect("discarded enum payload should parse");
         let Statement::Switch { cases, .. } = &program.functions[0].body.statements[1] else {

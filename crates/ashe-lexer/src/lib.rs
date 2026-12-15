@@ -22,7 +22,6 @@ pub enum TokenKind {
     Return,
     Throw,
     If,
-    Let,
     Else,
     While,
     For,
@@ -269,7 +268,6 @@ impl<'source> Lexer<'source> {
             "return" => TokenKind::Return,
             "throw" => TokenKind::Throw,
             "if" => TokenKind::If,
-            "let" => TokenKind::Let,
             "else" => TokenKind::Else,
             "while" => TokenKind::While,
             "for" => TokenKind::For,
@@ -566,7 +564,7 @@ mod tests {
     #[test]
     fn recognizes_keywords_and_operator_pair() {
         assert_eq!(
-            kinds("var ready = true\nreturn false -> nil\nbreak continue"),
+            kinds("var ready = true\nreturn false -> nil\nbreak continue let"),
             [
                 TokenKind::Var,
                 TokenKind::Identifier,
@@ -578,6 +576,7 @@ mod tests {
                 TokenKind::Nil,
                 TokenKind::Break,
                 TokenKind::Continue,
+                TokenKind::Identifier,
                 TokenKind::Eof,
             ]
         );

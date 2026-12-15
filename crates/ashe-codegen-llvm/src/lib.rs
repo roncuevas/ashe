@@ -145,6 +145,7 @@ fn emit_module(
     output.push_str("declare i32 @fflush(ptr)\n");
     output.push_str("declare i32 @ferror(ptr)\n");
     output.push_str("declare i32 @putchar(i32)\n\n");
+    output.push_str("declare void @llvm.trap()\n");
     output.push_str("declare i32 @memcmp(ptr, ptr, i64)\n");
     output.push_str("declare i64 @strlen(ptr)\n");
     output.push_str("declare i64 @fwrite(ptr, i64, i64, ptr)\n");
@@ -1011,7 +1012,7 @@ impl ModuleEmitter {
             return false;
         }
         let contains = match type_ {
-            Type::Array(_) | Type::String | Type::Error => true,
+            Type::Array(_) | Type::String | Type::Error | Type::BoundsError => true,
             Type::Optional(inner) => self.contains_owned_storage_inner(inner, visiting),
             Type::Tuple(elements) => elements
                 .iter()
@@ -1039,7 +1040,7 @@ impl ModuleEmitter {
         if !self.contains_owned_storage(type_) {
             return None;
         }
-        if type_ == &Type::Error {
+        if matches!(type_, Type::Error | Type::BoundsError) {
             self.uses_heap_allocations = true;
         }
         if let Some(name) = self.drop_glue.get(type_) {
@@ -1056,7 +1057,7 @@ impl ModuleEmitter {
     fn emit_drop_glue(&mut self, type_: &Type, name: &str) -> String {
         let mut output = format!("define internal void {name}(ptr %value) {{\nentry:\n");
         match type_ {
-            Type::String | Type::Error => {
+            Type::String | Type::Error | Type::BoundsError => {
                 output.push_str(
                     "  %string = load ptr, ptr %value\n  call void @ashe_string_release(ptr %string)\n  ret void\n}",
                 );
@@ -1157,11 +1158,11 @@ impl ModuleEmitter {
                         if let Some(dropper) = self.drop_glue_for(payload_type) {
                             let _ = writeln!(
                                 output,
-                                "  %payload{payload_index} = getelementptr %ashe.enum.{enum_name}, ptr %value, i32 0, i32 1, i32 {case_index}, i32 {payload_index}"
+                                "  %payload{case_index}_{payload_index} = getelementptr %ashe.enum.{enum_name}, ptr %value, i32 0, i32 1, i32 {case_index}, i32 {payload_index}"
                             );
                             let _ = writeln!(
                                 output,
-                                "  call void {dropper}(ptr %payload{payload_index})"
+                                "  call void {dropper}(ptr %payload{case_index}_{payload_index})"
                             );
                         }
                     }
@@ -1179,7 +1180,7 @@ impl ModuleEmitter {
         if !self.contains_owned_storage(type_) {
             return None;
         }
-        if type_ == &Type::Error {
+        if matches!(type_, Type::Error | Type::BoundsError) {
             self.uses_heap_allocations = true;
         }
         if let Some(name) = self.retain_glue.get(type_) {
@@ -1196,7 +1197,7 @@ impl ModuleEmitter {
     fn emit_retain_glue(&mut self, type_: &Type, name: &str) -> String {
         let mut output = format!("define internal void {name}(ptr %value) {{\nentry:\n");
         match type_ {
-            Type::String | Type::Error => {
+            Type::String | Type::Error | Type::BoundsError => {
                 output.push_str(
                     "  %string = load ptr, ptr %value\n  call void @ashe_string_retain(ptr %string)\n  ret void\n}",
                 );
@@ -2441,6 +2442,22 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             ExpressionKind::Call {
                 function,
                 arguments,
+            } if function.starts_with("__ashe_int_") => {
+                if function.starts_with("__ashe_int_checked") {
+                    self.checked_integer_method(expression, function, arguments)
+                } else {
+                    self.integer_wrapping_or_saturating(expression, function, arguments)
+                }
+            }
+            ExpressionKind::Call {
+                function,
+                arguments,
+            } if function == "__ashe_array_checkedAt" => {
+                self.checked_array_access(expression, arguments)
+            }
+            ExpressionKind::Call {
+                function,
+                arguments,
             } => self.call(expression, function, arguments),
             ExpressionKind::ArrayAppend { binding, value } => {
                 self.array_append(expression, binding, value)
@@ -3018,7 +3035,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
     fn retain_owned_value_at(&mut self, type_: &Type, storage: &str) {
         match type_ {
-            Type::String | Type::Error => {
+            Type::String | Type::Error | Type::BoundsError => {
                 let string = self.temp();
                 let _ = writeln!(self.output, "  {string} = load ptr, ptr {storage}");
                 let _ = writeln!(self.output, "  call void @ashe_string_retain(ptr {string})");
@@ -3146,7 +3163,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             | Type::OverflowError
             | Type::DivisionError
             | Type::ConversionError
-            | Type::BoundsError
             | Type::TypeParameter(_) => {}
         }
     }
@@ -3414,9 +3430,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         );
         self.terminated = true;
         self.start_block(&error_label);
-        let error_text = self.module.c_string_pointer("array index out of bounds");
-        let error = self.wrap_error_text(&error_text);
-        self.route_error(&error, span);
+        self.emit_integer_trap();
         self.start_block(&success_label);
 
         let header = self.temp();
@@ -3786,9 +3800,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         );
         self.terminated = true;
         self.start_block(&error_label);
-        let error_text = self.module.c_string_pointer("array index out of bounds");
-        let error = self.wrap_error_text(&error_text);
-        self.route_error(&error, expression.span);
+        self.emit_integer_trap();
         self.start_block(&success_label);
         let element_llvm = llvm_type(element_type).expect("array element has LLVM representation");
         let slot = self.temp();
@@ -4426,7 +4438,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         intrinsic: &str,
         left: &str,
         right: &str,
-        span: Span,
+        _span: Span,
     ) -> Value {
         let pair = self.temp();
         let _ = writeln!(
@@ -4443,7 +4455,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.output,
             "  {overflow} = extractvalue {{ i64, i1 }} {pair}, 1"
         );
-        let error_label = self.label("overflow.error");
+        let error_label = self.label("overflow.trap");
         let success_label = self.label("overflow.ok");
         let _ = writeln!(
             self.output,
@@ -4451,9 +4463,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         );
         self.terminated = true;
         self.start_block(&error_label);
-        let error_text = self.module.c_string_pointer("integer overflow");
-        let error = self.wrap_error_text(&error_text);
-        self.route_error(&error, span);
+        self.emit_integer_trap();
         self.start_block(&success_label);
         Value {
             type_: Type::Int,
@@ -4461,10 +4471,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
     }
 
-    fn checked_integer_division(&mut self, left: &str, right: &str, span: Span) -> Value {
+    fn checked_integer_division(&mut self, left: &str, right: &str, _span: Span) -> Value {
         let divisor_is_zero = self.temp();
         let _ = writeln!(self.output, "  {divisor_is_zero} = icmp eq i64 {right}, 0");
-        let division_by_zero_label = self.label("division.zero");
+        let division_by_zero_label = self.label("division.zero.trap");
         let check_overflow_label = self.label("division.check.overflow");
         let overflow_label = self.label("division.overflow");
         let success_label = self.label("division.ok");
@@ -4475,9 +4485,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
 
         self.start_block(&division_by_zero_label);
-        let error_text = self.module.c_string_pointer("division by zero");
-        let error = self.wrap_error_text(&error_text);
-        self.route_error(&error, span);
+        self.emit_integer_trap();
 
         self.start_block(&check_overflow_label);
         let numerator_is_min = self.temp();
@@ -4502,9 +4510,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
 
         self.start_block(&overflow_label);
-        let error_text = self.module.c_string_pointer("integer division overflow");
-        let error = self.wrap_error_text(&error_text);
-        self.route_error(&error, span);
+        self.emit_integer_trap();
 
         self.start_block(&success_label);
         let result = self.temp();
@@ -4513,6 +4519,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             type_: Type::Int,
             operand: result,
         }
+    }
+
+    fn emit_integer_trap(&mut self) {
+        self.output
+            .push_str("  call void @llvm.trap()\n  unreachable\n");
+        self.terminated = true;
     }
 
     fn checked_float_to_integer(&mut self, value: Value, span: Span) -> Value {
@@ -4578,6 +4590,494 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         Value {
             type_: Type::Int,
             operand: truncated,
+        }
+    }
+
+    fn checked_array_access(&mut self, expression: &Expression, arguments: &[Expression]) -> Value {
+        if arguments.len() != 2 {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression(
+                    "checkedAt requires an array and an Int index",
+                ),
+                expression.span,
+            );
+            return Value {
+                type_: expression.type_.clone(),
+                operand: "undef".to_owned(),
+            };
+        }
+        let array_expression = &arguments[0];
+        let index_expression = &arguments[1];
+        let Type::Array(element_type) = &array_expression.type_ else {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression("checkedAt receiver is not an array"),
+                array_expression.span,
+            );
+            return Value {
+                type_: expression.type_.clone(),
+                operand: "undef".to_owned(),
+            };
+        };
+        if index_expression.type_ != Type::Int {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression("checkedAt index must be Int"),
+                index_expression.span,
+            );
+            return Value {
+                type_: expression.type_.clone(),
+                operand: "undef".to_owned(),
+            };
+        }
+
+        self.temporary_cleanup_scopes.push(Vec::new());
+        let array = self.expression(array_expression);
+        self.track_owned_temporary(array_expression, &array);
+        let index = self.expression(index_expression);
+        self.finish_temporary_cleanup_scope();
+        let array_llvm_type = llvm_type(&array.type_).expect("array has LLVM type");
+        let data = self.temp();
+        let length = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {data} = extractvalue {array_llvm_type} {}, 0\n  {length} = extractvalue {array_llvm_type} {}, 1",
+            array.operand, array.operand
+        );
+        let nonnegative = self.temp();
+        let below_end = self.temp();
+        let in_bounds = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {nonnegative} = icmp sge i64 {}, 0\n  {below_end} = icmp slt i64 {}, {length}\n  {in_bounds} = and i1 {nonnegative}, {below_end}",
+            index.operand, index.operand
+        );
+        let failure_label = self.label("checked.array.failure");
+        let success_label = self.label("checked.array.success");
+        let merge_label = self.label("checked.array.end");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {in_bounds}, label %{success_label}, label %{failure_label}"
+        );
+        self.terminated = true;
+
+        self.start_block(&failure_label);
+        let error_text = self.module.c_string_pointer("array index out of bounds");
+        let error = self.wrap_error_text(&error_text);
+        let result_llvm_type = llvm_type(&expression.type_).expect("Result type has LLVM type");
+        let failure_value = self.build_enum_aggregate(
+            &expression.type_,
+            "1",
+            Some((1, &Type::BoundsError, &error)),
+            &result_llvm_type,
+            expression.span,
+        );
+        if array_expression.ownership == ValueOwnership::Owned {
+            self.emit_drop_value(&array);
+        }
+        let failure_block = self.current_label.clone();
+        let _ = writeln!(self.output, "  br label %{merge_label}");
+        self.terminated = true;
+
+        self.start_block(&success_label);
+        let element_llvm_type = llvm_type(element_type).expect("checkedAt element has LLVM type");
+        let slot = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {slot} = getelementptr {element_llvm_type}, ptr {data}, i64 {}",
+            index.operand
+        );
+        let element = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {element} = load {element_llvm_type}, ptr {slot}"
+        );
+        if self.module.contains_owned_storage(element_type) {
+            self.retain_owned_value(element_type, &element);
+        }
+        let success_value = self.build_enum_aggregate(
+            &expression.type_,
+            "0",
+            Some((0, element_type, &element)),
+            &result_llvm_type,
+            expression.span,
+        );
+        if array_expression.ownership == ValueOwnership::Owned {
+            self.emit_drop_value(&array);
+        }
+        let success_block = self.current_label.clone();
+        let _ = writeln!(self.output, "  br label %{merge_label}");
+        self.terminated = true;
+
+        self.start_block(&merge_label);
+        let result = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {result} = phi {result_llvm_type} [ {failure_value}, %{failure_block} ], [ {success_value}, %{success_block} ]"
+        );
+        Value {
+            type_: expression.type_.clone(),
+            operand: result,
+        }
+    }
+
+    fn checked_integer_method(
+        &mut self,
+        expression: &Expression,
+        function: &str,
+        arguments: &[Expression],
+    ) -> Value {
+        if arguments.len() != 2
+            || arguments.iter().any(|argument| argument.type_ != Type::Int)
+            || !matches!(expression.type_, Type::Enum(_))
+        {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression(
+                    "checked integer operation requires Int operands and a Result type",
+                ),
+                expression.span,
+            );
+            return Value {
+                type_: expression.type_.clone(),
+                operand: "undef".to_owned(),
+            };
+        }
+        let left = self.expression(&arguments[0]);
+        let right = self.expression(&arguments[1]);
+        let result_type = llvm_type(&expression.type_).expect("Result enum has LLVM type");
+        let (operation, intrinsic) = match function {
+            "__ashe_int_checkedAdd" => ("add", Some("llvm.sadd.with.overflow.i64")),
+            "__ashe_int_checkedSubtract" => ("sub", Some("llvm.ssub.with.overflow.i64")),
+            "__ashe_int_checkedMultiply" => ("mul", Some("llvm.smul.with.overflow.i64")),
+            "__ashe_int_checkedDivide" => ("div", None),
+            _ => {
+                self.report(
+                    CodegenErrorKind::UnsupportedExpression("unknown checked integer operation"),
+                    expression.span,
+                );
+                return Value {
+                    type_: expression.type_.clone(),
+                    operand: "undef".to_owned(),
+                };
+            }
+        };
+
+        let failure_label = self.label("checked.integer.failure");
+        let success_label = self.label("checked.integer.success");
+        let merge_label = self.label("checked.integer.end");
+        if operation == "div" {
+            let zero = self.temp();
+            let _ = writeln!(self.output, "  {zero} = icmp eq i64 {}, 0", right.operand);
+            let is_min = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {is_min} = icmp eq i64 {}, -9223372036854775808",
+                left.operand
+            );
+            let is_negative_one = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {is_negative_one} = icmp eq i64 {}, -1",
+                right.operand
+            );
+            let quotient_overflow = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {quotient_overflow} = and i1 {is_min}, {is_negative_one}"
+            );
+            let invalid = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {invalid} = or i1 {zero}, {quotient_overflow}"
+            );
+            let _ = writeln!(
+                self.output,
+                "  br i1 {invalid}, label %{failure_label}, label %{success_label}"
+            );
+            self.terminated = true;
+
+            self.start_block(&failure_label);
+            let error_tag = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {error_tag} = select i1 {zero}, i32 1, i32 0"
+            );
+            let failure_value = self.emit_checked_result_failure(
+                &expression.type_,
+                &result_type,
+                &error_tag,
+                expression.span,
+            );
+            let failure_block = self.current_label.clone();
+            let _ = writeln!(self.output, "  br label %{merge_label}");
+            self.terminated = true;
+
+            self.start_block(&success_label);
+            let quotient = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {quotient} = sdiv i64 {}, {}",
+                left.operand, right.operand
+            );
+            let success_value = self.emit_checked_result_success(
+                &expression.type_,
+                &result_type,
+                &quotient,
+                expression.span,
+            );
+            let success_block = self.current_label.clone();
+            let _ = writeln!(self.output, "  br label %{merge_label}");
+            self.terminated = true;
+
+            self.start_block(&merge_label);
+            let result = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {result} = phi {result_type} [ {failure_value}, %{failure_block} ], [ {success_value}, %{success_block} ]"
+            );
+            Value {
+                type_: expression.type_.clone(),
+                operand: result,
+            }
+        } else {
+            let intrinsic = intrinsic.expect("non-division checked operations use LLVM intrinsics");
+            let pair = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {pair} = call {{ i64, i1 }} @{intrinsic}(i64 {}, i64 {})",
+                left.operand, right.operand
+            );
+            let wrapped = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {wrapped} = extractvalue {{ i64, i1 }} {pair}, 0"
+            );
+            let overflow = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {overflow} = extractvalue {{ i64, i1 }} {pair}, 1"
+            );
+            let _ = writeln!(
+                self.output,
+                "  br i1 {overflow}, label %{failure_label}, label %{success_label}"
+            );
+            self.terminated = true;
+            self.start_block(&failure_label);
+            let failure_value = self.emit_checked_result_failure(
+                &expression.type_,
+                &result_type,
+                "0",
+                expression.span,
+            );
+            let failure_block = self.current_label.clone();
+            let _ = writeln!(self.output, "  br label %{merge_label}");
+            self.terminated = true;
+
+            self.start_block(&success_label);
+            let success_value = self.emit_checked_result_success(
+                &expression.type_,
+                &result_type,
+                &wrapped,
+                expression.span,
+            );
+            let success_block = self.current_label.clone();
+            let _ = writeln!(self.output, "  br label %{merge_label}");
+            self.terminated = true;
+
+            self.start_block(&merge_label);
+            let result = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {result} = phi {result_type} [ {failure_value}, %{failure_block} ], [ {success_value}, %{success_block} ]"
+            );
+            Value {
+                type_: expression.type_.clone(),
+                operand: result,
+            }
+        }
+    }
+
+    fn emit_checked_result_success(
+        &mut self,
+        result_type: &Type,
+        result_llvm_type: &str,
+        value: &str,
+        span: Span,
+    ) -> String {
+        self.build_enum_aggregate(
+            result_type,
+            "0",
+            Some((0, &Type::Int, value)),
+            result_llvm_type,
+            span,
+        )
+    }
+
+    fn emit_checked_result_failure(
+        &mut self,
+        result_type: &Type,
+        result_llvm_type: &str,
+        arithmetic_error_tag: &str,
+        span: Span,
+    ) -> String {
+        let error_type = Type::Enum("ArithmeticError".to_owned());
+        let error_llvm_type = llvm_type(&error_type).expect("ArithmeticError has LLVM type");
+        let error_value = self.build_enum_aggregate(
+            &error_type,
+            arithmetic_error_tag,
+            None,
+            &error_llvm_type,
+            span,
+        );
+        self.build_enum_aggregate(
+            result_type,
+            "1",
+            Some((1, &error_type, &error_value)),
+            result_llvm_type,
+            span,
+        )
+    }
+
+    fn build_enum_aggregate(
+        &mut self,
+        type_: &Type,
+        case_tag: &str,
+        payload: Option<(usize, &Type, &str)>,
+        aggregate_llvm_type: &str,
+        span: Span,
+    ) -> String {
+        let Type::Enum(enum_name) = type_ else {
+            self.report(CodegenErrorKind::UnsupportedType(type_.clone()), span);
+            return "undef".to_owned();
+        };
+        let Some(enum_) = self.module.enums.get(enum_name) else {
+            self.report(CodegenErrorKind::UnsupportedType(type_.clone()), span);
+            return "undef".to_owned();
+        };
+        if let Some((case_index, payload_type, _)) = payload
+            && enum_
+                .cases
+                .get(case_index)
+                .and_then(|case| case.payload_types.first())
+                != Some(payload_type)
+        {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression("Result payload type mismatch"),
+                span,
+            );
+            return "undef".to_owned();
+        }
+        let mut aggregate = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {aggregate} = insertvalue {aggregate_llvm_type} undef, i32 {case_tag}, 0"
+        );
+        if let Some((case_index, payload_type, payload_value)) = payload {
+            let payload_llvm_type = llvm_type(payload_type).expect("enum payload has LLVM type");
+            let next = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {next} = insertvalue {aggregate_llvm_type} {aggregate}, {payload_llvm_type} {payload_value}, 1, {case_index}, 0"
+            );
+            aggregate = next;
+        }
+        aggregate
+    }
+
+    fn integer_wrapping_or_saturating(
+        &mut self,
+        expression: &Expression,
+        function: &str,
+        arguments: &[Expression],
+    ) -> Value {
+        let invalid = || Value {
+            type_: Type::Int,
+            operand: "0".to_owned(),
+        };
+        if arguments.len() != 2 || arguments.iter().any(|argument| argument.type_ != Type::Int) {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression(
+                    "integer operation requires two Int operands",
+                ),
+                expression.span,
+            );
+            return invalid();
+        }
+        let left = self.expression(&arguments[0]);
+        let right = self.expression(&arguments[1]);
+        let (opcode, intrinsic, operation) = match function {
+            "__ashe_int_wrappingAdd" => (Some("add"), None, "add"),
+            "__ashe_int_wrappingSubtract" => (Some("sub"), None, "sub"),
+            "__ashe_int_wrappingMultiply" => (Some("mul"), None, "mul"),
+            "__ashe_int_saturatingAdd" => (None, Some("llvm.sadd.with.overflow.i64"), "add"),
+            "__ashe_int_saturatingSubtract" => (None, Some("llvm.ssub.with.overflow.i64"), "sub"),
+            "__ashe_int_saturatingMultiply" => (None, Some("llvm.smul.with.overflow.i64"), "mul"),
+            _ => {
+                self.report(
+                    CodegenErrorKind::UnsupportedExpression("unknown built-in integer operation"),
+                    expression.span,
+                );
+                return invalid();
+            }
+        };
+        if let Some(opcode) = opcode {
+            let result = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {result} = {opcode} i64 {}, {}",
+                left.operand, right.operand
+            );
+            return Value {
+                type_: Type::Int,
+                operand: result,
+            };
+        }
+
+        let intrinsic = intrinsic.expect("saturating operations use an overflow intrinsic");
+        let pair = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {pair} = call {{ i64, i1 }} @{intrinsic}(i64 {}, i64 {})",
+            left.operand, right.operand
+        );
+        let wrapped = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {wrapped} = extractvalue {{ i64, i1 }} {pair}, 0"
+        );
+        let overflow = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {overflow} = extractvalue {{ i64, i1 }} {pair}, 1"
+        );
+        let positive_overflow = self.temp();
+        if operation == "mul" {
+            let left_negative = self.temp();
+            let right_negative = self.temp();
+            let signs_differ = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {left_negative} = icmp slt i64 {}, 0\n  {right_negative} = icmp slt i64 {}, 0\n  {signs_differ} = xor i1 {left_negative}, {right_negative}\n  {positive_overflow} = xor i1 {signs_differ}, true",
+                left.operand, right.operand
+            );
+        } else {
+            let _ = writeln!(
+                self.output,
+                "  {positive_overflow} = icmp sge i64 {}, 0",
+                left.operand
+            );
+        }
+        let saturation = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {saturation} = select i1 {positive_overflow}, i64 9223372036854775807, i64 -9223372036854775808"
+        );
+        let result = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {result} = select i1 {overflow}, i64 {saturation}, i64 {wrapped}"
+        );
+        Value {
+            type_: Type::Int,
+            operand: result,
         }
     }
 
@@ -4757,7 +5257,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
     fn emit_print(&mut self, argument: &Expression, span: Span) {
         let value = self.expression(argument);
-        if matches!(value.type_, Type::String | Type::Error) {
+        if matches!(value.type_, Type::String | Type::Error | Type::BoundsError) {
             self.write_string(&value.operand, "@stdout");
             let newline = self.module.string_pointer("\n");
             self.write_string(&newline, "@stdout");
@@ -4867,6 +5367,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                             | Type::Optional(_)
                             | Type::Enum(_)
                             | Type::Struct(_)
+                            | Type::OverflowError
+                            | Type::DivisionError
+                            | Type::ConversionError
+                            | Type::BoundsError
                     ) {
                         if let Some(string) = self.string_value(value.clone(), expression.span) {
                             self.write_string(&string.operand, "@stdout");
@@ -4875,6 +5379,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     } else {
                         let printable = match &value.type_ {
                             Type::String => {
+                                self.write_string(&value.operand, "@stdout");
+                                None
+                            }
+                            Type::Error | Type::BoundsError => {
                                 self.write_string(&value.operand, "@stdout");
                                 None
                             }
@@ -4957,10 +5465,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 operand: value.operand,
                 owned: false,
             }),
-            Type::OverflowError
-            | Type::DivisionError
-            | Type::ConversionError
-            | Type::BoundsError => {
+            Type::BoundsError => Some(StringValue {
+                operand: value.operand,
+                owned: false,
+            }),
+            Type::OverflowError | Type::DivisionError | Type::ConversionError => {
                 self.module.uses_heap_allocations = true;
                 let descriptor = self.temp();
                 let _ = writeln!(
@@ -7189,7 +7698,7 @@ mod tests {
     }
 
     #[test]
-    fn emits_owned_value_cleanup_on_try_failure_and_after_return_evaluation() {
+    fn emits_bounds_traps_and_drops_owned_values_after_return_evaluation() {
         let array_type = Type::Array(Box::new(Type::Int));
         let values = DropBinding {
             name: "values".to_owned(),
@@ -7283,18 +7792,19 @@ mod tests {
             .expect("read function has a closing brace");
         assert_eq!(
             read_function.matches("call void @ashe_drop_0(ptr").count(),
-            2
+            1
         );
         let bounds_error = read_function
             .find("bounds.error")
-            .expect("subscript has an error block");
+            .expect("subscript has a trap block");
+        let trap = read_function
+            .find("call void @llvm.trap()")
+            .expect("invalid subscripts trap in every build profile");
         let cleanup = read_function
             .find("call void @ashe_drop_0(ptr")
-            .expect("error block drops the local array");
-        let failure_return = read_function
-            .find("ret { i1, ptr, i64 }")
-            .expect("throwing function returns an error result");
-        assert!(bounds_error < cleanup && cleanup < failure_return);
+            .expect("return path drops the local array");
+        assert!(bounds_error < trap);
+        assert!(cleanup > trap);
     }
 
     #[test]
