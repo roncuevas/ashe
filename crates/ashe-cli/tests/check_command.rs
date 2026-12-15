@@ -3782,8 +3782,13 @@ fn main() {
         String::from_utf8_lossy(&compile.stderr)
     );
 
+    let asan_options = if cfg!(target_os = "macos") {
+        "halt_on_error=1"
+    } else {
+        "detect_leaks=1:halt_on_error=1"
+    };
     let output = Command::new(&executable_path)
-        .env("ASAN_OPTIONS", "detect_leaks=1:halt_on_error=1")
+        .env("ASAN_OPTIONS", asan_options)
         .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
         .output()
         .expect("run sanitizer-instrumented program");
