@@ -14,21 +14,15 @@ import sys
 import tempfile
 from pathlib import Path
 
+from tokenizer_fixtures import (
+    FIXTURE_ROOT,
+    LANGUAGE_EXTENSIONS,
+    TASKS,
+    discover_fixtures,
+)
+
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE_ROOT = ROOT / "benchmarks" / "fixtures" / "tokenizer"
-EXPECTED_STDOUT = {
-    "summary": "total=53.25\n",
-    "invoice": "subtotal=61.25\ntotal=56.25\n",
-    "generics": "first=7,ashe,count=3,2\n",
-    "array_copy": "original=[1, 2, 3],changed=[1, 2, 3, 9]\n",
-}
-VARIANTS = {
-    "canonical",
-    "canonical-commented",
-    "compact",
-    "compact-commented",
-}
 
 
 def run(command: list[str], timeout: int = 60) -> subprocess.CompletedProcess[str]:
@@ -39,7 +33,6 @@ def run(command: list[str], timeout: int = 60) -> subprocess.CompletedProcess[st
 
 def detect(language: str, ashe_binary: Path) -> tuple[str | None, list[str] | None, str | None]:
     commands = {
-        "ashe": (str(ashe_binary), [str(ashe_binary), "--version"]),
         "ruby": ("ruby", ["ruby", "--version"]),
         "python": (sys.executable, [sys.executable, "--version"]),
         "julia": ("julia", ["julia", "--version"]),
@@ -48,13 +41,20 @@ def detect(language: str, ashe_binary: Path) -> tuple[str | None, list[str] | No
         "rust": ("rustc", ["rustc", "--version"]),
         "kotlin": ("kotlinc", ["kotlinc", "-version"]),
     }
-    executable, version_command = commands[language]
     if language == "ashe":
         if not ashe_binary.is_file():
             return None, None, "ashe CLI binary is absent; run `cargo build -p ashe-cli`"
         binary_hash = hashlib.sha256(ashe_binary.read_bytes()).hexdigest()
-        return executable, None, f"version unavailable; binary sha256={binary_hash}"
-    elif shutil.which(executable) is None:
+        version_result = run([str(ashe_binary), "--version"])
+        version_lines = (version_result.stdout or version_result.stderr).splitlines()
+        version = (
+            version_lines[0]
+            if version_result.returncode == 0 and version_lines
+            else "version unavailable"
+        )
+        return str(ashe_binary), None, f"{version}; binary sha256={binary_hash}"
+    executable, version_command = commands[language]
+    if shutil.which(executable) is None:
         return None, None, f"{executable} is not installed"
     if language == "kotlin" and shutil.which("java") is None:
         return None, None, "java is required to run the compiled Kotlin fixture"
@@ -102,34 +102,23 @@ def main() -> int:
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
 
+    fixtures, fixture_issues = discover_fixtures()
+    fixtures_by_language: dict[str, list[tuple[str, str, str, Path]]] = {}
+    for fixture in fixtures:
+        fixtures_by_language.setdefault(fixture[0], []).append(fixture)
+
     report: dict[str, object] = {
         "schema_version": 2,
-        "tasks": {
-            "summary": {
-                "description": "calculate two line totals and print their sum",
-                "expected_stdout": EXPECTED_STDOUT["summary"],
-            },
-            "invoice": {
-                "description": "sum line-item tuples and apply an optional coupon fallback",
-                "expected_stdout": EXPECTED_STDOUT["invoice"],
-            },
-            "generics": {
-                "description": "pass integer and string arrays through one inferred generic identity function",
-                "expected_stdout": EXPECTED_STDOUT["generics"],
-            },
-            "array_copy": {
-                "description": "append to a copied array while preserving the original array value",
-                "expected_stdout": EXPECTED_STDOUT["array_copy"],
-            },
-        },
+        "tasks": TASKS,
         "captured_at_utc": datetime.now(timezone.utc).isoformat(),
         "platform": platform.platform(),
         "machine": platform.machine(),
         "languages": [],
     }
-    any_failure = False
-    for directory in sorted(item for item in FIXTURE_ROOT.iterdir() if item.is_dir()):
-        language = directory.name
+    if fixture_issues:
+        report["fixture_issues"] = fixture_issues
+    any_failure = bool(fixture_issues)
+    for language in sorted(LANGUAGE_EXTENSIONS):
         executable, _, version_or_reason = detect(language, args.ashe_binary)
         entry: dict[str, object] = {
             "language": language,
@@ -140,19 +129,11 @@ def main() -> int:
         else:
             entry["tool_version"] = version_or_reason
             variants = []
-            found_variants = {task: set() for task in EXPECTED_STDOUT}
-            for source in sorted(directory.glob("*.*.*")):
-                task, *variant_parts, _ = source.name.split(".")
-                if task not in EXPECTED_STDOUT:
-                    continue
-                variant = ".".join(variant_parts)
-                if variant not in VARIANTS:
-                    continue
-                found_variants[task].add(variant)
+            for _, task, variant, source in fixtures_by_language.get(language, []):
                 source_hash = hashlib.sha256(source.read_bytes()).hexdigest()
                 with tempfile.TemporaryDirectory(prefix="ashe-token-fixture-") as temp_dir:
                     result = execute(language, source, Path(temp_dir), args.ashe_binary)
-                expected_stdout = EXPECTED_STDOUT[task]
+                expected_stdout = TASKS[task]["expected_stdout"]
                 passed = result.returncode == 0 and result.stdout == expected_stdout
                 if not passed:
                     any_failure = True
@@ -168,14 +149,6 @@ def main() -> int:
                         "exit_code": result.returncode,
                     }
                 )
-            missing = {
-                task: sorted(VARIANTS - variants)
-                for task, variants in found_variants.items()
-                if VARIANTS - variants
-            }
-            if missing:
-                any_failure = True
-                entry["missing_variants"] = missing
             entry["variants"] = variants
         report["languages"].append(entry)  # type: ignore[union-attr]
 

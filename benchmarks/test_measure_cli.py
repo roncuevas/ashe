@@ -1,0 +1,23 @@
+import sys
+import unittest
+
+from measure_cli import measure_command, percentile
+
+
+class MeasureCliTests(unittest.TestCase):
+    def test_percentile_uses_nearest_rank(self):
+        self.assertEqual(percentile([4.0, 1.0, 3.0, 2.0], 0.95), 4.0)
+
+    def test_measure_command_reports_child_output_and_peak_rss(self):
+        measurement = measure_command(
+            [sys.executable, "-c", "print('benchmark child')"]
+        )
+
+        self.assertEqual(measurement["returncode"], 0)
+        self.assertEqual(measurement["stdout"], "benchmark child\n")
+        self.assertGreater(measurement["elapsed_seconds"], 0)
+        self.assertGreater(measurement["peak_rss_bytes"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

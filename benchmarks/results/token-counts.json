@@ -1,6 +1,6 @@
 {
   "benchmark": "per-file source token counts",
-  "captured_at_utc": "2026-12-14T21:50:02.705483+00:00",
+  "captured_at_utc": "2026-12-15T06:37:50.989707+00:00",
   "limitations": [
     "Counts source files independently; totals across files are not included because token counts are not additive across concatenation boundaries.",
     "The fixtures cover scalar arithmetic, collection fallback and checked access, generic identity over integer and string arrays, and scalar-array copy independence; they do not measure general ownership safety, nested ownership, HTTP, JSON, async, modules, or multi-file projects.",
@@ -21,7 +21,7 @@
   "python_version": "3.14.7",
   "records": [
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/array_copy.canonical-commented.ashe",
       "source_bytes": 208,
@@ -33,7 +33,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/array_copy.canonical-commented.ashe",
       "source_bytes": 208,
@@ -45,7 +45,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/array_copy.canonical-commented.ashe",
       "source_bytes": 208,
@@ -57,7 +57,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/array_copy.canonical.ashe",
       "source_bytes": 147,
@@ -69,7 +69,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/array_copy.canonical.ashe",
       "source_bytes": 147,
@@ -81,7 +81,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/array_copy.canonical.ashe",
       "source_bytes": 147,
@@ -93,7 +93,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/array_copy.compact-commented.ashe",
       "source_bytes": 185,
@@ -105,7 +105,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/array_copy.compact-commented.ashe",
       "source_bytes": 185,
@@ -117,7 +117,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/array_copy.compact-commented.ashe",
       "source_bytes": 185,
@@ -129,7 +129,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/array_copy.compact.ashe",
       "source_bytes": 124,
@@ -141,7 +141,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/array_copy.compact.ashe",
       "source_bytes": 124,
@@ -153,7 +153,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/array_copy.compact.ashe",
       "source_bytes": 124,
@@ -165,7 +165,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/generics.canonical-commented.ashe",
       "source_bytes": 520,
@@ -177,7 +177,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/generics.canonical-commented.ashe",
       "source_bytes": 520,
@@ -189,7 +189,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/generics.canonical-commented.ashe",
       "source_bytes": 520,
@@ -201,7 +201,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/generics.canonical.ashe",
       "source_bytes": 451,
@@ -213,7 +213,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/generics.canonical.ashe",
       "source_bytes": 451,
@@ -225,7 +225,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/generics.canonical.ashe",
       "source_bytes": 451,
@@ -237,7 +237,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/generics.compact-commented.ashe",
       "source_bytes": 433,
@@ -249,7 +249,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/generics.compact-commented.ashe",
       "source_bytes": 433,
@@ -261,7 +261,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/generics.compact-commented.ashe",
       "source_bytes": 433,
@@ -273,7 +273,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/generics.compact.ashe",
       "source_bytes": 364,
@@ -285,7 +285,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/generics.compact.ashe",
       "source_bytes": 364,
@@ -297,7 +297,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/generics.compact.ashe",
       "source_bytes": 364,
@@ -309,7 +309,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/invoice.canonical-commented.ashe",
       "source_bytes": 654,
@@ -321,7 +321,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/invoice.canonical-commented.ashe",
       "source_bytes": 654,
@@ -333,7 +333,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/invoice.canonical-commented.ashe",
       "source_bytes": 654,
@@ -345,7 +345,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/invoice.canonical.ashe",
       "source_bytes": 601,
@@ -357,7 +357,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/invoice.canonical.ashe",
       "source_bytes": 601,
@@ -369,7 +369,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/invoice.canonical.ashe",
       "source_bytes": 601,
@@ -381,7 +381,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/invoice.compact-commented.ashe",
       "source_bytes": 561,
@@ -393,7 +393,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/invoice.compact-commented.ashe",
       "source_bytes": 561,
@@ -405,7 +405,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/invoice.compact-commented.ashe",
       "source_bytes": 561,
@@ -417,7 +417,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/invoice.compact.ashe",
       "source_bytes": 508,
@@ -429,7 +429,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/invoice.compact.ashe",
       "source_bytes": 508,
@@ -441,7 +441,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/invoice.compact.ashe",
       "source_bytes": 508,
@@ -453,7 +453,151 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
+      "language": "ashe",
+      "source": "benchmarks/fixtures/tokenizer/ashe/protocols.canonical-commented.ashe",
+      "source_bytes": 316,
+      "source_sha256": "b88759359a249229837df003cebd00e8db125d3ae36c2ebfefa5161a7cd7e8ce",
+      "task": "protocols",
+      "token_count": 80,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "ashe",
+      "source": "benchmarks/fixtures/tokenizer/ashe/protocols.canonical-commented.ashe",
+      "source_bytes": 316,
+      "source_sha256": "b88759359a249229837df003cebd00e8db125d3ae36c2ebfefa5161a7cd7e8ce",
+      "task": "protocols",
+      "token_count": 80,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "ashe",
+      "source": "benchmarks/fixtures/tokenizer/ashe/protocols.canonical-commented.ashe",
+      "source_bytes": 316,
+      "source_sha256": "b88759359a249229837df003cebd00e8db125d3ae36c2ebfefa5161a7cd7e8ce",
+      "task": "protocols",
+      "token_count": 81,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "ashe",
+      "source": "benchmarks/fixtures/tokenizer/ashe/protocols.canonical.ashe",
+      "source_bytes": 246,
+      "source_sha256": "862fb4a881aa392e0f5e9c518492658edc468da390a4c7f3d13af29cdf20cf72",
+      "task": "protocols",
+      "token_count": 69,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "ashe",
+      "source": "benchmarks/fixtures/tokenizer/ashe/protocols.canonical.ashe",
+      "source_bytes": 246,
+      "source_sha256": "862fb4a881aa392e0f5e9c518492658edc468da390a4c7f3d13af29cdf20cf72",
+      "task": "protocols",
+      "token_count": 69,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "ashe",
+      "source": "benchmarks/fixtures/tokenizer/ashe/protocols.canonical.ashe",
+      "source_bytes": 246,
+      "source_sha256": "862fb4a881aa392e0f5e9c518492658edc468da390a4c7f3d13af29cdf20cf72",
+      "task": "protocols",
+      "token_count": 70,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "ashe",
+      "source": "benchmarks/fixtures/tokenizer/ashe/protocols.compact-commented.ashe",
+      "source_bytes": 274,
+      "source_sha256": "3e60d64e67836791d2ec6c0394fb877e317678fd27884bb78fedafa17c2c03d3",
+      "task": "protocols",
+      "token_count": 64,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "ashe",
+      "source": "benchmarks/fixtures/tokenizer/ashe/protocols.compact-commented.ashe",
+      "source_bytes": 274,
+      "source_sha256": "3e60d64e67836791d2ec6c0394fb877e317678fd27884bb78fedafa17c2c03d3",
+      "task": "protocols",
+      "token_count": 65,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "ashe",
+      "source": "benchmarks/fixtures/tokenizer/ashe/protocols.compact-commented.ashe",
+      "source_bytes": 274,
+      "source_sha256": "3e60d64e67836791d2ec6c0394fb877e317678fd27884bb78fedafa17c2c03d3",
+      "task": "protocols",
+      "token_count": 65,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "ashe",
+      "source": "benchmarks/fixtures/tokenizer/ashe/protocols.compact.ashe",
+      "source_bytes": 204,
+      "source_sha256": "786a6fb18179fb03ce7c7dd0ed8c9891c85d83184d27e7edccaf5401dc2e6b05",
+      "task": "protocols",
+      "token_count": 53,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
+      "language": "ashe",
+      "source": "benchmarks/fixtures/tokenizer/ashe/protocols.compact.ashe",
+      "source_bytes": 204,
+      "source_sha256": "786a6fb18179fb03ce7c7dd0ed8c9891c85d83184d27e7edccaf5401dc2e6b05",
+      "task": "protocols",
+      "token_count": 54,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
+      "language": "ashe",
+      "source": "benchmarks/fixtures/tokenizer/ashe/protocols.compact.ashe",
+      "source_bytes": 204,
+      "source_sha256": "786a6fb18179fb03ce7c7dd0ed8c9891c85d83184d27e7edccaf5401dc2e6b05",
+      "task": "protocols",
+      "token_count": 54,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/summary.canonical-commented.ashe",
       "source_bytes": 268,
@@ -465,7 +609,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/summary.canonical-commented.ashe",
       "source_bytes": 268,
@@ -477,7 +621,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/summary.canonical-commented.ashe",
       "source_bytes": 268,
@@ -489,7 +633,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/summary.canonical.ashe",
       "source_bytes": 210,
@@ -501,7 +645,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/summary.canonical.ashe",
       "source_bytes": 210,
@@ -513,7 +657,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/summary.canonical.ashe",
       "source_bytes": 210,
@@ -525,7 +669,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/summary.compact-commented.ashe",
       "source_bytes": 236,
@@ -537,7 +681,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/summary.compact-commented.ashe",
       "source_bytes": 236,
@@ -549,7 +693,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/summary.compact-commented.ashe",
       "source_bytes": 236,
@@ -561,7 +705,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/summary.compact.ashe",
       "source_bytes": 178,
@@ -573,7 +717,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/summary.compact.ashe",
       "source_bytes": 178,
@@ -585,7 +729,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ashe",
       "source": "benchmarks/fixtures/tokenizer/ashe/summary.compact.ashe",
       "source_bytes": 178,
@@ -597,7 +741,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/array_copy.canonical-commented.jl",
       "source_bytes": 175,
@@ -609,7 +753,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/array_copy.canonical-commented.jl",
       "source_bytes": 175,
@@ -621,7 +765,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/array_copy.canonical-commented.jl",
       "source_bytes": 175,
@@ -633,7 +777,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/array_copy.canonical.jl",
       "source_bytes": 115,
@@ -645,7 +789,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/array_copy.canonical.jl",
       "source_bytes": 115,
@@ -657,7 +801,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/array_copy.canonical.jl",
       "source_bytes": 115,
@@ -669,7 +813,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/array_copy.compact-commented.jl",
       "source_bytes": 168,
@@ -681,7 +825,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/array_copy.compact-commented.jl",
       "source_bytes": 168,
@@ -693,7 +837,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/array_copy.compact-commented.jl",
       "source_bytes": 168,
@@ -705,7 +849,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/array_copy.compact.jl",
       "source_bytes": 108,
@@ -717,7 +861,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/array_copy.compact.jl",
       "source_bytes": 108,
@@ -729,7 +873,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/array_copy.compact.jl",
       "source_bytes": 108,
@@ -741,7 +885,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/generics.canonical-commented.jl",
       "source_bytes": 264,
@@ -753,7 +897,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/generics.canonical-commented.jl",
       "source_bytes": 264,
@@ -765,7 +909,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/generics.canonical-commented.jl",
       "source_bytes": 264,
@@ -777,7 +921,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/generics.canonical.jl",
       "source_bytes": 196,
@@ -789,7 +933,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/generics.canonical.jl",
       "source_bytes": 196,
@@ -801,7 +945,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/generics.canonical.jl",
       "source_bytes": 196,
@@ -813,7 +957,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/generics.compact-commented.jl",
       "source_bytes": 254,
@@ -825,7 +969,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/generics.compact-commented.jl",
       "source_bytes": 254,
@@ -837,7 +981,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/generics.compact-commented.jl",
       "source_bytes": 254,
@@ -849,7 +993,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/generics.compact.jl",
       "source_bytes": 186,
@@ -861,7 +1005,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/generics.compact.jl",
       "source_bytes": 186,
@@ -873,7 +1017,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/generics.compact.jl",
       "source_bytes": 186,
@@ -885,7 +1029,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/invoice.canonical-commented.jl",
       "source_bytes": 397,
@@ -897,7 +1041,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/invoice.canonical-commented.jl",
       "source_bytes": 397,
@@ -909,7 +1053,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/invoice.canonical-commented.jl",
       "source_bytes": 397,
@@ -921,7 +1065,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/invoice.canonical.jl",
       "source_bytes": 345,
@@ -933,7 +1077,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/invoice.canonical.jl",
       "source_bytes": 345,
@@ -945,7 +1089,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/invoice.canonical.jl",
       "source_bytes": 345,
@@ -957,7 +1101,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/invoice.compact-commented.jl",
       "source_bytes": 372,
@@ -969,7 +1113,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/invoice.compact-commented.jl",
       "source_bytes": 372,
@@ -981,7 +1125,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/invoice.compact-commented.jl",
       "source_bytes": 372,
@@ -993,7 +1137,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/invoice.compact.jl",
       "source_bytes": 320,
@@ -1005,7 +1149,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/invoice.compact.jl",
       "source_bytes": 320,
@@ -1017,7 +1161,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/invoice.compact.jl",
       "source_bytes": 320,
@@ -1029,7 +1173,151 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
+      "language": "julia",
+      "source": "benchmarks/fixtures/tokenizer/julia/protocols.canonical-commented.jl",
+      "source_bytes": 246,
+      "source_sha256": "304b3cc2de3e070410057f9ebc564dce97a69c4fef4d7b70c8ced3babe0c80de",
+      "task": "protocols",
+      "token_count": 56,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "julia",
+      "source": "benchmarks/fixtures/tokenizer/julia/protocols.canonical-commented.jl",
+      "source_bytes": 246,
+      "source_sha256": "304b3cc2de3e070410057f9ebc564dce97a69c4fef4d7b70c8ced3babe0c80de",
+      "task": "protocols",
+      "token_count": 56,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "julia",
+      "source": "benchmarks/fixtures/tokenizer/julia/protocols.canonical-commented.jl",
+      "source_bytes": 246,
+      "source_sha256": "304b3cc2de3e070410057f9ebc564dce97a69c4fef4d7b70c8ced3babe0c80de",
+      "task": "protocols",
+      "token_count": 57,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "julia",
+      "source": "benchmarks/fixtures/tokenizer/julia/protocols.canonical.jl",
+      "source_bytes": 177,
+      "source_sha256": "c3e52a210714c0c11ef9a1ecb99024328d27abe9cd1c5994e71de41e16e3be7a",
+      "task": "protocols",
+      "token_count": 45,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "julia",
+      "source": "benchmarks/fixtures/tokenizer/julia/protocols.canonical.jl",
+      "source_bytes": 177,
+      "source_sha256": "c3e52a210714c0c11ef9a1ecb99024328d27abe9cd1c5994e71de41e16e3be7a",
+      "task": "protocols",
+      "token_count": 45,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "julia",
+      "source": "benchmarks/fixtures/tokenizer/julia/protocols.canonical.jl",
+      "source_bytes": 177,
+      "source_sha256": "c3e52a210714c0c11ef9a1ecb99024328d27abe9cd1c5994e71de41e16e3be7a",
+      "task": "protocols",
+      "token_count": 46,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "julia",
+      "source": "benchmarks/fixtures/tokenizer/julia/protocols.compact-commented.jl",
+      "source_bytes": 237,
+      "source_sha256": "78b2a62455ba8429f604bd99d1c3fee506273dd63db5488b9c4209a8117d20af",
+      "task": "protocols",
+      "token_count": 55,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "julia",
+      "source": "benchmarks/fixtures/tokenizer/julia/protocols.compact-commented.jl",
+      "source_bytes": 237,
+      "source_sha256": "78b2a62455ba8429f604bd99d1c3fee506273dd63db5488b9c4209a8117d20af",
+      "task": "protocols",
+      "token_count": 55,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "julia",
+      "source": "benchmarks/fixtures/tokenizer/julia/protocols.compact-commented.jl",
+      "source_bytes": 237,
+      "source_sha256": "78b2a62455ba8429f604bd99d1c3fee506273dd63db5488b9c4209a8117d20af",
+      "task": "protocols",
+      "token_count": 56,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "julia",
+      "source": "benchmarks/fixtures/tokenizer/julia/protocols.compact.jl",
+      "source_bytes": 168,
+      "source_sha256": "21b9b868d3d6f8dd1a8d8a20f0e71bfedbcb722336c9407ee8c0805ea0d3794f",
+      "task": "protocols",
+      "token_count": 44,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
+      "language": "julia",
+      "source": "benchmarks/fixtures/tokenizer/julia/protocols.compact.jl",
+      "source_bytes": 168,
+      "source_sha256": "21b9b868d3d6f8dd1a8d8a20f0e71bfedbcb722336c9407ee8c0805ea0d3794f",
+      "task": "protocols",
+      "token_count": 44,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
+      "language": "julia",
+      "source": "benchmarks/fixtures/tokenizer/julia/protocols.compact.jl",
+      "source_bytes": 168,
+      "source_sha256": "21b9b868d3d6f8dd1a8d8a20f0e71bfedbcb722336c9407ee8c0805ea0d3794f",
+      "task": "protocols",
+      "token_count": 45,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/summary.canonical-commented.jl",
       "source_bytes": 243,
@@ -1041,7 +1329,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/summary.canonical-commented.jl",
       "source_bytes": 243,
@@ -1053,7 +1341,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/summary.canonical-commented.jl",
       "source_bytes": 243,
@@ -1065,7 +1353,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/summary.canonical.jl",
       "source_bytes": 186,
@@ -1077,7 +1365,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/summary.canonical.jl",
       "source_bytes": 186,
@@ -1089,7 +1377,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/summary.canonical.jl",
       "source_bytes": 186,
@@ -1101,7 +1389,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/summary.compact-commented.jl",
       "source_bytes": 209,
@@ -1113,7 +1401,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/summary.compact-commented.jl",
       "source_bytes": 209,
@@ -1125,7 +1413,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/summary.compact-commented.jl",
       "source_bytes": 209,
@@ -1137,7 +1425,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/summary.compact.jl",
       "source_bytes": 152,
@@ -1149,7 +1437,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/summary.compact.jl",
       "source_bytes": 152,
@@ -1161,7 +1449,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "julia",
       "source": "benchmarks/fixtures/tokenizer/julia/summary.compact.jl",
       "source_bytes": 152,
@@ -1173,7 +1461,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/array_copy.canonical-commented.kt",
       "source_bytes": 224,
@@ -1185,7 +1473,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/array_copy.canonical-commented.kt",
       "source_bytes": 224,
@@ -1197,7 +1485,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/array_copy.canonical-commented.kt",
       "source_bytes": 224,
@@ -1209,7 +1497,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/array_copy.canonical.kt",
       "source_bytes": 163,
@@ -1221,7 +1509,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/array_copy.canonical.kt",
       "source_bytes": 163,
@@ -1233,7 +1521,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/array_copy.canonical.kt",
       "source_bytes": 163,
@@ -1245,7 +1533,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/array_copy.compact-commented.kt",
       "source_bytes": 201,
@@ -1257,7 +1545,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/array_copy.compact-commented.kt",
       "source_bytes": 201,
@@ -1269,7 +1557,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/array_copy.compact-commented.kt",
       "source_bytes": 201,
@@ -1281,7 +1569,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/array_copy.compact.kt",
       "source_bytes": 140,
@@ -1293,7 +1581,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/array_copy.compact.kt",
       "source_bytes": 140,
@@ -1305,7 +1593,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/array_copy.compact.kt",
       "source_bytes": 140,
@@ -1317,7 +1605,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/generics.canonical-commented.kt",
       "source_bytes": 315,
@@ -1329,7 +1617,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/generics.canonical-commented.kt",
       "source_bytes": 315,
@@ -1341,7 +1629,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/generics.canonical-commented.kt",
       "source_bytes": 315,
@@ -1353,7 +1641,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/generics.canonical.kt",
       "source_bytes": 246,
@@ -1365,7 +1653,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/generics.canonical.kt",
       "source_bytes": 246,
@@ -1377,7 +1665,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/generics.canonical.kt",
       "source_bytes": 246,
@@ -1389,7 +1677,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/generics.compact-commented.kt",
       "source_bytes": 285,
@@ -1401,7 +1689,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/generics.compact-commented.kt",
       "source_bytes": 285,
@@ -1413,7 +1701,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/generics.compact-commented.kt",
       "source_bytes": 285,
@@ -1425,7 +1713,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/generics.compact.kt",
       "source_bytes": 216,
@@ -1437,7 +1725,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/generics.compact.kt",
       "source_bytes": 216,
@@ -1449,7 +1737,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/generics.compact.kt",
       "source_bytes": 216,
@@ -1461,7 +1749,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/invoice.canonical-commented.kt",
       "source_bytes": 494,
@@ -1473,7 +1761,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/invoice.canonical-commented.kt",
       "source_bytes": 494,
@@ -1485,7 +1773,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/invoice.canonical-commented.kt",
       "source_bytes": 494,
@@ -1497,7 +1785,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/invoice.canonical.kt",
       "source_bytes": 441,
@@ -1509,7 +1797,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/invoice.canonical.kt",
       "source_bytes": 441,
@@ -1521,7 +1809,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/invoice.canonical.kt",
       "source_bytes": 441,
@@ -1533,7 +1821,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/invoice.compact-commented.kt",
       "source_bytes": 445,
@@ -1545,7 +1833,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/invoice.compact-commented.kt",
       "source_bytes": 445,
@@ -1557,7 +1845,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/invoice.compact-commented.kt",
       "source_bytes": 445,
@@ -1569,7 +1857,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/invoice.compact.kt",
       "source_bytes": 392,
@@ -1581,7 +1869,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/invoice.compact.kt",
       "source_bytes": 392,
@@ -1593,7 +1881,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/invoice.compact.kt",
       "source_bytes": 392,
@@ -1605,7 +1893,151 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
+      "language": "kotlin",
+      "source": "benchmarks/fixtures/tokenizer/kotlin/protocols.canonical-commented.kt",
+      "source_bytes": 327,
+      "source_sha256": "54625347ba6fc830527e1a12d910c5423d32b1509184fc370e50060542326c36",
+      "task": "protocols",
+      "token_count": 80,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "kotlin",
+      "source": "benchmarks/fixtures/tokenizer/kotlin/protocols.canonical-commented.kt",
+      "source_bytes": 327,
+      "source_sha256": "54625347ba6fc830527e1a12d910c5423d32b1509184fc370e50060542326c36",
+      "task": "protocols",
+      "token_count": 80,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "kotlin",
+      "source": "benchmarks/fixtures/tokenizer/kotlin/protocols.canonical-commented.kt",
+      "source_bytes": 327,
+      "source_sha256": "54625347ba6fc830527e1a12d910c5423d32b1509184fc370e50060542326c36",
+      "task": "protocols",
+      "token_count": 81,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "kotlin",
+      "source": "benchmarks/fixtures/tokenizer/kotlin/protocols.canonical.kt",
+      "source_bytes": 257,
+      "source_sha256": "2f3522ad9faf5bf8934b5624cb98717063c54df206e0e3a5a064af6317046efc",
+      "task": "protocols",
+      "token_count": 69,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "kotlin",
+      "source": "benchmarks/fixtures/tokenizer/kotlin/protocols.canonical.kt",
+      "source_bytes": 257,
+      "source_sha256": "2f3522ad9faf5bf8934b5624cb98717063c54df206e0e3a5a064af6317046efc",
+      "task": "protocols",
+      "token_count": 69,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "kotlin",
+      "source": "benchmarks/fixtures/tokenizer/kotlin/protocols.canonical.kt",
+      "source_bytes": 257,
+      "source_sha256": "2f3522ad9faf5bf8934b5624cb98717063c54df206e0e3a5a064af6317046efc",
+      "task": "protocols",
+      "token_count": 70,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "kotlin",
+      "source": "benchmarks/fixtures/tokenizer/kotlin/protocols.compact-commented.kt",
+      "source_bytes": 279,
+      "source_sha256": "6724350e3f6803e1904064a41df5a0c7a9347d6bfc0d6c7b7f591929f6dd9a96",
+      "task": "protocols",
+      "token_count": 64,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "kotlin",
+      "source": "benchmarks/fixtures/tokenizer/kotlin/protocols.compact-commented.kt",
+      "source_bytes": 279,
+      "source_sha256": "6724350e3f6803e1904064a41df5a0c7a9347d6bfc0d6c7b7f591929f6dd9a96",
+      "task": "protocols",
+      "token_count": 65,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "kotlin",
+      "source": "benchmarks/fixtures/tokenizer/kotlin/protocols.compact-commented.kt",
+      "source_bytes": 279,
+      "source_sha256": "6724350e3f6803e1904064a41df5a0c7a9347d6bfc0d6c7b7f591929f6dd9a96",
+      "task": "protocols",
+      "token_count": 65,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "kotlin",
+      "source": "benchmarks/fixtures/tokenizer/kotlin/protocols.compact.kt",
+      "source_bytes": 209,
+      "source_sha256": "75e7ef1f412357918a0aad3a464f97f383b65242670eef0032ba8cc05a417102",
+      "task": "protocols",
+      "token_count": 53,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
+      "language": "kotlin",
+      "source": "benchmarks/fixtures/tokenizer/kotlin/protocols.compact.kt",
+      "source_bytes": 209,
+      "source_sha256": "75e7ef1f412357918a0aad3a464f97f383b65242670eef0032ba8cc05a417102",
+      "task": "protocols",
+      "token_count": 54,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
+      "language": "kotlin",
+      "source": "benchmarks/fixtures/tokenizer/kotlin/protocols.compact.kt",
+      "source_bytes": 209,
+      "source_sha256": "75e7ef1f412357918a0aad3a464f97f383b65242670eef0032ba8cc05a417102",
+      "task": "protocols",
+      "token_count": 54,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/summary.canonical-commented.kt",
       "source_bytes": 261,
@@ -1617,7 +2049,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/summary.canonical-commented.kt",
       "source_bytes": 261,
@@ -1629,7 +2061,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/summary.canonical-commented.kt",
       "source_bytes": 261,
@@ -1641,7 +2073,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/summary.canonical.kt",
       "source_bytes": 203,
@@ -1653,7 +2085,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/summary.canonical.kt",
       "source_bytes": 203,
@@ -1665,7 +2097,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/summary.canonical.kt",
       "source_bytes": 203,
@@ -1677,7 +2109,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/summary.compact-commented.kt",
       "source_bytes": 222,
@@ -1689,7 +2121,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/summary.compact-commented.kt",
       "source_bytes": 222,
@@ -1701,7 +2133,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/summary.compact-commented.kt",
       "source_bytes": 222,
@@ -1713,7 +2145,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/summary.compact.kt",
       "source_bytes": 164,
@@ -1725,7 +2157,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/summary.compact.kt",
       "source_bytes": 164,
@@ -1737,7 +2169,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "kotlin",
       "source": "benchmarks/fixtures/tokenizer/kotlin/summary.compact.kt",
       "source_bytes": 164,
@@ -1749,7 +2181,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/array_copy.canonical-commented.lua",
       "source_bytes": 473,
@@ -1761,7 +2193,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/array_copy.canonical-commented.lua",
       "source_bytes": 473,
@@ -1773,7 +2205,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/array_copy.canonical-commented.lua",
       "source_bytes": 473,
@@ -1785,7 +2217,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/array_copy.canonical.lua",
       "source_bytes": 412,
@@ -1797,7 +2229,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/array_copy.canonical.lua",
       "source_bytes": 412,
@@ -1809,7 +2241,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/array_copy.canonical.lua",
       "source_bytes": 412,
@@ -1821,7 +2253,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/array_copy.compact-commented.lua",
       "source_bytes": 415,
@@ -1833,7 +2265,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/array_copy.compact-commented.lua",
       "source_bytes": 415,
@@ -1845,7 +2277,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/array_copy.compact-commented.lua",
       "source_bytes": 415,
@@ -1857,7 +2289,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/array_copy.compact.lua",
       "source_bytes": 354,
@@ -1869,7 +2301,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/array_copy.compact.lua",
       "source_bytes": 354,
@@ -1881,7 +2313,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/array_copy.compact.lua",
       "source_bytes": 354,
@@ -1893,7 +2325,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/generics.canonical-commented.lua",
       "source_bytes": 290,
@@ -1905,7 +2337,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/generics.canonical-commented.lua",
       "source_bytes": 290,
@@ -1917,7 +2349,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/generics.canonical-commented.lua",
       "source_bytes": 290,
@@ -1929,7 +2361,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/generics.canonical.lua",
       "source_bytes": 221,
@@ -1941,7 +2373,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/generics.canonical.lua",
       "source_bytes": 221,
@@ -1953,7 +2385,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/generics.canonical.lua",
       "source_bytes": 221,
@@ -1965,7 +2397,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/generics.compact-commented.lua",
       "source_bytes": 273,
@@ -1977,7 +2409,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/generics.compact-commented.lua",
       "source_bytes": 273,
@@ -1989,7 +2421,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/generics.compact-commented.lua",
       "source_bytes": 273,
@@ -2001,7 +2433,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/generics.compact.lua",
       "source_bytes": 204,
@@ -2013,7 +2445,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/generics.compact.lua",
       "source_bytes": 204,
@@ -2025,7 +2457,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/generics.compact.lua",
       "source_bytes": 204,
@@ -2037,7 +2469,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/invoice.canonical-commented.lua",
       "source_bytes": 428,
@@ -2049,7 +2481,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/invoice.canonical-commented.lua",
       "source_bytes": 428,
@@ -2061,7 +2493,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/invoice.canonical-commented.lua",
       "source_bytes": 428,
@@ -2073,7 +2505,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/invoice.canonical.lua",
       "source_bytes": 375,
@@ -2085,7 +2517,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/invoice.canonical.lua",
       "source_bytes": 375,
@@ -2097,7 +2529,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/invoice.canonical.lua",
       "source_bytes": 375,
@@ -2109,7 +2541,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/invoice.compact-commented.lua",
       "source_bytes": 403,
@@ -2121,7 +2553,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/invoice.compact-commented.lua",
       "source_bytes": 403,
@@ -2133,7 +2565,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/invoice.compact-commented.lua",
       "source_bytes": 403,
@@ -2145,7 +2577,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/invoice.compact.lua",
       "source_bytes": 350,
@@ -2157,7 +2589,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/invoice.compact.lua",
       "source_bytes": 350,
@@ -2169,7 +2601,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/invoice.compact.lua",
       "source_bytes": 350,
@@ -2181,7 +2613,151 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
+      "language": "lua",
+      "source": "benchmarks/fixtures/tokenizer/lua/protocols.canonical-commented.lua",
+      "source_bytes": 341,
+      "source_sha256": "4de7bae8d0c14b556bafebd53a5635a46c9f617ef11fabf6746455df3c8fe874",
+      "task": "protocols",
+      "token_count": 75,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "lua",
+      "source": "benchmarks/fixtures/tokenizer/lua/protocols.canonical-commented.lua",
+      "source_bytes": 341,
+      "source_sha256": "4de7bae8d0c14b556bafebd53a5635a46c9f617ef11fabf6746455df3c8fe874",
+      "task": "protocols",
+      "token_count": 77,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "lua",
+      "source": "benchmarks/fixtures/tokenizer/lua/protocols.canonical-commented.lua",
+      "source_bytes": 341,
+      "source_sha256": "4de7bae8d0c14b556bafebd53a5635a46c9f617ef11fabf6746455df3c8fe874",
+      "task": "protocols",
+      "token_count": 76,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "lua",
+      "source": "benchmarks/fixtures/tokenizer/lua/protocols.canonical.lua",
+      "source_bytes": 287,
+      "source_sha256": "cb0445779f4139c8978dddf2b62a29d5f5ff1c591d5409c9c81648713013de3d",
+      "task": "protocols",
+      "token_count": 66,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "lua",
+      "source": "benchmarks/fixtures/tokenizer/lua/protocols.canonical.lua",
+      "source_bytes": 287,
+      "source_sha256": "cb0445779f4139c8978dddf2b62a29d5f5ff1c591d5409c9c81648713013de3d",
+      "task": "protocols",
+      "token_count": 68,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "lua",
+      "source": "benchmarks/fixtures/tokenizer/lua/protocols.canonical.lua",
+      "source_bytes": 287,
+      "source_sha256": "cb0445779f4139c8978dddf2b62a29d5f5ff1c591d5409c9c81648713013de3d",
+      "task": "protocols",
+      "token_count": 67,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "lua",
+      "source": "benchmarks/fixtures/tokenizer/lua/protocols.compact-commented.lua",
+      "source_bytes": 292,
+      "source_sha256": "e8d3c76aa3ff9c79ae685283264ece96b82de176de9cceb83b062c9c02e8f5f4",
+      "task": "protocols",
+      "token_count": 59,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "lua",
+      "source": "benchmarks/fixtures/tokenizer/lua/protocols.compact-commented.lua",
+      "source_bytes": 292,
+      "source_sha256": "e8d3c76aa3ff9c79ae685283264ece96b82de176de9cceb83b062c9c02e8f5f4",
+      "task": "protocols",
+      "token_count": 61,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "lua",
+      "source": "benchmarks/fixtures/tokenizer/lua/protocols.compact-commented.lua",
+      "source_bytes": 292,
+      "source_sha256": "e8d3c76aa3ff9c79ae685283264ece96b82de176de9cceb83b062c9c02e8f5f4",
+      "task": "protocols",
+      "token_count": 60,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "lua",
+      "source": "benchmarks/fixtures/tokenizer/lua/protocols.compact.lua",
+      "source_bytes": 238,
+      "source_sha256": "8cc839c97e86601d3fe15cbd92bee878a5bfa0fbd72432392445024ece1fc726",
+      "task": "protocols",
+      "token_count": 50,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
+      "language": "lua",
+      "source": "benchmarks/fixtures/tokenizer/lua/protocols.compact.lua",
+      "source_bytes": 238,
+      "source_sha256": "8cc839c97e86601d3fe15cbd92bee878a5bfa0fbd72432392445024ece1fc726",
+      "task": "protocols",
+      "token_count": 52,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
+      "language": "lua",
+      "source": "benchmarks/fixtures/tokenizer/lua/protocols.compact.lua",
+      "source_bytes": 238,
+      "source_sha256": "8cc839c97e86601d3fe15cbd92bee878a5bfa0fbd72432392445024ece1fc726",
+      "task": "protocols",
+      "token_count": 51,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/summary.canonical-commented.lua",
       "source_bytes": 231,
@@ -2193,7 +2769,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/summary.canonical-commented.lua",
       "source_bytes": 231,
@@ -2205,7 +2781,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/summary.canonical-commented.lua",
       "source_bytes": 231,
@@ -2217,7 +2793,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/summary.canonical.lua",
       "source_bytes": 173,
@@ -2229,7 +2805,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/summary.canonical.lua",
       "source_bytes": 173,
@@ -2241,7 +2817,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/summary.canonical.lua",
       "source_bytes": 173,
@@ -2253,7 +2829,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/summary.compact-commented.lua",
       "source_bytes": 213,
@@ -2265,7 +2841,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/summary.compact-commented.lua",
       "source_bytes": 213,
@@ -2277,7 +2853,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/summary.compact-commented.lua",
       "source_bytes": 213,
@@ -2289,7 +2865,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/summary.compact.lua",
       "source_bytes": 155,
@@ -2301,7 +2877,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/summary.compact.lua",
       "source_bytes": 155,
@@ -2313,7 +2889,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "lua",
       "source": "benchmarks/fixtures/tokenizer/lua/summary.compact.lua",
       "source_bytes": 155,
@@ -2325,7 +2901,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/array_copy.canonical-commented.py",
       "source_bytes": 173,
@@ -2337,7 +2913,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/array_copy.canonical-commented.py",
       "source_bytes": 173,
@@ -2349,7 +2925,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/array_copy.canonical-commented.py",
       "source_bytes": 173,
@@ -2361,7 +2937,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/array_copy.canonical.py",
       "source_bytes": 113,
@@ -2373,7 +2949,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/array_copy.canonical.py",
       "source_bytes": 113,
@@ -2385,7 +2961,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/array_copy.canonical.py",
       "source_bytes": 113,
@@ -2397,7 +2973,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/array_copy.compact-commented.py",
       "source_bytes": 167,
@@ -2409,7 +2985,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/array_copy.compact-commented.py",
       "source_bytes": 167,
@@ -2421,7 +2997,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/array_copy.compact-commented.py",
       "source_bytes": 167,
@@ -2433,7 +3009,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/array_copy.compact.py",
       "source_bytes": 107,
@@ -2445,7 +3021,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/array_copy.compact.py",
       "source_bytes": 107,
@@ -2457,7 +3033,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/array_copy.compact.py",
       "source_bytes": 107,
@@ -2469,7 +3045,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/generics.canonical-commented.py",
       "source_bytes": 249,
@@ -2481,7 +3057,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/generics.canonical-commented.py",
       "source_bytes": 249,
@@ -2493,7 +3069,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/generics.canonical-commented.py",
       "source_bytes": 249,
@@ -2505,7 +3081,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/generics.canonical.py",
       "source_bytes": 181,
@@ -2517,7 +3093,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/generics.canonical.py",
       "source_bytes": 181,
@@ -2529,7 +3105,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/generics.canonical.py",
       "source_bytes": 181,
@@ -2541,7 +3117,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/generics.compact-commented.py",
       "source_bytes": 238,
@@ -2553,7 +3129,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/generics.compact-commented.py",
       "source_bytes": 238,
@@ -2565,7 +3141,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/generics.compact-commented.py",
       "source_bytes": 238,
@@ -2577,7 +3153,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/generics.compact.py",
       "source_bytes": 170,
@@ -2589,7 +3165,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/generics.compact.py",
       "source_bytes": 170,
@@ -2601,7 +3177,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/generics.compact.py",
       "source_bytes": 170,
@@ -2613,7 +3189,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/invoice.canonical-commented.py",
       "source_bytes": 450,
@@ -2625,7 +3201,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/invoice.canonical-commented.py",
       "source_bytes": 450,
@@ -2637,7 +3213,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/invoice.canonical-commented.py",
       "source_bytes": 450,
@@ -2649,7 +3225,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/invoice.canonical.py",
       "source_bytes": 398,
@@ -2661,7 +3237,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/invoice.canonical.py",
       "source_bytes": 398,
@@ -2673,7 +3249,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/invoice.canonical.py",
       "source_bytes": 398,
@@ -2685,7 +3261,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/invoice.compact-commented.py",
       "source_bytes": 448,
@@ -2697,7 +3273,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/invoice.compact-commented.py",
       "source_bytes": 448,
@@ -2709,7 +3285,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/invoice.compact-commented.py",
       "source_bytes": 448,
@@ -2721,7 +3297,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/invoice.compact.py",
       "source_bytes": 396,
@@ -2733,7 +3309,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/invoice.compact.py",
       "source_bytes": 396,
@@ -2745,7 +3321,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/invoice.compact.py",
       "source_bytes": 396,
@@ -2757,7 +3333,151 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
+      "language": "python",
+      "source": "benchmarks/fixtures/tokenizer/python/protocols.canonical-commented.py",
+      "source_bytes": 366,
+      "source_sha256": "3c578e85373b00c05bfef92f145ec6c1fb35284042439fcf133f83818b9026e5",
+      "task": "protocols",
+      "token_count": 93,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "python",
+      "source": "benchmarks/fixtures/tokenizer/python/protocols.canonical-commented.py",
+      "source_bytes": 366,
+      "source_sha256": "3c578e85373b00c05bfef92f145ec6c1fb35284042439fcf133f83818b9026e5",
+      "task": "protocols",
+      "token_count": 93,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "python",
+      "source": "benchmarks/fixtures/tokenizer/python/protocols.canonical-commented.py",
+      "source_bytes": 366,
+      "source_sha256": "3c578e85373b00c05bfef92f145ec6c1fb35284042439fcf133f83818b9026e5",
+      "task": "protocols",
+      "token_count": 94,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "python",
+      "source": "benchmarks/fixtures/tokenizer/python/protocols.canonical.py",
+      "source_bytes": 298,
+      "source_sha256": "94e7db87ced1b7ea48de2f76adf62b0fe61e48b35fdb860e4e882df757d3cb1e",
+      "task": "protocols",
+      "token_count": 82,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "python",
+      "source": "benchmarks/fixtures/tokenizer/python/protocols.canonical.py",
+      "source_bytes": 298,
+      "source_sha256": "94e7db87ced1b7ea48de2f76adf62b0fe61e48b35fdb860e4e882df757d3cb1e",
+      "task": "protocols",
+      "token_count": 82,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "python",
+      "source": "benchmarks/fixtures/tokenizer/python/protocols.canonical.py",
+      "source_bytes": 298,
+      "source_sha256": "94e7db87ced1b7ea48de2f76adf62b0fe61e48b35fdb860e4e882df757d3cb1e",
+      "task": "protocols",
+      "token_count": 83,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "python",
+      "source": "benchmarks/fixtures/tokenizer/python/protocols.compact-commented.py",
+      "source_bytes": 313,
+      "source_sha256": "59cc6a8851b0afdb1c673c29f685c2ec7c70a76cccf9ebf3f9de68baba791056",
+      "task": "protocols",
+      "token_count": 76,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "python",
+      "source": "benchmarks/fixtures/tokenizer/python/protocols.compact-commented.py",
+      "source_bytes": 313,
+      "source_sha256": "59cc6a8851b0afdb1c673c29f685c2ec7c70a76cccf9ebf3f9de68baba791056",
+      "task": "protocols",
+      "token_count": 76,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "python",
+      "source": "benchmarks/fixtures/tokenizer/python/protocols.compact-commented.py",
+      "source_bytes": 313,
+      "source_sha256": "59cc6a8851b0afdb1c673c29f685c2ec7c70a76cccf9ebf3f9de68baba791056",
+      "task": "protocols",
+      "token_count": 77,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "python",
+      "source": "benchmarks/fixtures/tokenizer/python/protocols.compact.py",
+      "source_bytes": 245,
+      "source_sha256": "5bb42149ba23dc2d8d149334d3c1a31a3179ba139b6e150ff1b353f3745444ad",
+      "task": "protocols",
+      "token_count": 65,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
+      "language": "python",
+      "source": "benchmarks/fixtures/tokenizer/python/protocols.compact.py",
+      "source_bytes": 245,
+      "source_sha256": "5bb42149ba23dc2d8d149334d3c1a31a3179ba139b6e150ff1b353f3745444ad",
+      "task": "protocols",
+      "token_count": 65,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
+      "language": "python",
+      "source": "benchmarks/fixtures/tokenizer/python/protocols.compact.py",
+      "source_bytes": 245,
+      "source_sha256": "5bb42149ba23dc2d8d149334d3c1a31a3179ba139b6e150ff1b353f3745444ad",
+      "task": "protocols",
+      "token_count": 66,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/summary.canonical-commented.py",
       "source_bytes": 231,
@@ -2769,7 +3489,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/summary.canonical-commented.py",
       "source_bytes": 231,
@@ -2781,7 +3501,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/summary.canonical-commented.py",
       "source_bytes": 231,
@@ -2793,7 +3513,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/summary.canonical.py",
       "source_bytes": 174,
@@ -2805,7 +3525,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/summary.canonical.py",
       "source_bytes": 174,
@@ -2817,7 +3537,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/summary.canonical.py",
       "source_bytes": 174,
@@ -2829,7 +3549,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/summary.compact-commented.py",
       "source_bytes": 212,
@@ -2841,7 +3561,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/summary.compact-commented.py",
       "source_bytes": 212,
@@ -2853,7 +3573,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/summary.compact-commented.py",
       "source_bytes": 212,
@@ -2865,7 +3585,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/summary.compact.py",
       "source_bytes": 155,
@@ -2877,7 +3597,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/summary.compact.py",
       "source_bytes": 155,
@@ -2889,7 +3609,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "python",
       "source": "benchmarks/fixtures/tokenizer/python/summary.compact.py",
       "source_bytes": 155,
@@ -2901,7 +3621,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/array_copy.canonical-commented.rb",
       "source_bytes": 180,
@@ -2913,7 +3633,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/array_copy.canonical-commented.rb",
       "source_bytes": 180,
@@ -2925,7 +3645,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/array_copy.canonical-commented.rb",
       "source_bytes": 180,
@@ -2937,7 +3657,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/array_copy.canonical.rb",
       "source_bytes": 120,
@@ -2949,7 +3669,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/array_copy.canonical.rb",
       "source_bytes": 120,
@@ -2961,7 +3681,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/array_copy.canonical.rb",
       "source_bytes": 120,
@@ -2973,7 +3693,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/array_copy.compact-commented.rb",
       "source_bytes": 172,
@@ -2985,7 +3705,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/array_copy.compact-commented.rb",
       "source_bytes": 172,
@@ -2997,7 +3717,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/array_copy.compact-commented.rb",
       "source_bytes": 172,
@@ -3009,7 +3729,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/array_copy.compact.rb",
       "source_bytes": 112,
@@ -3021,7 +3741,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/array_copy.compact.rb",
       "source_bytes": 112,
@@ -3033,7 +3753,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/array_copy.compact.rb",
       "source_bytes": 112,
@@ -3045,7 +3765,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/generics.canonical-commented.rb",
       "source_bytes": 248,
@@ -3057,7 +3777,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/generics.canonical-commented.rb",
       "source_bytes": 248,
@@ -3069,7 +3789,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/generics.canonical-commented.rb",
       "source_bytes": 248,
@@ -3081,7 +3801,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/generics.canonical.rb",
       "source_bytes": 180,
@@ -3093,7 +3813,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/generics.canonical.rb",
       "source_bytes": 180,
@@ -3105,7 +3825,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/generics.canonical.rb",
       "source_bytes": 180,
@@ -3117,7 +3837,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/generics.compact-commented.rb",
       "source_bytes": 238,
@@ -3129,7 +3849,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/generics.compact-commented.rb",
       "source_bytes": 238,
@@ -3141,7 +3861,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/generics.compact-commented.rb",
       "source_bytes": 238,
@@ -3153,7 +3873,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/generics.compact.rb",
       "source_bytes": 170,
@@ -3165,7 +3885,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/generics.compact.rb",
       "source_bytes": 170,
@@ -3177,7 +3897,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/generics.compact.rb",
       "source_bytes": 170,
@@ -3189,7 +3909,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/invoice.canonical-commented.rb",
       "source_bytes": 325,
@@ -3201,7 +3921,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/invoice.canonical-commented.rb",
       "source_bytes": 325,
@@ -3213,7 +3933,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/invoice.canonical-commented.rb",
       "source_bytes": 325,
@@ -3225,7 +3945,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/invoice.canonical.rb",
       "source_bytes": 273,
@@ -3237,7 +3957,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/invoice.canonical.rb",
       "source_bytes": 273,
@@ -3249,7 +3969,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/invoice.canonical.rb",
       "source_bytes": 273,
@@ -3261,7 +3981,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/invoice.compact-commented.rb",
       "source_bytes": 322,
@@ -3273,7 +3993,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/invoice.compact-commented.rb",
       "source_bytes": 322,
@@ -3285,7 +4005,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/invoice.compact-commented.rb",
       "source_bytes": 322,
@@ -3297,7 +4017,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/invoice.compact.rb",
       "source_bytes": 270,
@@ -3309,7 +4029,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/invoice.compact.rb",
       "source_bytes": 270,
@@ -3321,7 +4041,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/invoice.compact.rb",
       "source_bytes": 270,
@@ -3333,7 +4053,151 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
+      "language": "ruby",
+      "source": "benchmarks/fixtures/tokenizer/ruby/protocols.canonical-commented.rb",
+      "source_bytes": 285,
+      "source_sha256": "a0ca2bb5c60b4430da926fe4fe05a2d3454b0b4decc57877950ad80d2747bb6d",
+      "task": "protocols",
+      "token_count": 70,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "ruby",
+      "source": "benchmarks/fixtures/tokenizer/ruby/protocols.canonical-commented.rb",
+      "source_bytes": 285,
+      "source_sha256": "a0ca2bb5c60b4430da926fe4fe05a2d3454b0b4decc57877950ad80d2747bb6d",
+      "task": "protocols",
+      "token_count": 70,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "ruby",
+      "source": "benchmarks/fixtures/tokenizer/ruby/protocols.canonical-commented.rb",
+      "source_bytes": 285,
+      "source_sha256": "a0ca2bb5c60b4430da926fe4fe05a2d3454b0b4decc57877950ad80d2747bb6d",
+      "task": "protocols",
+      "token_count": 71,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "ruby",
+      "source": "benchmarks/fixtures/tokenizer/ruby/protocols.canonical.rb",
+      "source_bytes": 216,
+      "source_sha256": "0f26938cf8c8e588e4a6022699372309889b43be1668cb322d07c7b1f5933084",
+      "task": "protocols",
+      "token_count": 57,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "ruby",
+      "source": "benchmarks/fixtures/tokenizer/ruby/protocols.canonical.rb",
+      "source_bytes": 216,
+      "source_sha256": "0f26938cf8c8e588e4a6022699372309889b43be1668cb322d07c7b1f5933084",
+      "task": "protocols",
+      "token_count": 57,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "ruby",
+      "source": "benchmarks/fixtures/tokenizer/ruby/protocols.canonical.rb",
+      "source_bytes": 216,
+      "source_sha256": "0f26938cf8c8e588e4a6022699372309889b43be1668cb322d07c7b1f5933084",
+      "task": "protocols",
+      "token_count": 58,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "ruby",
+      "source": "benchmarks/fixtures/tokenizer/ruby/protocols.compact-commented.rb",
+      "source_bytes": 253,
+      "source_sha256": "ec9eddc78316866131c83faf9895e5dd6be30f0959c52a01a0d9692c009d160b",
+      "task": "protocols",
+      "token_count": 63,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "ruby",
+      "source": "benchmarks/fixtures/tokenizer/ruby/protocols.compact-commented.rb",
+      "source_bytes": 253,
+      "source_sha256": "ec9eddc78316866131c83faf9895e5dd6be30f0959c52a01a0d9692c009d160b",
+      "task": "protocols",
+      "token_count": 63,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "ruby",
+      "source": "benchmarks/fixtures/tokenizer/ruby/protocols.compact-commented.rb",
+      "source_bytes": 253,
+      "source_sha256": "ec9eddc78316866131c83faf9895e5dd6be30f0959c52a01a0d9692c009d160b",
+      "task": "protocols",
+      "token_count": 64,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "ruby",
+      "source": "benchmarks/fixtures/tokenizer/ruby/protocols.compact.rb",
+      "source_bytes": 184,
+      "source_sha256": "0826ed479e4bfa7f1a9c7b3d63d9a3b7b7eca29c7c398725bf7494135e671b61",
+      "task": "protocols",
+      "token_count": 50,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
+      "language": "ruby",
+      "source": "benchmarks/fixtures/tokenizer/ruby/protocols.compact.rb",
+      "source_bytes": 184,
+      "source_sha256": "0826ed479e4bfa7f1a9c7b3d63d9a3b7b7eca29c7c398725bf7494135e671b61",
+      "task": "protocols",
+      "token_count": 50,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
+      "language": "ruby",
+      "source": "benchmarks/fixtures/tokenizer/ruby/protocols.compact.rb",
+      "source_bytes": 184,
+      "source_sha256": "0826ed479e4bfa7f1a9c7b3d63d9a3b7b7eca29c7c398725bf7494135e671b61",
+      "task": "protocols",
+      "token_count": 51,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/summary.canonical-commented.rb",
       "source_bytes": 201,
@@ -3345,7 +4209,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/summary.canonical-commented.rb",
       "source_bytes": 201,
@@ -3357,7 +4221,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/summary.canonical-commented.rb",
       "source_bytes": 201,
@@ -3369,7 +4233,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/summary.canonical.rb",
       "source_bytes": 144,
@@ -3381,7 +4245,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/summary.canonical.rb",
       "source_bytes": 144,
@@ -3393,7 +4257,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/summary.canonical.rb",
       "source_bytes": 144,
@@ -3405,7 +4269,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/summary.compact-commented.rb",
       "source_bytes": 189,
@@ -3417,7 +4281,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/summary.compact-commented.rb",
       "source_bytes": 189,
@@ -3429,7 +4293,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/summary.compact-commented.rb",
       "source_bytes": 189,
@@ -3441,7 +4305,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/summary.compact.rb",
       "source_bytes": 132,
@@ -3453,7 +4317,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/summary.compact.rb",
       "source_bytes": 132,
@@ -3465,7 +4329,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "ruby",
       "source": "benchmarks/fixtures/tokenizer/ruby/summary.compact.rb",
       "source_bytes": 132,
@@ -3477,7 +4341,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/array_copy.canonical-commented.rs",
       "source_bytes": 229,
@@ -3489,7 +4353,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/array_copy.canonical-commented.rs",
       "source_bytes": 229,
@@ -3501,7 +4365,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/array_copy.canonical-commented.rs",
       "source_bytes": 229,
@@ -3513,7 +4377,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/array_copy.canonical.rs",
       "source_bytes": 168,
@@ -3525,7 +4389,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/array_copy.canonical.rs",
       "source_bytes": 168,
@@ -3537,7 +4401,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/array_copy.canonical.rs",
       "source_bytes": 168,
@@ -3549,7 +4413,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/array_copy.compact-commented.rs",
       "source_bytes": 206,
@@ -3561,7 +4425,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/array_copy.compact-commented.rs",
       "source_bytes": 206,
@@ -3573,7 +4437,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/array_copy.compact-commented.rs",
       "source_bytes": 206,
@@ -3585,7 +4449,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/array_copy.compact.rs",
       "source_bytes": 145,
@@ -3597,7 +4461,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/array_copy.compact.rs",
       "source_bytes": 145,
@@ -3609,7 +4473,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/array_copy.compact.rs",
       "source_bytes": 145,
@@ -3621,7 +4485,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/generics.canonical-commented.rs",
       "source_bytes": 341,
@@ -3633,7 +4497,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/generics.canonical-commented.rs",
       "source_bytes": 341,
@@ -3645,7 +4509,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/generics.canonical-commented.rs",
       "source_bytes": 341,
@@ -3657,7 +4521,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/generics.canonical.rs",
       "source_bytes": 272,
@@ -3669,7 +4533,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/generics.canonical.rs",
       "source_bytes": 272,
@@ -3681,7 +4545,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/generics.canonical.rs",
       "source_bytes": 272,
@@ -3693,7 +4557,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/generics.compact-commented.rs",
       "source_bytes": 306,
@@ -3705,7 +4569,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/generics.compact-commented.rs",
       "source_bytes": 306,
@@ -3717,7 +4581,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/generics.compact-commented.rs",
       "source_bytes": 306,
@@ -3729,7 +4593,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/generics.compact.rs",
       "source_bytes": 237,
@@ -3741,7 +4605,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/generics.compact.rs",
       "source_bytes": 237,
@@ -3753,7 +4617,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/generics.compact.rs",
       "source_bytes": 237,
@@ -3765,7 +4629,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/invoice.canonical-commented.rs",
       "source_bytes": 487,
@@ -3777,7 +4641,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/invoice.canonical-commented.rs",
       "source_bytes": 487,
@@ -3789,7 +4653,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/invoice.canonical-commented.rs",
       "source_bytes": 487,
@@ -3801,7 +4665,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/invoice.canonical.rs",
       "source_bytes": 434,
@@ -3813,7 +4677,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/invoice.canonical.rs",
       "source_bytes": 434,
@@ -3825,7 +4689,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/invoice.canonical.rs",
       "source_bytes": 434,
@@ -3837,7 +4701,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/invoice.compact-commented.rs",
       "source_bytes": 434,
@@ -3849,7 +4713,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/invoice.compact-commented.rs",
       "source_bytes": 434,
@@ -3861,7 +4725,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/invoice.compact-commented.rs",
       "source_bytes": 434,
@@ -3873,7 +4737,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/invoice.compact.rs",
       "source_bytes": 381,
@@ -3885,7 +4749,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/invoice.compact.rs",
       "source_bytes": 381,
@@ -3897,7 +4761,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/invoice.compact.rs",
       "source_bytes": 381,
@@ -3909,7 +4773,151 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
+      "language": "rust",
+      "source": "benchmarks/fixtures/tokenizer/rust/protocols.canonical-commented.rs",
+      "source_bytes": 395,
+      "source_sha256": "72f8476995181581529718bdf763a032f08c7419716f625a80aacf3fd499963e",
+      "task": "protocols",
+      "token_count": 108,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "rust",
+      "source": "benchmarks/fixtures/tokenizer/rust/protocols.canonical-commented.rs",
+      "source_bytes": 395,
+      "source_sha256": "72f8476995181581529718bdf763a032f08c7419716f625a80aacf3fd499963e",
+      "task": "protocols",
+      "token_count": 108,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "rust",
+      "source": "benchmarks/fixtures/tokenizer/rust/protocols.canonical-commented.rs",
+      "source_bytes": 395,
+      "source_sha256": "72f8476995181581529718bdf763a032f08c7419716f625a80aacf3fd499963e",
+      "task": "protocols",
+      "token_count": 113,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "rust",
+      "source": "benchmarks/fixtures/tokenizer/rust/protocols.canonical.rs",
+      "source_bytes": 319,
+      "source_sha256": "2a93106a129375cd673b83055924e201eb15026fb049674173fe130f4c00bed4",
+      "task": "protocols",
+      "token_count": 95,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "rust",
+      "source": "benchmarks/fixtures/tokenizer/rust/protocols.canonical.rs",
+      "source_bytes": 319,
+      "source_sha256": "2a93106a129375cd673b83055924e201eb15026fb049674173fe130f4c00bed4",
+      "task": "protocols",
+      "token_count": 95,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "rust",
+      "source": "benchmarks/fixtures/tokenizer/rust/protocols.canonical.rs",
+      "source_bytes": 319,
+      "source_sha256": "2a93106a129375cd673b83055924e201eb15026fb049674173fe130f4c00bed4",
+      "task": "protocols",
+      "token_count": 100,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "rust",
+      "source": "benchmarks/fixtures/tokenizer/rust/protocols.compact-commented.rs",
+      "source_bytes": 319,
+      "source_sha256": "f448c498bc98aeef4c0c9a68dfb8e934ccae2cbe5dfc423a2293d8b63c82a8b2",
+      "task": "protocols",
+      "token_count": 85,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "rust",
+      "source": "benchmarks/fixtures/tokenizer/rust/protocols.compact-commented.rs",
+      "source_bytes": 319,
+      "source_sha256": "f448c498bc98aeef4c0c9a68dfb8e934ccae2cbe5dfc423a2293d8b63c82a8b2",
+      "task": "protocols",
+      "token_count": 86,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "rust",
+      "source": "benchmarks/fixtures/tokenizer/rust/protocols.compact-commented.rs",
+      "source_bytes": 319,
+      "source_sha256": "f448c498bc98aeef4c0c9a68dfb8e934ccae2cbe5dfc423a2293d8b63c82a8b2",
+      "task": "protocols",
+      "token_count": 90,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "rust",
+      "source": "benchmarks/fixtures/tokenizer/rust/protocols.compact.rs",
+      "source_bytes": 243,
+      "source_sha256": "a184c4069e976b522349a5417bdb22c995145f578d280e7e4cf38a4816a87f67",
+      "task": "protocols",
+      "token_count": 72,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
+      "language": "rust",
+      "source": "benchmarks/fixtures/tokenizer/rust/protocols.compact.rs",
+      "source_bytes": 243,
+      "source_sha256": "a184c4069e976b522349a5417bdb22c995145f578d280e7e4cf38a4816a87f67",
+      "task": "protocols",
+      "token_count": 73,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
+      "language": "rust",
+      "source": "benchmarks/fixtures/tokenizer/rust/protocols.compact.rs",
+      "source_bytes": 243,
+      "source_sha256": "a184c4069e976b522349a5417bdb22c995145f578d280e7e4cf38a4816a87f67",
+      "task": "protocols",
+      "token_count": 77,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/summary.canonical-commented.rs",
       "source_bytes": 257,
@@ -3921,7 +4929,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/summary.canonical-commented.rs",
       "source_bytes": 257,
@@ -3933,7 +4941,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/summary.canonical-commented.rs",
       "source_bytes": 257,
@@ -3945,7 +4953,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/summary.canonical.rs",
       "source_bytes": 199,
@@ -3957,7 +4965,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/summary.canonical.rs",
       "source_bytes": 199,
@@ -3969,7 +4977,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/summary.canonical.rs",
       "source_bytes": 199,
@@ -3981,7 +4989,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/summary.compact-commented.rs",
       "source_bytes": 224,
@@ -3993,7 +5001,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/summary.compact-commented.rs",
       "source_bytes": 224,
@@ -4005,7 +5013,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/summary.compact-commented.rs",
       "source_bytes": 224,
@@ -4017,7 +5025,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/summary.compact.rs",
       "source_bytes": 166,
@@ -4029,7 +5037,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/summary.compact.rs",
       "source_bytes": 166,
@@ -4041,7 +5049,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "rust",
       "source": "benchmarks/fixtures/tokenizer/rust/summary.compact.rs",
       "source_bytes": 166,
@@ -4053,7 +5061,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/array_copy.canonical-commented.swift",
       "source_bytes": 176,
@@ -4065,7 +5073,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/array_copy.canonical-commented.swift",
       "source_bytes": 176,
@@ -4077,7 +5085,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/array_copy.canonical-commented.swift",
       "source_bytes": 176,
@@ -4089,7 +5097,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/array_copy.canonical.swift",
       "source_bytes": 115,
@@ -4101,7 +5109,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/array_copy.canonical.swift",
       "source_bytes": 115,
@@ -4113,7 +5121,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/array_copy.canonical.swift",
       "source_bytes": 115,
@@ -4125,7 +5133,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/array_copy.compact-commented.swift",
       "source_bytes": 170,
@@ -4137,7 +5145,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/array_copy.compact-commented.swift",
       "source_bytes": 170,
@@ -4149,7 +5157,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/array_copy.compact-commented.swift",
       "source_bytes": 170,
@@ -4161,7 +5169,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/array_copy.compact.swift",
       "source_bytes": 109,
@@ -4173,7 +5181,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/array_copy.compact.swift",
       "source_bytes": 109,
@@ -4185,7 +5193,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/array_copy.compact.swift",
       "source_bytes": 109,
@@ -4197,7 +5205,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/generics.canonical-commented.swift",
       "source_bytes": 280,
@@ -4209,7 +5217,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/generics.canonical-commented.swift",
       "source_bytes": 280,
@@ -4221,7 +5229,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/generics.canonical-commented.swift",
       "source_bytes": 280,
@@ -4233,7 +5241,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/generics.canonical.swift",
       "source_bytes": 211,
@@ -4245,7 +5253,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/generics.canonical.swift",
       "source_bytes": 211,
@@ -4257,7 +5265,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/generics.canonical.swift",
       "source_bytes": 211,
@@ -4269,7 +5277,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/generics.compact-commented.swift",
       "source_bytes": 262,
@@ -4281,7 +5289,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/generics.compact-commented.swift",
       "source_bytes": 262,
@@ -4293,7 +5301,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/generics.compact-commented.swift",
       "source_bytes": 262,
@@ -4305,7 +5313,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/generics.compact.swift",
       "source_bytes": 193,
@@ -4317,7 +5325,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/generics.compact.swift",
       "source_bytes": 193,
@@ -4329,7 +5337,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/generics.compact.swift",
       "source_bytes": 193,
@@ -4341,7 +5349,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/invoice.canonical-commented.swift",
       "source_bytes": 468,
@@ -4353,7 +5361,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/invoice.canonical-commented.swift",
       "source_bytes": 468,
@@ -4365,7 +5373,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/invoice.canonical-commented.swift",
       "source_bytes": 468,
@@ -4377,7 +5385,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/invoice.canonical.swift",
       "source_bytes": 415,
@@ -4389,7 +5397,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/invoice.canonical.swift",
       "source_bytes": 415,
@@ -4401,7 +5409,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/invoice.canonical.swift",
       "source_bytes": 415,
@@ -4413,7 +5421,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/invoice.compact-commented.swift",
       "source_bytes": 443,
@@ -4425,7 +5433,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/invoice.compact-commented.swift",
       "source_bytes": 443,
@@ -4437,7 +5445,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/invoice.compact-commented.swift",
       "source_bytes": 443,
@@ -4449,7 +5457,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/invoice.compact.swift",
       "source_bytes": 390,
@@ -4461,7 +5469,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/invoice.compact.swift",
       "source_bytes": 390,
@@ -4473,7 +5481,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/invoice.compact.swift",
       "source_bytes": 390,
@@ -4485,7 +5493,151 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
+      "language": "swift",
+      "source": "benchmarks/fixtures/tokenizer/swift/protocols.canonical-commented.swift",
+      "source_bytes": 304,
+      "source_sha256": "4d3178ec761c4c57218cb8d13124e41900783c02e9afe4c2d12b9181c16562a4",
+      "task": "protocols",
+      "token_count": 75,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "swift",
+      "source": "benchmarks/fixtures/tokenizer/swift/protocols.canonical-commented.swift",
+      "source_bytes": 304,
+      "source_sha256": "4d3178ec761c4c57218cb8d13124e41900783c02e9afe4c2d12b9181c16562a4",
+      "task": "protocols",
+      "token_count": 75,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "swift",
+      "source": "benchmarks/fixtures/tokenizer/swift/protocols.canonical-commented.swift",
+      "source_bytes": 304,
+      "source_sha256": "4d3178ec761c4c57218cb8d13124e41900783c02e9afe4c2d12b9181c16562a4",
+      "task": "protocols",
+      "token_count": 76,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "canonical-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "swift",
+      "source": "benchmarks/fixtures/tokenizer/swift/protocols.canonical.swift",
+      "source_bytes": 234,
+      "source_sha256": "d31cfc5d32a64cd68c99b0c6788bf9390a2c225ef2c4172cba2125a0b4e03287",
+      "task": "protocols",
+      "token_count": 64,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "swift",
+      "source": "benchmarks/fixtures/tokenizer/swift/protocols.canonical.swift",
+      "source_bytes": 234,
+      "source_sha256": "d31cfc5d32a64cd68c99b0c6788bf9390a2c225ef2c4172cba2125a0b4e03287",
+      "task": "protocols",
+      "token_count": 64,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "swift",
+      "source": "benchmarks/fixtures/tokenizer/swift/protocols.canonical.swift",
+      "source_bytes": 234,
+      "source_sha256": "d31cfc5d32a64cd68c99b0c6788bf9390a2c225ef2c4172cba2125a0b4e03287",
+      "task": "protocols",
+      "token_count": 65,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "canonical"
+    },
+    {
+      "cache_hit": true,
+      "language": "swift",
+      "source": "benchmarks/fixtures/tokenizer/swift/protocols.compact-commented.swift",
+      "source_bytes": 267,
+      "source_sha256": "a90abeaee838942e1bf030031f9bd268badf000e53d3a236c24ec8504e831dff",
+      "task": "protocols",
+      "token_count": 62,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "swift",
+      "source": "benchmarks/fixtures/tokenizer/swift/protocols.compact-commented.swift",
+      "source_bytes": 267,
+      "source_sha256": "a90abeaee838942e1bf030031f9bd268badf000e53d3a236c24ec8504e831dff",
+      "task": "protocols",
+      "token_count": 63,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "swift",
+      "source": "benchmarks/fixtures/tokenizer/swift/protocols.compact-commented.swift",
+      "source_bytes": 267,
+      "source_sha256": "a90abeaee838942e1bf030031f9bd268badf000e53d3a236c24ec8504e831dff",
+      "task": "protocols",
+      "token_count": 63,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "compact-commented"
+    },
+    {
+      "cache_hit": true,
+      "language": "swift",
+      "source": "benchmarks/fixtures/tokenizer/swift/protocols.compact.swift",
+      "source_bytes": 197,
+      "source_sha256": "ba0fe83ff77e4da89f8db7486f14d1474044db43f645f1a3ea02a326535fe8c5",
+      "task": "protocols",
+      "token_count": 51,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
+      "language": "swift",
+      "source": "benchmarks/fixtures/tokenizer/swift/protocols.compact.swift",
+      "source_bytes": 197,
+      "source_sha256": "ba0fe83ff77e4da89f8db7486f14d1474044db43f645f1a3ea02a326535fe8c5",
+      "task": "protocols",
+      "token_count": 52,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
+      "language": "swift",
+      "source": "benchmarks/fixtures/tokenizer/swift/protocols.compact.swift",
+      "source_bytes": 197,
+      "source_sha256": "ba0fe83ff77e4da89f8db7486f14d1474044db43f645f1a3ea02a326535fe8c5",
+      "task": "protocols",
+      "token_count": 52,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "variant": "compact"
+    },
+    {
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/summary.canonical-commented.swift",
       "source_bytes": 242,
@@ -4497,7 +5649,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/summary.canonical-commented.swift",
       "source_bytes": 242,
@@ -4509,7 +5661,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/summary.canonical-commented.swift",
       "source_bytes": 242,
@@ -4521,7 +5673,7 @@
       "variant": "canonical-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/summary.canonical.swift",
       "source_bytes": 184,
@@ -4533,7 +5685,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/summary.canonical.swift",
       "source_bytes": 184,
@@ -4545,7 +5697,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/summary.canonical.swift",
       "source_bytes": 184,
@@ -4557,7 +5709,7 @@
       "variant": "canonical"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/summary.compact-commented.swift",
       "source_bytes": 214,
@@ -4569,7 +5721,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/summary.compact-commented.swift",
       "source_bytes": 214,
@@ -4581,7 +5733,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/summary.compact-commented.swift",
       "source_bytes": 214,
@@ -4593,7 +5745,7 @@
       "variant": "compact-commented"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/summary.compact.swift",
       "source_bytes": 156,
@@ -4605,7 +5757,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/summary.compact.swift",
       "source_bytes": 156,
@@ -4617,7 +5769,7 @@
       "variant": "compact"
     },
     {
-      "cache_hit": false,
+      "cache_hit": true,
       "language": "swift",
       "source": "benchmarks/fixtures/tokenizer/swift/summary.compact.swift",
       "source_bytes": 156,

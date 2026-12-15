@@ -1,0 +1,7 @@
+protocol HasIdentifier{var id:Int{get}}
+struct User:HasIdentifier{id:Int}
+fn identifier<T:HasIdentifier>(value:T)->Int{return value.id}
+fn main(){
+const user=User(id:42)
+print("id=\(identifier(user))")
+}

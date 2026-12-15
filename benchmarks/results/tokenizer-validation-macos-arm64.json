@@ -1,10 +1,10 @@
 {
-  "captured_at_utc": "2026-12-14T21:49:44.862520+00:00",
+  "captured_at_utc": "2026-12-15T06:37:50.497021+00:00",
   "languages": [
     {
       "available": true,
       "language": "ashe",
-      "tool_version": "version unavailable; binary sha256=576f54c3d627981913b91e49aaebd030fd8c6cf0c574f13ba6ad6f75c54e025d",
+      "tool_version": "ashe 0.1.0; binary sha256=01fd2f4a0a48bcf998a8e05f158b69bfedfd525015cb53f82774b7c5bde8e4e5",
       "variants": [
         {
           "exit_code": 0,
@@ -124,6 +124,46 @@
           "stderr": "",
           "stdout": "subtotal=61.25\ntotal=56.25\n",
           "task": "invoice",
+          "variant": "compact"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ashe/protocols.canonical-commented.ashe",
+          "source_sha256": "b88759359a249229837df003cebd00e8db125d3ae36c2ebfefa5161a7cd7e8ce",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "canonical-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ashe/protocols.canonical.ashe",
+          "source_sha256": "862fb4a881aa392e0f5e9c518492658edc468da390a4c7f3d13af29cdf20cf72",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "canonical"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ashe/protocols.compact-commented.ashe",
+          "source_sha256": "3e60d64e67836791d2ec6c0394fb877e317678fd27884bb78fedafa17c2c03d3",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "compact-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ashe/protocols.compact.ashe",
+          "source_sha256": "786a6fb18179fb03ce7c7dd0ed8c9891c85d83184d27e7edccaf5401dc2e6b05",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
           "variant": "compact"
         },
         {
@@ -311,6 +351,46 @@
         {
           "exit_code": 0,
           "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/python/protocols.canonical-commented.py",
+          "source_sha256": "3c578e85373b00c05bfef92f145ec6c1fb35284042439fcf133f83818b9026e5",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "canonical-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/python/protocols.canonical.py",
+          "source_sha256": "94e7db87ced1b7ea48de2f76adf62b0fe61e48b35fdb860e4e882df757d3cb1e",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "canonical"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/python/protocols.compact-commented.py",
+          "source_sha256": "59cc6a8851b0afdb1c673c29f685c2ec7c70a76cccf9ebf3f9de68baba791056",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "compact-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/python/protocols.compact.py",
+          "source_sha256": "5bb42149ba23dc2d8d149334d3c1a31a3179ba139b6e150ff1b353f3745444ad",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "compact"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
           "source": "benchmarks/fixtures/tokenizer/python/summary.canonical-commented.py",
           "source_sha256": "13ef055aac36cc994a2b457e87cff8f9750b81571795047998e547b37cb9ea14",
           "stderr": "",
@@ -473,6 +553,46 @@
           "stderr": "",
           "stdout": "subtotal=61.25\ntotal=56.25\n",
           "task": "invoice",
+          "variant": "compact"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ruby/protocols.canonical-commented.rb",
+          "source_sha256": "a0ca2bb5c60b4430da926fe4fe05a2d3454b0b4decc57877950ad80d2747bb6d",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "canonical-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ruby/protocols.canonical.rb",
+          "source_sha256": "0f26938cf8c8e588e4a6022699372309889b43be1668cb322d07c7b1f5933084",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "canonical"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ruby/protocols.compact-commented.rb",
+          "source_sha256": "ec9eddc78316866131c83faf9895e5dd6be30f0959c52a01a0d9692c009d160b",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "compact-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/ruby/protocols.compact.rb",
+          "source_sha256": "0826ed479e4bfa7f1a9c7b3d63d9a3b7b7eca29c7c398725bf7494135e671b61",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
           "variant": "compact"
         },
         {
@@ -645,6 +765,46 @@
         {
           "exit_code": 0,
           "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/rust/protocols.canonical-commented.rs",
+          "source_sha256": "72f8476995181581529718bdf763a032f08c7419716f625a80aacf3fd499963e",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "canonical-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/rust/protocols.canonical.rs",
+          "source_sha256": "2a93106a129375cd673b83055924e201eb15026fb049674173fe130f4c00bed4",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "canonical"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/rust/protocols.compact-commented.rs",
+          "source_sha256": "f448c498bc98aeef4c0c9a68dfb8e934ccae2cbe5dfc423a2293d8b63c82a8b2",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "compact-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/rust/protocols.compact.rs",
+          "source_sha256": "a184c4069e976b522349a5417bdb22c995145f578d280e7e4cf38a4816a87f67",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "compact"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
           "source": "benchmarks/fixtures/tokenizer/rust/summary.canonical-commented.rs",
           "source_sha256": "bd79efbc75a84a44f60f3b486091df576df32b6576393e16b95d0a4c5710b80a",
           "stderr": "",
@@ -812,6 +972,46 @@
         {
           "exit_code": 0,
           "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/swift/protocols.canonical-commented.swift",
+          "source_sha256": "4d3178ec761c4c57218cb8d13124e41900783c02e9afe4c2d12b9181c16562a4",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "canonical-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/swift/protocols.canonical.swift",
+          "source_sha256": "d31cfc5d32a64cd68c99b0c6788bf9390a2c225ef2c4172cba2125a0b4e03287",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "canonical"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/swift/protocols.compact-commented.swift",
+          "source_sha256": "a90abeaee838942e1bf030031f9bd268badf000e53d3a236c24ec8504e831dff",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "compact-commented"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "source": "benchmarks/fixtures/tokenizer/swift/protocols.compact.swift",
+          "source_sha256": "ba0fe83ff77e4da89f8db7486f14d1474044db43f645f1a3ea02a326535fe8c5",
+          "stderr": "",
+          "stdout": "id=42\n",
+          "task": "protocols",
+          "variant": "compact"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
           "source": "benchmarks/fixtures/tokenizer/swift/summary.canonical-commented.swift",
           "source_sha256": "e60e26351ebf7278b367a9791e33e7104e3a3fc496876a551b5635b0217a0292",
           "stderr": "",
@@ -867,6 +1067,10 @@
     "invoice": {
       "description": "sum line-item tuples and apply an optional coupon fallback",
       "expected_stdout": "subtotal=61.25\ntotal=56.25\n"
+    },
+    "protocols": {
+      "description": "read a required identifier through a protocol-constrained generic function",
+      "expected_stdout": "id=42\n"
     },
     "summary": {
       "description": "calculate two line totals and print their sum",

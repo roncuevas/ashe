@@ -17,9 +17,10 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
+from tokenizer_fixtures import FIXTURE_ROOT, discover_fixtures
+
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE_ROOT = ROOT / "benchmarks" / "fixtures" / "tokenizer"
 LOCK_PATH = ROOT / "benchmarks" / "tokenizer-lock.json"
 TOKEN_OPTIONS = {
     "input": "exact UTF-8 source text, one file per record",
@@ -157,13 +158,13 @@ def load_encoders(asset_cache: Path) -> tuple[list[dict[str, object]], dict[str,
 
 def read_fixtures() -> list[tuple[str, str, str, Path, bytes, str]]:
     fixtures = []
-    for language_dir in sorted(item for item in FIXTURE_ROOT.iterdir() if item.is_dir()):
-        for path in sorted(language_dir.glob("*.*.*")):
-            task, *variant_parts, _ = path.name.split(".")
-            variant = ".".join(variant_parts)
-            raw = path.read_bytes()
-            source = raw.decode("utf-8")
-            fixtures.append((language_dir.name, task, variant, path, raw, source))
+    paths, issues = discover_fixtures()
+    if issues:
+        raise RuntimeError("invalid tokenizer fixtures:\n- " + "\n- ".join(issues))
+    for language, task, variant, path in paths:
+        raw = path.read_bytes()
+        source = raw.decode("utf-8")
+        fixtures.append((language, task, variant, path, raw, source))
     if not fixtures:
         raise RuntimeError(f"no token-count fixtures found under {FIXTURE_ROOT}")
     return fixtures

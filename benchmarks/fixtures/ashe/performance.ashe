@@ -1,0 +1,17 @@
+fn sum(limit: Int) throws OverflowError -> Int {
+    var index = 0
+    var total = 0
+    while index < limit {
+        total = try total + index
+        index = try index + 1
+    }
+    return total
+}
+
+fn main() {
+    do {
+        print(try sum(100000))
+    } catch error {
+        print(error)
+    }
+}
