@@ -1,0 +1,5 @@
+fn main() {
+    const language = "Ashe"
+    const version: Float64 = 0.1
+    print("Hello, \(language)! v\(version)")
+}

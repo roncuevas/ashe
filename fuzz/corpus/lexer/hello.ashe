@@ -1,0 +1,4 @@
+fn main() {
+    const greeting = "Hello, \(name)!"
+    print(greeting)
+}

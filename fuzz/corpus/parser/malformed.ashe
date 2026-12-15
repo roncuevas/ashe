@@ -1,0 +1,4 @@
+fn main( {
+    const item: Array<Int = [1, 2,]
+    print("unterminated \(item[)")
+}

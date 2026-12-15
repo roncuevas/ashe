@@ -1,2 +1,8 @@
 /target/
+/fuzz/artifacts/
+/fuzz/target/
+/fuzz/corpus/*/*
+!/fuzz/corpus/*/*.ashe
 .DS_Store
+__pycache__/
+*.py[cod]
