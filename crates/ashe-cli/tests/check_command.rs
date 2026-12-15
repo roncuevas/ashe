@@ -3951,9 +3951,32 @@ fn optionalText(value: Int) -> String? {
     if value == 0 { return nil }
     return makeText(value)
 }
+fn returnOptionalPayload(value: String?) -> String? {
+    if const text = value { return text }
+    return nil
+}
+fn returnOptionalArray(value: Array<String>?) -> Array<String>? {
+    if const items = value { return items }
+    return nil
+}
+fn throwAfterOptionalBinding(value: String?) throws ConversionError -> String {
+    if const text = value {
+        const ignored = try failInt(1.5)
+        return text
+    }
+    return ""
+}
 fn failInt(value: Float64) throws ConversionError -> Int { return try Int(value) }
 fn maximum() -> Int { return 9223372036854775807 }
 fn main() {
+    const optionalPayload = returnOptionalPayload(makeText(60)) ?? makeText(61)
+    const optionalArrayPayload = returnOptionalArray(makeTexts()) ?? makeTexts()
+    makeBag().values[0]
+    do {
+        const unreachableOptionalPayload = try throwAfterOptionalBinding(makeText(64))
+    } catch error {
+        const ignoredError = error
+    }
     var bag = makeBag()
     var values = bag.values
     const snapshot = values
@@ -4166,6 +4189,12 @@ fn main() {
         print(unreachableChecked)
     } catch error {
         print(error)
+    }
+    do {
+        const unreachableMemberSubscript = try makeBag().values[try failIndex()]
+        print(unreachableMemberSubscript)
+    } catch error {
+        const ignoredError = error
     }
     do {
         if const boundText = optionalText(21) {
