@@ -50,6 +50,10 @@ cargo +1.100.1 test --workspace --locked
 printf '\n==> Clippy\n'
 cargo +1.100.1 clippy --workspace --all-targets --locked -- -D warnings
 
+printf '\n==> Package workspace crates\n'
+cargo +1.100.1 package --workspace --no-verify --offline --allow-dirty
+python3 scripts/verify-crate-archives.py
+
 printf '\n==> Benchmark harness tests\n'
 python3 -m unittest discover -s benchmarks -p 'test_*.py'
 
