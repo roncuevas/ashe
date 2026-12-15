@@ -1,0 +1,443 @@
+mod common;
+use common::*;
+use std::process::Command;
+
+#[test]
+fn retains_caught_errors_returned_through_generic_functions() {
+    let source = SourceFile::new(
+        r#"fn identity<T>(value: T) -> T { return value }
+fn failConversion(value: Float64) throws ConversionError -> Int { return try Int(value) }
+fn main() {
+    do {
+        print(try failConversion(1.5))
+    } catch error {
+        const escaped = identity(error)
+        print(escaped)
+        print(error)
+    }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run generic error-ownership program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "conversion error\nconversion error\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn throws_and_catches_user_defined_enum_errors() {
+    let source = SourceFile::new(
+        r#"enum LookupError { case missing(Int) case invalid(String) }
+fn find(id: Int) throws LookupError -> String {
+    if id < 0 { throw LookupError.missing(id) }
+    throw LookupError.invalid("bad id")
+}
+fn forward(id: Int) throws LookupError -> String { return try find(id) }
+fn main() {
+    do { print(try forward(-7)) } catch error { print(error) }
+    do { print(try forward(3)) } catch error { print(error) }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run custom enum error program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "missing(-7)\ninvalid(bad id)\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn catches_payload_free_errors_and_releases_the_error_descriptor() {
+    let source = SourceFile::new(
+        "enum Failure { case unavailable } fn fail() throws Failure { throw Failure.unavailable } fn main() { do { try fail() } catch error { print(error) } }",
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run payload-free error program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "unavailable\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn catches_errors_from_values_inside_interpolated_string_expressions() {
+    let source = SourceFile::new(
+        r#"fn makeText(value: Int) -> String { return "text=\(value)" }
+fn makeValues() -> Array<String> { return [makeText(1)] }
+fn fail() throws ConversionError -> String { const ignored = try Int(1.5) return "unreachable" }
+fn main() {
+    do {
+        const message = "prefix \(makeText(2)) \(try fail())"
+        print(message)
+    } catch error {
+        print(error)
+    }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run string interpolation with a throwing expression");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "conversion error\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn releases_replaced_dynamic_strings_in_bindings_and_struct_fields() {
+    let source = SourceFile::new(
+        r#"struct Label { value: String }
+fn makeText(value: Int) -> String { return "value=\(value)" }
+fn main() {
+    var text = makeText(0)
+    text = makeText(1)
+    var label = Label(value: makeText(2))
+    label.value = makeText(3)
+    print(text)
+    print(label.value)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run dynamic string replacement program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "value=1\nvalue=3\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn retains_dynamic_strings_when_copying_bindings() {
+    let source = SourceFile::new(
+        r#"fn makeText(value: Int) -> String { return "value=\(value)" }
+fn forward(value: String) -> String { return value }
+fn main() {
+    const first = makeText(7)
+    const alias = first
+    const returned = forward(alias)
+    const maybe: String? = returned
+    if const visible = maybe { print(visible) }
+    const values = [first, alias, returned]
+    var changed = values
+    changed.append(makeText(9))
+    for index in 0..<1000 {
+        const transient = makeText(index)
+    }
+    print(values)
+    print(changed)
+    print(makeText(11))
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run string value-copy program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "value=7\n[value=7, value=7, value=7]\n[value=7, value=7, value=7, value=9]\nvalue=11\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn releases_owned_string_arguments_when_later_argument_throws() {
+    let source = SourceFile::new(
+        r#"fn makeText(value: Int) -> String { return "value=\(value)" }
+fn fail() throws ConversionError -> Int { return try Int(1.5) }
+fn combine(text: String, value: Int) -> String { return text }
+fn main() {
+    do { print(try combine(makeText(7), fail())) } catch error { print(error) }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run call with a string argument before a throwing argument");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "conversion error\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn releases_earlier_owned_call_arguments_when_a_later_argument_throws() {
+    let source = SourceFile::new(
+        r#"fn makeValues() -> Array<Int> { return [10, 20] }
+fn fail() throws ConversionError -> Int { return try Int(1.5) }
+fn combine(values: Array<Int>, value: Int) -> Int { return value }
+fn main() {
+    do { print(try combine(makeValues(), fail())) } catch error { print(error) }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run call with a throwing later argument");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "conversion error\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn cleans_up_owned_enum_payloads_when_a_later_payload_throws() {
+    let source = SourceFile::new(
+        r#"enum Packet { case contents(Array<Int>, Int) }
+fn fail(value: Float64) throws ConversionError -> Int { return try Int(value) }
+fn main() {
+    do {
+        const packet = Packet.contents([10, 20], try fail(1.5))
+        print(packet)
+    } catch error { print(error) }
+    print("continued")
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run enum construction with a throwing later payload");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "conversion error\ncontinued\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn releases_discarded_arrays_in_tuple_and_enum_payload_patterns() {
+    let source = SourceFile::new(
+        r#"enum Packet { case pair(Array<Int>, (Array<Int>, Int)) }
+fn makePair() -> (Array<Int>, Array<Int>) { return ([1, 2], [3, 4]) }
+fn main() {
+    const (_, retained) = makePair()
+    print(retained)
+    const packet = Packet.pair([5], ([6, 7], 8))
+    switch packet {
+        case .pair(_, (_, count)) { print(count) }
+    }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run tuple and enum destructuring with discarded arrays");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "[3, 4]\n8\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn destructures_dynamic_string_tuples_without_consuming_a_borrowed_source() {
+    let source = SourceFile::new(
+        r#"fn makePair() -> (String, (String, String)) {
+    return ("head=\(1)", ("middle=\(2)", "tail=\(3)"))
+}
+fn inspect(pair: (String, (String, String))) {
+    const (head, (middle, _)) = pair
+    print(head)
+    print(middle)
+}
+fn main() {
+    const pair = makePair()
+    inspect(pair)
+    print(pair)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run dynamic string tuple destructuring program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "head=1\nmiddle=2\n(head=1, (middle=2, tail=3))\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn releases_owned_values_built_before_later_aggregate_elements_throw() {
+    let source = SourceFile::new(
+        r#"struct Pair { first: Array<Int>, second: Array<Int> }
+enum Packet { case pair(Array<Int>, Array<Int>) }
+fn makeNested() -> Array<Array<Int>> { return [[9]] }
+fn fail() throws ConversionError -> Array<Int> { const ignored = try Int(1.5) return [] }
+fn main() {
+    do { const value = [[1], try fail()] } catch error { print(error) }
+    do { const value = ([1], try fail()) } catch error { print(error) }
+    do { const value = Pair(first: [1], second: try fail()) } catch error { print(error) }
+    do { const value = Packet.pair([1], try fail()) } catch error { print(error) }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run aggregates whose later values throw");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "conversion error\n".repeat(4)
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn releases_owned_arrays_in_optional_and_enum_control_flow() {
+    let source = SourceFile::new(
+        r#"enum Payload {
+    case empty
+    case values(Array<Int>)
+}
+fn makeValues() -> Array<Int>? { return [1, 2] }
+fn makeNone() -> Array<Int>? { return nil }
+fn makePayload() -> Payload { return Payload.values([3, 4]) }
+fn main() {
+    const coalesced = makeValues() ?? [9]
+    print(coalesced)
+    if const values = makeValues() { print(values) }
+    if const absent = makeNone() { print(absent) } else { print("none") }
+    print(makePayload())
+    switch makePayload() {
+        case .empty { print("empty") }
+        case _ { print("payload") }
+    }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run optional and enum ownership branches");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "[1, 2]\n[1, 2]\nnone\nvalues([3, 4])\npayload\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn retains_returned_local_arrays_before_dropping_the_callee_scope() {
+    let source = SourceFile::new(
+        r#"fn makeValues() -> Array<Int> {
+    const values = [10, 20]
+    return values
+}
+fn main() {
+    const values = makeValues()
+    print(values[1])
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run function returning its owned local array");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "20\n");
+    assert!(output.stderr.is_empty());
+}

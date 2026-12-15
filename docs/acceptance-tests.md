@@ -1,6 +1,6 @@
 # Acceptance tests
 
-- [x] Hello World — `ashe run` compiles through LLVM/Clang and checks native output in `runs_a_native_program_through_llvm_and_clang` (`crates/ashe-cli/tests/check_command.rs`).
+- [x] Hello World — `ashe run` compiles through LLVM/Clang and checks native output in `runs_a_native_program_through_llvm_and_clang` (`crates/ashe-cli/tests/build_and_execution.rs`).
 - [ ] CLI calculator
 - [ ] Contact manager
 - [ ] CSV/JSON processor

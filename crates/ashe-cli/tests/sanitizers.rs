@@ -1,0 +1,427 @@
+mod common;
+use common::*;
+use std::fs;
+use std::process::Command;
+use std::sync::atomic::Ordering;
+
+#[test]
+fn executes_heap_and_c_runtime_paths_under_sanitizers() {
+    let source = r#"struct Bag { name: String, values: Array<String> }
+struct Label { text: String }
+struct TextPair { first: String, second: String }
+enum Packet { case values(String, Array<String>) }
+fn makeText(value: Int) -> String { return "item-\(value)" }
+fn makeBag() -> Bag { return Bag(name: makeText(0), values: [makeText(1), makeText(2)]) }
+fn makeTexts() -> Array<String> { return [makeText(9), makeText(10)] }
+fn makeNestedTexts() -> Array<Array<String>> { return [[makeText(19)]] }
+fn makeTextTuple() -> (String, (String, String)) {
+    return (makeText(35), (makeText(36), makeText(37)))
+}
+fn firstDynamicText(values: Array<String>) -> String {
+    for text in values { return text }
+    return ""
+}
+fn firstDynamicChar(text: String) -> Char {
+    for scalar in text { return scalar }
+    return '!'
+}
+fn ignoreCheckedResult(result: Result<String, BoundsError>, later: String) {}
+fn makePacket() -> Packet { return Packet.values(makeText(31), [makeText(32)]) }
+fn failPacket(value: Float64) throws ConversionError -> Int { return try Int(value) }
+fn failIndex() throws ConversionError -> Int { return try Int(1.5) }
+fn readWithFailingIndex() throws ConversionError -> Array<String> {
+    return try makeNestedTexts()[try failIndex()]
+}
+fn readCheckedWithFailingIndex() throws ConversionError -> Result<String, BoundsError> {
+    return try makeTexts().checkedAt(try failIndex())
+}
+fn failText(value: Float64) throws ConversionError -> String {
+    const ignored = try Int(value)
+    return "unreachable"
+}
+fn makeThrowingTexts() throws ConversionError -> Array<String> {
+    return [makeText(14), try failText(1.5)]
+}
+fn firstText(values: Array<String>) -> String { return values[0] }
+fn secondText(bag: Bag) -> String { return bag.values[1] }
+fn bagName(value: Bag) -> String { return value.name }
+fn ignorePair(pair: (String, Bag), later: String) {}
+fn optionalText(value: Int) -> String? {
+    if value == 0 { return nil }
+    return makeText(value)
+}
+fn returnOptionalPayload(value: String?) -> String? {
+    if const text = value { return text }
+    return nil
+}
+fn returnOptionalArray(value: Array<String>?) -> Array<String>? {
+    if const items = value { return items }
+    return nil
+}
+fn combineText(text: String, value: Int) -> String { return text }
+fn throwAfterOptionalBinding(value: String?) throws ConversionError -> String {
+    if const text = value {
+        const ignored = try failInt(1.5)
+        return text
+    }
+    return ""
+}
+fn failInt(value: Float64) throws ConversionError -> Int { return try Int(value) }
+fn maximum() -> Int { return 9223372036854775807 }
+fn main() {
+    const optionalPayload = returnOptionalPayload(makeText(60)) ?? makeText(61)
+    const optionalArrayPayload = returnOptionalArray(makeTexts()) ?? makeTexts()
+    makeBag().values[0]
+    do {
+        const unreachableOptionalPayload = try throwAfterOptionalBinding(makeText(64))
+    } catch error {
+        const ignoredError = error
+    }
+    var bag = makeBag()
+    var values = bag.values
+    const snapshot = values
+    values.append(makeText(3))
+    do {
+        values[1] = makeText(4)
+    } catch error {
+        print(error)
+    }
+    bag.values = values
+    print(bag)
+    print(snapshot)
+    print(values)
+    var stringValues = makeTexts()
+    var stringCopy = stringValues
+    do {
+        stringValues[0] = makeText(20)
+        stringValues[1] = makeText(21)
+    } catch error {
+        print(error)
+    }
+    print(stringValues)
+    print(stringCopy)
+    var sourceStrings = [makeText(25)]
+    var appendedStrings: Array<String> = []
+    do {
+        appendedStrings.append(sourceStrings[0])
+        sourceStrings[0] = makeText(26)
+    } catch error {
+        print(error)
+    }
+    print(appendedStrings)
+    print(sourceStrings)
+    var nestedAppend: Array<Array<String>> = []
+    do {
+        nestedAppend.append([makeText(43), try failText(1.5)])
+    } catch error {
+        print(error)
+    }
+    print(nestedAppend)
+    var selfAliasingStrings = [makeText(27), makeText(28)]
+    do {
+        selfAliasingStrings[0] = selfAliasingStrings[1]
+        selfAliasingStrings[0] = selfAliasingStrings[0]
+    } catch error {
+        print(error)
+    }
+    print(selfAliasingStrings)
+    const pair = (makeText(5), [makeText(6), makeText(7)])
+    print(pair)
+    print(makeBag().name)
+    print(makeTextTuple().1.0)
+    print(makeNestedTexts()[0][0])
+    const optional: String? = makeText(8)
+    print(optional ?? "empty")
+    print(optionalText(0) ?? makeText(22))
+    print(optionalText(23) ?? makeText(24))
+    print("items \(values.count): \(bag.name)")
+    print(optionalText(0) otherwise makeText(11))
+    print(optionalText(12) ?? "fallback")
+    print(makeText(16) == makeText(16))
+    print(optionalText(17) == optionalText(17))
+    print(Label(text: makeText(18)) == Label(text: makeText(18)))
+    switch makePacket() {
+        case .values(packetText, packetValues) {
+            print(packetText)
+            print(packetValues)
+        }
+    }
+    const borrowedPacket = makePacket()
+    switch borrowedPacket {
+        case .values(borrowedPacketText, borrowedPacketValues) {
+            print(borrowedPacketText)
+            print(borrowedPacketValues)
+        }
+    }
+    print(borrowedPacket)
+    do {
+        switch borrowedPacket {
+            case .values(errorBorrowedPacketText, errorBorrowedPacketValues) {
+                const ignoredError = try failPacket(1.5)
+                print(errorBorrowedPacketText)
+                print(errorBorrowedPacketValues)
+            }
+        }
+    } catch error {
+        const ignoredError = error
+    }
+    print(borrowedPacket)
+    const borrowedTextTuple = makeTextTuple()
+    const (borrowedTupleHead, (borrowedTupleMiddle, borrowedTupleTail)) = borrowedTextTuple
+    print(borrowedTupleHead)
+    print(borrowedTupleMiddle)
+    print(borrowedTupleTail)
+    print(borrowedTextTuple)
+    do {
+        switch makePacket() {
+            case .values(errorPacketText, errorPacketValues) {
+                const enumErrorIgnored = try failPacket(1.5)
+                print(errorPacketText)
+                print(errorPacketValues)
+            }
+        }
+    } catch error {
+        print(error)
+    }
+    do {
+        const ignoredStruct = TextPair(first: makeText(54), second: try failText(1.5))
+        print(ignoredStruct)
+    } catch error {
+        print(error)
+    }
+    do {
+        const ignoredCoalescedStruct = TextPair(first: optionalText(55) ?? makeText(56), second: try failText(1.5))
+        print(ignoredCoalescedStruct)
+    } catch error {
+        print(error)
+    }
+    for text in makeTexts() { print(text) }
+    for scalar in makeText(13) { print(scalar) }
+    print(firstDynamicText([makeText(38)]))
+    for text in [makeText(39)] {
+        const breakOwner = makeText(40)
+        print(text)
+        break
+    }
+    for text in [makeText(41)] {
+        const continueOwner = makeText(42)
+        continue
+    }
+    do {
+        for text in [makeText(43)] {
+            const errorOwner = makeText(44)
+            const ignored = try failText(1.5)
+            print(text)
+        }
+    } catch error {
+        print(error)
+    }
+    print(firstDynamicChar(makeText(45)))
+    for scalar in makeText(46) {
+        const breakOwner = makeText(47)
+        break
+    }
+    for scalar in makeText(48) {
+        const continueOwner = makeText(49)
+        continue
+    }
+    for index in 0..<16 {
+        makeText(index)
+        makeTexts()
+        makeTextTuple()
+        makeBag()
+        makePacket()
+        optionalText(index)
+    }
+    for index in 0..<4 {
+        switch makeTexts().checkedAt(index) {
+            case .success(_) {}
+            case .failure(_) {}
+        }
+    }
+    const borrowedIterationSource = [makeText(71)]
+    do {
+        for text in borrowedIterationSource {
+            const ignored = try failText(1.5)
+            print(text)
+        }
+    } catch error {
+        const ignoredError = error
+    }
+    print(borrowedIterationSource)
+    do {
+        for scalar in makeText(50) {
+            const errorOwner = makeText(51)
+            const ignored = try failText(1.5)
+            print(scalar)
+        }
+    } catch error {
+        print(error)
+    }
+    var loopMutation = [makeText(52)]
+    for text in loopMutation {
+        print(text)
+        loopMutation.append(makeText(53))
+    }
+    print(loopMutation)
+    do {
+        print(firstText(makeTexts()))
+        print(bagName(makeBag()))
+        print(secondText(makeBag()))
+    } catch error {
+        print(error)
+    }
+    do {
+        const result = try failInt(1.5)
+        print(result)
+    } catch error {
+        print(error)
+    }
+    do {
+        const discarded = try makeThrowingTexts()
+        print(discarded)
+    } catch error {
+        print(error)
+    }
+    do {
+        const equal = makeText(15) == (try failText(1.5))
+        print(equal)
+    } catch error {
+        print(error)
+    }
+    do {
+        const ignoredTuple = (makeText(57), makeBag(), try failText(1.5))
+        print(ignoredTuple)
+    } catch error {
+        const ignoredError = error
+    }
+    do {
+        ignorePair((makeText(58), makeBag()), try failText(1.5))
+    } catch error {
+        const ignoredError = error
+    }
+    do {
+        const unreachable = try readWithFailingIndex()
+        print(unreachable)
+    } catch error {
+        print(error)
+    }
+    do {
+        const unreachableChecked = try readCheckedWithFailingIndex()
+        print(unreachableChecked)
+    } catch error {
+        print(error)
+    }
+    do {
+        ignoreCheckedResult(makeTexts().checkedAt(0), try failText(1.5))
+    } catch error {
+        const ignoredError = error
+    }
+    do {
+        ignoreCheckedResult(makeTexts().checkedAt(2), try failText(1.5))
+    } catch error {
+        const ignoredError = error
+    }
+    do {
+        const unreachableMemberSubscript = try makeBag().values[try failIndex()]
+        print(unreachableMemberSubscript)
+    } catch error {
+        const ignoredError = error
+    }
+    do {
+        const unreachableCoalescedArgument = try combineText(optionalText(0) ?? makeText(70), failInt(1.5))
+        print(unreachableCoalescedArgument)
+    } catch error {
+        const ignoredError = error
+    }
+    do {
+        if const boundText = optionalText(21) {
+            const ignored = try failText(1.5)
+            print(boundText)
+        }
+    } catch error {
+        print(error)
+    }
+    do {
+        if const boundTexts = returnOptionalArray(makeTexts()) {
+            const ignored = try failText(1.5)
+            print(boundTexts)
+        }
+    } catch error {
+        const ignoredError = error
+    }
+    do {
+        const ignoredInterpolation = "prefix \(makeTexts()) \(try failText(1.5))"
+        print(ignoredInterpolation)
+    } catch error {
+        const ignoredError = error
+    }
+    do {
+        const ignoredPacket = Packet.values(makeText(72), [makeText(73), try failText(1.5)])
+        print(ignoredPacket)
+    } catch error {
+        const ignoredError = error
+    }
+}"#;
+    let ast = ashe_parser::parse(source).expect("parse sanitizer program");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("check sanitizer program");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower sanitizer program");
+    let llvm_ir = ashe_codegen_llvm::emit(&program).expect("emit sanitizer program");
+    let cleanup_call = "  call void @ashe_cleanup_allocations()\n";
+    assert_eq!(llvm_ir.matches(cleanup_call).count(), 1);
+    let llvm_ir = llvm_ir.replace(
+        cleanup_call,
+        "  call void @ashe_test_assert_no_live_allocations()\n  call void @ashe_cleanup_allocations()\n",
+    );
+    let llvm_ir = format!("{llvm_ir}{LIVE_ALLOCATIONS_PROBE}");
+
+    let file_id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
+    let stem =
+        std::env::temp_dir().join(format!("ashe-sanitizer-{}-{file_id}", std::process::id()));
+    let llvm_path = stem.with_extension("ll");
+    let executable_path = stem.with_extension(std::env::consts::EXE_EXTENSION);
+    fs::write(&llvm_path, llvm_ir).expect("write sanitizer LLVM IR");
+
+    let compile = Command::new("clang")
+        .arg("-g")
+        .arg("-fsanitize=address,undefined")
+        .arg("-fno-omit-frame-pointer")
+        .arg("-Wno-override-module")
+        .arg("-x")
+        .arg("ir")
+        .arg(&llvm_path)
+        .arg("-o")
+        .arg(&executable_path)
+        .output()
+        .expect("run Clang with address and undefined behavior sanitizers");
+    assert!(
+        compile.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+
+    let asan_options = if cfg!(target_os = "macos") {
+        "halt_on_error=1"
+    } else {
+        "detect_leaks=1:halt_on_error=1"
+    };
+    let output = Command::new(&executable_path)
+        .env("ASAN_OPTIONS", asan_options)
+        .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
+        .output()
+        .expect("run sanitizer-instrumented program");
+    let _ = fs::remove_file(&llvm_path);
+    let _ = fs::remove_file(&executable_path);
+
+    assert!(
+        output.status.success(),
+        "stderr: {}\nstdout: {}",
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\nconversion error\n[]\n[item-28, item-28]\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\nitem-31\n[item-32]\nvalues(item-31, [item-32])\nvalues(item-31, [item-32])\nitem-35\nitem-36\nitem-37\n(item-35, (item-36, item-37))\nconversion error\nconversion error\nconversion error\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\nconversion error\ni\n[item-71]\nconversion error\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\n"
+    );
+    assert!(output.stderr.is_empty());
+}

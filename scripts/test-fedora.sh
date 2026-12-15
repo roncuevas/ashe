@@ -58,7 +58,7 @@ printf '\n==> Benchmark harness tests\n'
 python3 -m unittest discover -s benchmarks -p 'test_*.py'
 
 printf '\n==> AddressSanitizer and UndefinedBehaviorSanitizer ownership test\n'
-cargo +1.100.1 test -p ashe-cli --test check_command executes_heap_and_c_runtime_paths_under_sanitizers -- --exact
+cargo +1.100.1 test -p ashe-cli --test sanitizers executes_heap_and_c_runtime_paths_under_sanitizers -- --exact
 
 printf '\n==> Native sample\n'
 cargo +1.100.1 run --locked --quiet -p ashe-cli -- run benchmarks/fixtures/ashe/core.ashe
