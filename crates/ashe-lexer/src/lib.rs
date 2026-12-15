@@ -13,11 +13,14 @@ pub enum TokenKind {
     Fn,
     Enum,
     Struct,
+    Protocol,
+    TypeAlias,
     Case,
     Switch,
     Const,
     Var,
     Return,
+    Throw,
     If,
     Let,
     Else,
@@ -58,6 +61,7 @@ pub enum TokenKind {
     NotEqual,
     Bang,
     AndAnd,
+    Ampersand,
     OrOr,
     QuestionMark,
     NilCoalescing,
@@ -163,6 +167,7 @@ impl<'source> Lexer<'source> {
                         self.advance();
                         self.push(TokenKind::AndAnd, start);
                     }
+                    '&' => self.single(TokenKind::Ampersand, start),
                     '|' if self.peek_next() == Some('|') => {
                         self.advance();
                         self.advance();
@@ -253,11 +258,14 @@ impl<'source> Lexer<'source> {
             "fn" => TokenKind::Fn,
             "enum" => TokenKind::Enum,
             "struct" => TokenKind::Struct,
+            "protocol" => TokenKind::Protocol,
+            "typealias" => TokenKind::TypeAlias,
             "case" => TokenKind::Case,
             "switch" => TokenKind::Switch,
             "const" => TokenKind::Const,
             "var" => TokenKind::Var,
             "return" => TokenKind::Return,
+            "throw" => TokenKind::Throw,
             "if" => TokenKind::If,
             "let" => TokenKind::Let,
             "else" => TokenKind::Else,
@@ -607,7 +615,15 @@ mod tests {
                 TokenKind::Eof,
             ]
         );
-        assert!(lex("left & right").is_err());
+        assert_eq!(
+            kinds("left & right"),
+            [
+                TokenKind::Identifier,
+                TokenKind::Ampersand,
+                TokenKind::Identifier,
+                TokenKind::Eof,
+            ]
+        );
         assert!(lex("left | right").is_err());
     }
 
@@ -669,6 +685,34 @@ mod tests {
                 TokenKind::Colon,
                 TokenKind::Identifier,
                 TokenKind::RightBrace,
+                TokenKind::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn recognizes_typealias_keyword() {
+        assert_eq!(
+            kinds("typealias UserId = Int"),
+            [
+                TokenKind::TypeAlias,
+                TokenKind::Identifier,
+                TokenKind::Equal,
+                TokenKind::Identifier,
+                TokenKind::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn recognizes_throw_keyword() {
+        assert_eq!(
+            kinds("throw Failure.invalid"),
+            vec![
+                TokenKind::Throw,
+                TokenKind::Identifier,
+                TokenKind::Dot,
+                TokenKind::Identifier,
                 TokenKind::Eof,
             ]
         );

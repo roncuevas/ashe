@@ -1,25 +1,75 @@
 use std::fs;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static NEXT_FILE_ID: AtomicUsize = AtomicUsize::new(0);
+
+const LIVE_ALLOCATIONS_PROBE: &str = r#"
+@.ashe_test_live_format = private unnamed_addr constant [24 x i8] c"live allocations: %lld\0A\00"
+define internal void @ashe_test_assert_no_live_allocations() {
+entry:
+  %head = load ptr, ptr @.ashe.allocations
+  br label %loop
+loop:
+  %node = phi ptr [ %head, %entry ], [ %next, %advance ]
+  %count = phi i64 [ 0, %entry ], [ %next_count, %advance ]
+  %finished = icmp eq ptr %node, null
+  br i1 %finished, label %check, label %advance
+advance:
+  %next_slot = getelementptr { ptr, ptr }, ptr %node, i32 0, i32 1
+  %next = load ptr, ptr %next_slot
+  %next_count = add i64 %count, 1
+  br label %loop
+check:
+  %empty = icmp eq i64 %count, 0
+  br i1 %empty, label %clean, label %leaked
+leaked:
+  call i32 (ptr, ...) @printf(ptr @.ashe_test_live_format, i64 %count)
+  call i32 @fflush(ptr null)
+  call void @abort()
+  unreachable
+clean:
+  ret void
+}
+"#;
+
+#[test]
+fn reports_the_cli_version_with_long_and_short_flags() {
+    for flag in ["--version", "-V"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+            .arg(flag)
+            .output()
+            .expect("run ashe version command");
+
+        assert!(output.status.success(), "{flag} should succeed");
+        assert_eq!(
+            String::from_utf8(output.stdout).expect("version output is UTF-8"),
+            format!("ashe {}\n", env!("CARGO_PKG_VERSION"))
+        );
+        assert!(output.stderr.is_empty());
+    }
+}
 
 struct SourceFile(PathBuf);
 
 impl SourceFile {
     fn new(source: &str) -> Self {
+        Self::new_bytes(source.as_bytes())
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn new_bytes(bytes: &[u8]) -> Self {
         let file_id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
             "ashe-cli-check-{}-{file_id}.ashe",
             std::process::id()
         ));
-        fs::write(&path, source).expect("write temporary source");
+        fs::write(&path, bytes).expect("write temporary source bytes");
         Self(path)
-    }
-
-    fn path(&self) -> &std::path::Path {
-        &self.0
     }
 }
 
@@ -98,6 +148,51 @@ fn checks_a_valid_program() {
 
     assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains("Checked"));
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn runs_transparent_type_aliases_in_composed_type_positions() {
+    let source = SourceFile::new(
+        r#"typealias UserId = Identifier
+typealias Identifier = Int
+typealias UserIds = Array<UserId>
+typealias MaybeId = UserId?
+typealias UserLabel = (UserId, String)
+protocol Identified { var id: UserId { get } }
+struct User: Identified { id: UserId }
+enum Event { case created(UserId) }
+fn identity(value: UserId) -> Identifier { return value }
+fn main() {
+    const user = User(id: identity(42))
+    const ids: UserIds = [user.id]
+    const event = Event.created(user.id)
+    do {
+        const first = try ids[0]
+        const label: UserLabel = (first, "primary")
+        const maybe: MaybeId = label.0
+        print(maybe ?? 0)
+        print(label.1)
+        switch event {
+        case .created(id) { print(id) }
+        }
+    } catch error {
+        print(error)
+    }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run type alias program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "42\nprimary\n42\n");
     assert!(output.stderr.is_empty());
 }
 
@@ -495,6 +590,41 @@ fn printCharacter(value: Char) { print(value) }"#,
 }
 
 #[test]
+fn reports_stdout_write_failure_as_a_nonzero_program_status() {
+    let source = SourceFile::new(
+        r#"fn main() {
+    for index in 0..<100000 {
+        print("output")
+    }
+}"#,
+    );
+    let mut child = Command::new("sh")
+        .arg("-c")
+        .arg("trap '' PIPE; exec \"$1\" run \"$2\"")
+        .arg("ashe-stdout-error-test")
+        .arg(env!("CARGO_BIN_EXE_ashe"))
+        .arg(source.path())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run ashe with a closed stdout reader");
+    drop(child.stdout.take());
+    let output = child.wait_with_output().expect("wait for ashe");
+
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.stderr.is_empty(),
+        "the program should compile before stdout fails: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn runs_payload_free_enum_switches_with_exhaustive_native_dispatch() {
     let source = SourceFile::new(
         r#"enum Direction { case north case south }
@@ -578,6 +708,77 @@ fn main() {
         String::from_utf8_lossy(&output.stdout),
         "message\nreceipt\nsaved\n201\n3\n409\n"
     );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn formats_enum_payloads_recursively_in_print_and_interpolation() {
+    let source = SourceFile::new(
+        r#"enum Detail { case values(Array<Int>, (Bool, String)) case empty }
+enum Result { case success(Detail, String) case failure(Int) }
+fn makeResult() -> Result {
+    return Result.success(Detail.values([1, 2], (true, "ready")), "ok")
+}
+fn main() {
+    print(makeResult())
+    print("result=\(makeResult())")
+    print(Detail.empty)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run enum payload formatting program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "success(values([1, 2], (true, ready)), ok)\nresult=success(values([1, 2], (true, ready)), ok)\nempty\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn formats_struct_fields_recursively_in_print_and_interpolation() {
+    let source = SourceFile::new(
+        r#"struct Point { x: Int, y: Int }
+struct Map { label: String, origin: Point?, points: Array<Point>? }
+fn makeMap(origin: Point, points: Array<Point>, label: String) -> Map {
+    return Map(points: points, label: label, origin: origin)
+}
+fn main() {
+    const origin = Point(y: 2, x: 1)
+    var points = [origin, Point(y: 4, x: 3)]
+    const label = "grid \(42)"
+    const map = makeMap(origin, points, label)
+    print(makeMap(origin, points, label))
+    points.append(Point(y: 6, x: 5))
+    print(origin)
+    print(map)
+    print("map=\(map)")
+    const description = "map=\(map)"
+    print(description)
+    print(points)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run struct formatting program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let expected = "Map(label: grid 42, origin: Point(x: 1, y: 2), points: [Point(x: 1, y: 2), Point(x: 3, y: 4)])\nPoint(x: 1, y: 2)\nMap(label: grid 42, origin: Point(x: 1, y: 2), points: [Point(x: 1, y: 2), Point(x: 3, y: 4)])\nmap=Map(label: grid 42, origin: Point(x: 1, y: 2), points: [Point(x: 1, y: 2), Point(x: 3, y: 4)])\nmap=Map(label: grid 42, origin: Point(x: 1, y: 2), points: [Point(x: 1, y: 2), Point(x: 3, y: 4)])\n[Point(x: 1, y: 2), Point(x: 3, y: 4), Point(x: 5, y: 6)]\n";
+    assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
     assert!(output.stderr.is_empty());
 }
 
@@ -738,6 +939,8 @@ fn validates_representative_benchmark_fixtures() {
         include_str!("../../../benchmarks/fixtures/ashe/core.ashe"),
         include_str!("../../../benchmarks/fixtures/ashe/collections.ashe"),
         include_str!("../../../benchmarks/fixtures/ashe/errors.ashe"),
+        include_str!("../../../benchmarks/fixtures/ashe/performance.ashe"),
+        include_str!("../../../benchmarks/fixtures/performance/ashe/checked_sum.ashe"),
         include_str!("../../../benchmarks/fixtures/tokenizer/ashe/invoice.canonical.ashe"),
     ] {
         let file = SourceFile::new(source);
@@ -748,6 +951,26 @@ fn validates_representative_benchmark_fixtures() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+}
+
+#[test]
+fn runs_representative_cpu_benchmark_fixture() {
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../benchmarks/fixtures/ashe/performance.ashe"
+        ))
+        .output()
+        .expect("run the CPU benchmark fixture");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "4999950000\n");
+    assert!(output.stderr.is_empty());
 }
 
 #[test]
@@ -988,6 +1211,125 @@ fn specializes_generic_functions_for_distinct_argument_types() {
 }
 
 #[test]
+fn runs_equatable_constrained_generic_functions() {
+    let source = SourceFile::new(
+        r#"struct Point: Equatable { x: Int }
+enum Direction: Equatable { case north case south }
+fn same<T: Equatable>(left: T, right: T) -> Bool { return left == right }
+fn alsoSame<U: Equatable>(left: U, right: U) -> Bool { return same(left, right) }
+fn main() {
+    print(alsoSame(7, 7))
+    print(same("Ashe", "Swift"))
+    print(same(Point(x: 3), Point(x: 3)))
+    print(same(Direction.north, Direction.south))
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run Equatable-constrained generic program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "true\nfalse\ntrue\nfalse\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn runs_user_defined_marker_protocol_constrained_generics() {
+    let source = SourceFile::new(
+        r#"protocol PacketMarker {}
+protocol SecondaryMarker {}
+struct Message: PacketMarker, SecondaryMarker { text: String }
+enum Event: PacketMarker { case delivered }
+fn forward<T: PacketMarker>(value: T) -> T { return value }
+fn nested<U: PacketMarker>(value: U) -> U { return forward(value) }
+fn main() {
+    print(nested(Message(text: "ready")).text)
+    print(forward(Event.delivered))
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run marker-protocol generic program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "ready\ndelivered\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn runs_generics_with_composed_protocol_constraints() {
+    let source = SourceFile::new(
+        r#"protocol Marker {}
+struct Point: Equatable, Marker { x: Int }
+fn same<T: Equatable & Marker>(left: T, right: T) -> Bool { return left == right }
+fn forward<U: Equatable & Marker>(left: U, right: U) -> Bool { return same(left, right) }
+fn main() { print(forward(Point(x: 5), Point(x: 5))) }"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run a composed-protocol generic program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "true\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn runs_generics_that_read_protocol_properties() {
+    let source = SourceFile::new(
+        r#"protocol Identifiable { var id: Int { get } }
+protocol Named { var name: String { get } }
+struct User: Identifiable, Named { id: Int, name: String }
+fn describe<T: Identifiable & Named>(value: T) -> String {
+    return "\(value.id): \(value.name)"
+}
+fn getName<T: Named>(value: T) -> String { return value.name }
+fn main() {
+    const user = User(id: 42, name: "Ashe")
+    print(describe(user))
+    print(getName(user))
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run generic protocol-property program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "42: Ashe\nAshe\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn runs_generic_calls_between_generic_functions() {
     let source = SourceFile::new(
         r#"fn identity<T>(value: T) -> T { return value }
@@ -1195,6 +1537,39 @@ fn main() {
 }
 
 #[test]
+fn retains_caught_errors_returned_through_generic_functions() {
+    let source = SourceFile::new(
+        r#"fn identity<T>(value: T) -> T { return value }
+fn increment(value: Int) throws OverflowError -> Int { return try value + 1 }
+fn main() {
+    do {
+        print(try increment(9223372036854775807))
+    } catch error {
+        const escaped = identity(error)
+        print(escaped)
+        print(error)
+    }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run generic error-ownership program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "integer overflow\ninteger overflow\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn converts_numeric_values_and_catches_conversion_errors() {
     let source = SourceFile::new(
         r#"fn toInteger(value: Float64) throws ConversionError -> Int {
@@ -1203,6 +1578,9 @@ fn converts_numeric_values_and_catches_conversion_errors() {
 
 fn main() {
     print(Float64(42))
+    print(Float(43))
+    const alias: Float = Float(0.5)
+    print(alias)
 
     do {
         print(try toInteger(42.0))
@@ -1237,8 +1615,27 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "42\n42\n-9223372036854775808\nconversion error\nconversion error\n"
+        "42\n43\n0.5\n42\n-9223372036854775808\nconversion error\nconversion error\n"
     );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn user_function_named_float_takes_precedence_over_the_type_alias_constructor() {
+    let source =
+        SourceFile::new("fn Float(value: Int) -> Int { return 43 } fn main() { print(Float(42)) }");
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run a function that shares the Float type alias name");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "43\n");
     assert!(output.stderr.is_empty());
 }
 
@@ -1505,10 +1902,76 @@ fn emits_structured_json_diagnostics_with_stable_codes_and_ranges() {
 }
 
 #[test]
-fn reports_lexer_and_parser_failures_with_json_codes() {
+fn reports_invalid_utf8_source_with_a_byte_range_for_all_compile_commands() {
+    for (bytes, range) in [
+        (
+            b"fn main() {\n  \xFF\n}".as_slice(),
+            "\"start\":14,\"end\":15",
+        ),
+        (
+            b"fn main() {\n  \xE2\x82".as_slice(),
+            "\"start\":14,\"end\":16",
+        ),
+    ] {
+        let source = SourceFile::new_bytes(bytes);
+        for command in ["check", "build", "run"] {
+            let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+                .arg(command)
+                .arg(source.path())
+                .arg("--diagnostics")
+                .arg("json")
+                .output()
+                .expect("run command with invalid UTF-8 source");
+
+            assert_eq!(output.status.code(), Some(1), "{command}");
+            assert!(output.stdout.is_empty(), "{command}");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stderr.contains("\"code\":\"source.invalid_utf8\""),
+                "{stderr}"
+            );
+            assert!(
+                stderr.contains(&format!("\"range\":{{{range}}}")),
+                "{stderr}"
+            );
+            assert!(
+                stderr.contains("\"location\":{\"line\":2,\"column\":3}"),
+                "{stderr}"
+            );
+        }
+    }
+
+    let source = SourceFile::new_bytes(b"fn main() {\n  \xFF\n}");
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .output()
+        .expect("run check with invalid UTF-8 source and text diagnostics");
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(":2:3: source is not valid UTF-8"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn reports_compiler_failures_with_json_codes() {
     for (source_text, code) in [
         ("fn main() { § }", "lexer.unexpected_character"),
         ("fn main( { }", "parser.unexpected_token"),
+        ("fn helper() {}", "semantic.missing_entry_point"),
+        ("fn main(value: Int) {}", "semantic.invalid_entry_point"),
+        ("fn main<T>() {}", "semantic.invalid_entry_point"),
+        (
+            "fn main() -> Int { return 1 }",
+            "semantic.invalid_entry_point",
+        ),
+        ("fn main() = 1", "semantic.invalid_entry_point"),
+        (
+            "enum Failure { case stopped } fn main() throws Failure {}",
+            "semantic.invalid_entry_point",
+        ),
     ] {
         let source = SourceFile::new(source_text);
         let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
@@ -1667,6 +2130,58 @@ fn runs_read_only_arrays_and_reports_catchable_bounds_errors() {
 }
 
 #[test]
+fn throws_and_catches_user_defined_enum_errors() {
+    let source = SourceFile::new(
+        r#"enum LookupError { case missing(Int) case invalid(String) }
+fn find(id: Int) throws LookupError -> String {
+    if id < 0 { throw LookupError.missing(id) }
+    throw LookupError.invalid("bad id")
+}
+fn forward(id: Int) throws LookupError -> String { return try find(id) }
+fn main() {
+    do { print(try forward(-7)) } catch error { print(error) }
+    do { print(try forward(3)) } catch error { print(error) }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run custom enum error program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "missing(-7)\ninvalid(bad id)\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn catches_payload_free_errors_and_releases_the_error_descriptor() {
+    let source = SourceFile::new(
+        "enum Failure { case unavailable } fn fail() throws Failure { throw Failure.unavailable } fn main() { do { try fail() } catch error { print(error) } }",
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run payload-free error program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "unavailable\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn array_append_grows_geometrically_and_detaches_shared_nested_values() {
     let source = SourceFile::new(
         r#"fn main() {
@@ -1755,6 +2270,95 @@ fn main() {
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
         "division by zero\n[[1]]\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn compares_owned_dynamic_strings() {
+    let source = SourceFile::new(
+        r#"fn makeText(value: Int) -> String { return "value=\(value)" }
+fn main() {
+    print(makeText(7) == makeText(7))
+    print(makeText(7) != makeText(8))
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run dynamic string comparison program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "true\ntrue\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn catches_errors_from_values_inside_interpolated_string_expressions() {
+    let source = SourceFile::new(
+        r#"fn makeText(value: Int) -> String { return "text=\(value)" }
+fn makeValues() -> Array<String> { return [makeText(1)] }
+fn fail() throws BoundsError -> String { return try makeValues()[4] }
+fn main() {
+    do {
+        const message = "prefix \(makeText(2)) \(try fail())"
+        print(message)
+    } catch error {
+        print(error)
+    }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run string interpolation with a throwing expression");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "array index out of bounds\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn interpolates_caught_error_without_freeing_static_error_text() {
+    let source = SourceFile::new(
+        r#"fn fail() throws BoundsError -> Int { return try [1][4] }
+fn main() {
+    do { const value = try fail() }
+    catch error {
+        const message = "caught: \(error)"
+        print(message)
+    }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run error interpolation program");
+
+    assert!(
+        output.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "caught: array index out of bounds\n"
     );
     assert!(output.stderr.is_empty());
 }
@@ -1983,6 +2587,37 @@ fn main() {
 }
 
 #[test]
+fn cleans_up_owned_enum_payloads_when_a_later_payload_throws() {
+    let source = SourceFile::new(
+        r#"enum Packet { case contents(Array<Int>, Int) }
+fn fail(divisor: Int) throws DivisionError -> Int { return try (1 / divisor) }
+fn main() {
+    do {
+        const packet = Packet.contents([10, 20], try fail(0))
+        print(packet)
+    } catch error { print(error) }
+    print("continued")
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run enum construction with a throwing later payload");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "division by zero\ncontinued\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn transfers_array_elements_before_releasing_temporary_subscript_bases() {
     let source = SourceFile::new(
         r#"fn makeGroups() -> Array<Array<Int>> { return [[10, 20], [30]] }
@@ -2075,6 +2710,41 @@ fn main() {
 }
 
 #[test]
+fn destructures_dynamic_string_tuples_without_consuming_a_borrowed_source() {
+    let source = SourceFile::new(
+        r#"fn makePair() -> (String, (String, String)) {
+    return ("head=\(1)", ("middle=\(2)", "tail=\(3)"))
+}
+fn inspect(pair: (String, (String, String))) {
+    const (head, (middle, _)) = pair
+    print(head)
+    print(middle)
+}
+fn main() {
+    const pair = makePair()
+    inspect(pair)
+    print(pair)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run dynamic string tuple destructuring program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "head=1\nmiddle=2\n(head=1, (middle=2, tail=3))\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn releases_owned_values_built_before_later_aggregate_elements_throw() {
     let source = SourceFile::new(
         r#"struct Pair { first: Array<Int>, second: Array<Int> }
@@ -2141,7 +2811,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "[1, 2]\n[1, 2]\nnone\nvalues\npayload\n"
+        "[1, 2]\n[1, 2]\nnone\nvalues([3, 4])\npayload\n"
     );
     assert!(output.stderr.is_empty());
 }
@@ -2393,11 +3063,16 @@ fn main() {
 }
 
 #[test]
-fn array_iteration_uses_a_stable_snapshot_and_cleans_loop_owners() {
+fn collection_iteration_uses_stable_snapshots_and_cleans_loop_owners() {
     let source = SourceFile::new(
         r#"fn first(values: Array<Array<Int>>) -> Array<Int> {
     for value in values { return value }
     return []
+}
+fn makeText() -> String { return "Aé水🙂\(42)" }
+fn firstCharacter(text: String) -> Char {
+    for character in text { return character }
+    return '!'
 }
 fn makeValues() -> Array<Int> { print("source") return [12, 13] }
 fn fail(divisor: Int) throws DivisionError -> Int { return try (1 / divisor) }
@@ -2425,8 +3100,38 @@ fn main() {
         print(value)
     }
 
+    for value in [20] {
+        const owned = [value]
+        break
+    }
+    for value in [21] {
+        const owned = [value]
+        continue
+    }
+
     print(first([[8, 9]]))
     for value in makeValues() { print(value) }
+    var text = makeText()
+    for character in text {
+        print(character)
+        if character == 'A' { text = "changed" }
+    }
+    print(text)
+    for character in "" { print(character) }
+    const dynamicText = makeText()
+    print(firstCharacter(dynamicText))
+    for character in dynamicText {
+        print(character)
+        break
+    }
+    for character in dynamicText {
+        if character == 'A' { continue }
+        print(character)
+        break
+    }
+    do {
+        for character in makeText() { const ignored = try fail(0) }
+    } catch error { print(error) }
     for value in [10] {
         do { const ignored = try fail(0) } catch error { print(error) }
         print(value)
@@ -2440,7 +3145,7 @@ fn main() {
         .arg("run")
         .arg(source.path())
         .output()
-        .expect("run array iteration program");
+        .expect("run collection iteration program");
 
     assert!(
         output.status.success(),
@@ -2449,7 +3154,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "6\n1\n2\n3\n[1, 2, 3, 4]\n[8, 9]\nsource\n12\n13\ndivision by zero\n10\ndivision by zero\n"
+        "6\n1\n2\n3\n[1, 2, 3, 4]\n[8, 9]\nsource\n12\n13\nA\né\n水\n🙂\n4\n2\nchanged\nA\nA\né\ndivision by zero\ndivision by zero\n10\ndivision by zero\n"
     );
     assert!(output.stderr.is_empty());
 }
@@ -2458,8 +3163,24 @@ fn main() {
 fn reports_machine_readable_semantic_diagnostics() {
     for (source, expected_code) in [
         (
+            "typealias Missing = NotAType fn main() {}",
+            "semantic.unknown_type",
+        ),
+        (
+            "typealias Value = Int typealias Value = String fn main() {}",
+            "semantic.duplicate_type_alias",
+        ),
+        (
+            "typealias First = Second typealias Second = First fn main() {}",
+            "semantic.recursive_type_alias",
+        ),
+        (
             "fn identity<T, T>(value: T) -> T { return value } fn main() {}",
             "semantic.duplicate_type_parameter",
+        ),
+        (
+            "protocol Marker {} fn identity<T: Marker & Marker>(value: T) -> T { return value } fn main() {}",
+            "semantic.duplicate_protocol_constraint",
         ),
         (
             "fn empty<T>() -> T { return nil } fn main() { const value = empty() }",
@@ -2474,13 +3195,65 @@ fn reports_machine_readable_semantic_diagnostics() {
             "semantic.recursive_generic_instantiation",
         ),
         (
+            "fn identity<T: Printable>(value: T) -> T { return value } fn main() {}",
+            "semantic.unsupported_type_parameter_constraint",
+        ),
+        (
+            "struct Point: Printable { x: Int } fn main() {}",
+            "semantic.unsupported_protocol",
+        ),
+        (
+            "struct Point: Equatable, Equatable { x: Int } fn main() {}",
+            "semantic.duplicate_protocol_conformance",
+        ),
+        (
+            "protocol Named { var name: String { get } var name: String { get } } fn main() {}",
+            "semantic.duplicate_protocol_property",
+        ),
+        (
+            "protocol Named {} fn read<T: Named>(value: T) -> String { return value.name } fn main() {}",
+            "semantic.unknown_protocol_property",
+        ),
+        (
+            "protocol Left { var value: Int { get } } protocol Right { var value: String { get } } fn read<T: Left & Right>(value: T) -> Int { return value.value } fn main() {}",
+            "semantic.conflicting_protocol_property",
+        ),
+        (
+            "protocol Named { var name: String { get } var name: String { get } } fn main() {}",
+            "semantic.duplicate_protocol_property",
+        ),
+        (
+            "protocol Named {} fn read<T: Named>(value: T) -> String { return value.name } fn main() {}",
+            "semantic.unknown_protocol_property",
+        ),
+        (
+            "protocol Left { var value: Int { get } } protocol Right { var value: String { get } } fn read<T: Left & Right>(value: T) -> Int { return value.value } fn main() {}",
+            "semantic.conflicting_protocol_property",
+        ),
+        (
+            "protocol PacketMarker {} protocol PacketMarker {} fn main() {}",
+            "semantic.duplicate_protocol_declaration",
+        ),
+        (
+            "struct Point: PacketMarker { x: Int } fn main() {}",
+            "semantic.unsupported_protocol",
+        ),
+        (
+            "protocol PacketMarker {} fn send<T: PacketMarker>(value: T) -> T { return value } fn main() { const value = send(1) }",
+            "semantic.type_does_not_conform",
+        ),
+        (
+            "fn same<T: Equatable>(left: T, right: T) -> Bool { return left == right } fn main() { const result = same([1], [1]) }",
+            "semantic.type_does_not_conform",
+        ),
+        (
             "fn main() { const values = [] }",
             "semantic.cannot_infer_array",
         ),
         ("fn main() { break }", "semantic.loop_control_outside_loop"),
         (
             "fn main() { for value in 1 { print(value) } }",
-            "semantic.for_in_requires_array",
+            "semantic.for_in_requires_iterable",
         ),
         (
             "fn main() { const values = [1] print(values[0]) }",
@@ -2605,6 +3378,103 @@ fn compares_values_and_reevaluates_mutable_loop_conditions() {
 }
 
 #[test]
+fn compares_struct_fields_recursively() {
+    let source = SourceFile::new(
+        r#"struct Point { x: Int, label: String }
+struct Place { point: Point, active: Bool }
+fn main() {
+    const first = Place(point: Point(x: 4, label: "home"), active: true)
+    const same = Place(point: Point(x: 4, label: "home"), active: true)
+    const different = Place(point: Point(x: 5, label: "home"), active: true)
+    if first == same { print("equal") }
+    if first != different { print("different") }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run struct equality program");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "equal\ndifferent\n"
+    );
+}
+
+#[test]
+fn compares_optional_values_only_when_payloads_are_present() {
+    let source = SourceFile::new(
+        r#"fn makeText(value: Int) -> String { return "value=\(value)" }
+fn main() {
+    const empty: String? = nil
+    const anotherEmpty: String? = nil
+    const first: String? = makeText(1)
+    const same: String? = makeText(1)
+    const different: String? = makeText(2)
+    if empty == anotherEmpty { print("both nil") }
+    if empty != first { print("nil differs") }
+    if first == same { print("payload equal") }
+    if first != different { print("payload differs") }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run optional equality program");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "both nil\nnil differs\npayload equal\npayload differs\n"
+    );
+}
+
+#[test]
+fn compares_enum_payloads_only_after_matching_tags() {
+    let source = SourceFile::new(
+        r#"enum Result { case success(String, Int) case failure(Int) case empty }
+fn makeText(value: Int) -> String { return "value=\(value)" }
+fn main() {
+    const first = Result.success(makeText(1), 7)
+    const same = Result.success(makeText(1), 7)
+    const changed = Result.success(makeText(2), 7)
+    const failure = Result.failure(7)
+    const sameFailure = Result.failure(7)
+    const empty = Result.empty
+    const anotherEmpty = Result.empty
+    if first == same { print("equal payload") }
+    if first != changed { print("different payload") }
+    if first != failure { print("different case") }
+    if failure == sameFailure { print("equal failure") }
+    if empty == anotherEmpty { print("equal empty") }
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run enum payload equality program");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "equal payload\ndifferent payload\ndifferent case\nequal failure\nequal empty\n"
+    );
+}
+
+#[test]
 fn runs_half_open_and_inclusive_integer_ranges() {
     let source = SourceFile::new(
         r#"fn lower() -> Int { print("start") return 1 }
@@ -2631,6 +3501,304 @@ fn main() {
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
         "0\n1\n2\n3\n4\n5\n7\n9223372036854775807\nstart\nend\n1\n2\n3\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn aborts_before_array_and_string_reference_count_overflow() {
+    let source = "fn main() {}";
+    let ast = ashe_parser::parse(source).expect("parse probe program");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("check probe program");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower probe program");
+    let llvm_ir = ashe_codegen_llvm::emit(&program).expect("emit probe program");
+    let main_call = "  call void @ashe_main()\n";
+    let probes = [
+        (
+            "string",
+            "  %test.descriptor = alloca { i64, ptr, i64 }, align 8\n  %test.string.references = getelementptr { i64, ptr, i64 }, ptr %test.descriptor, i32 0, i32 2\n  store i64 9223372036854775807, ptr %test.string.references\n  call void @ashe_string_retain(ptr %test.descriptor)\n",
+        ),
+        (
+            "array",
+            "  %test.buffer = alloca [32 x i8], align 8\n  %test.array.data = getelementptr [32 x i8], ptr %test.buffer, i32 0, i32 16\n  %test.array.header = getelementptr i8, ptr %test.array.data, i64 -16\n  store i64 9223372036854775807, ptr %test.array.header\n  call void @ashe_array_retain(ptr %test.array.data)\n",
+        ),
+    ];
+
+    for (name, probe) in probes {
+        let instrumented_ir = llvm_ir.replacen(main_call, &format!("{probe}{main_call}"), 1);
+        assert_ne!(instrumented_ir, llvm_ir, "found generated main call");
+
+        let file_id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
+        let stem = std::env::temp_dir().join(format!(
+            "ashe-refcount-overflow-{}-{file_id}-{name}",
+            std::process::id()
+        ));
+        let llvm_path = stem.with_extension("ll");
+        let executable_path = stem.with_extension(std::env::consts::EXE_EXTENSION);
+        fs::write(&llvm_path, instrumented_ir).expect("write overflow probe LLVM IR");
+
+        let compile = Command::new("clang")
+            .arg("-Wno-override-module")
+            .arg("-x")
+            .arg("ir")
+            .arg(&llvm_path)
+            .arg("-o")
+            .arg(&executable_path)
+            .output()
+            .expect("compile overflow probe with Clang");
+        if !compile.status.success() {
+            let _ = fs::remove_file(&llvm_path);
+            let _ = fs::remove_file(&executable_path);
+            panic!("Clang failed: {}", String::from_utf8_lossy(&compile.stderr));
+        }
+
+        let output = Command::new("sh")
+            .arg("-c")
+            .arg("ulimit -c 0; exec \"$1\"")
+            .arg("ashe-refcount-overflow")
+            .arg(&executable_path)
+            .current_dir(std::env::temp_dir())
+            .output()
+            .expect("run overflow probe");
+        let _ = fs::remove_file(&llvm_path);
+        let _ = fs::remove_file(&executable_path);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            assert!(
+                matches!(output.status.signal(), Some(4 | 6)),
+                "{name} retain must terminate through its abort/trap path before the signed counter overflows; signal: {:?}; stdout: {}; stderr: {}",
+                output.status.signal(),
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        #[cfg(not(unix))]
+        assert!(
+            !output.status.success(),
+            "{name} retain must terminate before the signed counter overflows"
+        );
+    }
+}
+
+#[test]
+fn executes_heap_and_c_runtime_paths_under_sanitizers() {
+    let source = r#"struct Bag { name: String, values: Array<String> }
+struct Label { text: String }
+enum Packet { case values(String, Array<String>) }
+fn makeText(value: Int) -> String { return "item-\(value)" }
+fn makeBag() -> Bag { return Bag(name: makeText(0), values: [makeText(1), makeText(2)]) }
+fn makeTexts() -> Array<String> { return [makeText(9), makeText(10)] }
+fn makeNestedTexts() -> Array<Array<String>> { return [[makeText(19)]] }
+fn makeTextTuple() -> (String, (String, String)) {
+    return (makeText(35), (makeText(36), makeText(37)))
+}
+fn makePacket() -> Packet { return Packet.values(makeText(31), [makeText(32)]) }
+fn failPacket(divisor: Int) throws DivisionError -> Int { return try (1 / divisor) }
+fn failIndex() throws BoundsError -> Int { return try [0][4] }
+fn readWithFailingIndex() throws BoundsError -> Array<String> {
+    return try makeNestedTexts()[try failIndex()]
+}
+fn failText(divisor: Int) throws DivisionError -> String {
+    const ignored = try (1 / divisor)
+    return "unreachable"
+}
+fn makeThrowingTexts() throws DivisionError -> Array<String> {
+    return [makeText(14), try failText(0)]
+}
+fn firstText(values: Array<String>) throws BoundsError -> String { return try values[0] }
+fn secondText(bag: Bag) throws BoundsError -> String { return try bag.values[1] }
+fn bagName(value: Bag) -> String { return value.name }
+fn optionalText(value: Int) -> String? {
+    if value == 0 { return nil }
+    return makeText(value)
+}
+fn add(left: Int, right: Int) throws OverflowError -> Int { return try left + right }
+fn maximum() -> Int { return 9223372036854775807 }
+fn main() {
+    var bag = makeBag()
+    var values = bag.values
+    const snapshot = values
+    values.append(makeText(3))
+    do {
+        try values[1] = makeText(4)
+    } catch error {
+        print(error)
+    }
+    bag.values = values
+    print(bag)
+    print(snapshot)
+    print(values)
+    var stringValues = makeTexts()
+    var stringCopy = stringValues
+    do {
+        try stringValues[0] = makeText(20)
+        try stringValues[1] = makeText(21)
+    } catch error {
+        print(error)
+    }
+    print(stringValues)
+    print(stringCopy)
+    var sourceStrings = [makeText(25)]
+    var appendedStrings: Array<String> = []
+    do {
+        appendedStrings.append(try sourceStrings[0])
+        try sourceStrings[0] = makeText(26)
+    } catch error {
+        print(error)
+    }
+    print(appendedStrings)
+    print(sourceStrings)
+    var nestedAppend: Array<Array<String>> = []
+    do {
+        nestedAppend.append([makeText(43), try failText(0)])
+    } catch error {
+        print(error)
+    }
+    print(nestedAppend)
+    var selfAliasingStrings = [makeText(27), makeText(28)]
+    do {
+        try selfAliasingStrings[0] = try selfAliasingStrings[1]
+        try selfAliasingStrings[0] = try selfAliasingStrings[0]
+    } catch error {
+        print(error)
+    }
+    print(selfAliasingStrings)
+    var invalidTarget = [makeText(29)]
+    do {
+        try invalidTarget[3] = makeText(30)
+    } catch error {
+        print(error)
+    }
+    const pair = (makeText(5), [makeText(6), makeText(7)])
+    print(pair)
+    print(makeBag().name)
+    print(makeTextTuple().1.0)
+    do { print(try makeNestedTexts()[0][0]) } catch error { print(error) }
+    const optional: String? = makeText(8)
+    print(optional ?? "empty")
+    print(optionalText(0) ?? makeText(22))
+    print(optionalText(23) ?? makeText(24))
+    print("items \(values.count): \(bag.name)")
+    print(optionalText(0) or makeText(11))
+    print(optionalText(12) ?? "fallback")
+    print(makeText(16) == makeText(16))
+    print(optionalText(17) == optionalText(17))
+    print(Label(text: makeText(18)) == Label(text: makeText(18)))
+    switch makePacket() {
+        case .values(packetText, packetValues) {
+            print(packetText)
+            print(packetValues)
+        }
+    }
+    do {
+        switch makePacket() {
+            case .values(errorPacketText, errorPacketValues) {
+                const enumErrorIgnored = try failPacket(0)
+                print(errorPacketText)
+                print(errorPacketValues)
+            }
+        }
+    } catch error {
+        print(error)
+    }
+    for text in makeTexts() { print(text) }
+    for scalar in makeText(13) { print(scalar) }
+    do {
+        print(try firstText(makeTexts()))
+        print(bagName(makeBag()))
+        print(try secondText(makeBag()))
+    } catch error {
+        print(error)
+    }
+    do {
+        const result = try add(maximum(), 1)
+        print(result)
+    } catch error {
+        print(error)
+    }
+    do {
+        const discarded = try makeThrowingTexts()
+        print(discarded)
+    } catch error {
+        print(error)
+    }
+    do {
+        const equal = makeText(15) == (try failText(0))
+        print(equal)
+    } catch error {
+        print(error)
+    }
+    do {
+        const unreachable = try readWithFailingIndex()
+        print(unreachable)
+    } catch error {
+        print(error)
+    }
+    do {
+        if let boundText = optionalText(21) {
+            const ignored = try failText(0)
+            print(boundText)
+        }
+    } catch error {
+        print(error)
+    }
+}"#;
+    let ast = ashe_parser::parse(source).expect("parse sanitizer program");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("check sanitizer program");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower sanitizer program");
+    let llvm_ir = ashe_codegen_llvm::emit(&program).expect("emit sanitizer program");
+    let cleanup_call = "  call void @ashe_cleanup_allocations()\n";
+    assert_eq!(llvm_ir.matches(cleanup_call).count(), 1);
+    let llvm_ir = llvm_ir.replace(
+        cleanup_call,
+        "  call void @ashe_test_assert_no_live_allocations()\n  call void @ashe_cleanup_allocations()\n",
+    );
+    let llvm_ir = format!("{llvm_ir}{LIVE_ALLOCATIONS_PROBE}");
+
+    let file_id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
+    let stem =
+        std::env::temp_dir().join(format!("ashe-sanitizer-{}-{file_id}", std::process::id()));
+    let llvm_path = stem.with_extension("ll");
+    let executable_path = stem.with_extension(std::env::consts::EXE_EXTENSION);
+    fs::write(&llvm_path, llvm_ir).expect("write sanitizer LLVM IR");
+
+    let compile = Command::new("clang")
+        .arg("-g")
+        .arg("-fsanitize=address,undefined")
+        .arg("-fno-omit-frame-pointer")
+        .arg("-Wno-override-module")
+        .arg("-x")
+        .arg("ir")
+        .arg(&llvm_path)
+        .arg("-o")
+        .arg(&executable_path)
+        .output()
+        .expect("run Clang with address and undefined behavior sanitizers");
+    assert!(
+        compile.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+
+    let output = Command::new(&executable_path)
+        .env("ASAN_OPTIONS", "detect_leaks=1:halt_on_error=1")
+        .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
+        .output()
+        .expect("run sanitizer-instrumented program");
+    let _ = fs::remove_file(&llvm_path);
+    let _ = fs::remove_file(&executable_path);
+
+    assert!(
+        output.status.success(),
+        "stderr: {}\nstdout: {}",
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\ndivision by zero\n[]\n[item-28, item-28]\narray index out of bounds\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\ndivision by zero\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-9\nitem-0\nitem-2\ninteger overflow\ndivision by zero\ndivision by zero\narray index out of bounds\ndivision by zero\n"
     );
     assert!(output.stderr.is_empty());
 }

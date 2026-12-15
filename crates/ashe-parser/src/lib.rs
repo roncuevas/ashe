@@ -4,9 +4,9 @@ use std::fmt;
 
 use ashe_ast::{
     Assignment, BinaryOperator, BindingDecl, BindingPattern, Block, EnumCaseDecl, EnumDecl,
-    Expression, ExpressionKind, FunctionDecl, Parameter, Program, Span, Statement, StringPart,
-    StructDecl, StructFieldDecl, StructFieldValue, SwitchCase, TypeName, TypeNameKind,
-    UnaryOperator,
+    Expression, ExpressionKind, FunctionDecl, Parameter, Program, ProtocolDecl,
+    ProtocolPropertyRequirement, Span, Statement, StringPart, StructDecl, StructFieldDecl,
+    StructFieldValue, SwitchCase, TypeAliasDecl, TypeName, TypeNameKind, UnaryOperator,
 };
 use ashe_lexer::{LexError, Token, TokenKind, lex};
 
@@ -127,11 +127,17 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
     }
 
     fn program(mut self) -> Result<Program, ParseError> {
+        let mut type_aliases = Vec::new();
         let mut enums = Vec::new();
+        let mut protocols = Vec::new();
         let mut structs = Vec::new();
         let mut functions = Vec::new();
         while !self.check(TokenKind::Eof) {
-            if self.check(TokenKind::Enum) {
+            if self.check(TokenKind::TypeAlias) {
+                type_aliases.push(self.type_alias_declaration()?);
+            } else if self.check(TokenKind::Protocol) {
+                protocols.push(self.protocol_declaration()?);
+            } else if self.check(TokenKind::Enum) {
                 enums.push(self.enum_declaration()?);
             } else if self.check(TokenKind::Struct) {
                 structs.push(self.struct_declaration()?);
@@ -141,6 +147,8 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         }
         let end = self.current_token().span.end;
         Ok(Program {
+            type_aliases,
+            protocols,
             enums,
             structs,
             functions,
@@ -148,9 +156,76 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         })
     }
 
+    fn type_alias_declaration(&mut self) -> Result<TypeAliasDecl, ParseError> {
+        let start = self.expect(TokenKind::TypeAlias, "`typealias`")?.span.start;
+        let (name, _, _) = self.identifier("type alias name")?;
+        self.expect(TokenKind::Equal, "`=` after type alias name")?;
+        let type_name = self.type_name()?;
+        Ok(TypeAliasDecl {
+            name,
+            span: Span {
+                start,
+                end: type_name.span.end,
+            },
+            type_name,
+        })
+    }
+
+    fn protocol_declaration(&mut self) -> Result<ProtocolDecl, ParseError> {
+        let start = self.expect(TokenKind::Protocol, "`protocol`")?.span.start;
+        let (name, _, _) = self.identifier("protocol name")?;
+        self.expect(TokenKind::LeftBrace, "`{` after protocol name")?;
+        let mut properties = Vec::new();
+        while !self.check(TokenKind::RightBrace) {
+            let property_start = self
+                .expect(TokenKind::Var, "`var` property requirement")?
+                .span
+                .start;
+            let (property_name, _, _) = self.identifier("property requirement name")?;
+            self.expect(TokenKind::Colon, "`:` after property requirement name")?;
+            let type_name = self.type_name()?;
+            self.expect(TokenKind::LeftBrace, "`{ get }` after property type")?;
+            let (accessor, accessor_start, accessor_end) = self.identifier("`get` accessor")?;
+            if accessor != "get" {
+                return Err(self.error_at(
+                    ParseErrorKind::UnexpectedToken {
+                        expected: "`get`",
+                        found: TokenKind::Identifier,
+                    },
+                    Span {
+                        start: accessor_start,
+                        end: accessor_end,
+                    },
+                ));
+            }
+            let property_end = self
+                .expect(TokenKind::RightBrace, "`}` after `get`")?
+                .span
+                .end;
+            properties.push(ProtocolPropertyRequirement {
+                name: property_name,
+                type_name,
+                span: Span {
+                    start: property_start,
+                    end: property_end,
+                },
+            });
+        }
+        let end = self
+            .expect(TokenKind::RightBrace, "`}` after protocol requirements")?
+            .span
+            .end;
+        Ok(ProtocolDecl {
+            name,
+            properties,
+            span: Span { start, end },
+        })
+    }
+
     fn struct_declaration(&mut self) -> Result<StructDecl, ParseError> {
         let start = self.expect(TokenKind::Struct, "`struct`")?.span.start;
         let (name, _, _) = self.identifier("struct name")?;
+        let conformances = self.type_conformances()?;
         self.expect(TokenKind::LeftBrace, "`{` after struct name")?;
         let mut fields = Vec::new();
         while !self.check(TokenKind::RightBrace) {
@@ -188,6 +263,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         }
         Ok(StructDecl {
             name,
+            conformances,
             fields,
             span: Span { start, end },
         })
@@ -196,6 +272,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
     fn enum_declaration(&mut self) -> Result<EnumDecl, ParseError> {
         let start = self.expect(TokenKind::Enum, "`enum`")?.span.start;
         let (name, _, _) = self.identifier("enum name")?;
+        let conformances = self.type_conformances()?;
         self.expect(TokenKind::LeftBrace, "`{` after enum name")?;
         let mut cases = Vec::new();
         while self.take(TokenKind::Case) {
@@ -246,9 +323,23 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         }
         Ok(EnumDecl {
             name,
+            conformances,
             cases,
             span: Span { start, end },
         })
+    }
+
+    fn type_conformances(&mut self) -> Result<Vec<String>, ParseError> {
+        let mut conformances = Vec::new();
+        if self.take(TokenKind::Colon) {
+            loop {
+                conformances.push(self.identifier("protocol name")?.0);
+                if !self.take(TokenKind::Comma) {
+                    break;
+                }
+            }
+        }
+        Ok(conformances)
     }
 
     fn function(&mut self) -> Result<FunctionDecl, ParseError> {
@@ -258,8 +349,18 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         if self.take(TokenKind::Less) {
             loop {
                 let (name, start, end) = self.identifier("generic type parameter")?;
+                let constraints = if self.take(TokenKind::Colon) {
+                    let mut constraints = vec![self.identifier("protocol constraint")?.0];
+                    while self.take(TokenKind::Ampersand) {
+                        constraints.push(self.identifier("protocol constraint after `&`")?.0);
+                    }
+                    constraints
+                } else {
+                    Vec::new()
+                };
                 type_parameters.push(ashe_ast::TypeParameter {
                     name,
+                    constraints,
                     span: Span { start, end },
                 });
                 if !self.take(TokenKind::Comma) {
@@ -465,6 +566,17 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 span: ast_span(token.span),
             });
         }
+        if self.check(TokenKind::Throw) {
+            let throw_token = self.advance();
+            let value = self.expression(0)?;
+            return Ok(Statement::Throw {
+                span: Span {
+                    start: throw_token.span.start,
+                    end: value.span.end,
+                },
+                value,
+            });
+        }
         if self.check(TokenKind::Do) {
             return self.do_catch_statement();
         }
@@ -477,6 +589,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 || self.check(TokenKind::Const)
                 || self.check(TokenKind::Var)
                 || self.check(TokenKind::Return)
+                || self.check(TokenKind::Throw)
                 || self.check(TokenKind::If)
                 || self.check(TokenKind::While)
                 || self.check(TokenKind::For)
@@ -618,7 +731,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             }
             None => {
                 let body = self.block()?;
-                Ok(Statement::ForInArray {
+                Ok(Statement::ForInCollection {
                     name,
                     collection: start,
                     span: Span {
@@ -1418,6 +1531,40 @@ mod tests {
     use super::{FrontendError, ParseErrorKind, parse};
 
     #[test]
+    fn parses_file_level_type_aliases_for_composed_types() {
+        let program = parse(
+            "typealias UserId = Int typealias UserIds = Array<UserId>? typealias UserLabel = (String, UserId) fn main() {}",
+        )
+        .expect("type aliases should parse before other declarations");
+        assert_eq!(program.type_aliases.len(), 3);
+        assert_eq!(program.type_aliases[0].name, "UserId");
+        let TypeNameKind::Named { name, arguments } = &program.type_aliases[1].type_name.kind
+        else {
+            panic!("expected a named generic alias target");
+        };
+        assert_eq!(name, "Array");
+        assert!(program.type_aliases[1].type_name.optional);
+        assert_eq!(arguments.len(), 1);
+        assert!(matches!(
+            program.type_aliases[2].type_name.kind,
+            TypeNameKind::Tuple(_)
+        ));
+    }
+
+    #[test]
+    fn parses_throw_statements_with_enum_values() {
+        let program = parse(
+            "enum Failure { case invalid(Int) } fn work() throws Failure { throw Failure.invalid(4) } fn main() {}",
+        )
+        .expect("throw statement should parse");
+        let Statement::Throw { value, span } = &program.functions[0].body.statements[0] else {
+            panic!("expected throw statement");
+        };
+        assert!(span.start < span.end);
+        assert_eq!(span.end, value.span.end);
+    }
+
+    #[test]
     fn parses_the_initial_program_shape() {
         let program = parse(
             "fn main() {\n    const language = \"Ashe\"\n    const version: Float64 = 0.1\n    print(\"Hello, \\(language)!\")\n    print(version)\n}",
@@ -1821,6 +1968,63 @@ mod tests {
     }
 
     #[test]
+    fn parses_empty_user_protocol_declarations() {
+        let program =
+            parse("protocol Sendable {} struct Message: Sendable { text: String } fn main() {}")
+                .expect("empty protocol declaration should parse");
+        assert_eq!(program.protocols.len(), 1);
+        assert_eq!(program.protocols[0].name, "Sendable");
+        assert_eq!(program.structs[0].conformances, ["Sendable"]);
+    }
+
+    #[test]
+    fn parses_get_only_protocol_property_requirements() {
+        let program = parse(
+            "protocol Identifiable { var id: Int { get } } struct User: Identifiable { id: Int } fn main() {}",
+        )
+        .expect("get-only protocol property should parse");
+        assert_eq!(program.protocols[0].properties.len(), 1);
+        assert_eq!(program.protocols[0].properties[0].name, "id");
+
+        assert!(parse("protocol Identifiable { var id: Int { get set } } fn main() {}").is_err());
+    }
+
+    #[test]
+    fn parses_protocol_constrained_generic_parameters() {
+        let program = parse(
+            "fn same<T: Equatable>(left: T, right: T) -> Bool { return left == right } fn main() {}",
+        )
+        .expect("protocol constraints should parse");
+        assert_eq!(program.functions[0].type_parameters[0].name, "T");
+        assert_eq!(
+            program.functions[0].type_parameters[0].constraints,
+            ["Equatable"]
+        );
+    }
+
+    #[test]
+    fn parses_composed_generic_protocol_constraints() {
+        let program = parse(
+            "protocol Marker {} fn equal<T: Equatable & Marker>(left: T, right: T) -> Bool { return left == right } fn main() {}",
+        )
+        .expect("composed protocol constraints should parse");
+        assert_eq!(
+            program.functions[0].type_parameters[0].constraints,
+            ["Equatable", "Marker"]
+        );
+    }
+
+    #[test]
+    fn parses_explicit_builtin_protocol_conformances() {
+        let program = parse(
+            "struct Point: Equatable { x: Int } enum Direction: Equatable { case north case south } fn main() {}",
+        )
+        .expect("explicit protocol conformances should parse");
+        assert_eq!(program.structs[0].conformances, ["Equatable"]);
+        assert_eq!(program.enums[0].conformances, ["Equatable"]);
+    }
+
+    #[test]
     fn parses_generic_array_types_literals_members_and_subscripts() {
         let program = parse(
             "fn main() { const values: Array<Int> = [1, 2] print(values.count) print(values[0]) }",
@@ -1983,8 +2187,8 @@ mod tests {
         let program = parse(
             "fn main() { for value in values { print(value) } for index in 0..<2 { print(index) } }",
         )
-        .expect("array and range loops should parse");
-        let Statement::ForInArray {
+        .expect("collection and range loops should parse");
+        let Statement::ForInCollection {
             name, collection, ..
         } = &program.functions[0].body.statements[0]
         else {

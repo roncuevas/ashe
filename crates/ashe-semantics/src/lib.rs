@@ -1,11 +1,11 @@
 //! Provisional name and type checking for the initial Ashe syntax slice.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
 use ashe_ast::{
     BinaryOperator, BindingPattern, Expression, ExpressionKind, FunctionDecl, Program, Span,
-    Statement, StringPart, TypeName, TypeNameKind, UnaryOperator,
+    Statement, StringPart, TypeAliasDecl, TypeName, TypeNameKind, UnaryOperator,
 };
 
 /// The primitive types checked in the current v0.1 implementation slice.
@@ -35,6 +35,7 @@ pub enum Type {
 pub struct Analysis {
     pub expression_types: HashMap<Span, Type>,
     pub constant_integers: HashMap<Span, i64>,
+    pub type_aliases: HashMap<String, Type>,
     pub enum_payloads: HashMap<(String, String), Vec<Type>>,
     pub struct_fields: HashMap<String, Vec<(String, Type)>>,
     pub generic_instances: Vec<GenericInstance>,
@@ -82,6 +83,8 @@ pub enum SemanticErrorKind {
     MissingEntryPoint,
     InvalidEntryPoint(&'static str),
     UnknownType(String),
+    DuplicateTypeAlias(String),
+    RecursiveTypeAlias(String),
     DuplicateFunction(String),
     DuplicateName(String),
     TuplePatternRequiresTuple(Type),
@@ -89,7 +92,7 @@ pub enum SemanticErrorKind {
         expected: usize,
         actual: usize,
     },
-    ForInRequiresArray(Type),
+    ForInRequiresIterable(Type),
     UnknownName(String),
     UnknownFunction(String),
     ArgumentCount {
@@ -140,6 +143,15 @@ pub enum SemanticErrorKind {
         actual: usize,
     },
     RecursiveValueType(String),
+    UnsupportedProtocol(String),
+    DuplicateProtocolConformance(String),
+    DuplicateProtocolDeclaration(String),
+    DuplicateProtocolProperty(String),
+    UnknownProtocolProperty {
+        type_parameter: String,
+        property: String,
+    },
+    ConflictingProtocolProperty(String),
     DuplicateStruct(String),
     DuplicateStructField(String),
     UnknownStruct(String),
@@ -151,6 +163,12 @@ pub enum SemanticErrorKind {
     MissingStructFields(Vec<String>),
     RecursiveStruct(String),
     DuplicateTypeParameter(String),
+    DuplicateProtocolConstraint(String),
+    UnsupportedTypeParameterConstraint(String),
+    TypeDoesNotConform {
+        type_: Type,
+        protocol: String,
+    },
     CannotInferTypeParameter(String),
     RecursiveGenericInstantiation(String),
 }
@@ -173,6 +191,12 @@ impl SemanticError {
             SemanticErrorKind::MissingEntryPoint => "program must define `fn main()`".to_owned(),
             SemanticErrorKind::InvalidEntryPoint(reason) => (*reason).to_owned(),
             SemanticErrorKind::UnknownType(name) => format!("unknown type `{name}`"),
+            SemanticErrorKind::DuplicateTypeAlias(name) => {
+                format!("type alias `{name}` conflicts with an existing type or alias")
+            }
+            SemanticErrorKind::RecursiveTypeAlias(name) => {
+                format!("type alias `{name}` is part of a recursive alias cycle")
+            }
             SemanticErrorKind::DuplicateFunction(name) => {
                 format!("function `{name}` is declared more than once")
             }
@@ -185,8 +209,8 @@ impl SemanticError {
             SemanticErrorKind::TuplePatternArity { expected, actual } => {
                 format!("tuple binding pattern has {expected} elements, but the value has {actual}")
             }
-            SemanticErrorKind::ForInRequiresArray(actual) => {
-                format!("array iteration requires an Array value, found {actual}")
+            SemanticErrorKind::ForInRequiresIterable(actual) => {
+                format!("for-in iteration requires an Array or String value, found {actual}")
             }
             SemanticErrorKind::UnknownName(name) => format!("unknown name `{name}`"),
             SemanticErrorKind::UnknownFunction(name) => format!("unknown function `{name}`"),
@@ -326,12 +350,42 @@ impl SemanticError {
             SemanticErrorKind::DuplicateTypeParameter(name) => {
                 format!("generic type parameter `{name}` is declared more than once")
             }
+            SemanticErrorKind::DuplicateProtocolConstraint(name) => {
+                format!("protocol constraint `{name}` is repeated")
+            }
+            SemanticErrorKind::UnsupportedTypeParameterConstraint(name) => {
+                format!("unsupported protocol constraint `{name}`; declare the protocol first")
+            }
+            SemanticErrorKind::TypeDoesNotConform { type_, protocol } => {
+                format!("type `{type_}` does not conform to `{protocol}`")
+            }
             SemanticErrorKind::CannotInferTypeParameter(name) => {
                 format!("cannot infer generic type parameter `{name}` from the arguments")
             }
             SemanticErrorKind::RecursiveGenericInstantiation(name) => format!(
                 "recursive generic instantiation of `{name}` changes type arguments and cannot be monomorphized finitely"
             ),
+            SemanticErrorKind::UnsupportedProtocol(name) => {
+                format!("protocol `{name}` is not available")
+            }
+            SemanticErrorKind::DuplicateProtocolDeclaration(name) => {
+                format!("protocol `{name}` is declared more than once")
+            }
+            SemanticErrorKind::DuplicateProtocolProperty(name) => {
+                format!("protocol property `{name}` is declared more than once")
+            }
+            SemanticErrorKind::UnknownProtocolProperty {
+                type_parameter,
+                property,
+            } => format!(
+                "protocol constraints on `{type_parameter}` do not provide a readable property `{property}`"
+            ),
+            SemanticErrorKind::ConflictingProtocolProperty(name) => {
+                format!("composed protocols require incompatible types for property `{name}`")
+            }
+            SemanticErrorKind::DuplicateProtocolConformance(name) => {
+                format!("type declares conformance to `{name}` more than once")
+            }
         }
     }
 }
@@ -531,6 +585,7 @@ pub fn analyze(source: &str, program: &Program) -> Result<Analysis, Vec<Semantic
 #[derive(Clone)]
 struct Signature {
     type_parameters: Vec<String>,
+    protocol_constraints: BTreeMap<String, Vec<String>>,
     parameter_types: Vec<Option<Type>>,
     has_return_annotation: bool,
     infer_return_type: bool,
@@ -564,7 +619,16 @@ struct Analyzer<'source, 'program> {
     enum_payloads: HashMap<(String, String), Vec<Type>>,
     struct_names: HashSet<String>,
     struct_fields: HashMap<String, Vec<(String, Type)>>,
+    type_alias_declarations: HashMap<String, TypeAliasDecl>,
+    type_aliases: HashMap<String, Type>,
+    resolving_type_aliases: HashSet<String>,
+    equatable_types: HashSet<String>,
+    protocol_names: HashSet<String>,
+    protocol_properties: HashMap<String, Vec<(String, Type)>>,
+    protocol_conformances: HashSet<(String, String)>,
     current_type_parameters: HashSet<String>,
+    current_equatable_parameters: HashSet<String>,
+    current_protocol_constraints: BTreeMap<String, Vec<String>>,
     generic_instances: Vec<GenericInstance>,
     generic_call_targets: HashMap<Span, String>,
     generic_call_templates: HashMap<(String, Span), GenericCallTarget>,
@@ -591,7 +655,16 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             enum_payloads: HashMap::new(),
             struct_names: HashSet::new(),
             struct_fields: HashMap::new(),
+            type_alias_declarations: HashMap::new(),
+            type_aliases: HashMap::new(),
+            resolving_type_aliases: HashSet::new(),
+            equatable_types: HashSet::new(),
+            protocol_names: HashSet::new(),
+            protocol_properties: HashMap::new(),
+            protocol_conformances: HashSet::new(),
             current_type_parameters: HashSet::new(),
+            current_equatable_parameters: HashSet::new(),
+            current_protocol_constraints: BTreeMap::new(),
             generic_instances: Vec::new(),
             generic_call_targets: HashMap::new(),
             generic_call_templates: HashMap::new(),
@@ -600,9 +673,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 
     fn run(mut self) -> Result<Analysis, Vec<SemanticError>> {
+        self.collect_protocols();
         self.collect_enums();
-        self.collect_structs();
+        self.collect_struct_names();
+        self.collect_type_aliases();
+        self.collect_struct_fields();
         self.collect_enum_payloads();
+        self.collect_protocol_properties();
+        self.collect_type_conformances();
         self.validate_value_type_layouts();
         self.collect_signatures();
         self.infer_expression_body_returns();
@@ -624,6 +702,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             Ok(Analysis {
                 expression_types: self.expression_types,
                 constant_integers: self.constant_integers,
+                type_aliases: self.type_aliases,
                 enum_payloads: self.enum_payloads,
                 struct_fields: self.struct_fields,
                 generic_instances: self.generic_instances,
@@ -644,6 +723,47 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             })
         } else {
             Err(self.errors)
+        }
+    }
+
+    fn collect_protocols(&mut self) {
+        for protocol in &self.program.protocols {
+            if protocol.name == "Equatable" {
+                self.error(
+                    SemanticErrorKind::UnsupportedProtocol(protocol.name.clone()),
+                    protocol.span,
+                );
+            } else if !self.protocol_names.insert(protocol.name.clone()) {
+                self.error(
+                    SemanticErrorKind::DuplicateProtocolDeclaration(protocol.name.clone()),
+                    protocol.span,
+                );
+            }
+        }
+    }
+
+    fn collect_protocol_properties(&mut self) {
+        let protocols = self.program.protocols.clone();
+        for protocol in &protocols {
+            if !self.protocol_names.contains(&protocol.name) {
+                continue;
+            }
+            let mut names = HashSet::new();
+            let mut properties = Vec::new();
+            for property in &protocol.properties {
+                if !names.insert(property.name.as_str()) {
+                    self.error(
+                        SemanticErrorKind::DuplicateProtocolProperty(property.name.clone()),
+                        property.span,
+                    );
+                    continue;
+                }
+                if let Some(type_) = self.resolve_type(&property.type_name) {
+                    properties.push((property.name.clone(), type_));
+                }
+            }
+            self.protocol_properties
+                .insert(protocol.name.clone(), properties);
         }
     }
 
@@ -688,7 +808,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
     }
 
-    fn collect_structs(&mut self) {
+    fn collect_struct_names(&mut self) {
         let builtin_names = [
             "Int",
             "Float",
@@ -715,7 +835,74 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 );
             }
         }
+    }
 
+    fn collect_type_aliases(&mut self) {
+        let builtin_names = [
+            "Int",
+            "Float",
+            "Float64",
+            "Bool",
+            "Char",
+            "String",
+            "Array",
+            "OverflowError",
+            "DivisionError",
+            "ConversionError",
+            "BoundsError",
+            "Error",
+            "Unit",
+        ];
+        for declaration in &self.program.type_aliases {
+            let name = &declaration.name;
+            if builtin_names.contains(&name.as_str())
+                || self.enum_cases.contains_key(name)
+                || self.struct_names.contains(name)
+                || self.protocol_names.contains(name)
+                || self.type_alias_declarations.contains_key(name)
+            {
+                self.error(
+                    SemanticErrorKind::DuplicateTypeAlias(name.clone()),
+                    declaration.span,
+                );
+                continue;
+            }
+            self.type_alias_declarations
+                .insert(name.clone(), declaration.clone());
+        }
+        let names = self
+            .program
+            .type_aliases
+            .iter()
+            .filter(|declaration| self.type_alias_declarations.contains_key(&declaration.name))
+            .map(|declaration| declaration.name.clone())
+            .collect::<Vec<_>>();
+        for name in names {
+            self.resolve_type_alias(&name);
+        }
+    }
+
+    fn resolve_type_alias(&mut self, name: &str) -> Option<Type> {
+        if let Some(type_) = self.type_aliases.get(name) {
+            return Some(type_.clone());
+        }
+        let declaration = self.type_alias_declarations.get(name).cloned()?;
+        if !self.resolving_type_aliases.insert(name.to_owned()) {
+            self.error(
+                SemanticErrorKind::RecursiveTypeAlias(name.to_owned()),
+                declaration.span,
+            );
+            return None;
+        }
+        let type_ = self.resolve_type(&declaration.type_name);
+        self.resolving_type_aliases.remove(name);
+        if let Some(type_) = &type_ {
+            self.type_aliases.insert(name.to_owned(), type_.clone());
+        }
+        type_
+    }
+
+    fn collect_struct_fields(&mut self) {
         for declaration in &self.program.structs {
             if !self.struct_names.contains(&declaration.name) {
                 continue;
@@ -735,6 +922,93 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 }
             }
             self.struct_fields.insert(declaration.name.clone(), fields);
+        }
+    }
+
+    fn collect_type_conformances(&mut self) {
+        for (name, conformances, span, type_) in self
+            .program
+            .structs
+            .iter()
+            .map(|declaration| {
+                (
+                    declaration.name.as_str(),
+                    &declaration.conformances,
+                    declaration.span,
+                    Type::Struct(declaration.name.clone()),
+                )
+            })
+            .chain(self.program.enums.iter().map(|declaration| {
+                (
+                    declaration.name.as_str(),
+                    &declaration.conformances,
+                    declaration.span,
+                    Type::Enum(declaration.name.clone()),
+                )
+            }))
+        {
+            let mut seen = HashSet::new();
+            for protocol in conformances {
+                if !seen.insert(protocol) {
+                    self.error(
+                        SemanticErrorKind::DuplicateProtocolConformance(protocol.clone()),
+                        span,
+                    );
+                    continue;
+                }
+                if protocol != "Equatable" && !self.protocol_names.contains(protocol) {
+                    self.error(
+                        SemanticErrorKind::UnsupportedProtocol(protocol.clone()),
+                        span,
+                    );
+                    continue;
+                }
+                if protocol != "Equatable" {
+                    let requirements = self
+                        .protocol_properties
+                        .get(protocol)
+                        .cloned()
+                        .unwrap_or_default();
+                    let properties_match = match &type_ {
+                        Type::Struct(struct_name) => {
+                            self.struct_fields.get(struct_name).is_some_and(|fields| {
+                                requirements.iter().all(|(required_name, required_type)| {
+                                    fields.iter().any(|(field_name, field_type)| {
+                                        field_name == required_name && field_type == required_type
+                                    })
+                                })
+                            })
+                        }
+                        Type::Enum(_) => requirements.is_empty(),
+                        _ => false,
+                    };
+                    if !properties_match {
+                        self.error(
+                            SemanticErrorKind::TypeDoesNotConform {
+                                type_: type_.clone(),
+                                protocol: protocol.clone(),
+                            },
+                            span,
+                        );
+                        continue;
+                    }
+                }
+                if protocol == "Equatable" && !self.is_comparable_type(&type_) {
+                    self.error(
+                        SemanticErrorKind::TypeDoesNotConform {
+                            type_: type_.clone(),
+                            protocol: protocol.clone(),
+                        },
+                        span,
+                    );
+                    continue;
+                }
+                if protocol == "Equatable" {
+                    self.equatable_types.insert(name.to_owned());
+                }
+                self.protocol_conformances
+                    .insert((name.to_owned(), protocol.clone()));
+            }
         }
     }
 
@@ -876,6 +1150,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     fn collect_signatures(&mut self) {
         for function in &self.program.functions {
             let mut type_parameters = Vec::new();
+            let mut protocol_constraints = BTreeMap::new();
             self.current_type_parameters.clear();
             for parameter in &function.type_parameters {
                 if !self.current_type_parameters.insert(parameter.name.clone()) {
@@ -885,6 +1160,30 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     );
                 } else {
                     type_parameters.push(parameter.name.clone());
+                    let mut seen_constraints = HashSet::new();
+                    let mut supported_constraints = Vec::new();
+                    for constraint in &parameter.constraints {
+                        if !seen_constraints.insert(constraint) {
+                            self.error(
+                                SemanticErrorKind::DuplicateProtocolConstraint(constraint.clone()),
+                                parameter.span,
+                            );
+                        } else if constraint == "Equatable"
+                            || self.protocol_names.contains(constraint)
+                        {
+                            supported_constraints.push(constraint.clone());
+                        } else {
+                            self.error(
+                                SemanticErrorKind::UnsupportedTypeParameterConstraint(
+                                    constraint.clone(),
+                                ),
+                                parameter.span,
+                            );
+                        }
+                    }
+                    if !supported_constraints.is_empty() {
+                        protocol_constraints.insert(parameter.name.clone(), supported_constraints);
+                    }
                 }
             }
             let parameter_types = function
@@ -905,6 +1204,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 Some(Type::DivisionError) => Some(Type::DivisionError),
                 Some(Type::ConversionError) => Some(Type::ConversionError),
                 Some(Type::BoundsError) => Some(Type::BoundsError),
+                Some(type_ @ Type::Enum(_)) => Some(type_),
                 Some(type_) => {
                     self.error(
                         SemanticErrorKind::UnsupportedThrownType(type_),
@@ -916,6 +1216,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             };
             let signature = Signature {
                 type_parameters,
+                protocol_constraints,
                 parameter_types,
                 has_return_annotation: function.return_type.is_some(),
                 infer_return_type: function.expression_body,
@@ -973,6 +1274,17 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 probe.current_function_is_generic = !signature.type_parameters.is_empty();
                 probe.current_function_name.clone_from(&function.name);
                 probe.current_type_parameters = signature.type_parameters.iter().cloned().collect();
+                probe.current_equatable_parameters = signature
+                    .protocol_constraints
+                    .iter()
+                    .filter_map(|(name, protocols)| {
+                        protocols
+                            .iter()
+                            .any(|protocol| protocol == "Equatable")
+                            .then_some(name.clone())
+                    })
+                    .collect();
+                probe.current_protocol_constraints = signature.protocol_constraints.clone();
                 let symbols = function
                     .parameters
                     .iter()
@@ -1045,6 +1357,17 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         self.current_function_is_generic = !signature.type_parameters.is_empty();
         self.current_function_name.clone_from(&function.name);
         self.current_type_parameters = signature.type_parameters.iter().cloned().collect();
+        self.current_equatable_parameters = signature
+            .protocol_constraints
+            .iter()
+            .filter_map(|(name, protocols)| {
+                protocols
+                    .iter()
+                    .any(|protocol| protocol == "Equatable")
+                    .then_some(name.clone())
+            })
+            .collect();
+        self.current_protocol_constraints = signature.protocol_constraints.clone();
         let mut symbols = HashMap::new();
         for (parameter, parameter_type) in
             function.parameters.iter().zip(&signature.parameter_types)
@@ -1077,6 +1400,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             self.error(SemanticErrorKind::MissingReturn, function.body.span);
         }
         self.current_type_parameters.clear();
+        self.current_equatable_parameters.clear();
+        self.current_protocol_constraints.clear();
         self.current_function_is_generic = false;
         self.current_function_name.clear();
     }
@@ -1275,6 +1600,20 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 }
                 None => {}
             },
+            Statement::Throw { value, .. } => {
+                if let Some(error_type) = self.expression_type(value, symbols) {
+                    if !matches!(error_type, Type::Enum(_)) {
+                        self.error(
+                            SemanticErrorKind::UnsupportedThrownType(error_type),
+                            value.span,
+                        );
+                    } else if self.current_function_throws.as_ref() != Some(&error_type)
+                        && !self.caught_errors.contains(&error_type)
+                    {
+                        self.error(SemanticErrorKind::UnhandledError(error_type), value.span);
+                    }
+                }
+            }
             Statement::If {
                 condition,
                 then_block,
@@ -1398,7 +1737,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 self.loop_depth -= 1;
                 clear_mutable_constants(symbols);
             }
-            Statement::ForInArray {
+            Statement::ForInCollection {
                 name,
                 collection,
                 body,
@@ -1408,18 +1747,22 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 let Some(collection_type) = collection_type else {
                     return;
                 };
-                let Type::Array(element_type) = collection_type else {
-                    self.error(
-                        SemanticErrorKind::ForInRequiresArray(collection_type),
-                        collection.span,
-                    );
-                    return;
+                let element_type = match collection_type {
+                    Type::Array(element_type) => *element_type,
+                    Type::String => Type::Char,
+                    other => {
+                        self.error(
+                            SemanticErrorKind::ForInRequiresIterable(other),
+                            collection.span,
+                        );
+                        return;
+                    }
                 };
                 let mut body_symbols = symbols.clone();
                 body_symbols.insert(
                     name.clone(),
                     LocalBinding {
-                        type_: Some(*element_type),
+                        type_: Some(element_type),
                         mutable: false,
                         constant_integer: None,
                     },
@@ -1450,15 +1793,18 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 catch_body,
                 ..
             } => {
+                let caught_depth = self.caught_errors.len();
                 self.caught_errors.push(Type::OverflowError);
                 self.caught_errors.push(Type::DivisionError);
                 self.caught_errors.push(Type::ConversionError);
                 self.caught_errors.push(Type::BoundsError);
+                self.caught_errors
+                    .extend(self.enum_cases.keys().map(|name| Type::Enum(name.clone())));
                 let mut do_symbols = symbols.clone();
                 for statement in &body.statements {
                     self.check_statement(statement, &mut do_symbols, signature);
                 }
-                self.caught_errors.pop();
+                self.caught_errors.truncate(caught_depth);
 
                 let mut catch_symbols = symbols.clone();
                 catch_symbols.insert(
@@ -2098,6 +2444,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                                 );
                                 None
                             }),
+                        Some(Type::TypeParameter(name)) => {
+                            self.protocol_property_type(&name, member, expression.span)
+                        }
                         Some(actual) => {
                             self.error(
                                 SemanticErrorKind::InvalidOperands {
@@ -2224,7 +2573,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             return Some(Type::Unit);
         }
 
-        if matches!(name.as_str(), "Int" | "Float64") && !self.signatures.contains_key(name) {
+        if matches!(name.as_str(), "Int" | "Float" | "Float64")
+            && !self.signatures.contains_key(name)
+        {
             if arguments.len() != 1 {
                 self.error(
                     SemanticErrorKind::ArgumentCount {
@@ -2248,9 +2599,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     }
                     Type::Int
                 }
-                ("Float64", Type::Int) => Type::Float64,
+                ("Float" | "Float64", Type::Int) => Type::Float64,
                 ("Int", Type::Int) => Type::Int,
-                ("Float64", Type::Float64) => Type::Float64,
+                ("Float" | "Float64", Type::Float64) => Type::Float64,
                 (_, actual) => {
                     self.error(
                         SemanticErrorKind::TypeMismatch {
@@ -2347,6 +2698,22 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         },
                         argument.span,
                     );
+                }
+            }
+
+            for (parameter, protocols) in &signature.protocol_constraints {
+                if let Some(actual) = substitutions.get(parameter) {
+                    for protocol in protocols {
+                        if !self.type_conforms_to_protocol(actual, protocol) {
+                            self.error(
+                                SemanticErrorKind::TypeDoesNotConform {
+                                    type_: actual.clone(),
+                                    protocol: protocol.clone(),
+                                },
+                                call_span,
+                            );
+                        }
+                    }
                 }
             }
 
@@ -2500,16 +2867,109 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 
     fn is_comparable_type(&self, type_: &Type) -> bool {
+        self.is_comparable_type_with_seen(type_, &mut HashSet::new())
+    }
+
+    fn is_comparable_type_with_seen(&self, type_: &Type, seen: &mut HashSet<String>) -> bool {
         match type_ {
-            Type::Enum(name) => self.enum_cases.get(name).is_some_and(|cases| {
-                cases.iter().all(|case| {
-                    self.enum_payloads
-                        .get(&(name.clone(), case.clone()))
-                        .is_none_or(Vec::is_empty)
-                })
-            }),
+            Type::TypeParameter(name) => self.current_equatable_parameters.contains(name),
+            Type::Optional(inner) => self.is_comparable_type_with_seen(inner, seen),
+            Type::Enum(name) => {
+                if !seen.insert(name.clone()) {
+                    return false;
+                }
+                let comparable = self.enum_cases.get(name).is_some_and(|cases| {
+                    cases.iter().all(|case| {
+                        self.enum_payloads
+                            .get(&(name.clone(), case.clone()))
+                            .is_some_and(|payloads| {
+                                payloads
+                                    .iter()
+                                    .all(|payload| self.is_comparable_type_with_seen(payload, seen))
+                            })
+                    })
+                });
+                seen.remove(name);
+                comparable
+            }
+            Type::Struct(name) => {
+                if !seen.insert(name.clone()) {
+                    return false;
+                }
+                let comparable = self.struct_fields.get(name).is_some_and(|fields| {
+                    fields
+                        .iter()
+                        .all(|(_, field_type)| self.is_comparable_type_with_seen(field_type, seen))
+                });
+                seen.remove(name);
+                comparable
+            }
             _ => is_comparable(type_),
         }
+    }
+
+    fn type_conforms_to_protocol(&self, type_: &Type, protocol: &str) -> bool {
+        match protocol {
+            "Equatable" => match type_ {
+                Type::Optional(inner) => self.type_conforms_to_protocol(inner, protocol),
+                Type::TypeParameter(name) => self.current_equatable_parameters.contains(name),
+                Type::Struct(name) | Type::Enum(name) => self.equatable_types.contains(name),
+                _ => is_comparable(type_),
+            },
+            _ => match type_ {
+                Type::TypeParameter(name) => self
+                    .current_protocol_constraints
+                    .get(name)
+                    .is_some_and(|constraints| constraints.iter().any(|item| item == protocol)),
+                Type::Struct(name) | Type::Enum(name) => self
+                    .protocol_conformances
+                    .contains(&(name.clone(), protocol.to_owned())),
+                _ => false,
+            },
+        }
+    }
+
+    fn protocol_property_type(
+        &mut self,
+        type_parameter: &str,
+        property: &str,
+        span: Span,
+    ) -> Option<Type> {
+        let candidates = self
+            .current_protocol_constraints
+            .get(type_parameter)
+            .into_iter()
+            .flatten()
+            .filter_map(|protocol| {
+                self.protocol_properties
+                    .get(protocol)
+                    .and_then(|properties| {
+                        properties
+                            .iter()
+                            .find(|(name, _)| name == property)
+                            .map(|(_, type_)| type_.clone())
+                    })
+            })
+            .collect::<Vec<_>>();
+
+        let Some(type_) = candidates.first().cloned() else {
+            self.error(
+                SemanticErrorKind::UnknownProtocolProperty {
+                    type_parameter: type_parameter.to_owned(),
+                    property: property.to_owned(),
+                },
+                span,
+            );
+            return None;
+        };
+        if candidates.iter().any(|candidate| candidate != &type_) {
+            self.error(
+                SemanticErrorKind::ConflictingProtocolProperty(property.to_owned()),
+                span,
+            );
+            return None;
+        }
+        Some(type_)
     }
 
     fn register_generic_instance(
@@ -2750,6 +3210,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     _ if arguments.is_empty() && self.struct_names.contains(name) => {
                         Some(Type::Struct(name.clone()))
                     }
+                    _ if arguments.is_empty()
+                        && self.type_alias_declarations.contains_key(name) =>
+                    {
+                        self.resolve_type_alias(name)
+                    }
                     _ => None,
                 };
                 if type_.is_none() {
@@ -2969,6 +3434,7 @@ fn block_definitely_returns(block: &ashe_ast::Block) -> bool {
 fn statement_definitely_returns(statement: &Statement) -> bool {
     match statement {
         Statement::Return { .. } => true,
+        Statement::Throw { .. } => true,
         Statement::If {
             then_block,
             else_block: Some(else_block),
@@ -2995,7 +3461,7 @@ fn statement_definitely_returns(statement: &Statement) -> bool {
         | Statement::IfLet { .. }
         | Statement::While { .. }
         | Statement::ForInRange { .. }
-        | Statement::ForInArray { .. }
+        | Statement::ForInCollection { .. }
         | Statement::Break { .. }
         | Statement::Continue { .. }
         | Statement::Expression(_) => false,
@@ -3063,6 +3529,57 @@ mod tests {
             panic!("expected language binding");
         };
         assert_eq!(analysis.type_of(&language.initializer), Some(Type::String));
+    }
+
+    #[test]
+    fn checks_file_level_type_aliases_as_transparent_types() {
+        let source = "typealias UserKey = Key typealias Key = Int typealias Keys = Array<UserKey> typealias MaybeKey = UserKey? typealias KeyLabel = (UserKey, String) struct User { key: UserKey } fn identity(value: UserKey) -> UserKey { return value } fn select(value: MaybeKey) -> Key { return value or 0 } fn main() { const user = User(key: identity(42)) const keys: Keys = [user.key] const label: KeyLabel = (user.key, \"id\") do { const same: UserKey = try keys[0] print(select(nil)) print(label.1) print(same) } catch error { print(error) } }";
+        let program = parse(source).expect("type alias program should parse");
+        let analysis =
+            analyze(source, &program).expect("type aliases should resolve transparently");
+        assert_eq!(analysis.type_aliases.get("UserKey"), Some(&Type::Int));
+        assert_eq!(
+            analysis.type_aliases.get("Keys"),
+            Some(&Type::Array(Box::new(Type::Int)))
+        );
+        assert_eq!(
+            analysis.type_aliases.get("MaybeKey"),
+            Some(&Type::Optional(Box::new(Type::Int)))
+        );
+        assert_eq!(
+            analysis.type_aliases.get("KeyLabel"),
+            Some(&Type::Tuple(vec![Type::Int, Type::String]))
+        );
+    }
+
+    #[test]
+    fn rejects_recursive_and_duplicate_type_aliases() {
+        for source in [
+            "typealias Loop = Loop fn main() {}",
+            "typealias Left = Right typealias Right = Left fn main() {}",
+        ] {
+            let errors = analyze_source(source).expect_err("recursive aliases should be rejected");
+            assert!(
+                errors.iter().any(|error| {
+                    matches!(error.kind, SemanticErrorKind::RecursiveTypeAlias(_))
+                })
+            );
+        }
+
+        for source in [
+            "typealias Value = Int typealias Value = String fn main() {}",
+            "typealias Int = String fn main() {}",
+            "struct User { id: Int } typealias User = Int fn main() {}",
+            "protocol Identifiable {} typealias Identifiable = Int fn main() {}",
+        ] {
+            let errors =
+                analyze_source(source).expect_err("duplicate type names should be rejected");
+            assert!(
+                errors.iter().any(|error| {
+                    matches!(error.kind, SemanticErrorKind::DuplicateTypeAlias(_))
+                })
+            );
+        }
     }
 
     #[test]
@@ -3141,6 +3658,188 @@ mod tests {
                 .values()
                 .any(|name| { name == &analysis.generic_instances[0].specialized_name })
         );
+    }
+
+    #[test]
+    fn checks_equatable_constraints_in_generic_bodies_and_calls() {
+        let source = "fn same<T: Equatable>(left: T, right: T) -> Bool { return left == right } fn alsoSame<U: Equatable>(left: U, right: U) -> Bool { return same(left, right) } fn main() { const scalar = alsoSame(1, 2) const text = same(\"a\", \"b\") }";
+        let analysis = analyze_source(source)
+            .expect("Equatable-constrained generic functions should specialize");
+        assert_eq!(analysis.generic_instances.len(), 3);
+
+        let errors = analyze_source(
+            "fn same<T: Equatable>(left: T, right: T) -> Bool { return left == right } fn main() { const result = same([1], [1]) }",
+        )
+        .expect_err("arrays do not currently support equality");
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::TypeDoesNotConform { ref protocol, .. }
+                if protocol == "Equatable"
+        )));
+
+        let errors = analyze_source(
+            "fn same<T: Printable>(left: T, right: T) -> Bool { return true } fn main() {}",
+        )
+        .expect_err("unknown protocol constraints must not be silently accepted");
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::UnsupportedTypeParameterConstraint(ref name)
+                if name == "Printable"
+        )));
+    }
+
+    #[test]
+    fn requires_explicit_equatable_conformance_for_user_types_in_generics() {
+        analyze_source(
+            "struct Point: Equatable { x: Int } fn same<T: Equatable>(a: T, b: T) -> Bool { return a == b } fn main() { const result = same(Point(x: 1), Point(x: 1)) }",
+        )
+        .expect("an explicitly Equatable struct should satisfy a generic constraint");
+
+        let errors = analyze_source(
+            "struct Point { x: Int } fn same<T: Equatable>(a: T, b: T) -> Bool { return a == b } fn main() { const result = same(Point(x: 1), Point(x: 1)) }",
+        )
+        .expect_err("structural equality alone must not imply protocol conformance");
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::TypeDoesNotConform {
+                type_: Type::Struct(ref name),
+                ref protocol,
+            } if name == "Point" && protocol == "Equatable"
+        )));
+
+        let errors = analyze_source("struct Box: Equatable { value: Array<Int> } fn main() {}")
+            .expect_err("a type with a non-comparable field cannot conform to Equatable");
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::TypeDoesNotConform {
+                type_: Type::Struct(ref name),
+                ref protocol,
+            } if name == "Box" && protocol == "Equatable"
+        )));
+    }
+
+    #[test]
+    fn checks_user_defined_marker_protocol_conformance_and_generic_constraints() {
+        analyze_source(
+            "protocol PacketMarker {} struct Message: PacketMarker { text: String } fn forward<T: PacketMarker>(value: T) -> T { return value } fn nested<U: PacketMarker>(value: U) -> U { return forward(value) } fn main() { const message = nested(Message(text: \"ok\")) }",
+        )
+        .expect("declared marker protocol should constrain generic functions");
+
+        let errors = analyze_source(
+            "protocol PacketMarker {} struct Message { text: String } fn forward<T: PacketMarker>(value: T) -> T { return value } fn main() { const message = forward(Message(text: \"ok\")) }",
+        )
+        .expect_err("nominal types must explicitly conform to marker protocols");
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::TypeDoesNotConform { ref protocol, .. }
+                if protocol == "PacketMarker"
+        )));
+
+        let errors =
+            analyze_source("protocol PacketMarker {} protocol PacketMarker {} fn main() {}")
+                .expect_err("protocol declarations must be unique");
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::DuplicateProtocolDeclaration(ref name) if name == "PacketMarker"
+        )));
+    }
+
+    #[test]
+    fn checks_every_constraint_in_a_protocol_composition() {
+        analyze_source(
+            "protocol Marker {} struct Point: Equatable, Marker { x: Int } fn same<T: Equatable & Marker>(left: T, right: T) -> Bool { return left == right } fn forward<U: Equatable & Marker>(left: U, right: U) -> Bool { return same(left, right) } fn main() { const result = forward(Point(x: 1), Point(x: 1)) }",
+        )
+        .expect("a type satisfying every composed constraint should be accepted");
+
+        let errors = analyze_source(
+            "protocol Marker {} struct Point: Equatable { x: Int } fn accept<T: Equatable & Marker>(value: T) -> T { return value } fn main() { const value = accept(Point(x: 1)) }",
+        )
+        .expect_err("missing one composed conformance must be rejected");
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::TypeDoesNotConform { ref protocol, .. }
+                if protocol == "Marker"
+        )));
+
+        let errors = analyze_source(
+            "protocol Marker {} fn same<T: Equatable & Marker>(left: T, right: T) -> Bool { return left == right } fn onlyEquatable<U: Equatable>(value: U) -> Bool { return same(value, value) } fn main() {}",
+        )
+        .expect_err("a generic caller must carry every callee constraint");
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::TypeDoesNotConform { ref protocol, .. }
+                if protocol == "Marker"
+        )));
+
+        let errors = analyze_source(
+            "protocol Marker {} fn accept<T: Marker & Marker>(value: T) -> T { return value } fn main() {}",
+        )
+        .expect_err("duplicate constraints must be rejected");
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::DuplicateProtocolConstraint(ref name) if name == "Marker"
+        )));
+    }
+
+    #[test]
+    fn checks_protocol_property_requirements_and_generic_reads() {
+        analyze_source(
+            "protocol Identifiable { var id: Int { get } } struct User: Identifiable { id: Int } fn getID<T: Identifiable>(value: T) -> Int { return value.id } fn main() { const id = getID(User(id: 7)) }",
+        )
+        .expect("matching stored fields should satisfy get-only protocol requirements");
+
+        for source in [
+            "protocol Identifiable { var id: Int { get } } struct User: Identifiable { name: String } fn main() {}",
+            "protocol Identifiable { var id: Int { get } } enum User: Identifiable { case empty } fn main() {}",
+        ] {
+            let errors = analyze_source(source)
+                .expect_err("missing protocol properties must reject conformance");
+            assert!(errors.iter().any(|error| matches!(
+                error.kind,
+                SemanticErrorKind::TypeDoesNotConform { ref protocol, .. }
+                    if protocol == "Identifiable"
+            )));
+        }
+
+        let errors = analyze_source(
+            "protocol Identifiable { var id: Int { get } } fn getID<T: Identifiable>(value: T) -> String { return value.id } fn main() {}",
+        )
+        .expect_err("generic property reads must preserve the required type");
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::TypeMismatch {
+                expected: Type::String,
+                actual: Type::Int
+            }
+        )));
+
+        let errors = analyze_source(
+            "protocol Identifiable { var id: Int { get } } fn read<T: Identifiable>(value: T) -> Int { return value.name } fn main() {}",
+        )
+        .expect_err("generic code cannot read an undeclared protocol property");
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::UnknownProtocolProperty { ref property, .. }
+                if property == "name"
+        )));
+
+        let errors = analyze_source(
+            "protocol Left { var value: Int { get } } protocol Right { var value: String { get } } fn read<T: Left & Right>(item: T) -> Int { return item.value } fn main() {}",
+        )
+        .expect_err("composed protocols cannot require conflicting property types");
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::ConflictingProtocolProperty(ref property) if property == "value"
+        )));
+
+        let errors = analyze_source(
+            "protocol Identifiable { var id: Int { get } var id: Int { get } } fn main() {}",
+        )
+        .expect_err("a protocol cannot repeat a property requirement");
+        assert!(errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::DuplicateProtocolProperty(ref property) if property == "id"
+        )));
     }
 
     #[test]
@@ -3261,6 +3960,54 @@ mod tests {
             Some(Type::Struct("Point".into()))
         );
         assert_eq!(analysis.type_of(&x.initializer), Some(Type::Int));
+    }
+
+    #[test]
+    fn compares_structs_when_all_fields_are_comparable() {
+        analyze_source(
+            "enum Direction { case north case south } struct Point { x: Int, label: String } struct Place { point: Point, direction: Direction } fn main() { const a = Place(point: Point(x: 1, label: \"home\"), direction: Direction.north) const b = a == a }",
+        )
+        .expect("comparable fields and nested structs should support equality");
+
+        let errors = analyze_source(
+            "struct Box { values: Array<Int> } fn main() { const a = Box(values: [1]) const same = a == a }",
+        )
+        .expect_err("a struct with a non-comparable field must remain non-comparable");
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::InvalidOperands { .. }))
+        );
+
+        analyze_source(
+            "enum Result { case success(String, Int) case failure(Int) } fn main() { const first = Result.success(\"ok\", 1) const second = Result.failure(1) const same = first == first const different = first != second }",
+        )
+        .expect("enums with comparable payloads should support equality");
+
+        let errors = analyze_source(
+            "enum Batch { case values(Array<Int>) case empty } fn main() { const first = Batch.values([1]) const same = first == first }",
+        )
+        .expect_err("enum payloads must all be comparable before equality is allowed");
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::InvalidOperands { .. }))
+        );
+
+        analyze_source(
+            "fn main() { const first: Int? = nil const second: Int? = 1 const same: Int? = 1 const equal = first == first const samePayload = second == same }",
+        )
+        .expect("optionals of comparable values should support equality");
+
+        let errors = analyze_source(
+            "fn main() { const first: Array<Int>? = nil const second: Array<Int>? = nil const equal = first == second }",
+        )
+        .expect_err("optionals of non-comparable values must remain non-comparable");
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::InvalidOperands { .. }))
+        );
     }
 
     #[test]
@@ -3475,6 +4222,42 @@ mod tests {
     }
 
     #[test]
+    fn checks_user_enum_errors_for_throw_propagation_and_catch() {
+        analyze_source(
+            "enum Failure { case invalid(Int) } fn fail() throws Failure -> Int { throw Failure.invalid(42) } fn relay() throws Failure -> Int { return try fail() } fn main() { do { const value = try relay() print(value) } catch error { print(error) } }",
+        )
+        .expect("enum errors should be thrown, propagated, and caught by type");
+
+        let mismatch = analyze_source(
+            "enum First { case failed } enum Second { case failed } fn fail() throws First { throw Second.failed } fn main() {}",
+        )
+        .expect_err("a function cannot throw an undeclared error type");
+        assert!(mismatch.iter().any(|error| {
+            error.kind == SemanticErrorKind::UnhandledError(Type::Enum("Second".into()))
+        }));
+
+        let non_enum = analyze_source(
+            "fn fail() throws BoundsError { throw \"not an error enum\" } fn main() {}",
+        )
+        .expect_err("only enum values are valid user-thrown errors");
+        assert!(
+            non_enum.iter().any(|error| {
+                error.kind == SemanticErrorKind::UnsupportedThrownType(Type::String)
+            })
+        );
+
+        let leaked_catch = analyze_source(
+            "fn fail() throws DivisionError -> Int { return try (1 / 0) } fn main() { do { const value = try fail() } catch error {} const value = try fail() }",
+        )
+        .expect_err("a catch must not handle errors outside its block");
+        assert!(
+            leaked_catch.iter().any(|error| {
+                error.kind == SemanticErrorKind::UnhandledError(Type::DivisionError)
+            })
+        );
+    }
+
+    #[test]
     fn rejects_unnecessary_try_and_errors_in_the_entry_point_signature() {
         let unnecessary = analyze_source("fn main() { const value = try 1 }")
             .expect_err("try should mark a fallible expression");
@@ -3516,6 +4299,11 @@ mod tests {
             "fn toInt(value: Float64) throws ConversionError -> Int { return try Int(value) } fn main() { do { const result = try toInt(2.0) } catch error { print(error) } }",
         )
         .expect("conversion errors can be declared, propagated, and caught");
+
+        analyze_source(
+            "fn asFloat(value: Int) -> Float { return Float(value) } fn main() { const value: Float64 = Float(0.5) }",
+        )
+        .expect("Float is a constructor alias for Float64");
     }
 
     #[test]
@@ -3942,9 +4730,11 @@ mod tests {
     }
 
     #[test]
-    fn array_loop_variables_are_typed_immutable_and_scoped() {
+    fn collection_loop_variables_are_typed_immutable_and_scoped() {
         analyze_source("fn main() { const values = [1, 2] for value in values { print(value) } }")
             .expect("array elements should be available in the loop body");
+        analyze_source("fn main() { for character in \"é🙂\" { print(character) } }")
+            .expect("string iteration should expose Char values in the loop body");
 
         for (source, expected) in [
             (
@@ -3952,15 +4742,24 @@ mod tests {
                 SemanticErrorKind::ImmutableAssignment("value".into()),
             ),
             (
+                "fn main() { for character in \"A\" { character = 'B' } }",
+                SemanticErrorKind::ImmutableAssignment("character".into()),
+            ),
+            (
                 "fn main() { for value in 1 { print(value) } }",
-                SemanticErrorKind::ForInRequiresArray(Type::Int),
+                SemanticErrorKind::ForInRequiresIterable(Type::Int),
             ),
             (
                 "fn main() { const values = [1] for value in values { print(value) } print(value) }",
                 SemanticErrorKind::UnknownName("value".into()),
             ),
+            (
+                "fn main() { for character in \"A\" { print(character) } print(character) }",
+                SemanticErrorKind::UnknownName("character".into()),
+            ),
         ] {
-            let errors = analyze_source(source).expect_err("invalid array iteration should fail");
+            let errors =
+                analyze_source(source).expect_err("invalid collection iteration should fail");
             assert!(
                 errors.iter().any(|error| error.kind == expected),
                 "expected {expected:?} in {errors:?}"

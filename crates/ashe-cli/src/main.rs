@@ -1,6 +1,7 @@
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -27,6 +28,11 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
 
     if command == OsStr::new("--help") || command == OsStr::new("-h") {
         usage();
+        return ExitCode::SUCCESS;
+    }
+
+    if command == OsStr::new("--version") || command == OsStr::new("-V") {
+        println!("ashe {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
 
@@ -76,10 +82,10 @@ fn usage_error() -> ExitCode {
 }
 
 fn check_file(path: &Path, json_diagnostics: bool) -> ExitCode {
-    let source = match fs::read_to_string(path) {
+    let source = match read_source(path) {
         Ok(source) => source,
         Err(error) => {
-            report_file_error(path, "reading source", &error, "check", json_diagnostics);
+            report_source_error(path, &error, "check", json_diagnostics);
             return ExitCode::FAILURE;
         }
     };
@@ -162,10 +168,10 @@ fn build_file_inner(
     json_diagnostics: bool,
     profile: BuildProfile,
 ) -> bool {
-    let source = match fs::read_to_string(path) {
+    let source = match read_source(path) {
         Ok(source) => source,
         Err(error) => {
-            report_file_error(path, "reading source", &error, command, json_diagnostics);
+            report_source_error(path, &error, command, json_diagnostics);
             return false;
         }
     };
@@ -451,6 +457,66 @@ fn report_file_error(
     }
 }
 
+fn report_source_error(
+    path: &Path,
+    error: &SourceReadError,
+    command: &str,
+    json_diagnostics: bool,
+) {
+    match error {
+        SourceReadError::Io(error) => {
+            report_file_error(path, "reading source", error, command, json_diagnostics);
+        }
+        SourceReadError::InvalidUtf8 {
+            bytes,
+            valid_up_to,
+            error_len,
+        } => {
+            if json_diagnostics {
+                report_json(
+                    command,
+                    vec![diagnostics::invalid_source_encoding(
+                        path,
+                        bytes,
+                        *valid_up_to,
+                        *error_len,
+                    )],
+                );
+            } else {
+                let valid_prefix = std::str::from_utf8(&bytes[..*valid_up_to])
+                    .expect("UTF-8 error offset ends at a valid prefix");
+                eprintln!(
+                    "{}:{}: source is not valid UTF-8 (invalid byte sequence)",
+                    path.display(),
+                    location(valid_prefix, valid_prefix.len())
+                );
+            }
+        }
+    }
+}
+
+fn read_source(path: &Path) -> Result<String, SourceReadError> {
+    let bytes = fs::read(path).map_err(SourceReadError::Io)?;
+    String::from_utf8(bytes).map_err(|error| {
+        let valid_up_to = error.utf8_error().valid_up_to();
+        let error_len = error.utf8_error().error_len();
+        SourceReadError::InvalidUtf8 {
+            bytes: error.into_bytes(),
+            valid_up_to,
+            error_len,
+        }
+    })
+}
+
+enum SourceReadError {
+    Io(io::Error),
+    InvalidUtf8 {
+        bytes: Vec<u8>,
+        valid_up_to: usize,
+        error_len: Option<usize>,
+    },
+}
+
 fn report_external_error(
     path: &Path,
     command: &str,
@@ -641,5 +707,6 @@ fn usage() {
     println!("Usage: ashe check <source-file> [--diagnostics json]");
     println!("       ashe build <source-file> [-o <output-file>] [--release] [--diagnostics json]");
     println!("       ashe run <source-file> [--release] [--diagnostics json]");
+    println!("       ashe --version");
     println!("       ashe --help");
 }

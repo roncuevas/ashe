@@ -36,7 +36,7 @@ fn type_contains_owned_storage(
     visiting: &mut std::collections::HashSet<String>,
 ) -> bool {
     match type_ {
-        Type::Array(_) | Type::String => true,
+        Type::Array(_) | Type::String | Type::Error => true,
         Type::Optional(inner) => type_contains_owned_storage(inner, enums, structs, visiting),
         Type::Tuple(elements) => elements
             .iter()
@@ -167,6 +167,11 @@ pub enum Statement {
         drops: Vec<DropBinding>,
         span: Span,
     },
+    Throw {
+        value: Expression,
+        error_drops: Vec<DropBinding>,
+        span: Span,
+    },
     If {
         condition: Expression,
         then_body: Vec<Statement>,
@@ -198,7 +203,7 @@ pub enum Statement {
         body: Vec<Statement>,
         span: Span,
     },
-    ForInArray {
+    ForInCollection {
         name: String,
         collection: Expression,
         snapshot_binding: String,
@@ -574,6 +579,13 @@ impl Lowerer<'_> {
                 _ if arguments.is_empty() && self.struct_names.iter().any(|item| item == name) => {
                     Some(Type::Struct(name.clone()))
                 }
+                _ if arguments.is_empty() => self
+                    .analysis
+                    .type_aliases
+                    .get(name)
+                    .cloned()
+                    .map(from_semantic_type)
+                    .map(|type_| substitute_ir_type(type_, &self.substitutions)),
                 _ => None,
             },
         };
@@ -648,6 +660,11 @@ impl Lowerer<'_> {
             AstStatement::Return { value, span } => Statement::Return {
                 value: value.as_ref().map(|expression| self.expression(expression)),
                 drops: Vec::new(),
+                span: *span,
+            },
+            AstStatement::Throw { value, span } => Statement::Throw {
+                value: self.expression(value),
+                error_drops: Vec::new(),
                 span: *span,
             },
             AstStatement::If {
@@ -740,12 +757,12 @@ impl Lowerer<'_> {
                     .collect(),
                 span: *span,
             },
-            AstStatement::ForInArray {
+            AstStatement::ForInCollection {
                 name,
                 collection,
                 body,
                 span,
-            } => Statement::ForInArray {
+            } => Statement::ForInCollection {
                 name: name.clone(),
                 collection: self.expression(collection),
                 snapshot_binding: format!("\0ashe.for.array.{}", span.start),
@@ -1120,6 +1137,10 @@ fn insert_statement_retains(statements: &mut [Statement], enums: &[Enum], struct
                     retain_if_borrowed(value, enums, structs);
                 }
             }
+            Statement::Throw { value, .. } => {
+                insert_expression_retains(value, enums, structs);
+                retain_if_borrowed(value, enums, structs);
+            }
             Statement::If {
                 condition,
                 then_body,
@@ -1164,7 +1185,7 @@ fn insert_statement_retains(statements: &mut [Statement], enums: &[Enum], struct
                 insert_expression_retains(end, enums, structs);
                 insert_statement_retains(body, enums, structs);
             }
-            Statement::ForInArray {
+            Statement::ForInCollection {
                 collection, body, ..
             } => {
                 insert_expression_retains(collection, enums, structs);
@@ -1397,6 +1418,17 @@ fn rewrite_owned_scope(
                 }
                 rewritten.push(Statement::Return { value, drops, span });
             }
+            Statement::Throw {
+                mut value, span, ..
+            } => {
+                annotate_error_drops(&mut value, &active, error_cleanup_depth);
+                let error_drops = drop_binding_targets(&active, error_cleanup_depth);
+                rewritten.push(Statement::Throw {
+                    value,
+                    error_drops,
+                    span,
+                });
+            }
             Statement::If {
                 mut condition,
                 then_body,
@@ -1534,7 +1566,7 @@ fn rewrite_owned_scope(
                     span,
                 });
             }
-            Statement::ForInArray {
+            Statement::ForInCollection {
                 name,
                 mut collection,
                 snapshot_binding,
@@ -1561,7 +1593,7 @@ fn rewrite_owned_scope(
                     enums,
                     structs,
                 );
-                rewritten.push(Statement::ForInArray {
+                rewritten.push(Statement::ForInCollection {
                     name,
                     collection,
                     snapshot_binding,
@@ -1600,9 +1632,15 @@ fn rewrite_owned_scope(
                     enums,
                     structs,
                 );
+                let mut catch_active = active.clone();
+                catch_active.push(OwnedBinding {
+                    name: error_name.clone(),
+                    type_: Type::Error,
+                    span,
+                });
                 let catch_body = rewrite_owned_scope(
                     catch_body,
-                    active.clone(),
+                    catch_active,
                     active.len(),
                     context,
                     enums,
@@ -2020,6 +2058,58 @@ mod tests {
     }
 
     #[test]
+    fn drops_loop_local_owners_before_break_and_continue() {
+        let source = r#"
+fn main() {
+    for value in [1] {
+        const beforeBreak = [value]
+        break
+    }
+    for value in [2] {
+        const beforeContinue = [value]
+        continue
+    }
+}
+"#;
+        let ast = parse(source).expect("source parses");
+        let analysis = analyze(source, &ast).expect("source type checks");
+        let ir = lower(&ast, &analysis).expect("typed source lowers");
+        let [main] = ir.functions.as_slice() else {
+            panic!("expected main function");
+        };
+
+        let loops = main
+            .body
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::ForInCollection { body, .. } => Some(body),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(loops.len(), 2);
+
+        for (body, owner, control) in [
+            (loops[0], "beforeBreak", "break"),
+            (loops[1], "beforeContinue", "continue"),
+        ] {
+            let drop_index = body.iter().position(
+                |statement| matches!(statement, Statement::Drop { name, .. } if name == owner),
+            );
+            let control_index = body.iter().position(|statement| {
+                matches!(
+                    (control, statement),
+                    ("break", Statement::Break { .. }) | ("continue", Statement::Continue { .. })
+                )
+            });
+            assert!(drop_index.is_some(), "missing drop for {owner}");
+            assert!(
+                drop_index < control_index,
+                "drop for {owner} must precede {control}"
+            );
+        }
+    }
+
+    #[test]
     fn retains_borrowed_array_storage_inside_optional_and_struct_copies() {
         let source = "struct Box { values: Array<Int> } fn echo(value: Box) -> Box { return value } fn main() { const original = Box(values: [1]) const alias = original const optional: Box? = alias const selected = optional ?? alias const returned = echo(alias) }";
         let ast = parse(source).expect("source parses");
@@ -2115,9 +2205,22 @@ fn main() {
             .iter()
             .find(|function| function.name == "main")
             .expect("main is lowered");
-        let Statement::DoCatch { body, .. } = &main.body[1] else {
+        let Statement::DoCatch {
+            body, catch_body, ..
+        } = &main.body[1]
+        else {
             panic!("expected do/catch after outer array binding");
         };
+        assert!(catch_body.iter().any(|statement| {
+            matches!(
+                statement,
+                Statement::Drop {
+                    name,
+                    type_: Type::Error,
+                    ..
+                } if name == "error"
+            )
+        }));
         let Statement::Binding { name, .. } = &body[0] else {
             panic!("expected scoped array binding");
         };
@@ -2211,7 +2314,7 @@ fn main() {
     }
 
     #[test]
-    fn detects_array_storage_through_nominal_and_structural_types() {
+    fn detects_owned_storage_through_nominal_and_structural_types() {
         let program = Program {
             enums: vec![Enum {
                 name: "Envelope".to_owned(),
@@ -2236,6 +2339,7 @@ fn main() {
             Type::Enum("Envelope".to_owned()),
         ])));
         assert!(program.contains_owned_storage(&Type::String));
+        assert!(program.contains_owned_storage(&Type::Error));
         assert!(!program.contains_owned_storage(&Type::Enum("Unknown".to_owned())));
     }
 }

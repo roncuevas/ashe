@@ -26,6 +26,24 @@ pub fn file_error(path: &Path, action: &str, error: &std::io::Error) -> Diagnost
     )
 }
 
+pub fn invalid_source_encoding(
+    path: &Path,
+    bytes: &[u8],
+    valid_up_to: usize,
+    error_len: Option<usize>,
+) -> Diagnostic {
+    let valid_prefix = std::str::from_utf8(&bytes[..valid_up_to])
+        .expect("UTF-8 error offset ends at a valid prefix");
+    let end = error_len.map_or(bytes.len(), |length| valid_up_to.saturating_add(length));
+    diagnostic(
+        "source.invalid_utf8",
+        format!("source file is not valid UTF-8 at byte {valid_up_to}"),
+        path,
+        Some((valid_up_to, end)),
+        Some(position(valid_prefix, valid_prefix.len())),
+    )
+}
+
 pub fn frontend(path: &Path, error: &FrontendError) -> Vec<Diagnostic> {
     match error {
         FrontendError::Lexical(errors) => errors
@@ -73,11 +91,13 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::MissingEntryPoint => "semantic.missing_entry_point",
                 SemanticErrorKind::InvalidEntryPoint(_) => "semantic.invalid_entry_point",
                 SemanticErrorKind::UnknownType(_) => "semantic.unknown_type",
+                SemanticErrorKind::DuplicateTypeAlias(_) => "semantic.duplicate_type_alias",
+                SemanticErrorKind::RecursiveTypeAlias(_) => "semantic.recursive_type_alias",
                 SemanticErrorKind::DuplicateFunction(_) => "semantic.duplicate_function",
                 SemanticErrorKind::DuplicateName(_) => "semantic.duplicate_name",
                 SemanticErrorKind::TuplePatternRequiresTuple(_)
                 | SemanticErrorKind::TuplePatternArity { .. } => "semantic.invalid_tuple_pattern",
-                SemanticErrorKind::ForInRequiresArray(_) => "semantic.for_in_requires_array",
+                SemanticErrorKind::ForInRequiresIterable(_) => "semantic.for_in_requires_iterable",
                 SemanticErrorKind::UnknownName(_) => "semantic.unknown_name",
                 SemanticErrorKind::UnknownFunction(_) => "semantic.unknown_function",
                 SemanticErrorKind::ArgumentCount { .. } => "semantic.argument_count",
@@ -123,11 +143,34 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::MissingStructFields(_) => "semantic.missing_struct_fields",
                 SemanticErrorKind::RecursiveStruct(_) => "semantic.recursive_struct",
                 SemanticErrorKind::DuplicateTypeParameter(_) => "semantic.duplicate_type_parameter",
+                SemanticErrorKind::DuplicateProtocolConstraint(_) => {
+                    "semantic.duplicate_protocol_constraint"
+                }
+                SemanticErrorKind::UnsupportedTypeParameterConstraint(_) => {
+                    "semantic.unsupported_type_parameter_constraint"
+                }
+                SemanticErrorKind::TypeDoesNotConform { .. } => "semantic.type_does_not_conform",
                 SemanticErrorKind::CannotInferTypeParameter(_) => {
                     "semantic.cannot_infer_type_parameter"
                 }
                 SemanticErrorKind::RecursiveGenericInstantiation(_) => {
                     "semantic.recursive_generic_instantiation"
+                }
+                SemanticErrorKind::UnsupportedProtocol(_) => "semantic.unsupported_protocol",
+                SemanticErrorKind::DuplicateProtocolConformance(_) => {
+                    "semantic.duplicate_protocol_conformance"
+                }
+                SemanticErrorKind::DuplicateProtocolDeclaration(_) => {
+                    "semantic.duplicate_protocol_declaration"
+                }
+                SemanticErrorKind::DuplicateProtocolProperty(_) => {
+                    "semantic.duplicate_protocol_property"
+                }
+                SemanticErrorKind::UnknownProtocolProperty { .. } => {
+                    "semantic.unknown_protocol_property"
+                }
+                SemanticErrorKind::ConflictingProtocolProperty(_) => {
+                    "semantic.conflicting_protocol_property"
                 }
             };
             diagnostic(
@@ -167,13 +210,20 @@ pub fn codegen(path: &Path, source: &str, errors: &[CodegenError]) -> Vec<Diagno
         .map(|error| {
             let code = match &error.kind {
                 CodegenErrorKind::UnsupportedType(_) => "codegen.unsupported_type",
+                CodegenErrorKind::TypeLayoutTooLarge(_) => "codegen.type_layout_too_large",
                 CodegenErrorKind::UnsupportedExpression(_) => "codegen.unsupported_expression",
                 CodegenErrorKind::UnsupportedStatement(_) => "codegen.unsupported_statement",
                 CodegenErrorKind::InvalidLiteral(_) => "codegen.invalid_literal",
             };
+            let message = match &error.kind {
+                CodegenErrorKind::TypeLayoutTooLarge(type_) => format!(
+                    "array element type {type_:?} exceeds the maximum supported target object size"
+                ),
+                _ => format!("code generation error: {:?}", error.kind),
+            };
             diagnostic(
                 code,
-                format!("code generation error: {:?}", error.kind),
+                message,
                 path,
                 Some((error.span.start, error.span.end)),
                 Some(position(source, error.span.start)),
@@ -270,12 +320,35 @@ fn push_json_string(output: &mut String, value: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::push_json_string;
+    use super::{codegen, push_json_string};
+    use ashe_codegen_llvm::{CodegenError, CodegenErrorKind};
+    use ashe_ir::{Span, Type};
+    use std::path::Path;
 
     #[test]
     fn escapes_json_strings_and_preserves_unicode() {
         let mut output = String::new();
         push_json_string(&mut output, "quote: \" slash: \\ newline:\n \u{0001} ñ");
         assert_eq!(output, r#""quote: \" slash: \\ newline:\n \u0001 ñ""#);
+    }
+
+    #[test]
+    fn reports_oversized_array_element_layout_with_a_stable_diagnostic() {
+        let errors = [CodegenError {
+            kind: CodegenErrorKind::TypeLayoutTooLarge(Type::Struct("Huge".to_owned())),
+            span: Span { start: 4, end: 9 },
+        }];
+        let diagnostic = codegen(Path::new("main.ashe"), "let x", &errors)
+            .pop()
+            .expect("codegen diagnostic");
+
+        assert_eq!(diagnostic.code, "codegen.type_layout_too_large");
+        assert!(
+            diagnostic
+                .message
+                .contains("maximum supported target object size")
+        );
+        assert_eq!(diagnostic.range, Some((4, 9)));
+        assert_eq!(diagnostic.location, Some((1, 5)));
     }
 }

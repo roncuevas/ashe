@@ -9,6 +9,8 @@ pub struct Span {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Program {
+    pub type_aliases: Vec<TypeAliasDecl>,
+    pub protocols: Vec<ProtocolDecl>,
     pub enums: Vec<EnumDecl>,
     pub structs: Vec<StructDecl>,
     pub functions: Vec<FunctionDecl>,
@@ -16,8 +18,30 @@ pub struct Program {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TypeAliasDecl {
+    pub name: String,
+    pub type_name: TypeName,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProtocolDecl {
+    pub name: String,
+    pub properties: Vec<ProtocolPropertyRequirement>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProtocolPropertyRequirement {
+    pub name: String,
+    pub type_name: TypeName,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StructDecl {
     pub name: String,
+    pub conformances: Vec<String>,
     pub fields: Vec<StructFieldDecl>,
     pub span: Span,
 }
@@ -32,6 +56,7 @@ pub struct StructFieldDecl {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EnumDecl {
     pub name: String,
+    pub conformances: Vec<String>,
     pub cases: Vec<EnumCaseDecl>,
     pub span: Span,
 }
@@ -69,6 +94,7 @@ pub struct FunctionDecl {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TypeParameter {
     pub name: String,
+    pub constraints: Vec<String>,
     pub span: Span,
 }
 
@@ -109,6 +135,10 @@ pub enum Statement {
         value: Option<Expression>,
         span: Span,
     },
+    Throw {
+        value: Expression,
+        span: Span,
+    },
     If {
         condition: Expression,
         then_block: Block,
@@ -141,7 +171,7 @@ pub enum Statement {
         body: Block,
         span: Span,
     },
-    ForInArray {
+    ForInCollection {
         name: String,
         collection: Expression,
         body: Block,
