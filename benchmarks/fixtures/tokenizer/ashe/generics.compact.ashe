@@ -5,8 +5,8 @@ const words=["ashe","swift"]
 const numberCopy=identity(numbers)
 const wordCopy=identity(words)
 do {
-const firstNumber=try numberCopy[0]
-const firstWord=try wordCopy[0]
+const firstNumber=numberCopy[0]
+const firstWord=wordCopy[0]
 print("first=\(firstNumber),\(firstWord),count=\(numberCopy.count),\(wordCopy.count)")
 } catch error { print(error) }
 }

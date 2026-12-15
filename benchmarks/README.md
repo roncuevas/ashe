@@ -3,9 +3,9 @@
 `fixtures/ashe/` holds small, deterministic, compilable programs covering the current language frontend:
 
 - `core.ashe`: enum construction and exhaustive switching, tuples, optionals, and interpolation.
-- `collections.ashe`: array literals, count, checked subscripting, and error handling.
-- `errors.ashe`: a throwing function and `try`/`do`/`catch` propagation.
-- `performance.ashe`: a 100,000-iteration checked integer loop for a short native-runtime smoke check.
+- `collections.ashe`: array literals, count, and ordinary bounds-checked subscripting.
+- `errors.ashe`: checked division returning `Result` values for success and failure.
+- `performance.ashe`: a 100,000-iteration safe integer loop for a short native-runtime smoke check.
 
 The CLI integration suite checks these fixtures so later measurements cannot silently use invalid Ashe programs. Run them directly with `cargo run -p ashe-cli -- check <path>`.
 
@@ -24,11 +24,11 @@ Each JSON records fixture hashes, source sizes, samples, p50/p95, peak RSS, host
 
 ## Checked-sum runtime comparison
 
-`fixtures/performance/{ashe,rust,swift}/checked_sum.*` implements the same 100,000,000-iteration integer sum with checked addition in all three languages. Rebuild the optimized programs with the commands recorded in [`checked-sum-runtime-macos-arm64.json`](results/checked-sum-runtime-macos-arm64.json); run measurements by reusing `measure_command` from `measure_cli.py` with five warmups and 30 samples per installed binary. All versions must print `4999999950000000`. The current macOS ARM64 report includes per-sample timings, peak RSS, toolchain data, source and binary hashes. It does not measure compile time, allocations, or native Fedora performance.
+`fixtures/performance/{ashe,rust,swift}/checked_sum.*` implements the same 100,000,000-iteration integer sum in all three languages. Ashe ordinary arithmetic is checked by the compiler and traps on overflow; rebuild optimized programs before comparing after source changes. Historical measurements in [`checked-sum-runtime-macos-arm64.json`](results/checked-sum-runtime-macos-arm64.json) predate the current source fixture. Run measurements with five warmups and 30 samples per installed binary. All versions must print `4999999950000000`. The report includes per-sample timings, peak RSS, toolchain data, source and binary hashes. It does not measure compile time, allocations, or native Fedora performance.
 
 ## Tokenizer comparison
 
-`fixtures/tokenizer/` contains five single-file tasks in Ashe, Julia, Kotlin, Lua, Python, Ruby, Rust, and Swift. `summary` is a scalar arithmetic baseline; `invoice` sums line-item tuples and applies an optional coupon fallback, using arrays, checked indexing, `try`/`catch`, and optionals in Ashe; `generics` passes integer and string arrays through one inferred generic identity function; `array_copy` appends to a copied array and checks that the original value is preserved; `protocols` reads a required identifier through a protocol-constrained generic function. Each task has canonical, compact, and commented forms. `validate_tokenizer_fixtures.py` runs every installed toolchain and requires identical output per task. Missing toolchains are recorded as skipped. Its report includes task and source hashes, tool versions, the Ashe CLI version, and the Ashe binary hash for exact build identification.
+`fixtures/tokenizer/` contains five single-file tasks in Ashe, Julia, Kotlin, Lua, Python, Ruby, Rust, and Swift. `summary` is a scalar arithmetic baseline; `invoice` sums line-item tuples and applies an optional coupon fallback, using ordinary checked array subscripting and optionals in Ashe; `generics` passes integer and string arrays through one inferred generic identity function; `array_copy` appends to a copied array and checks that the original value is preserved; `protocols` reads a required identifier through a protocol-constrained generic function. Each task has canonical, compact, and commented forms. `validate_tokenizer_fixtures.py` runs every installed toolchain and requires identical output per task. Missing toolchains are recorded as skipped. Its report includes task and source hashes, tool versions, the Ashe CLI version, and the Ashe binary hash for exact build identification.
 
 The counter reuses pinned `tiktoken` and Hugging Face `tokenizers` implementations. The first run needs network access to fetch tokenizer assets; downloaded assets are cached and hash-verified. Versions, licenses, tokenizer revision, and asset hash are in `tokenizer-lock.json`; Python dependency hashes are in `requirements-tokenizers.txt`. Reproduce on macOS or Linux with Python 3.10+:
 

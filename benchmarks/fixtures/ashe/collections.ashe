@@ -1,9 +1,5 @@
 fn main() {
     const values: Array<Int> = [3, 5, 8, 13]
     print("count=\(values.count)")
-    do {
-        print("selected=\(try values[2])")
-    } catch error {
-        print(error)
-    }
+    print("selected=\(values[2])")
 }

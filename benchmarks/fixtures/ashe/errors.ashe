@@ -1,11 +1,11 @@
-fn divide(left: Int, right: Int) throws DivisionError -> Int {
-    return try left / right
+fn show(result: Result<Int, ArithmeticError>) {
+    switch result {
+        case .success(value) { print("success \(value)") }
+        case .failure(error) { print("failure \(error)") }
+    }
 }
 
 fn main() {
-    do {
-        print(try divide(21, 3))
-    } catch error {
-        print(error)
-    }
+    show(21.checkedDivide(3))
+    show(21.checkedDivide(0))
 }
