@@ -82,34 +82,14 @@ fn usage_error() -> ExitCode {
 }
 
 fn check_file(path: &Path, json_diagnostics: bool) -> ExitCode {
-    let source = match read_source(path) {
-        Ok(source) => source,
-        Err(error) => {
-            report_source_error(path, &error, "check", json_diagnostics);
-            return ExitCode::FAILURE;
-        }
-    };
-
-    let program = match parse(&source) {
-        Ok(program) => program,
-        Err(error) => {
-            report_frontend_error(path, &error, "check", json_diagnostics);
-            return ExitCode::FAILURE;
-        }
-    };
-
-    match analyze(&source, &program) {
-        Ok(_) => {
-            if !json_diagnostics {
-                println!("Checked {}", path.display());
-            }
-            ExitCode::SUCCESS
-        }
-        Err(errors) => {
-            report_semantic_errors(path, &errors, "check", json_diagnostics);
-            ExitCode::FAILURE
-        }
+    if emit_source(path, "check", json_diagnostics, BuildProfile::Debug).is_none() {
+        return ExitCode::FAILURE;
     }
+
+    if !json_diagnostics {
+        println!("Checked {}", path.display());
+    }
+    ExitCode::SUCCESS
 }
 
 fn run_file(path: &Path, json_diagnostics: bool, profile: BuildProfile) -> ExitCode {
@@ -168,76 +148,10 @@ fn build_file_inner(
     json_diagnostics: bool,
     profile: BuildProfile,
 ) -> bool {
-    let source = match read_source(path) {
-        Ok(source) => source,
-        Err(error) => {
-            report_source_error(path, &error, command, json_diagnostics);
-            return false;
-        }
+    let Some(llvm_ir) = emit_source(path, command, json_diagnostics, profile) else {
+        return false;
     };
-    let ast = match parse(&source) {
-        Ok(program) => program,
-        Err(error) => {
-            report_frontend_error(path, &error, command, json_diagnostics);
-            return false;
-        }
-    };
-    let analysis = match analyze(&source, &ast) {
-        Ok(analysis) => analysis,
-        Err(errors) => {
-            report_semantic_errors(path, &errors, command, json_diagnostics);
-            return false;
-        }
-    };
-    let ir = match lower(&ast, &analysis) {
-        Ok(ir) => ir,
-        Err(errors) => {
-            if json_diagnostics {
-                report_json(command, diagnostics::lowering(path, &source, &errors));
-            } else {
-                for error in errors {
-                    eprintln!(
-                        "{}:{}: IR lowering error: {:?}",
-                        path.display(),
-                        location(&source, error.span.start),
-                        error.kind
-                    );
-                }
-            }
-            return false;
-        }
-    };
-    let filename = path
-        .file_name()
-        .unwrap_or(path.as_os_str())
-        .to_string_lossy();
-    let directory = path
-        .parent()
-        .map_or_else(String::new, |parent| parent.to_string_lossy().into_owned());
-    let llvm_ir = match emit_with_debug_info(
-        &ir,
-        &filename,
-        &directory,
-        &source,
-        matches!(profile, BuildProfile::Release),
-    ) {
-        Ok(llvm_ir) => llvm_ir,
-        Err(errors) => {
-            if json_diagnostics {
-                report_json(command, diagnostics::codegen(path, &source, &errors));
-            } else {
-                for error in errors {
-                    eprintln!(
-                        "{}:{}: code generation error: {:?}",
-                        path.display(),
-                        location(&source, error.span.start),
-                        error.kind
-                    );
-                }
-            }
-            return false;
-        }
-    };
+
     let llvm_file = temporary_path("ashe", ".ll");
     let _cleanup_llvm = TemporaryPath(llvm_file.clone());
     if let Err(error) = fs::write(&llvm_file, llvm_ir) {
@@ -285,6 +199,85 @@ fn build_file_inner(
         return false;
     }
     true
+}
+
+fn emit_source(
+    path: &Path,
+    command: &str,
+    json_diagnostics: bool,
+    profile: BuildProfile,
+) -> Option<String> {
+    let source = match read_source(path) {
+        Ok(source) => source,
+        Err(error) => {
+            report_source_error(path, &error, command, json_diagnostics);
+            return None;
+        }
+    };
+    let ast = match parse(&source) {
+        Ok(program) => program,
+        Err(error) => {
+            report_frontend_error(path, &error, command, json_diagnostics);
+            return None;
+        }
+    };
+    let analysis = match analyze(&source, &ast) {
+        Ok(analysis) => analysis,
+        Err(errors) => {
+            report_semantic_errors(path, &errors, command, json_diagnostics);
+            return None;
+        }
+    };
+    let ir = match lower(&ast, &analysis) {
+        Ok(ir) => ir,
+        Err(errors) => {
+            if json_diagnostics {
+                report_json(command, diagnostics::lowering(path, &source, &errors));
+            } else {
+                for error in errors {
+                    eprintln!(
+                        "{}:{}: IR lowering error: {:?}",
+                        path.display(),
+                        location(&source, error.span.start),
+                        error.kind
+                    );
+                }
+            }
+            return None;
+        }
+    };
+    let filename = path
+        .file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy();
+    let directory = path
+        .parent()
+        .map_or_else(String::new, |parent| parent.to_string_lossy().into_owned());
+    let llvm_ir = match emit_with_debug_info(
+        &ir,
+        &filename,
+        &directory,
+        &source,
+        matches!(profile, BuildProfile::Release),
+    ) {
+        Ok(llvm_ir) => llvm_ir,
+        Err(errors) => {
+            if json_diagnostics {
+                report_json(command, diagnostics::codegen(path, &source, &errors));
+            } else {
+                for error in errors {
+                    eprintln!(
+                        "{}:{}: code generation error: {:?}",
+                        path.display(),
+                        location(&source, error.span.start),
+                        error.kind
+                    );
+                }
+            }
+            return None;
+        }
+    };
+    Some(llvm_ir)
 }
 
 struct ToolFailure {

@@ -1,6 +1,6 @@
 # Roadmap
 
-This is a proposed order of work, not a delivery schedule. Keep each milestone small, tested, and supported by a written language rule. The current compiler can build and run an initial native subset on macOS ARM64 and Fedora 44 Docker (aarch64 and emulated x86_64); passing `ashe check` alone does not guarantee the backend supports every accepted construct.
+This is a proposed order of work, not a delivery schedule. Keep each milestone small, tested, and supported by a written language rule. The current compiler can build and run an initial native subset on macOS ARM64 and Fedora 44 Docker (aarch64 and emulated x86_64). `ashe check` validates frontend, lowering, and LLVM IR emission; native compilation and linking still require the platform toolchain and are exercised by build/run tests.
 
 ## Current implementation
 

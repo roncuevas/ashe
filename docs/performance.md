@@ -8,13 +8,13 @@ Refreshed on the current worktree on macOS 27.2.1 ARM64 with Rust 1.99.1, Python
 
 | Mode / profile | p50 latency across fixtures | p50 peak RSS | Binary size |
 | --- | --- | --- | --- |
-| `check` | 4.04–4.71 ms | 2.83–2.91 MiB | — |
+| `check` | 4.83–5.08 ms | 3.50–3.84 MiB | — |
 | `build` debug | 172.86–178.52 ms | 44.91–45.11 MiB | 35.8–36.0 kB |
 | `build --release` | 174.70–188.11 ms | 44.97–45.12 MiB | 34.0–34.3 kB |
 | native `run` debug | 3.17–3.64 ms | 1.61–1.64 MiB | 35.8–36.0 kB (build setup) |
 | native `run --release` | 3.22–3.40 ms | 1.61–1.64 MiB | 34.0–34.3 kB (build setup) |
 
-The timing reports retain all per-fixture samples, hashes, p95, toolchain metadata, RSS samples, and executable sizes in [`benchmarks/results/`](../benchmarks/results/). RSS uses POSIX child resource accounting: it reports the largest resident set observed for the command/children, not the sum of their simultaneous memory. The 100,000-iteration fixture checks native loop execution and result correctness; process startup still dominates these short runs. Cold builds, incremental builds, allocation counts, native Fedora measurements, and broad equivalent Rust/Swift workloads remain outstanding; one checked-sum comparison is recorded below.
+The timing reports retain all per-fixture samples, hashes, p95, toolchain metadata, RSS samples, and executable sizes in [`benchmarks/results/`](../benchmarks/results/). `check` now includes lowering and LLVM IR emission, and this measurement was refreshed for that pipeline. RSS uses POSIX child resource accounting: it reports the largest resident set observed for the command/children, not the sum of their simultaneous memory. The 100,000-iteration fixture checks native loop execution and result correctness; process startup still dominates these short runs. Cold builds, incremental builds, allocation counts, native Fedora measurements, and broad equivalent Rust/Swift workloads remain outstanding; one checked-sum comparison is recorded below.
 
 ## Checked-sum runtime comparison
 
