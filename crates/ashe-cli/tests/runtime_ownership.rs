@@ -595,6 +595,10 @@ fn moveCopyIntoOwner(value: copy String) -> String {
     return consumeOwned(value)
 }
 fn consumeOwned(value: own String) -> String { return value }
+fn consumeOwnedUnit(value: own String) {}
+fn maybeMoveCopy(value: copy String, shouldMove: Bool) {
+    if shouldMove { consumeOwnedUnit(value) }
+}
 fn fail() throws ConversionError -> Int { return try Int(1.5) }
 fn consumeCopy(value: copy String, count: Int) {}
 fn main() {
@@ -610,6 +614,8 @@ fn main() {
     const copiedParcel = duplicate(parcel)
     const replaced = replaceCopy(original)
     const moved = moveCopyIntoOwner(original)
+    maybeMoveCopy(original, true)
+    maybeMoveCopy(original, false)
     do {
         consumeCopy(original, try fail())
     } catch error {
