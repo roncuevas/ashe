@@ -376,6 +376,11 @@ fn main() {
     } catch error {
         const ignoredError = error
     }
+    var optionalTexts: Array<String?> = []
+    optionalTexts.append(makeText(77))
+    optionalTexts.append(nil)
+    var originalOptionalTexts = optionalTexts
+    optionalTexts[0] = makeText(78)
 }"#;
     let ast = ashe_parser::parse(source).expect("parse sanitizer program");
     let analysis = ashe_semantics::analyze(source, &ast).expect("check sanitizer program");

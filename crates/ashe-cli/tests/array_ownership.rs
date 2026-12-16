@@ -251,3 +251,35 @@ fn main() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "20\n40\n");
     assert!(output.stderr.is_empty());
 }
+
+#[test]
+fn preserves_optional_string_payloads_when_appending_and_detaching_arrays() {
+    let source = SourceFile::new(
+        r#"fn makeText(value: Int) -> String { return "item-\(value)" }
+fn main() {
+    var optionalTexts: Array<String?> = []
+    optionalTexts.append(makeText(77))
+    optionalTexts.append(nil)
+    var originalOptionalTexts = optionalTexts
+    optionalTexts[0] = makeText(78)
+    print(optionalTexts)
+    print(originalOptionalTexts)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run array optional-string copy-on-write program");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "[item-78, nil]\n[item-77, nil]\n"
+    );
+    assert!(output.stderr.is_empty());
+}
