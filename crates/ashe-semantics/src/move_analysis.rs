@@ -14,11 +14,17 @@ enum Availability {
     MaybeMoved,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 struct Local {
     mutable: bool,
     can_move: bool,
     availability: Availability,
+}
+
+#[derive(Default)]
+struct LoopFlow {
+    breaks: Vec<HashMap<String, Local>>,
+    continues: Vec<HashMap<String, Local>>,
 }
 
 struct MoveAnalyzer<'source> {
@@ -26,7 +32,7 @@ struct MoveAnalyzer<'source> {
     signatures: HashMap<String, Vec<ParameterOwnership>>,
     ownership_transfers: HashSet<Span>,
     error_states: Vec<Vec<HashMap<String, Local>>>,
-    loop_break_states: Vec<Vec<HashMap<String, Local>>>,
+    loop_flows: Vec<LoopFlow>,
     errors: Vec<SemanticError>,
 }
 
@@ -49,7 +55,7 @@ pub(super) fn analyze(source: &str, program: &Program) -> (HashSet<Span>, Vec<Se
             .collect(),
         ownership_transfers: HashSet::new(),
         error_states: Vec::new(),
-        loop_break_states: Vec::new(),
+        loop_flows: Vec::new(),
         errors: Vec::new(),
     };
     for function in &program.functions {
@@ -177,27 +183,69 @@ impl MoveAnalyzer<'_> {
             Statement::While {
                 condition, body, ..
             } => {
-                self.expression(condition, locals);
                 let before = locals.clone();
-                let mut body_locals = before.clone();
-                self.loop_break_states.push(Vec::new());
-                let _ = self.block(body, &mut body_locals);
-                let breaks = self.loop_break_states.pop().unwrap_or_default();
-                let mut paths = vec![before.clone()];
-                paths.extend(breaks);
+                let mut header = before.clone();
+                let mut exits = Vec::new();
+                for _ in 0..=before.len() * 2 + 1 {
+                    let mut condition_locals = header.clone();
+                    self.expression(condition, &mut condition_locals);
+                    exits.push(condition_locals.clone());
+                    let mut body_locals = condition_locals;
+                    let (body_continues, flow) = self.analyze_loop_body(body, &mut body_locals);
+                    exits.extend(flow.breaks);
+                    let mut back_edges = flow.continues;
+                    if body_continues {
+                        back_edges.push(body_locals);
+                    }
+                    let next_header = if back_edges.is_empty() {
+                        header.clone()
+                    } else {
+                        Self::join(&before, &back_edges)
+                    };
+                    if next_header == header {
+                        break;
+                    }
+                    header = next_header;
+                }
+                let paths = exits;
+                if paths.is_empty() {
+                    return false;
+                }
                 *locals = Self::join(&before, &paths);
             }
             Statement::DoWhile {
                 body, condition, ..
             } => {
                 let before = locals.clone();
-                self.loop_break_states.push(Vec::new());
-                let body_continues = self.block(body, locals);
-                let breaks = self.loop_break_states.pop().unwrap_or_default();
-                let mut paths = breaks;
-                if body_continues {
-                    self.expression(condition, locals);
-                    paths.push(locals.clone());
+                let mut header = before.clone();
+                let mut paths = Vec::new();
+                let mut has_body_path = false;
+                for _ in 0..=before.len() * 2 + 1 {
+                    let mut body_locals = header.clone();
+                    let (body_continues, flow) = self.analyze_loop_body(body, &mut body_locals);
+                    paths.extend(flow.breaks);
+                    let mut back_edges = flow.continues;
+                    if body_continues {
+                        back_edges.push(body_locals);
+                    }
+                    if back_edges.is_empty() {
+                        break;
+                    }
+                    has_body_path = true;
+                    let mut condition_paths = Vec::new();
+                    for mut state in back_edges {
+                        self.expression(condition, &mut state);
+                        paths.push(state.clone());
+                        condition_paths.push(state);
+                    }
+                    let next_header = Self::join(&before, &condition_paths);
+                    if next_header == header {
+                        break;
+                    }
+                    header = next_header;
+                }
+                if !has_body_path && paths.is_empty() {
+                    return false;
                 }
                 if paths.is_empty() {
                     return false;
@@ -214,8 +262,8 @@ impl MoveAnalyzer<'_> {
                 self.expression(start, locals);
                 self.expression(end, locals);
                 let before = locals.clone();
-                let mut loop_locals = before.clone();
-                loop_locals.insert(
+                let mut loop_header = before.clone();
+                loop_header.insert(
                     name.clone(),
                     Local {
                         mutable: false,
@@ -223,13 +271,34 @@ impl MoveAnalyzer<'_> {
                         availability: Availability::Available,
                     },
                 );
-                self.loop_break_states.push(Vec::new());
-                let _ = self.block(body, &mut loop_locals);
-                let breaks = self.loop_break_states.pop().unwrap_or_default();
-                loop_locals.retain(|local, _| before.contains_key(local));
-                let mut paths = vec![before.clone()];
-                paths.extend(breaks);
-                *locals = Self::join(&before, &paths);
+                let mut exits = vec![before.clone()];
+                let mut header = loop_header.clone();
+                for _ in 0..=before.len() * 2 + 1 {
+                    let mut iteration = header.clone();
+                    let (body_continues, flow) = self.analyze_loop_body(body, &mut iteration);
+                    let mut back_edges = flow.continues;
+                    exits.extend(flow.breaks);
+                    if body_continues {
+                        back_edges.push(iteration.clone());
+                    }
+                    for state in &back_edges {
+                        let mut exit = state.clone();
+                        exit.retain(|local, _| before.contains_key(local));
+                        exits.push(exit);
+                    }
+                    if back_edges.is_empty() {
+                        break;
+                    }
+                    let next_header = Self::join(&loop_header, &back_edges);
+                    if next_header == header {
+                        break;
+                    }
+                    header = next_header;
+                }
+                for state in &mut exits {
+                    state.retain(|local, _| before.contains_key(local));
+                }
+                *locals = Self::join(&before, &exits);
             }
             Statement::ForInCollection {
                 name,
@@ -239,8 +308,8 @@ impl MoveAnalyzer<'_> {
             } => {
                 self.expression(collection, locals);
                 let before = locals.clone();
-                let mut loop_locals = before.clone();
-                loop_locals.insert(
+                let mut loop_header = before.clone();
+                loop_header.insert(
                     name.clone(),
                     Local {
                         mutable: false,
@@ -248,13 +317,34 @@ impl MoveAnalyzer<'_> {
                         availability: Availability::Available,
                     },
                 );
-                self.loop_break_states.push(Vec::new());
-                let _ = self.block(body, &mut loop_locals);
-                let breaks = self.loop_break_states.pop().unwrap_or_default();
-                loop_locals.retain(|local, _| before.contains_key(local));
-                let mut paths = vec![before.clone()];
-                paths.extend(breaks);
-                *locals = Self::join(&before, &paths);
+                let mut exits = vec![before.clone()];
+                let mut header = loop_header.clone();
+                for _ in 0..=before.len() * 2 + 1 {
+                    let mut iteration = header.clone();
+                    let (body_continues, flow) = self.analyze_loop_body(body, &mut iteration);
+                    let mut back_edges = flow.continues;
+                    exits.extend(flow.breaks);
+                    if body_continues {
+                        back_edges.push(iteration.clone());
+                    }
+                    for state in &back_edges {
+                        let mut exit = state.clone();
+                        exit.retain(|local, _| before.contains_key(local));
+                        exits.push(exit);
+                    }
+                    if back_edges.is_empty() {
+                        break;
+                    }
+                    let next_header = Self::join(&loop_header, &back_edges);
+                    if next_header == header {
+                        break;
+                    }
+                    header = next_header;
+                }
+                for state in &mut exits {
+                    state.retain(|local, _| before.contains_key(local));
+                }
+                *locals = Self::join(&before, &exits);
             }
             Statement::DoCatch {
                 body,
@@ -321,14 +411,33 @@ impl MoveAnalyzer<'_> {
                 *locals = Self::join(&before, &paths);
             }
             Statement::Break { .. } => {
-                if let Some(states) = self.loop_break_states.last_mut() {
-                    states.push(locals.clone());
+                if let Some(flow) = self.loop_flows.last_mut() {
+                    flow.breaks.push(locals.clone());
                 }
                 return false;
             }
-            Statement::Continue { .. } => return false,
+            Statement::Continue { .. } => {
+                if let Some(flow) = self.loop_flows.last_mut() {
+                    flow.continues.push(locals.clone());
+                }
+                return false;
+            }
         }
         true
+    }
+
+    fn analyze_loop_body(
+        &mut self,
+        body: &Block,
+        locals: &mut HashMap<String, Local>,
+    ) -> (bool, LoopFlow) {
+        self.loop_flows.push(LoopFlow::default());
+        let falls_through = self.block(body, locals);
+        (falls_through, self.take_loop_flow())
+    }
+
+    fn take_loop_flow(&mut self) -> LoopFlow {
+        self.loop_flows.pop().unwrap_or_default()
     }
 
     fn assignment(&mut self, assignment: &Assignment, locals: &mut HashMap<String, Local>) {
@@ -565,6 +674,13 @@ impl MoveAnalyzer<'_> {
     }
 
     fn error(&mut self, kind: SemanticErrorKind, span: Span) {
+        if self
+            .errors
+            .iter()
+            .any(|error| error.kind == kind && error.span == span)
+        {
+            return;
+        }
         let prefix = &self.source[..span.start];
         let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
         let column = prefix

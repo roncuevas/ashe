@@ -103,6 +103,50 @@ fn loop_exit_joins_moved_and_available_states() {
 }
 
 #[test]
+fn loop_back_edges_reject_reusing_a_value_moved_on_an_earlier_iteration() {
+    for body in ["consume(text)", "consume(text) continue"] {
+        let source = format!(
+            "fn consume(value: own String) {{}} fn main() {{ var text = \"x\" while true {{ {body} }} print(text) }}"
+        );
+        let errors = analyze_source(&source)
+            .expect_err("a loop back edge can reach a later iteration with text already moved");
+        assert!(errors.iter().any(|error| {
+            matches!(
+                &error.kind,
+                SemanticErrorKind::UseAfterMove(name) | SemanticErrorKind::MaybeMoved(name)
+                    if name == "text"
+            )
+        }));
+    }
+}
+
+#[test]
+fn range_loop_joins_normal_iteration_moves_with_the_zero_iteration_path() {
+    let errors = analyze_source(
+        "fn consume(value: own String) {} fn main() { var text = \"x\" for index in 0..<3 { consume(text) } print(text) }",
+    )
+    .expect_err("the range may run zero times or move text before it exits");
+    assert!(errors.iter().any(|error| {
+        matches!(&error.kind, SemanticErrorKind::MaybeMoved(name) if name == "text")
+    }));
+}
+
+#[test]
+fn range_loop_rechecks_conditional_reads_on_later_iterations() {
+    let errors = analyze_source(
+        "fn consume(value: own String) {} fn main() { var text = \"x\" for index in 0..<3 { if index > 0 { print(text) } consume(text) } }",
+    )
+    .expect_err("the second iteration can read text after the first iteration moved it");
+    assert!(errors.iter().any(|error| {
+        matches!(
+            &error.kind,
+            SemanticErrorKind::UseAfterMove(name) | SemanticErrorKind::MaybeMoved(name)
+                if name == "text"
+        )
+    }));
+}
+
+#[test]
 fn returning_branch_does_not_taint_fallthrough_move_state() {
     analyze_source(
         "fn consume(value: own String) {} fn main() { var text = \"x\" if true { consume(text) return } print(text) }",
