@@ -32,7 +32,7 @@ The p50 differences among all three languages are smaller than the sample-to-sam
 
 The same four fixtures were measured in Fedora 44 x86_64 Docker under emulation on macOS ARM64 with Rust/Cargo 1.100.1, Python 3.14.10, and Clang 22.1.8. It uses the same warmup/sample counts as the macOS baseline. These numbers include container and emulation costs and must not be compared directly with native macOS or treated as native Fedora performance.
 
-The reproducible native Fedora collection command is `bash scripts/measure-fedora-performance.sh`. It writes timestamped JSON results for all four CLI modes/profiles to `benchmarks/results/`, using the same fixtures and repetitions as the macOS baseline. No native Fedora performance run has been recorded yet.
+The reproducible native Fedora collection command is `bash scripts/measure-fedora-performance.sh`. It writes timestamped JSON results for all four CLI modes/profiles to `benchmarks/results/`, using the same fixtures and repetitions as the macOS baseline. It rejects containers and VMs so those results cannot be mistaken for physical Fedora measurements. No native Fedora performance run has been recorded yet.
 
 | Mode / profile | p50 latency across fixtures | p50 peak RSS | Binary size |
 | --- | --- | --- | --- |

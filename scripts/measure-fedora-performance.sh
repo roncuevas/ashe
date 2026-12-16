@@ -15,6 +15,30 @@ if [[ "${ID:-}" != fedora ]]; then
     exit 1
 fi
 
+container_type=""
+if [[ -e /.dockerenv ]]; then
+    container_type=docker
+elif [[ -e /run/.containerenv ]]; then
+    container_type=podman
+elif command -v systemd-detect-virt >/dev/null 2>&1; then
+    detected_container="$(systemd-detect-virt --container 2>/dev/null || true)"
+    if [[ -n "$detected_container" && "$detected_container" != none ]]; then
+        container_type="$detected_container"
+    fi
+fi
+if [[ -n "$container_type" ]]; then
+    echo "Detected a ${container_type} container; run this benchmark on physical Fedora." >&2
+    exit 1
+fi
+
+if command -v systemd-detect-virt >/dev/null 2>&1; then
+    virtual_machine="$(systemd-detect-virt --vm 2>/dev/null || true)"
+    if [[ -n "$virtual_machine" && "$virtual_machine" != none ]]; then
+        echo "Detected a ${virtual_machine} virtual machine; run this benchmark on physical Fedora." >&2
+        exit 1
+    fi
+fi
+
 arch="$(uname -m)"
 host_label="native Fedora ${VERSION_ID:-unknown} ${arch}"
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
