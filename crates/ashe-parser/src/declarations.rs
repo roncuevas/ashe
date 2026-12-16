@@ -284,10 +284,28 @@ impl Parser<'_, '_> {
             (None, first_name, first_end)
         };
         self.expect(TokenKind::Colon, "`:` after parameter name")?;
+        let ownership = if self.current_text() == "borrow" {
+            self.advance();
+            if self.current_text() == "mutable" {
+                self.advance();
+                ashe_ast::ParameterOwnership::BorrowMutable
+            } else {
+                ashe_ast::ParameterOwnership::Borrow
+            }
+        } else if self.current_text() == "own" {
+            self.advance();
+            ashe_ast::ParameterOwnership::Own
+        } else if self.current_text() == "copy" {
+            self.advance();
+            ashe_ast::ParameterOwnership::Copy
+        } else {
+            ashe_ast::ParameterOwnership::Borrow
+        };
         let type_name = self.type_name()?;
         Ok(Parameter {
             external_label,
             name,
+            ownership,
             span: Span {
                 start,
                 end: type_name.span.end.max(end),

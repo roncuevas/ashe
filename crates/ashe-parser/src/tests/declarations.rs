@@ -62,6 +62,20 @@ fn parses_mixed_external_and_positional_argument_labels() {
         [Some("first"), None, Some("last")]
     );
 }
+
+#[test]
+fn parses_parameter_ownership_modes_with_external_labels() {
+    let program = parse(
+        "fn use(_ value: own String, borrowed item: borrow mutable Array<Int>, item: copy Int) {} fn main() {}",
+    )
+    .expect("ownership modes should parse");
+    let parameters = &program.functions[0].parameters;
+    assert_eq!(parameters[0].ownership, ParameterOwnership::Own);
+    assert_eq!(parameters[1].ownership, ParameterOwnership::BorrowMutable);
+    assert_eq!(parameters[2].ownership, ParameterOwnership::Copy);
+    assert_eq!(parameters[0].external_label, None);
+    assert_eq!(parameters[1].external_label.as_deref(), Some("borrowed"));
+}
 #[test]
 fn parses_expression_bodied_functions() {
     let program = parse("fn triple(value: Int) = value * 3 fn main() { print(triple(4)) }")

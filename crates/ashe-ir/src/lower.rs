@@ -11,8 +11,8 @@ mod expressions;
 
 use crate::{
     AssignmentTarget, BinaryOperator, BindingPattern, Enum, EnumCase, Expression, ExpressionKind,
-    Function, LoweringError, LoweringErrorKind, Parameter, Program, Span, Statement, StringPart,
-    Struct, StructField, SwitchCase, Type, UnaryOperator, ValueOwnership,
+    Function, LoweringError, LoweringErrorKind, Parameter, ParameterOwnership, Program, Span,
+    Statement, StringPart, Struct, StructField, SwitchCase, Type, UnaryOperator, ValueOwnership,
 };
 
 /// Lowers a semantically valid source program into the typed core IR.

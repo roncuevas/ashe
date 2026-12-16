@@ -107,8 +107,18 @@ pub struct Function {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Parameter {
     pub name: String,
+    pub ownership: ParameterOwnership,
     pub type_: Type,
     pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ParameterOwnership {
+    #[default]
+    Borrow,
+    BorrowMutable,
+    Own,
+    Copy,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]

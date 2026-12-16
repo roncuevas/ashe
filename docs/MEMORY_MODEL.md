@@ -52,6 +52,25 @@ fn duplicate(user: copy User) {
 - Do not assume that `copy` means deep copy.
 - The user explicitly does not want `&` / `&mut` borrowing syntax.
 
+## v0.3 parameter and move contract
+
+These are the target rules for the incremental v0.3 implementation. Code support is recorded in [`releases/v0.3.0-report.md`](releases/v0.3.0-report.md); a rule here is not evidence that its implementation is complete.
+
+| Parameter form | Call behavior | Access in the callee | Lifetime / cleanup |
+|---|---|---|---|
+| `value: T` or `value: borrow T` | Immutable borrow; the caller keeps ownership. | Read-only. | Ends when the call returns or propagates an error. It cannot escape as a stored reference. |
+| `value: borrow mutable T` | Exclusive mutable borrow for the duration of the call. | Read and mutate through the parameter. | Ends when the call returns or propagates an error. It cannot escape as a stored reference. |
+| `value: own T` | Transfers an owned value; a whole local binding becomes moved, while a fresh owned temporary transfers directly. | The callee owns the parameter and may transfer it onward. | The callee drops it on every exit unless it transfers it onward or returns it. A throwing call consumes the argument whether it succeeds or fails. |
+| `value: copy T` | Makes an independent logical value; the caller retains its original. | The callee owns and may mutate its copy where the type permits. | The callee drops the copy on every exit. `T` must satisfy `Copyable`. |
+
+An omitted mode means immutable borrow. Modes follow the colon and precede the type, as in `fn store(value: own User)`. Call sites do not repeat the mode; the declaration determines whether the call borrows, transfers, or copies. The existing argument label is independent of the mode.
+
+V0.3 infers borrow regions and does not introduce explicit lifetime-name syntax. A borrow is valid only for its call or compiler-created lexical region; this stage has no first-class reference values that can be stored or returned. Returning a value read through a borrow creates an owned value using the type's normal copy/retain behavior. Immutable borrows may overlap. A mutable borrow is exclusive; a nested reborrow is allowed only while access through its parent is suspended. Potentially overlapping dynamic array indices are treated as aliases. Partial moves from fields and indexed elements are rejected in the initial v0.3 move slice.
+
+The compiler tracks owned places through `available`, `moved`, and `maybe moved` states. Reads, borrows, or copies from `moved`/`maybe moved` places are rejected; assigning a complete value to a mutable moved place reinitializes it. Control-flow joins combine these states conservatively. Runtime drop flags are emitted only for owned places whose state can vary along control flow, and drops clear the flag before invoking recursive drop glue.
+
+`Copyable` is structural for the current value types: scalar values and immutable `String` are copyable; `Array<T>` is copyable when `T` is copyable and keeps independent value semantics through copy-on-write; optionals, tuples, structs, and enums are copyable when all stored payloads are. This does not define future class identity, interior mutability, or shared-reference copy behavior. Atomic reference counts and cross-thread sharing remain outside v0.3 unless the concurrency scope is explicitly added.
+
 ## Provisional collection direction
 - Dynamic `String` values use an internal reference-counted descriptor so aliases, returned values, optionals, strings nested in aggregates, and caught error messages can be released deterministically. The internal throwing-call ABI transfers a string descriptor on failure; dynamic descriptors transfer ownership through propagation, and a `catch` binding releases them at scope exit or on early control-flow exits. Static enum descriptions use the non-released sentinel descriptor. Built-in static error text is copied into a dynamic descriptor before it enters that ABI. Wrapping borrowed C text copies it; temporary `asprintf` buffers are freed after wrapping. String contents are immutable; literals use static storage and are never freed. This is an implementation detail, not a promise of shared identity or thread-safe sharing. Reference counts are currently non-atomic; revisit before concurrent string sharing is supported.
 - `Array<T>` has value semantics: copying an array produces an independently mutable value.

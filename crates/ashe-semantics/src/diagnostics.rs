@@ -1,6 +1,6 @@
 use std::fmt;
 
-use ashe_ast::Span;
+use ashe_ast::{ParameterOwnership, Span};
 
 use super::Type;
 
@@ -30,6 +30,7 @@ pub enum SemanticErrorKind {
     ForInRequiresIterable(Type),
     UnknownName(String),
     UnknownFunction(String),
+    UnsupportedParameterOwnership(ParameterOwnership),
     ArgumentCount {
         function: String,
         expected: usize,
@@ -155,6 +156,15 @@ impl SemanticError {
             }
             SemanticErrorKind::UnknownName(name) => format!("unknown name `{name}`"),
             SemanticErrorKind::UnknownFunction(name) => format!("unknown function `{name}`"),
+            SemanticErrorKind::UnsupportedParameterOwnership(mode) => format!(
+                "parameter ownership mode `{}` is parsed but not implemented yet",
+                match mode {
+                    ParameterOwnership::Borrow => "borrow",
+                    ParameterOwnership::BorrowMutable => "borrow mutable",
+                    ParameterOwnership::Own => "own",
+                    ParameterOwnership::Copy => "copy",
+                }
+            ),
             SemanticErrorKind::ArgumentCount {
                 function,
                 expected,

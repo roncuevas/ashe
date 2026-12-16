@@ -14,15 +14,15 @@ Fedora 44 platform details have been collected from hosted CI: x86_64, Rust/Carg
 2. Conversion range/failure rules for fixed-width integers and floating-point special values.
 3. Grapheme-cluster operations for strings.
 4. Collection ownership and mutation details. The provisional array implementation policy is recorded in [`MEMORY_MODEL.md`](MEMORY_MODEL.md); `Set` and `Dictionary` semantics remain open.
-5. Broader enum payload ownership, named payload labels, explicit move/borrow patterns, the eventual protocol/operator model for payload equality, and compact target-aware tagged storage; construction-time cleanup, comparable-payload equality, and recursive payload printing are implemented and tested, while current syntax and recursive-layout rejection remain provisional.
+5. Broader enum payload ownership, named payload labels, partial moves from fields/indexes, the eventual protocol/operator model for payload equality, and compact target-aware tagged storage; parameter ownership modes and whole-binding moves are the v0.3 direction in [`MEMORY_MODEL.md`](MEMORY_MODEL.md). Construction-time cleanup, comparable-payload equality, and recursive payload printing are implemented and tested, while current syntax and recursive-layout rejection remain provisional.
 6. Closure capture syntax and default capture semantics.
 7. `extension` syntax, coherence, and conflicting implementations.
 8. Typed catch patterns and the final placement of `throws` in function signatures. The current parser accepts `fn name() throws ErrorType -> ReturnType`, and a generic `catch error` binding receives rendered error text.
 9. Protocol method requirements, setters, computed properties, conformance coherence, associated types, and dynamic dispatch. Get-only property requirements, empty marker declarations, explicit struct/enum conformance (enums only to empty protocols), and static generic constraints with provisional `&` composition are implemented. Protocol values and dynamic dispatch are deferred.
-10. `Copyable` / `Cloneable` contracts and which built-in types conform. `Equatable` remains the only protocol with defined behavior; marker protocols carry no behavior, and general user-defined requirements remain open.
+10. Stable `Copyable` / `Cloneable` protocol syntax and user-defined conformance remain open. For the v0.3 implementation slice, copyability is structural for the existing value types as specified in [`MEMORY_MODEL.md`](MEMORY_MODEL.md); adding classes, custom copy implementations, or a second clone operation requires a separate design.
 11. Class reference ownership and cycle handling.
 12. Copy behavior for `Set` and `Dictionary`, and how collection copies interact with ownership and lifetimes.
-13. Lifetime annotation syntax.
+13. Explicit lifetime annotation syntax is deferred: the initial v0.3 borrow regions are inferred, call-scoped, and cannot escape as reference values. Revisit named lifetimes only if a later feature allows reference values to be stored or returned.
 14. `Sendable`, `Shareable`, and `Syncable` semantics.
 15. WASM support and timing.
 16. Package version/range semantics, registries, and dependency source resolution.

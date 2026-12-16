@@ -59,6 +59,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
     pub(super) fn collect_signatures(&mut self) {
         for function in &self.program.functions {
+            for parameter in &function.parameters {
+                if !matches!(parameter.ownership, ashe_ast::ParameterOwnership::Borrow) {
+                    self.error(
+                        SemanticErrorKind::UnsupportedParameterOwnership(parameter.ownership),
+                        parameter.span,
+                    );
+                }
+            }
             let mut type_parameters = Vec::new();
             let mut protocol_constraints = BTreeMap::new();
             self.current_type_parameters.clear();

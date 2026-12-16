@@ -15,6 +15,14 @@ impl Lowerer<'_> {
             .iter()
             .map(|parameter| Parameter {
                 name: parameter.name.clone(),
+                ownership: match parameter.ownership {
+                    ashe_ast::ParameterOwnership::Borrow => ParameterOwnership::Borrow,
+                    ashe_ast::ParameterOwnership::BorrowMutable => {
+                        ParameterOwnership::BorrowMutable
+                    }
+                    ashe_ast::ParameterOwnership::Own => ParameterOwnership::Own,
+                    ashe_ast::ParameterOwnership::Copy => ParameterOwnership::Copy,
+                },
                 type_: self.type_name(&parameter.type_name),
                 span: parameter.span,
             })

@@ -103,8 +103,23 @@ pub struct Parameter {
     /// External call-site label; `None` means positional.
     pub external_label: Option<String>,
     pub name: String,
+    pub ownership: ParameterOwnership,
     pub type_name: TypeName,
     pub span: Span,
+}
+
+/// Ownership contract declared for a function parameter.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ParameterOwnership {
+    /// Read-only access for the duration of the call.
+    #[default]
+    Borrow,
+    /// Exclusive mutable access for the duration of the call.
+    BorrowMutable,
+    /// Transfers ownership to the callee.
+    Own,
+    /// Passes an independent value copy to the callee.
+    Copy,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

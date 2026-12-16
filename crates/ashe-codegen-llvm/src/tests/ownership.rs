@@ -391,6 +391,7 @@ fn releases_owned_array_arguments_after_the_call() {
                 name: "consume".to_owned(),
                 parameters: vec![Parameter {
                     name: "values".to_owned(),
+                    ownership: ParameterOwnership::Borrow,
                     type_: array_type.clone(),
                     span: span(),
                 }],

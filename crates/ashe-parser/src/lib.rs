@@ -252,6 +252,10 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             .is_some_and(|token| token.kind == kind)
     }
 
+    fn current_text(&self) -> &str {
+        self.token_text(self.current_token().span)
+    }
+
     fn take(&mut self, kind: TokenKind) -> bool {
         if self.check(kind) {
             self.advance();

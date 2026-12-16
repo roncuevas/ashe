@@ -274,6 +274,10 @@ fn reports_machine_readable_semantic_diagnostics() {
             "semantic.unsupported_type_parameter_constraint",
         ),
         (
+            "fn take(value: own String) {} fn main() {}",
+            "semantic.unsupported_parameter_ownership",
+        ),
+        (
             "struct Point: Printable { x: Int } fn main() {}",
             "semantic.unsupported_protocol",
         ),

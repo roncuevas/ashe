@@ -1,6 +1,7 @@
 use ashe_ir::{
     BinaryOperator, BindingPattern, DropBinding, Enum, EnumCase, Expression, ExpressionKind,
-    Function, Parameter, Program, Statement, StringPart, Struct, StructField, Type, ValueOwnership,
+    Function, Parameter, ParameterOwnership, Program, Statement, StringPart, Struct, StructField,
+    Type, ValueOwnership,
 };
 
 use super::{
