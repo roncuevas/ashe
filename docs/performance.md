@@ -30,7 +30,7 @@ The workspace build baseline was refreshed on commit `3f9ac5c` on macOS 27.2.1 A
 | Warm no-op | 30.0 ms | 31.4 ms | 21.5 MiB |
 | Parser source invalidated | 332 ms | 334 ms | 97.4 MiB |
 
-“Cold” means an empty Cargo target directory while Cargo registry and OS file caches are warm. One cold sample took 2.87 s while the remaining four were 1.89–1.93 s, so the reported p95 reflects that outlier. The incremental result covers this one parser-file invalidation graph, not an IDE query engine or arbitrary edit distribution. RSS is the Cargo process measurement from POSIX `RUSAGE_CHILDREN`; it does not sum concurrent Cargo and rustc memory. This records compilation time and memory on macOS only; native Fedora and clean-machine cold-cache measurements remain outstanding.
+“Cold” means an empty Cargo target directory while Cargo registry and OS file caches are warm. One cold sample took 2.87 s while the remaining four were 1.89–1.93 s, so the reported p95 reflects that outlier. The incremental result covers this one parser-file invalidation graph, not an IDE query engine or arbitrary edit distribution. RSS is the Cargo process measurement from POSIX `RUSAGE_CHILDREN`; it does not sum concurrent Cargo and rustc memory. At collection time this was a macOS-only baseline; native Fedora data is now recorded below. Clean-machine cold-cache measurements remain outstanding.
 
 The same harness also passes in Fedora 44 aarch64 Docker on the ARM64 macOS host with Rust/Cargo 1.100.1. Five samples give p50/p95 1.67/1.77 s for empty Cargo targets, 15.7/16.1 ms for no-op builds, and 381/414 ms after parser-source invalidation. The shared source hash matches the macOS report. These container timings validate portability and are retained in [`fedora44-docker-aarch64-cargo-build.json`](../benchmarks/results/fedora44-docker-aarch64-cargo-build.json); they are not native Fedora performance evidence and should not be compared directly with the macOS measurements.
 
@@ -58,6 +58,26 @@ The separate Rust workspace build harness reports:
 
 Reports: [`check`](../benchmarks/results/macos-arm64-v0.1-closure-check.json), [`build Debug`](../benchmarks/results/macos-arm64-v0.1-closure-build-debug.json), [`run Debug`](../benchmarks/results/macos-arm64-v0.1-closure-run-debug.json), [`build Release`](../benchmarks/results/macos-arm64-v0.1-closure-build-release.json), [`run Release`](../benchmarks/results/macos-arm64-v0.1-closure-run-release.json), and [`Cargo builds`](../benchmarks/results/macos-arm64-v0.1-closure-cargo-build.json). This is a first-release baseline, not a previous-release comparison. Native Fedora measurements remain open.
 
+## Current v0.1 closure baseline — Fedora 45 x86_64 native (2026-12-16)
+
+Collected on physical Fedora Linux 45 Workstation Edition x86_64 with kernel 7.3.8, glibc 2.44, Rust/Cargo 1.100.1, Clang 23.1.6, and Python 3.15.2. The CLI reports measure commit `7e71afc`; Cargo's recorded source hash `bdb0740cc62474e7fb77815b0017dc7f6aff9886a2664cc2ab05f60b64cc4d41` matches that commit's archived workspace tree. CLI measurements use 2 warmups, 30 `check`/`run` samples and 10 `build` samples per fixture/profile. Cargo measurements use five cold-target, warm no-op, and parser-invalidation samples.
+
+| Mode / profile | p50 latency across fixtures | p95 latency across fixtures | p50 peak RSS | Executable size |
+| --- | ---: | ---: | ---: | ---: |
+| `check` | 3.58–4.49 ms | 5.05–7.16 ms | 12.66 MiB | — |
+| `build` Debug | 84.43–87.39 ms | 93.85–111.24 ms | 69.65–72.85 MiB | 14.80–15.06 kB |
+| `build --release` | 90.47–95.28 ms | 97.80–109.62 ms | 78.60–79.42 MiB | 14.16–14.47 kB |
+| `run` Debug | 1.73–2.09 ms | 1.99–2.52 ms | 12.64–12.67 MiB | 14.80–15.06 kB (build setup) |
+| `run --release` | 1.67–1.92 ms | 1.90–2.38 ms | 12.64–12.73 MiB | 14.16–14.47 kB (build setup) |
+
+| Cargo build state | p50 / p95 | p50 peak RSS |
+| --- | ---: | ---: |
+| Empty target | 4.293 / 4.341 s | 250.2 MiB |
+| Warm no-op | 29.8 / 34.8 ms | 19.1 MiB |
+| Parser source invalidated | 335 / 345 ms | 119.7 MiB |
+
+Raw reports: [`CLI JSON`](../benchmarks/results/fedora45-x86_64-native-20261216T090816Z-38602/) and [`Cargo JSON`](../benchmarks/results/fedora45-x86_64-native-cargo-build-20261216T090816Z-38602.json). Outputs were checked by the harness. This establishes the first native Fedora baseline; no prior Ashe release or arbitrary regression threshold exists.
+
 ## Checked-sum runtime comparison
 
 A matched checked-integer loop was measured on macOS 27.2.1 ARM64 with 5 warmups and 30 process samples per language. Each version performs 100,000,000 iterations, checks both the sum and index increment for overflow, and prints `4999999950000000`. Ashe used Clang 22.1.8 `-O2`; Rust used rustc 1.100.1 `-O` with overflow checks enabled; Swift used Swift 6.4.4 `-O`. The source fixtures are under [`benchmarks/fixtures/performance/`](../benchmarks/fixtures/performance/), and raw samples, hashes, toolchain data, peak RSS and binary sizes are in [`checked-sum-runtime-macos-arm64.json`](../benchmarks/results/checked-sum-runtime-macos-arm64.json).
@@ -68,13 +88,13 @@ A matched checked-integer loop was measured on macOS 27.2.1 ARM64 with 5 warmups
 | Rust | 34.23 ms | 35.95 ms | 1,900,544 | 472,296 |
 | Swift | 34.38 ms | 36.74 ms | 1,982,464 | 54,568 |
 
-The p50 differences among all three languages are smaller than the sample-to-sample standard deviation in each series. This single loop is evidence that the tested optimized integer path is in the same range on this host; it does not establish general performance parity or an overall language ranking. Samples include process startup and stdout. Binary sizes are raw outputs built with different toolchains and debug/link settings, so they are not directly comparable. Compilation time, allocations, native Fedora performance, and broader workloads remain unmeasured.
+The p50 differences among all three languages are smaller than the sample-to-sample standard deviation in each series. This single loop is evidence that the tested optimized integer path is in the same range on this host; it does not establish general performance parity or an overall language ranking. Samples include process startup and stdout. Binary sizes are raw outputs built with different toolchains and debug/link settings, so they are not directly comparable. Compilation time, allocations, and broader workloads remain unmeasured.
 
 ## Fedora 44 Docker baseline (emulated)
 
 The same four fixtures were measured in Fedora 44 x86_64 Docker under emulation on macOS ARM64 with Rust/Cargo 1.100.1, Python 3.14.10, and Clang 22.1.8. It uses the same warmup/sample counts as the macOS baseline. These numbers include container and emulation costs and must not be compared directly with native macOS or treated as native Fedora performance.
 
-The reproducible native Fedora collection command is `bash scripts/measure-fedora-performance.sh`. It writes timestamped JSON results for all four CLI modes/profiles to `benchmarks/results/`, using the same fixtures and repetitions as the macOS baseline. It rejects containers and VMs so those results cannot be mistaken for physical Fedora measurements. No native Fedora performance run has been recorded yet.
+The reproducible native Fedora collection command is `bash scripts/measure-fedora-performance.sh`. It writes timestamped JSON results for all four CLI modes/profiles to `benchmarks/results/`, using the same fixtures and repetitions as the macOS baseline. It rejects containers and VMs so those results cannot be mistaken for physical Fedora measurements. The current native result is recorded above; the historical Docker measurements below remain portability data only.
 
 | Mode / profile | p50 latency across fixtures | p50 peak RSS | Binary size |
 | --- | --- | --- | --- |
@@ -84,6 +104,6 @@ The reproducible native Fedora collection command is `bash scripts/measure-fedor
 | native `run` debug | 15.0–15.1 ms | 14.23–14.24 MiB | 14.78–14.98 kB (build setup) |
 | native `run --release` | 14.9–15.1 ms | 14.23 MiB | 14.13–14.72 kB (build setup) |
 
-Reports: [`check`](../benchmarks/results/fedora44-docker-x86_64-check.json), [`build debug`](../benchmarks/results/fedora44-docker-x86_64-build-debug.json), [`run debug`](../benchmarks/results/fedora44-docker-x86_64-run-debug.json), [`build release`](../benchmarks/results/fedora44-docker-x86_64-build-release.json), and [`run release`](../benchmarks/results/fedora44-docker-x86_64-run-release.json). Fedora ARM64 workspace and benchmark checks pass in Docker on Apple Silicon. The user reports all validation checks passing on native Fedora Linux 45 Workstation Edition x86_64; native performance measurements remain pending, and the tested commit is unknown.
+Reports: [`check`](../benchmarks/results/fedora44-docker-x86_64-check.json), [`build debug`](../benchmarks/results/fedora44-docker-x86_64-build-debug.json), [`run debug`](../benchmarks/results/fedora44-docker-x86_64-run-debug.json), [`build release`](../benchmarks/results/fedora44-docker-x86_64-build-release.json), and [`run release`](../benchmarks/results/fedora44-docker-x86_64-run-release.json). Fedora ARM64 workspace and benchmark checks pass in Docker on Apple Silicon. These older container artifacts do not substitute for the native reports above.
 
 For AI, reuse tiktoken and Hugging Face Tokenizers; compare Ruby, Julia, Lua, Python, Swift, Rust and Kotlin. Measure formatted and compact source, input/output tokens, total agent tokens, first-attempt correctness and repair cycles. Use identical tasks and model settings. Never claim savings without evidence. Set regression thresholds after establishing baselines; justify exceptions. Do not weaken safety for speed.
