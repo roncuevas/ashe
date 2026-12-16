@@ -14,7 +14,23 @@ Refreshed on the current worktree on macOS 27.2.1 ARM64 with Rust 1.99.1, Python
 | native `run` debug | 3.17–3.64 ms | 1.61–1.64 MiB | 35.8–36.0 kB (build setup) |
 | native `run --release` | 3.22–3.40 ms | 1.61–1.64 MiB | 34.0–34.3 kB (build setup) |
 
-The timing reports retain all per-fixture samples, hashes, p95, toolchain metadata, RSS samples, and executable sizes in [`benchmarks/results/`](../benchmarks/results/). `check` now includes lowering and LLVM IR emission, and this measurement was refreshed for that pipeline. RSS uses POSIX child resource accounting: it reports the largest resident set observed for the command/children, not the sum of their simultaneous memory. The 100,000-iteration fixture checks native loop execution and result correctness; process startup still dominates these short runs. Cold builds, incremental builds, allocation counts, native Fedora measurements, and broad equivalent Rust/Swift workloads remain outstanding; one checked-sum comparison is recorded below.
+The timing reports retain all per-fixture samples, hashes, p95, toolchain metadata, RSS samples, and executable sizes in [`benchmarks/results/`](../benchmarks/results/). `check` now includes lowering and LLVM IR emission, and this measurement was refreshed for that pipeline. RSS uses POSIX child resource accounting: it reports the largest resident set observed for the command/children, not the sum of their simultaneous memory. The 100,000-iteration fixture checks native loop execution and result correctness; process startup still dominates these short runs. Ashe CLI compilation, allocation counts, native Fedora measurements, and broad equivalent Rust/Swift workloads remain outstanding; one checked-sum comparison is recorded below.
+
+## macOS ARM64 Cargo build baseline (2026-12-16)
+
+The workspace build baseline was measured on macOS 27.2.1 ARM64 with Rust/Cargo 1.99.1. The harness made five builds with empty Cargo target directories, then two warmups and five no-op rebuilds, followed by five rebuilds after touching `crates/ashe-parser/src/expressions.rs` in a temporary workspace copy. The source content was unchanged. Raw samples, peak RSS, source hash, commit, and tool versions are in [`macos-arm64-cargo-build.json`](../benchmarks/results/macos-arm64-cargo-build.json).
+
+| Build state | p50 wall time | p95 wall time | p50 peak RSS |
+| --- | ---: | ---: | ---: |
+| Cold Cargo target | 1.89 s | 1.91 s | 241.1 MiB |
+| Warm no-op | 30.1 ms | 30.4 ms | 21.5 MiB |
+| Parser source invalidated | 331 ms | 348 ms | 97.4 MiB |
+
+“Cold” means an empty Cargo target directory while Cargo registry and OS file caches are warm. The incremental result covers this one parser-file invalidation graph, not an IDE query engine or arbitrary edit distribution. RSS is the Cargo process measurement from POSIX `RUSAGE_CHILDREN`; it does not sum concurrent Cargo and rustc memory. This records compilation time and memory on macOS only; native Fedora and clean-machine cold-cache measurements remain outstanding.
+
+The same harness also passes in Fedora 44 aarch64 Docker on the ARM64 macOS host with Rust/Cargo 1.100.1. Five samples give p50/p95 1.67/1.77 s for empty Cargo targets, 15.7/16.1 ms for no-op builds, and 381/414 ms after parser-source invalidation. The shared source hash matches the macOS report. These container timings validate portability and are retained in [`fedora44-docker-aarch64-cargo-build.json`](../benchmarks/results/fedora44-docker-aarch64-cargo-build.json); they are not native Fedora performance evidence and should not be compared directly with the macOS measurements.
+
+The harness also completes on Fedora 44 x86_64 Docker under ARM64 emulation with Rust/Cargo 1.100.1 (three samples per state). Its source hash matches the macOS and aarch64 artifacts. The measurements are retained in [`fedora44-docker-x86_64-cargo-build.json`](../benchmarks/results/fedora44-docker-x86_64-cargo-build.json) as an architecture/portability check only; emulation makes its timings unsuitable for performance comparison, and it is not native x86_64 Fedora evidence.
 
 ## Checked-sum runtime comparison
 
