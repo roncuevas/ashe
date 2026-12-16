@@ -75,6 +75,8 @@ fn main() {
     const optionalPayload = returnOptionalPayload(makeText(60)) ?? makeText(61)
     const optionalArrayPayload = returnOptionalArray(makeTexts()) ?? makeTexts()
     makeBag().values[0]
+    makeBag().values.count
+    makeNestedTexts()[0].count
     do {
         const unreachableOptionalPayload = try throwAfterOptionalBinding(makeText(64))
     } catch error {
