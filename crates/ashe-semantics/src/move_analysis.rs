@@ -71,7 +71,7 @@ impl MoveAnalyzer<'_> {
             locals.insert(
                 parameter.name.clone(),
                 Local {
-                    mutable: false,
+                    mutable: parameter.ownership == ParameterOwnership::BorrowMutable,
                     can_move: parameter.ownership == ParameterOwnership::Own,
                     availability: Availability::Available,
                 },

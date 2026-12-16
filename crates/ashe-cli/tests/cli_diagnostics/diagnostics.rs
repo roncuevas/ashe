@@ -31,6 +31,39 @@ fn reports_machine_readable_invalid_assignment_target() {
     let diagnostics = String::from_utf8_lossy(&output.stderr);
     assert!(diagnostics.contains("\"code\":\"semantic.invalid_assignment_target\""));
 }
+
+#[test]
+fn reports_machine_readable_mutable_borrow_errors() {
+    for (source_text, code) in [
+        (
+            "struct Counter { value: Int } fn update(value: borrow mutable Counter) {} fn main() { const counter = Counter(value: 0) update(counter) }",
+            "semantic.mutable_borrow_requires_mutable_binding",
+        ),
+        (
+            "struct Counter { value: Int } fn update(value: borrow mutable Counter) {} fn main() { update(Counter(value: 0)) }",
+            "semantic.mutable_borrow_requires_whole_binding",
+        ),
+        (
+            "struct Counter { value: Int } fn update(value: borrow mutable Counter, other: Counter) {} fn main() { var counter = Counter(value: 0) update(counter, counter) }",
+            "semantic.overlapping_mutable_borrow",
+        ),
+    ] {
+        let source = SourceFile::new(source_text);
+        let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+            .arg("check")
+            .arg(source.path())
+            .arg("--diagnostics")
+            .arg("json")
+            .output()
+            .expect("run check with JSON diagnostics");
+        assert!(!output.status.success());
+        let diagnostics = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            diagnostics.contains(&format!("\"code\":\"{code}\"")),
+            "{diagnostics}"
+        );
+    }
+}
 #[test]
 fn validates_representative_benchmark_fixtures() {
     for source in [
@@ -274,8 +307,8 @@ fn reports_machine_readable_semantic_diagnostics() {
             "semantic.unsupported_type_parameter_constraint",
         ),
         (
-            "fn take(value: borrow mutable String) {} fn main() {}",
-            "semantic.unsupported_parameter_ownership",
+            "struct Counter { value: Int } fn take(value: borrow mutable Counter) {} fn main() { const counter = Counter(value: 0) take(counter) }",
+            "semantic.mutable_borrow_requires_mutable_binding",
         ),
         (
             "fn take(value: own String) {} fn relay(value: String) { take(value) } fn main() {}",

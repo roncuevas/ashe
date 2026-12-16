@@ -31,7 +31,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     parameter.name.clone(),
                     LocalBinding {
                         type_: parameter_type.clone(),
-                        mutable: false,
+                        mutable: parameter.ownership == ashe_ast::ParameterOwnership::BorrowMutable,
                         constant_integer: None,
                     },
                 );

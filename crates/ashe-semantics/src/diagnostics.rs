@@ -31,6 +31,9 @@ pub enum SemanticErrorKind {
     UnknownName(String),
     UnknownFunction(String),
     UnsupportedParameterOwnership(ParameterOwnership),
+    MutableBorrowRequiresMutableBinding,
+    MutableBorrowRequiresWholeBinding,
+    OverlappingMutableBorrow(String),
     UseAfterMove(String),
     MaybeMoved(String),
     PartialMoveUnsupported,
@@ -168,6 +171,15 @@ impl SemanticError {
                     ParameterOwnership::Own => "own",
                     ParameterOwnership::Copy => "copy",
                 }
+            ),
+            SemanticErrorKind::MutableBorrowRequiresMutableBinding => {
+                "mutable borrow requires a mutable `var` binding".to_owned()
+            }
+            SemanticErrorKind::MutableBorrowRequiresWholeBinding => {
+                "mutable borrow currently requires a whole local binding".to_owned()
+            }
+            SemanticErrorKind::OverlappingMutableBorrow(name) => format!(
+                "call contains overlapping arguments for `{name}` while it is mutably borrowed"
             ),
             SemanticErrorKind::UseAfterMove(name) => {
                 format!("cannot use `{name}` after its value was moved")

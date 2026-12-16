@@ -11,8 +11,8 @@ pub use diagnostics::{SemanticError, SemanticErrorKind};
 use generic_inference::*;
 
 use ashe_ast::{
-    BinaryOperator, BindingPattern, Expression, ExpressionKind, FunctionDecl, Program, Span,
-    Statement, StringPart, TypeAliasDecl, TypeName, TypeNameKind, UnaryOperator,
+    BinaryOperator, BindingPattern, Expression, ExpressionKind, FunctionDecl, ParameterOwnership,
+    Program, Span, Statement, StringPart, TypeAliasDecl, TypeName, TypeNameKind, UnaryOperator,
 };
 
 /// The primitive types checked in the current v0.1 implementation slice.
@@ -101,6 +101,7 @@ struct Signature {
     type_parameters: Vec<String>,
     protocol_constraints: BTreeMap<String, Vec<String>>,
     parameter_types: Vec<Option<Type>>,
+    parameter_ownership: Vec<ParameterOwnership>,
     argument_labels: Vec<Option<String>>,
     has_return_annotation: bool,
     infer_return_type: bool,

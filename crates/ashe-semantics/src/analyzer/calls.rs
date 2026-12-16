@@ -302,6 +302,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             return self.generic_call_type(name, &signature, arguments, call_span, symbols);
         }
 
+        self.check_call_borrows(&signature, arguments, symbols);
+
         if arguments.len() != signature.parameter_types.len() {
             self.error(
                 SemanticErrorKind::ArgumentCount {
@@ -338,6 +340,55 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             None
         } else {
             Some(signature.return_type.unwrap_or(Type::Unit))
+        }
+    }
+
+    pub(super) fn check_call_borrows(
+        &mut self,
+        signature: &Signature,
+        arguments: &[Expression],
+        symbols: &HashMap<String, LocalBinding>,
+    ) {
+        for (index, argument) in arguments.iter().enumerate() {
+            if signature.parameter_ownership.get(index)
+                != Some(&ashe_ast::ParameterOwnership::BorrowMutable)
+            {
+                continue;
+            }
+            let ExpressionKind::Identifier(name) = &argument.kind else {
+                self.error(
+                    SemanticErrorKind::MutableBorrowRequiresWholeBinding,
+                    argument.span,
+                );
+                continue;
+            };
+            if symbols.get(name).is_some_and(|binding| !binding.mutable) {
+                self.error(
+                    SemanticErrorKind::MutableBorrowRequiresMutableBinding,
+                    argument.span,
+                );
+            }
+        }
+
+        for left in 0..arguments.len() {
+            for right in left + 1..arguments.len() {
+                let left_mode = signature.parameter_ownership.get(left);
+                let right_mode = signature.parameter_ownership.get(right);
+                if left_mode != Some(&ashe_ast::ParameterOwnership::BorrowMutable)
+                    && right_mode != Some(&ashe_ast::ParameterOwnership::BorrowMutable)
+                {
+                    continue;
+                }
+                let Some(left_root) = assignment_root_name(&arguments[left]) else {
+                    continue;
+                };
+                if assignment_root_name(&arguments[right]) == Some(left_root) {
+                    self.error(
+                        SemanticErrorKind::OverlappingMutableBorrow(left_root.to_owned()),
+                        arguments[right].span,
+                    );
+                }
+            }
         }
     }
 

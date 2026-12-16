@@ -9,24 +9,59 @@ fn analyze_source(source: &str) -> Result<super::Analysis, Vec<super::SemanticEr
 }
 
 #[test]
-fn rejects_parameter_modes_until_move_and_borrow_analysis_is_available() {
-    for (mode, source) in [
-        (
-            "borrow mutable",
-            "fn update(value: borrow mutable String) {} fn main() {}",
-        ),
-        ("copy", "fn duplicate(value: copy Int) {} fn main() {}"),
-    ] {
-        let errors = analyze_source(source).expect_err("unimplemented modes must be rejected");
-        assert!(errors.iter().any(|error| {
-            matches!(
-                error.kind,
-                SemanticErrorKind::UnsupportedParameterOwnership(_)
-            ) && error.message().contains(mode)
-        }));
-    }
+fn rejects_copy_parameters_until_copy_analysis_is_available() {
+    let errors = analyze_source("fn duplicate(value: copy Int) {} fn main() {}")
+        .expect_err("unimplemented modes must be rejected");
+    assert!(errors.iter().any(|error| {
+        matches!(
+            error.kind,
+            SemanticErrorKind::UnsupportedParameterOwnership(_)
+        ) && error.message().contains("copy")
+    }));
     analyze_source("fn inspect(value: borrow String) {} fn main() {}")
         .expect("explicit immutable borrow matches the default mode");
+}
+
+#[test]
+fn mutable_borrow_parameters_can_mutate_and_be_reborrowed() {
+    analyze_source(
+        "struct Counter { value: Int } fn increment(value: borrow mutable Counter) { value.value = value.value + 1 } fn relay(value: borrow mutable Counter) { increment(value) } fn main() { var counter = Counter(value: 0) relay(counter) }",
+    )
+    .expect("a mutable borrow grants mutation for the call and may be reborrowed");
+}
+
+#[test]
+fn mutable_borrow_requires_a_var_whole_binding_and_exclusive_call_arguments() {
+    for (source, expected) in [
+        (
+            "struct Counter { value: Int } fn increment(value: borrow mutable Counter) {} fn main() { const counter = Counter(value: 0) increment(counter) }",
+            SemanticErrorKind::MutableBorrowRequiresMutableBinding,
+        ),
+        (
+            "struct Counter { value: Int } fn increment(value: borrow mutable Counter) {} fn main() { increment(Counter(value: 0)) }",
+            SemanticErrorKind::MutableBorrowRequiresWholeBinding,
+        ),
+        (
+            "struct Counter { value: Int } struct Holder { counter: Counter } fn increment(value: borrow mutable Counter) {} fn main() { var holder = Holder(counter: Counter(value: 0)) increment(holder.counter) }",
+            SemanticErrorKind::MutableBorrowRequiresWholeBinding,
+        ),
+        (
+            "struct Counter { value: Int } fn increment(value: borrow mutable Counter) {} fn main() { var values = [Counter(value: 0)] increment(values[0]) }",
+            SemanticErrorKind::MutableBorrowRequiresWholeBinding,
+        ),
+        (
+            "struct Counter { value: Int } fn update(value: borrow mutable Counter, other: Counter) {} fn main() { var counter = Counter(value: 0) update(counter, counter) }",
+            SemanticErrorKind::OverlappingMutableBorrow("counter".to_owned()),
+        ),
+        (
+            "struct Counter { value: Int } fn update(value: borrow mutable Counter, other: Int) {} fn main() { var counter = Counter(value: 0) update(counter, counter.value) }",
+            SemanticErrorKind::OverlappingMutableBorrow("counter".to_owned()),
+        ),
+    ] {
+        let errors =
+            analyze_source(source).expect_err("invalid mutable borrowing must be rejected");
+        assert!(errors.iter().any(|error| error.kind == expected));
+    }
 }
 
 #[test]

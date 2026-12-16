@@ -42,7 +42,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .map(|(index, parameter)| {
                 format!(
                     "{} %arg{index}",
-                    llvm_type(&parameter.type_).unwrap_or_else(|| "i64".to_owned())
+                    if parameter.ownership == ParameterOwnership::BorrowMutable {
+                        "ptr".to_owned()
+                    } else {
+                        llvm_type(&parameter.type_).unwrap_or_else(|| "i64".to_owned())
+                    }
                 )
             })
             .collect::<Vec<_>>()
@@ -59,11 +63,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
         for (index, parameter) in self.function.parameters.iter().enumerate() {
             let ty = llvm_type(&parameter.type_).unwrap_or_else(|| "i64".to_owned());
-            let slot = self.stack_slot(&ty);
-            let _ = writeln!(self.output, "  store {ty} %arg{index}, ptr {slot}");
+            let pointer = if parameter.ownership == ParameterOwnership::BorrowMutable {
+                format!("%arg{index}")
+            } else {
+                let slot = self.stack_slot(&ty);
+                let _ = writeln!(self.output, "  store {ty} %arg{index}, ptr {slot}");
+                slot
+            };
             let local = Local {
                 type_: parameter.type_.clone(),
-                pointer: slot,
+                pointer,
             };
             self.locals.insert(parameter.name.clone(), local.clone());
             self.binding_locals

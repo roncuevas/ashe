@@ -19,6 +19,7 @@ struct OwnedBinding {
 struct DropContext {
     loop_depths: Vec<(usize, usize)>,
     catch_depths: Vec<usize>,
+    mutable_borrow_places: Vec<OwnedBinding>,
 }
 
 pub(super) fn insert_owned_value_drops(program: &mut Program) {
@@ -47,8 +48,29 @@ pub(super) fn insert_owned_value_drops(program: &mut Program) {
                 span: parameter.span,
             })
             .collect();
-        function.body =
-            rewrite_owned_scope(body, active, 0, &DropContext::default(), enums, structs);
+        let mutable_borrow_places = function
+            .parameters
+            .iter()
+            .filter(|parameter| {
+                parameter.ownership == crate::ParameterOwnership::BorrowMutable
+                    && type_contains_owned_storage(
+                        &parameter.type_,
+                        enums,
+                        structs,
+                        &mut std::collections::HashSet::new(),
+                    )
+            })
+            .map(|parameter| OwnedBinding {
+                name: parameter.name.clone(),
+                type_: parameter.type_.clone(),
+                span: parameter.span,
+            })
+            .collect();
+        let context = DropContext {
+            mutable_borrow_places,
+            ..DropContext::default()
+        };
+        function.body = rewrite_owned_scope(body, active, 0, &context, enums, structs);
     }
 }
 
@@ -118,7 +140,9 @@ fn rewrite_owned_scope(
                     annotate_error_drops(index, &active, error_cleanup_depth);
                 }
                 annotate_error_drops(&mut value, &active, error_cleanup_depth);
-                let drops = assignment_drop_targets(&target, &active, enums, structs);
+                let mut assignment_owners = context.mutable_borrow_places.clone();
+                assignment_owners.extend(active.iter().cloned());
+                let drops = assignment_drop_targets(&target, &assignment_owners, enums, structs);
                 let error_drops = if is_try {
                     drop_binding_targets(&active, error_cleanup_depth)
                 } else {

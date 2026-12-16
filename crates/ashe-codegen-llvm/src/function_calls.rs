@@ -73,9 +73,41 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         };
         self.temporary_cleanup_scopes
             .push(TemporaryCleanupScope::default());
-        let mut values = Vec::new();
+        let mut call_arguments = Vec::new();
         let mut argument_temporaries = Vec::new();
         for (index, argument) in arguments.iter().enumerate() {
+            if signature.parameter_ownership.get(index) == Some(&ParameterOwnership::BorrowMutable)
+            {
+                let ExpressionKind::Identifier(name) = &argument.kind else {
+                    self.report(
+                        CodegenErrorKind::UnsupportedExpression(
+                            "mutable borrow requires a whole local binding",
+                        ),
+                        argument.span,
+                    );
+                    self.finish_temporary_cleanup_scope();
+                    return Value {
+                        type_: expression.type_.clone(),
+                        operand: "undef".to_owned(),
+                    };
+                };
+                let Some(local) = self.locals.get(name) else {
+                    self.report(
+                        CodegenErrorKind::UnsupportedExpression(
+                            "mutable borrow source is unresolved",
+                        ),
+                        argument.span,
+                    );
+                    self.finish_temporary_cleanup_scope();
+                    return Value {
+                        type_: expression.type_.clone(),
+                        operand: "undef".to_owned(),
+                    };
+                };
+                call_arguments.push(format!("ptr {}", local.pointer));
+                argument_temporaries.push(None);
+                continue;
+            }
             let value = self.expression(argument);
             let value = match signature.parameters.get(index) {
                 Some(expected) => match self.coerce(value, expected, argument.span) {
@@ -90,20 +122,15 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 },
                 None => value,
             };
-            argument_temporaries.push(self.track_owned_temporary(argument, &value));
-            values.push(value);
+            let temporary = self.track_owned_temporary(argument, &value);
+            call_arguments.push(format!(
+                "{} {}",
+                llvm_type(&value.type_).unwrap_or_else(|| "i64".to_owned()),
+                value.operand
+            ));
+            argument_temporaries.push(temporary);
         }
-        let args = values
-            .iter()
-            .map(|value| {
-                format!(
-                    "{} {}",
-                    llvm_type(&value.type_).unwrap_or_else(|| "i64".to_owned()),
-                    value.operand
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
+        let args = call_arguments.join(", ");
         let return_type = callable_return_type(&signature.return_type, &signature.throws_type);
         for (index, temporary) in argument_temporaries.into_iter().enumerate() {
             if signature.parameter_ownership.get(index) == Some(&ParameterOwnership::Own) {

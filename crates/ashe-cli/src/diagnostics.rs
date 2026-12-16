@@ -103,6 +103,15 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::UnsupportedParameterOwnership(_) => {
                     "semantic.unsupported_parameter_ownership"
                 }
+                SemanticErrorKind::MutableBorrowRequiresMutableBinding => {
+                    "semantic.mutable_borrow_requires_mutable_binding"
+                }
+                SemanticErrorKind::MutableBorrowRequiresWholeBinding => {
+                    "semantic.mutable_borrow_requires_whole_binding"
+                }
+                SemanticErrorKind::OverlappingMutableBorrow(_) => {
+                    "semantic.overlapping_mutable_borrow"
+                }
                 SemanticErrorKind::UseAfterMove(_) => "semantic.use_after_move",
                 SemanticErrorKind::MaybeMoved(_) => "semantic.maybe_moved",
                 SemanticErrorKind::PartialMoveUnsupported => "semantic.partial_move_unsupported",

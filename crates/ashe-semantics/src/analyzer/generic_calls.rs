@@ -9,6 +9,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         call_span: Span,
         symbols: &HashMap<String, LocalBinding>,
     ) -> Option<Type> {
+        self.check_call_borrows(signature, arguments, symbols);
         if arguments.len() != signature.parameter_types.len() {
             self.error(
                 SemanticErrorKind::ArgumentCount {

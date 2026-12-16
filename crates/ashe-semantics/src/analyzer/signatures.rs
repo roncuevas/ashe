@@ -60,11 +60,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     pub(super) fn collect_signatures(&mut self) {
         for function in &self.program.functions {
             for parameter in &function.parameters {
-                if matches!(
-                    parameter.ownership,
-                    ashe_ast::ParameterOwnership::BorrowMutable
-                        | ashe_ast::ParameterOwnership::Copy
-                ) {
+                if parameter.ownership == ashe_ast::ParameterOwnership::Copy {
                     self.error(
                         SemanticErrorKind::UnsupportedParameterOwnership(parameter.ownership),
                         parameter.span,
@@ -140,6 +136,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 type_parameters,
                 protocol_constraints,
                 parameter_types,
+                parameter_ownership: function
+                    .parameters
+                    .iter()
+                    .map(|parameter| parameter.ownership)
+                    .collect(),
                 argument_labels: function
                     .parameters
                     .iter()
@@ -221,7 +222,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                             parameter.name.clone(),
                             LocalBinding {
                                 type_: type_.clone(),
-                                mutable: false,
+                                mutable: parameter.ownership
+                                    == ashe_ast::ParameterOwnership::BorrowMutable,
                                 constant_integer: None,
                             },
                         )

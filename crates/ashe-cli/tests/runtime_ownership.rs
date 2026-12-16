@@ -41,10 +41,12 @@ fn transfers_owned_string_arguments_and_drops_them_once() {
     print(value)
     print(count)
 }
+
 fn returnOwned(value: own String) -> String { return value }
 fn forward(value: own String, shouldConsume: Bool) {
     if shouldConsume { consume(value, 0) }
 }
+
 fn fail() throws ConversionError -> Int { return try Int(1.5) }
 fn main() {
     print(returnOwned("returned \(0)"))
@@ -521,4 +523,52 @@ fn main() {
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "20\n");
     assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn mutable_borrows_update_caller_values_and_array_storage() {
+    let source = r#"struct Counter { value: Int }
+struct Label { text: String }
+fn makeLabelText(value: Int) -> String { return "value=\(value)" }
+fn increment(counter: borrow mutable Counter) {
+    counter.value = counter.value + 1
+}
+fn relay(counter: borrow mutable Counter) {
+    increment(counter)
+}
+fn touch<T>(value: borrow mutable T) {}
+fn genericRelay<T>(value: borrow mutable T) {
+    touch(value)
+}
+fn append(values: borrow mutable Array<Int>) {
+    values.append(2)
+}
+fn update(label: borrow mutable Label) {
+    label.text = makeLabelText(2)
+}
+fn duplicate(label: borrow mutable Label) -> Label {
+    return label
+}
+fn main() {
+    var counter = Counter(value: 40)
+    var values = [1]
+    var label = Label(text: makeLabelText(1))
+    increment(counter)
+    relay(counter)
+    genericRelay(counter)
+    append(values)
+    update(label)
+    const duplicateLabel = duplicate(label)
+    print(counter.value)
+    print(values)
+    print(label.text)
+    print(duplicateLabel.text)
+}"#;
+    let ast = ashe_parser::parse(source).expect("parse mutable-borrow program");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("check mutable-borrow program");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower mutable-borrow program");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("emit mutable-borrow program");
+
+    assert_sanitized_execution(&llvm_ir, "42\n[1, 2]\nvalue=2\nvalue=2\n");
 }
