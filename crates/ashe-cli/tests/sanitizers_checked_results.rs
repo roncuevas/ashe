@@ -26,6 +26,30 @@ fn main() {
     } catch error {
         const ignoredError = error
     }
+    do {
+        switch makeNestedTexts().checkedAt(0) {
+            case .success(value) {
+                const ignored = try failText(1.5)
+            }
+            case .failure(error) {
+                const ignored = try failText(1.5)
+            }
+        }
+    } catch error {
+        const ignoredError = error
+    }
+    do {
+        switch makeNestedTexts().checkedAt(1) {
+            case .success(value) {
+                const ignored = try failText(1.5)
+            }
+            case .failure(error) {
+                const ignored = try failText(1.5)
+            }
+        }
+    } catch error {
+        const ignoredError = error
+    }
 }"#;
     let ast = ashe_parser::parse(source).expect("parse optional checked-result sanitizer program");
     let analysis = ashe_semantics::analyze(source, &ast)
