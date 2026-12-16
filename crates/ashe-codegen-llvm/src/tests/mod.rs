@@ -12,6 +12,8 @@ fn span() -> Span {
     Span { start: 0, end: 0 }
 }
 
+#[path = "aggregate_cleanup.rs"]
+mod aggregate_cleanup;
 #[path = "arrays.rs"]
 mod arrays;
 #[path = "debug_and_control_flow.rs"]

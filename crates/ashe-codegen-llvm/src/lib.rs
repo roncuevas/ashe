@@ -12,14 +12,19 @@ use ashe_ir::{
 
 mod debug;
 mod function_aggregates;
+mod function_array_access;
+mod function_array_append;
 mod function_arrays;
 mod function_calls;
-mod function_control_flow;
+mod function_comparisons;
+mod function_conditionals;
 mod function_core;
 mod function_errors;
 mod function_expressions;
+mod function_loops;
 mod function_numeric;
 mod function_operators;
+mod function_statements;
 mod function_string_format;
 mod function_string_output;
 mod module_emitter;

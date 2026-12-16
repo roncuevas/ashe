@@ -92,236 +92,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.output
     }
 
-    pub(super) fn statement(&mut self, statement: &Statement) {
-        if self.terminated {
-            return;
-        }
-        let output_start = self.output.len();
-        let debug_location = self.debug_info.and_then(|debug| {
-            debug
-                .statement_locations
-                .get(&(self.function.name.clone(), statement_span(statement)))
-                .copied()
-        });
-        match statement {
-            Statement::Binding {
-                name,
-                type_,
-                value,
-                span,
-                ..
-            } => {
-                let Some(ty) = llvm_type(type_) else {
-                    self.report(CodegenErrorKind::UnsupportedType(type_.clone()), *span);
-                    return;
-                };
-                let value = self.expression(value);
-                let slot = self.stack_slot(&ty);
-                let _ = writeln!(self.output, "  store {ty} {}, ptr {slot}", value.operand);
-                let local = Local {
-                    type_: type_.clone(),
-                    pointer: slot,
-                };
-                self.binding_locals
-                    .insert((name.clone(), *span), local.clone());
-                self.locals.insert(name.clone(), local);
-            }
-            Statement::TupleBinding {
-                pattern,
-                value,
-                span,
-                ..
-            } => {
-                let ownership = value.ownership;
-                let value = self.expression(value);
-                self.bind_tuple_pattern(pattern, value, ownership, *span);
-            }
-            Statement::Assignment {
-                target,
-                value,
-                drops,
-                error_drops,
-                is_try,
-                span,
-            } => {
-                let previous_error_drops = if *is_try {
-                    Some(std::mem::replace(
-                        &mut self.current_error_drops,
-                        error_drops.clone(),
-                    ))
-                } else {
-                    None
-                };
-                match target {
-                    AssignmentTarget::Binding(name) => {
-                        let Some(local) = self.locals.get(name).cloned() else {
-                            self.report(
-                                CodegenErrorKind::UnsupportedStatement(
-                                    "assignment target is unavailable",
-                                ),
-                                *span,
-                            );
-                            return;
-                        };
-                        let value = self.expression(value);
-                        let value = match self.coerce(value, &local.type_, *span) {
-                            Some(value) => value,
-                            None => return,
-                        };
-                        if value.type_ != local.type_ {
-                            self.report(CodegenErrorKind::UnsupportedType(value.type_), *span);
-                            return;
-                        }
-                        for drop in drops {
-                            self.emit_drop_binding(drop);
-                        }
-                        let ty =
-                            llvm_type(&local.type_).expect("local type was checked on declaration");
-                        let _ = writeln!(
-                            self.output,
-                            "  store {ty} {}, ptr {}",
-                            value.operand, local.pointer
-                        );
-                    }
-                    AssignmentTarget::AggregateMembers { binding, path } => {
-                        let value = self.expression(value);
-                        self.assign_aggregate_member(binding, path, value, drops, *span);
-                    }
-                    AssignmentTarget::ArrayElement { binding, index } => {
-                        self.assign_array_element(binding, index, value, *span);
-                    }
-                }
-                if let Some(previous_error_drops) = previous_error_drops {
-                    self.current_error_drops = previous_error_drops;
-                }
-            }
-            Statement::Return { value, drops, span } => {
-                if let Some(value) = value {
-                    let value = self.expression(value);
-                    let value = match self.coerce(value, &self.function.return_type.clone(), *span)
-                    {
-                        Some(value) => value,
-                        None => return,
-                    };
-                    for drop in drops {
-                        self.emit_drop_binding(drop);
-                    }
-                    self.emit_success_return(Some(&value));
-                } else {
-                    for drop in drops {
-                        self.emit_drop_binding(drop);
-                    }
-                    self.emit_success_return(None);
-                }
-                self.terminated = true;
-            }
-            Statement::Throw {
-                value,
-                error_drops,
-                span,
-            } => {
-                let previous_error_drops =
-                    std::mem::replace(&mut self.current_error_drops, error_drops.clone());
-                let thrown_value = self.expression(value);
-                if !self.terminated
-                    && let Some(description) = self.string_value(thrown_value.clone(), *span)
-                {
-                    // The error ABI transfers the owned String descriptor to the caller or catch.
-                    let error = description.operand;
-                    self.drop_owned_expression_value(value, &thrown_value);
-                    self.route_error(&error, *span);
-                }
-                self.current_error_drops = previous_error_drops;
-            }
-            Statement::Expression(expression) => {
-                let value = self.expression(expression);
-                if expression.ownership == ashe_ir::ValueOwnership::Owned {
-                    self.emit_drop_value(&value);
-                }
-            }
-            Statement::Drop { name, type_, span } => self.emit_drop_binding(&DropBinding {
-                name: name.clone(),
-                type_: type_.clone(),
-                span: *span,
-                path: Vec::new(),
-            }),
-            Statement::If {
-                condition,
-                then_body,
-                else_body,
-                span,
-            } => {
-                self.emit_if(condition, then_body, else_body.as_deref(), *span);
-            }
-            Statement::IfLet {
-                name,
-                optional,
-                then_body,
-                else_body,
-                span,
-            } => {
-                self.emit_if_let(name, optional, then_body, else_body.as_deref(), *span);
-            }
-            Statement::While {
-                condition,
-                body,
-                span,
-            } => self.emit_while(condition, body, *span),
-            Statement::DoWhile {
-                body,
-                condition,
-                span,
-            } => self.emit_do_while(body, condition, *span),
-            Statement::ForInRange {
-                name,
-                start,
-                end,
-                inclusive,
-                body,
-                span,
-            } => self.emit_for_in_range(name, start, end, *inclusive, body, *span),
-            Statement::ForInCollection {
-                name,
-                collection,
-                snapshot_binding,
-                body,
-                span,
-            } => self.emit_for_in_collection(name, collection, snapshot_binding, body, *span),
-            Statement::Break { span } => {
-                if let Some(target) = self.loop_targets.last() {
-                    let _ = writeln!(self.output, "  br label %{}", target.break_label);
-                    self.terminated = true;
-                } else {
-                    self.report(
-                        CodegenErrorKind::UnsupportedStatement("`break` is outside a loop"),
-                        *span,
-                    );
-                }
-            }
-            Statement::Continue { span } => {
-                if let Some(target) = self.loop_targets.last() {
-                    let _ = writeln!(self.output, "  br label %{}", target.continue_label);
-                    self.terminated = true;
-                } else {
-                    self.report(
-                        CodegenErrorKind::UnsupportedStatement("`continue` is outside a loop"),
-                        *span,
-                    );
-                }
-            }
-            Statement::DoCatch {
-                body,
-                error_name,
-                catch_body,
-                span,
-            } => self.emit_do_catch(body, error_name, catch_body, *span),
-            Statement::Switch { value, cases, span } => self.emit_switch(value, cases, *span),
-        }
-        if let Some(location_id) = debug_location {
-            self.attach_debug_locations(output_start, location_id);
-        }
-    }
-
     pub(super) fn emit_drop_binding(&mut self, drop: &DropBinding) {
         let Some(local) = self
             .binding_locals
@@ -444,6 +214,149 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
         self.output.truncate(output_start);
         self.output.push_str(&annotated);
+    }
+
+    pub(super) fn retain_owned_value(&mut self, type_: &Type, operand: &str) {
+        let Some(llvm_type) = llvm_type(type_) else {
+            return;
+        };
+        let storage = self.stack_slot(&llvm_type);
+        let _ = writeln!(self.output, "  store {llvm_type} {operand}, ptr {storage}");
+        self.retain_owned_value_at(type_, &storage);
+    }
+
+    pub(super) fn retain_owned_value_at(&mut self, type_: &Type, storage: &str) {
+        match type_ {
+            Type::String | Type::Error | Type::BoundsError => {
+                let string = self.temp();
+                let _ = writeln!(self.output, "  {string} = load ptr, ptr {storage}");
+                let _ = writeln!(self.output, "  call void @ashe_string_retain(ptr {string})");
+            }
+            Type::Array(_) => {
+                let data_slot = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {data_slot} = getelementptr {{ ptr, i64 }}, ptr {storage}, i32 0, i32 0"
+                );
+                let data = self.temp();
+                let _ = writeln!(self.output, "  {data} = load ptr, ptr {data_slot}");
+                let _ = writeln!(self.output, "  call void @ashe_array_retain(ptr {data})");
+            }
+            Type::Optional(inner) => {
+                let optional_type = llvm_type(type_).expect("optional has LLVM type");
+                let flag_slot = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {flag_slot} = getelementptr {optional_type}, ptr {storage}, i32 0, i32 0"
+                );
+                let flag = self.temp();
+                let _ = writeln!(self.output, "  {flag} = load i1, ptr {flag_slot}");
+                let some_label = self.label("retain.optional.some");
+                let merge_label = self.label("retain.optional.end");
+                let _ = writeln!(
+                    self.output,
+                    "  br i1 {flag}, label %{some_label}, label %{merge_label}"
+                );
+                self.terminated = true;
+                self.start_block(&some_label);
+                let payload_slot = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {payload_slot} = getelementptr {optional_type}, ptr {storage}, i32 0, i32 1"
+                );
+                self.retain_owned_value_at(inner, &payload_slot);
+                if !self.terminated {
+                    let _ = writeln!(self.output, "  br label %{merge_label}");
+                    self.terminated = true;
+                }
+                self.start_block(&merge_label);
+            }
+            Type::Tuple(elements) => {
+                let aggregate_type = llvm_type(type_).expect("tuple has LLVM type");
+                for (index, element_type) in elements.iter().enumerate() {
+                    let field = self.temp();
+                    let _ = writeln!(
+                        self.output,
+                        "  {field} = getelementptr {aggregate_type}, ptr {storage}, i32 0, i32 {index}"
+                    );
+                    self.retain_owned_value_at(element_type, &field);
+                }
+            }
+            Type::Struct(name) => {
+                let Some(structure) = self.module.structs.get(name).cloned() else {
+                    return;
+                };
+                for (index, field_type) in structure.fields.iter().enumerate() {
+                    let field = self.temp();
+                    let _ = writeln!(
+                        self.output,
+                        "  {field} = getelementptr %ashe.struct.{name}, ptr {storage}, i32 0, i32 {index}"
+                    );
+                    self.retain_owned_value_at(&field_type.type_, &field);
+                }
+            }
+            Type::Enum(name) => {
+                let Some(enum_) = self.module.enums.get(name).cloned() else {
+                    return;
+                };
+                let tag_slot = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {tag_slot} = getelementptr %ashe.enum.{name}, ptr {storage}, i32 0, i32 0"
+                );
+                let tag = self.temp();
+                let _ = writeln!(self.output, "  {tag} = load i32, ptr {tag_slot}");
+                let merge_label = self.label("retain.enum.end");
+                let cases = enum_
+                    .cases
+                    .iter()
+                    .enumerate()
+                    .map(|(index, _)| {
+                        format!("i32 {index}, label %{}", self.label("retain.enum.case"))
+                    })
+                    .collect::<Vec<_>>();
+                let case_labels = cases
+                    .iter()
+                    .map(|case| {
+                        case.split_once("label %")
+                            .expect("generated switch case has a label")
+                            .1
+                            .to_owned()
+                    })
+                    .collect::<Vec<_>>();
+                let _ = writeln!(
+                    self.output,
+                    "  switch i32 {tag}, label %{merge_label} [ {} ]",
+                    cases.join(" ")
+                );
+                self.terminated = true;
+                for (case_index, (case, label)) in enum_.cases.iter().zip(case_labels).enumerate() {
+                    self.start_block(&label);
+                    for (payload_index, payload_type) in case.payload_types.iter().enumerate() {
+                        let payload_slot = self.temp();
+                        let _ = writeln!(
+                            self.output,
+                            "  {payload_slot} = getelementptr %ashe.enum.{name}, ptr {storage}, i32 0, i32 1, i32 {case_index}, i32 {payload_index}"
+                        );
+                        self.retain_owned_value_at(payload_type, &payload_slot);
+                    }
+                    if !self.terminated {
+                        let _ = writeln!(self.output, "  br label %{merge_label}");
+                        self.terminated = true;
+                    }
+                }
+                self.start_block(&merge_label);
+            }
+            Type::Int
+            | Type::Float64
+            | Type::Bool
+            | Type::Char
+            | Type::Unit
+            | Type::OverflowError
+            | Type::DivisionError
+            | Type::ConversionError
+            | Type::TypeParameter(_) => {}
+        }
     }
 
     pub(super) fn temp(&mut self) -> String {

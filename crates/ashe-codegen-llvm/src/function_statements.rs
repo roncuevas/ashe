@@ -1,0 +1,233 @@
+use super::*;
+
+impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+    pub(super) fn statement(&mut self, statement: &Statement) {
+        if self.terminated {
+            return;
+        }
+        let output_start = self.output.len();
+        let debug_location = self.debug_info.and_then(|debug| {
+            debug
+                .statement_locations
+                .get(&(self.function.name.clone(), statement_span(statement)))
+                .copied()
+        });
+        match statement {
+            Statement::Binding {
+                name,
+                type_,
+                value,
+                span,
+                ..
+            } => {
+                let Some(ty) = llvm_type(type_) else {
+                    self.report(CodegenErrorKind::UnsupportedType(type_.clone()), *span);
+                    return;
+                };
+                let value = self.expression(value);
+                let slot = self.stack_slot(&ty);
+                let _ = writeln!(self.output, "  store {ty} {}, ptr {slot}", value.operand);
+                let local = Local {
+                    type_: type_.clone(),
+                    pointer: slot,
+                };
+                self.binding_locals
+                    .insert((name.clone(), *span), local.clone());
+                self.locals.insert(name.clone(), local);
+            }
+            Statement::TupleBinding {
+                pattern,
+                value,
+                span,
+                ..
+            } => {
+                let ownership = value.ownership;
+                let value = self.expression(value);
+                self.bind_tuple_pattern(pattern, value, ownership, *span);
+            }
+            Statement::Assignment {
+                target,
+                value,
+                drops,
+                error_drops,
+                is_try,
+                span,
+            } => {
+                let previous_error_drops = if *is_try {
+                    Some(std::mem::replace(
+                        &mut self.current_error_drops,
+                        error_drops.clone(),
+                    ))
+                } else {
+                    None
+                };
+                match target {
+                    AssignmentTarget::Binding(name) => {
+                        let Some(local) = self.locals.get(name).cloned() else {
+                            self.report(
+                                CodegenErrorKind::UnsupportedStatement(
+                                    "assignment target is unavailable",
+                                ),
+                                *span,
+                            );
+                            return;
+                        };
+                        let value = self.expression(value);
+                        let value = match self.coerce(value, &local.type_, *span) {
+                            Some(value) => value,
+                            None => return,
+                        };
+                        if value.type_ != local.type_ {
+                            self.report(CodegenErrorKind::UnsupportedType(value.type_), *span);
+                            return;
+                        }
+                        for drop in drops {
+                            self.emit_drop_binding(drop);
+                        }
+                        let ty =
+                            llvm_type(&local.type_).expect("local type was checked on declaration");
+                        let _ = writeln!(
+                            self.output,
+                            "  store {ty} {}, ptr {}",
+                            value.operand, local.pointer
+                        );
+                    }
+                    AssignmentTarget::AggregateMembers { binding, path } => {
+                        let value = self.expression(value);
+                        self.assign_aggregate_member(binding, path, value, drops, *span);
+                    }
+                    AssignmentTarget::ArrayElement { binding, index } => {
+                        self.assign_array_element(binding, index, value, *span);
+                    }
+                }
+                if let Some(previous_error_drops) = previous_error_drops {
+                    self.current_error_drops = previous_error_drops;
+                }
+            }
+            Statement::Return { value, drops, span } => {
+                if let Some(value) = value {
+                    let value = self.expression(value);
+                    let value = match self.coerce(value, &self.function.return_type.clone(), *span)
+                    {
+                        Some(value) => value,
+                        None => return,
+                    };
+                    for drop in drops {
+                        self.emit_drop_binding(drop);
+                    }
+                    self.emit_success_return(Some(&value));
+                } else {
+                    for drop in drops {
+                        self.emit_drop_binding(drop);
+                    }
+                    self.emit_success_return(None);
+                }
+                self.terminated = true;
+            }
+            Statement::Throw {
+                value,
+                error_drops,
+                span,
+            } => {
+                let previous_error_drops =
+                    std::mem::replace(&mut self.current_error_drops, error_drops.clone());
+                let thrown_value = self.expression(value);
+                if !self.terminated
+                    && let Some(description) = self.string_value(thrown_value.clone(), *span)
+                {
+                    // The error ABI transfers the owned String descriptor to the caller or catch.
+                    let error = description.operand;
+                    self.drop_owned_expression_value(value, &thrown_value);
+                    self.route_error(&error, *span);
+                }
+                self.current_error_drops = previous_error_drops;
+            }
+            Statement::Expression(expression) => {
+                let value = self.expression(expression);
+                if expression.ownership == ashe_ir::ValueOwnership::Owned {
+                    self.emit_drop_value(&value);
+                }
+            }
+            Statement::Drop { name, type_, span } => self.emit_drop_binding(&DropBinding {
+                name: name.clone(),
+                type_: type_.clone(),
+                span: *span,
+                path: Vec::new(),
+            }),
+            Statement::If {
+                condition,
+                then_body,
+                else_body,
+                span,
+            } => {
+                self.emit_if(condition, then_body, else_body.as_deref(), *span);
+            }
+            Statement::IfLet {
+                name,
+                optional,
+                then_body,
+                else_body,
+                span,
+            } => {
+                self.emit_if_let(name, optional, then_body, else_body.as_deref(), *span);
+            }
+            Statement::While {
+                condition,
+                body,
+                span,
+            } => self.emit_while(condition, body, *span),
+            Statement::DoWhile {
+                body,
+                condition,
+                span,
+            } => self.emit_do_while(body, condition, *span),
+            Statement::ForInRange {
+                name,
+                start,
+                end,
+                inclusive,
+                body,
+                span,
+            } => self.emit_for_in_range(name, start, end, *inclusive, body, *span),
+            Statement::ForInCollection {
+                name,
+                collection,
+                snapshot_binding,
+                body,
+                span,
+            } => self.emit_for_in_collection(name, collection, snapshot_binding, body, *span),
+            Statement::Break { span } => {
+                if let Some(target) = self.loop_targets.last() {
+                    let _ = writeln!(self.output, "  br label %{}", target.break_label);
+                    self.terminated = true;
+                } else {
+                    self.report(
+                        CodegenErrorKind::UnsupportedStatement("`break` is outside a loop"),
+                        *span,
+                    );
+                }
+            }
+            Statement::Continue { span } => {
+                if let Some(target) = self.loop_targets.last() {
+                    let _ = writeln!(self.output, "  br label %{}", target.continue_label);
+                    self.terminated = true;
+                } else {
+                    self.report(
+                        CodegenErrorKind::UnsupportedStatement("`continue` is outside a loop"),
+                        *span,
+                    );
+                }
+            }
+            Statement::DoCatch {
+                body,
+                error_name,
+                catch_body,
+                span,
+            } => self.emit_do_catch(body, error_name, catch_body, *span),
+            Statement::Switch { value, cases, span } => self.emit_switch(value, cases, *span),
+        }
+        if let Some(location_id) = debug_location {
+            self.attach_debug_locations(output_start, location_id);
+        }
+    }
+}
