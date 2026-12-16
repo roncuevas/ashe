@@ -49,5 +49,7 @@ for profile in debug release; do
     fi
 done
 
+clang_version="$(clang++ --version | head -n 1)"
+opt_version="$(opt --version | sed -n '/version/{p;q;}')"
 printf 'LLVM coroutine probe passed (Clang: %s; opt: %s).\n' \
-    "$(clang++ --version | head -n 1)" "$(opt --version | head -n 1)"
+    "$clang_version" "$opt_version"
