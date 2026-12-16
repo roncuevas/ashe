@@ -37,6 +37,7 @@ These version labels are planning only. They do not commit dates, guarantees, or
 - Implement and test half-open and inclusive integer-range `for` loops as the initial iteration form.
 - Add end-to-end positive and negative compiler tests and CI for both platforms.
 - **Closed 2026-12-16: GO.** v0.1 scope remains frozen. The finite ownership audit, macOS and Fedora validation, distribution checks, and native Fedora performance baseline are complete; evidence is in [`releases/v0.1.0-report.md`](releases/v0.1.0-report.md). The allocation registry is test instrumentation only; it is not a production fallback. Reopen a gate only for a demonstrated defect in a supported path or invalidated evidence, not hypothetical coverage.
+- Preventive engineering reference: [`ENGINEERING_GUIDELINES.md`](ENGINEERING_GUIDELINES.md) §§2.2–2.3, 3, and 6; v0.1 remains closed absent a demonstrated supported-path defect or invalidated evidence.
 
 ### v0.2 — Core Language
 - Grow the useful value model with structs, enums, tuples, collections, and pattern matching.
@@ -47,27 +48,33 @@ These version labels are planning only. They do not commit dates, guarantees, or
 - The static protocol slice supports built-in `Equatable`, empty markers, and get-only property requirements. Structs/enums opt in explicitly, but enums can conform only to empty protocols. Generic constraints can compose with `&`, are checked at specialization, and constrained calls are monomorphized. Add method requirements only after syntax, coherence, and associated-type rules are specified; protocol values and dynamic dispatch remain separate design work.
 - Finalize property, initializer, subscript, conversion, and operator rules before implementing them.
 - Resolve the release placement of optionals and collections: current design decisions include v0.1 optional syntax, while this proposed sequence groups broader support in v0.2.
+- Apply only the v0.2 checks in [`ENGINEERING_GUIDELINES.md`](ENGINEERING_GUIDELINES.md) §§2.1–2.3, 2.5, 2.8, and 4. Preserve bounded ownership validation; do not import the v0.3 borrow/lifetime checklist. Active release evidence remains in [`releases/v0.2.0-checklist.md`](releases/v0.2.0-checklist.md).
 
 ### v0.3 — Memory Safety
 - Specify and implement ownership, borrowing, lifetimes, deterministic destruction, and `Copyable` behavior.
 - Decide shared class/reference ownership and cycle handling; do not assume a garbage collector or universal Copy-on-Write.
 - Test dangling-reference prevention and safe foreign-memory boundaries.
+- Apply [`ENGINEERING_GUIDELINES.md`](ENGINEERING_GUIDELINES.md) §2.2 and its finite ownership acceptance checks; add only the move/borrow/lifetime guarantees approved for this stage.
 
 ### v0.4 — Runtime
 - Extend the initial typed error model with separately specified runtime and ABI guarantees, then add asynchronous tasks, actors, threads, and parallel execution as independent slices.
 - Separate the minimal runtime needed by v0.1 executables from this later concurrency/runtime milestone.
+- Apply [`ENGINEERING_GUIDELINES.md`](ENGINEERING_GUIDELINES.md) §2.4 when defining and validating concurrency; do not impose its runtime requirements on earlier stages.
 
 ### v0.5 — Ecosystem
 - Build standard library modules and package resolution around actual language/runtime needs.
 - Add `ashe test`, formatter, linter, documentation generation, and package publishing incrementally.
 - Treat queues, networking, filesystem, time, processes, and security as library modules, not compiler features.
+- Apply [`ENGINEERING_GUIDELINES.md`](ENGINEERING_GUIDELINES.md) §§2.6 and 2.8 to the tools and package features actually selected in this stage.
 
 ### v0.6 — Interoperability
 - Establish and test a C ABI first, then add C/C++ integration, Swift/XCFramework, and Kotlin/JNI adapters.
 - Define error, async, and ownership mapping at each boundary.
+- Apply [`ENGINEERING_GUIDELINES.md`](ENGINEERING_GUIDELINES.md) §2.7; test only the targets and interfaces claimed by the v0.6 checklist.
 
 ### v1.0 — Stable Language
 - Publish a complete specification, compatibility policy, stable ABI policy, migration guidance, and production-ready tooling.
+- Apply [`ENGINEERING_GUIDELINES.md`](ENGINEERING_GUIDELINES.md) §§2.5–2.7 and the v1.0 release checklist; do not require stable ABI guarantees from earlier experimental stages.
 
 ## Cross-cutting engineering work
 

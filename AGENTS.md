@@ -20,6 +20,7 @@ For compiler reuse, performance, tokenizer, or AI-facing tooling work, also read
 - Scope and status: [`docs/STATUS.md`](docs/STATUS.md), [`docs/V0.1_SCOPE.md`](docs/V0.1_SCOPE.md), and [`docs/OPEN_QUESTIONS.md`](docs/OPEN_QUESTIONS.md).
 - Release governance: [`docs/release-gates.md`](docs/release-gates.md), [`docs/definition-of-done.md`](docs/definition-of-done.md), [`docs/acceptance-tests.md`](docs/acceptance-tests.md), [`docs/performance.md`](docs/performance.md), and [`docs/release-report-template.md`](docs/release-report-template.md).
 - v0.1 finite ownership audit and closure matrix: [`docs/OWNERSHIP_AUDIT.md`](docs/OWNERSHIP_AUDIT.md).
+- Preventive engineering policy and implementation audit: [`docs/ENGINEERING_GUIDELINES.md`](docs/ENGINEERING_GUIDELINES.md) and [`docs/ENGINEERING_GUIDELINES_AUDIT.md`](docs/ENGINEERING_GUIDELINES_AUDIT.md).
 
 ## Before work for a new version
 - Before starting work for **each new version or roadmap stage**, read `docs/ROADMAP.md`, `docs/STATUS.md`, the applicable [`docs/release-gates.md`](docs/release-gates.md), and that version's checklist in `docs/releases/` (see the index below). Treat this as a required release-pack review, not an optional final-review step. Recheck them before proposing, validating, tagging, or publishing the version. Also consult the definition of done, acceptance tests, performance criteria, and release report template.
@@ -104,6 +105,23 @@ For compiler reuse, performance, tokenizer, or AI-facing tooling work, also read
 - Confirmed function argument-label rules: preserve current unlabeled calls by defaulting `name: Type` parameters to external label `_`; support independent external/internal names and explicit `_`, with mixed labeled and unlabeled parameters. Labels are compile-time checked and erased during typed-IR lowering. Overload identity is defined by base name, arity, ordered labels, and parameter types, never return type, internal name, ownership mode, or generic constraints. Parser and semantic checking are implemented; overload resolution and ownership modes remain pending. See [`docs/ARGUMENT_LABELS.md`](docs/ARGUMENT_LABELS.md).
 - Keep ownership forms (`borrow`, `borrow mutable`, `own`, `copy`) and macOS/Fedora portability intact. Sanitizers and container runs are evidence for tested cases, not proof of complete memory safety or native-platform coverage.
 - During v0.1 closure, use the finite matrix in [`docs/OWNERSHIP_AUDIT.md`](docs/OWNERSHIP_AUDIT.md); do not continue open-ended ownership probing after its acceptance conditions pass.
+
+## Preventive engineering and language evolution
+
+Read [`docs/ENGINEERING_GUIDELINES.md`](docs/ENGINEERING_GUIDELINES.md) before designing a feature, changing compiler architecture, ownership, concurrency, performance, tooling, or interoperability, and before closing a roadmap stage. Use only the sections and release checks relevant to the active stage. The implementation contrast and stage mapping are in [`docs/ENGINEERING_GUIDELINES_AUDIT.md`](docs/ENGINEERING_GUIDELINES_AUDIT.md). Confirmed language decisions and the active checklist remain authoritative.
+
+- Preserve confirmed syntax, operator aliases, arithmetic and array trap behavior, checked `Result` APIs, and current ownership forms. Do not change public design without the approval required above.
+- Profile before optimization. Measure relevant compile phases, memory, artifacts, runtime, and AI-token costs with reproducible workloads; never weaken safety checks without proof.
+- Benchmark fixtures must carry expected-output files, and the timing harness must verify exact stdout, empty stderr, and process success before recording timings. Compare v0.1/v0.2 only with matching source fixtures, host, toolchain, build profile, and command; report Rust workspace builds, Ashe CLI latency, compiler phases, Clang/link, and native execution separately.
+- Use growing fixtures for ordinary AST work and generic specialization. Record all samples, p50/p95, and a 95% bootstrap interval for median deltas when comparing versions; distinguish a repeatable regression from noise and report functional growth as context. Proposed budgets in [`docs/performance.md`](docs/performance.md) are not gates until approved.
+- Keep ownership obligations in the existing IR/backend machinery. Verify affected temporaries are dropped or transferred; keep the global allocation registry test-only. Use finite matrices, negative tests, and generated-code sanitizers. Do not insert hidden copies to silence ownership errors.
+- Apply concurrency and thread-safety requirements when that roadmap stage starts; current non-atomic reference counts do not imply thread safety. Apply package/tooling checks only when those features enter scope. LLVM code generation does not establish ABI compatibility.
+- Search the repository and mature upstream implementations before building non-trivial components. Review license, compatibility, platform fit, maintenance, and measured tradeoffs; record material decisions in [`docs/reuse-decisions.md`](docs/reuse-decisions.md). Keep modules cohesive; 200–500 lines is a guide, and files over 1,000 lines deserve review, not automatic splitting.
+- For each change, state the requirement, expected behavior, negative cases, affected invariants, and proof. Run focused checks during development and the full applicable set at significant-block and release boundaries. Keep scope finite; do not add features to satisfy unrelated gates.
+- Preserve the v0.1 GO unless a demonstrated defect in a supported path or invalidated evidence requires reopening. Do not keep a stage NO-GO for unlimited hypothetical scenarios, and do not declare GO with a known blocker or missing required evidence.
+- Distinguish provisional behavior from guarantees. Never claim unsupported performance, safety, platform, or interoperability. Respect explicit authorization for commits, pushes, tags, and publication.
+
+For recurring engineering pitfalls, update the detailed guide or linked design document rather than duplicating long rules here. These instructions remain active across context compaction and future sessions.
 
 ## Before editing
 State briefly:
