@@ -6,7 +6,7 @@ mod emit;
 mod native;
 
 use crate::{
-    BuildProfile, TemporaryPath, create_staged_output, debug_bundle_path, diagnostics,
+    BuildProfile, TemporaryPath, create_staged_output, debug_bundle_path, diagnostics, profile,
     promote_compiled_output, temporary_path,
 };
 
@@ -28,9 +28,11 @@ pub(super) fn run_file(path: &Path, json_diagnostics: bool, profile: BuildProfil
     if !build_file_inner(path, &output, "run", json_diagnostics, profile) {
         return ExitCode::FAILURE;
     }
+    let execution_started = profile::start();
     let execution = match Command::new(&output).status() {
         Ok(status) => status,
         Err(error) => {
+            profile::record("executable_run", execution_started);
             if json_diagnostics {
                 crate::report_json(
                     "run",
@@ -46,6 +48,7 @@ pub(super) fn run_file(path: &Path, json_diagnostics: bool, profile: BuildProfil
             return ExitCode::FAILURE;
         }
     };
+    profile::record("executable_run", execution_started);
     drop(cleanup);
     drop(cleanup_debug_info);
     execution
@@ -83,7 +86,9 @@ fn build_file_inner(
 
     let llvm_file = temporary_path("ashe", ".ll");
     let _cleanup_llvm = TemporaryPath(llvm_file.clone());
+    let write_ir_started = profile::start();
     if let Err(error) = fs::write(&llvm_file, llvm_ir) {
+        profile::record("llvm_file_write", write_ir_started);
         crate::report_external_error(
             path,
             command,
@@ -93,10 +98,13 @@ fn build_file_inner(
         );
         return false;
     }
+    profile::record("llvm_file_write", write_ir_started);
 
+    let staging_started = profile::start();
     let (staged_output, staging_directory) = match create_staged_output(output) {
         Ok(paths) => paths,
         Err(error) => {
+            profile::record("output_staging", staging_started);
             crate::report_external_error(
                 path,
                 command,
@@ -107,16 +115,21 @@ fn build_file_inner(
             return false;
         }
     };
+    profile::record("output_staging", staging_started);
     let _cleanup_staging_directory = TemporaryPath(staging_directory.clone());
     let _cleanup_output = TemporaryPath(staged_output.clone());
     let _cleanup_debug_info = TemporaryPath(debug_bundle_path(&staged_output));
-    if let Err(error) =
-        native::compile_native(&llvm_file, &staged_output, &staging_directory, profile)
-    {
+    let native_compile_started = crate::profile::start();
+    let native_compile =
+        native::compile_native(&llvm_file, &staged_output, &staging_directory, profile);
+    crate::profile::record("clang_compile_link", native_compile_started);
+    if let Err(error) = native_compile {
         crate::report_external_error(path, command, json_diagnostics, error.code, error.message);
         return false;
     }
+    let promotion_started = crate::profile::start();
     if let Err(error) = promote_compiled_output(&staged_output, output) {
+        crate::profile::record("artifact_promote", promotion_started);
         crate::report_external_error(
             path,
             command,
@@ -129,5 +142,6 @@ fn build_file_inner(
         );
         return false;
     }
+    crate::profile::record("artifact_promote", promotion_started);
     true
 }

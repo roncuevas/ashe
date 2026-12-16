@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod commands;
 mod diagnostics;
+mod profile;
 
 use ashe_parser::FrontendError;
 

@@ -1,6 +1,7 @@
 //! Parser for the provisional v0.1 syntax slice.
 
 use std::fmt;
+use std::time::Instant;
 
 mod declarations;
 mod expression_strings;
@@ -12,10 +13,23 @@ use ashe_lexer::{LexError, Token, TokenKind, lex};
 
 /// Parses source text into the initial backend-independent AST.
 pub fn parse(source: &str) -> Result<Program, FrontendError> {
-    let tokens = lex(source).map_err(FrontendError::Lexical)?;
-    Parser::new(source, &tokens)
-        .program()
-        .map_err(FrontendError::Syntax)
+    let profile = std::env::var_os("ASHE_PROFILE_TIMINGS").is_some();
+    let lex_started = profile.then(Instant::now);
+    let tokens = lex(source);
+    if let Some(started) = lex_started {
+        eprintln!("ASHE_PROFILE_STAGE\tlex\t{}", started.elapsed().as_nanos());
+    }
+    let tokens = tokens.map_err(FrontendError::Lexical)?;
+
+    let parse_started = profile.then(Instant::now);
+    let program = Parser::new(source, &tokens).program();
+    if let Some(started) = parse_started {
+        eprintln!(
+            "ASHE_PROFILE_STAGE\tparse\t{}",
+            started.elapsed().as_nanos()
+        );
+    }
+    program.map_err(FrontendError::Syntax)
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

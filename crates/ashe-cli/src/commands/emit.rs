@@ -5,7 +5,7 @@ use ashe_ir::lower;
 use ashe_parser::parse;
 use ashe_semantics::analyze;
 
-use crate::{BuildProfile, diagnostics, location, read_source};
+use crate::{BuildProfile, diagnostics, location, profile, read_source};
 
 pub(super) fn emit_source(
     path: &Path,
@@ -13,30 +13,44 @@ pub(super) fn emit_source(
     json_diagnostics: bool,
     profile: BuildProfile,
 ) -> Option<String> {
+    let read_started = profile::start();
     let source = match read_source(path) {
         Ok(source) => source,
         Err(error) => {
+            profile::record("source_read", read_started);
             crate::report_source_error(path, &error, command, json_diagnostics);
             return None;
         }
     };
+    profile::record("source_read", read_started);
+
+    let parse_started = profile::start();
     let ast = match parse(&source) {
         Ok(program) => program,
         Err(error) => {
+            profile::record("frontend_total", parse_started);
             crate::report_frontend_error(path, &error, command, json_diagnostics);
             return None;
         }
     };
+    profile::record("frontend_total", parse_started);
+
+    let semantic_started = profile::start();
     let analysis = match analyze(&source, &ast) {
         Ok(analysis) => analysis,
         Err(errors) => {
+            profile::record("semantic", semantic_started);
             crate::report_semantic_errors(path, &errors, command, json_diagnostics);
             return None;
         }
     };
+    profile::record("semantic", semantic_started);
+
+    let lowering_started = profile::start();
     let ir = match lower(&ast, &analysis) {
         Ok(ir) => ir,
         Err(errors) => {
+            profile::record("ir_lowering", lowering_started);
             if json_diagnostics {
                 crate::report_json(command, diagnostics::lowering(path, &source, &errors));
             } else {
@@ -52,6 +66,7 @@ pub(super) fn emit_source(
             return None;
         }
     };
+    profile::record("ir_lowering", lowering_started);
     let filename = path
         .file_name()
         .unwrap_or(path.as_os_str())
@@ -59,6 +74,7 @@ pub(super) fn emit_source(
     let directory = path
         .parent()
         .map_or_else(String::new, |parent| parent.to_string_lossy().into_owned());
+    let llvm_started = profile::start();
     let llvm_ir = match emit_with_debug_info(
         &ir,
         &filename,
@@ -68,6 +84,7 @@ pub(super) fn emit_source(
     ) {
         Ok(llvm_ir) => llvm_ir,
         Err(errors) => {
+            profile::record("llvm_emission", llvm_started);
             if json_diagnostics {
                 crate::report_json(command, diagnostics::codegen(path, &source, &errors));
             } else {
@@ -83,5 +100,6 @@ pub(super) fn emit_source(
             return None;
         }
     };
+    profile::record("llvm_emission", llvm_started);
     Some(llvm_ir)
 }
