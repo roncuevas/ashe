@@ -9,6 +9,7 @@ Apply the gates that match the declared version scope. A failed gate blocks that
 - Fix demonstrated critical correctness, memory-safety, data-loss, or security defects in supported paths. Review unsafe code, FFI boundaries, dependencies, and license obligations that ship in this stage.
 - Document implemented behavior, known limitations, and any deferred work. Do not call a proposal a guarantee.
 - Reuse established infrastructure where it fits and record material custom implementations and licenses.
+- When hosted CI is configured for the repository, require the applicable workflows to pass on the integrated release candidate. For main-only workflows, this means the candidate must reach `main` and the resulting run must pass; local checks do not substitute for that hosted gate. If no applicable hosted workflow exists, record CI as N/A with a reason.
 
 ## v0.1 experimental compiler foundation
 
