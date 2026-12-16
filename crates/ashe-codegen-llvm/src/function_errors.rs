@@ -1,0 +1,327 @@
+use super::*;
+
+impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+    pub(super) fn bind_tuple_pattern(
+        &mut self,
+        pattern: &BindingPattern,
+        value: Value,
+        ownership: ValueOwnership,
+        span: Span,
+    ) {
+        match pattern {
+            BindingPattern::Discard => {
+                if ownership == ValueOwnership::Owned {
+                    self.emit_drop_value(&value);
+                }
+            }
+            BindingPattern::Name(name) => {
+                let Some(ty) = llvm_type(&value.type_) else {
+                    self.report(CodegenErrorKind::UnsupportedType(value.type_), span);
+                    return;
+                };
+                let slot = self.stack_slot(&ty);
+                let _ = writeln!(self.output, "  store {ty} {}, ptr {slot}", value.operand);
+                let local = Local {
+                    type_: value.type_,
+                    pointer: slot,
+                };
+                self.binding_locals
+                    .insert((name.clone(), span), local.clone());
+                self.locals.insert(name.clone(), local);
+            }
+            BindingPattern::Tuple(patterns) => {
+                let Type::Tuple(types) = &value.type_ else {
+                    self.report(
+                        CodegenErrorKind::UnsupportedExpression(
+                            "tuple binding pattern has a non-tuple value",
+                        ),
+                        span,
+                    );
+                    return;
+                };
+                if patterns.len() != types.len() {
+                    self.report(
+                        CodegenErrorKind::UnsupportedExpression(
+                            "tuple binding pattern has an invalid arity",
+                        ),
+                        span,
+                    );
+                    return;
+                }
+                let aggregate_type = llvm_type(&value.type_).expect("tuple has LLVM type");
+                for (index, (pattern, type_)) in patterns.iter().zip(types).enumerate() {
+                    let element = self.temp();
+                    let _ = writeln!(
+                        self.output,
+                        "  {element} = extractvalue {aggregate_type} {}, {index}",
+                        value.operand
+                    );
+                    self.bind_tuple_pattern(
+                        pattern,
+                        Value {
+                            type_: type_.clone(),
+                            operand: element,
+                        },
+                        ownership,
+                        span,
+                    );
+                }
+            }
+        }
+    }
+
+    pub(super) fn emit_success_return(&mut self, value: Option<&Value>) {
+        if self.function.throws_type.is_none() {
+            if let Some(value) = value {
+                let ty = llvm_type(&value.type_).expect("return type was semantically checked");
+                let _ = writeln!(self.output, "  ret {ty} {}", value.operand);
+            } else {
+                self.output.push_str("  ret void\n");
+            }
+            return;
+        }
+
+        let result_type = function_return_type(self.function);
+        let value_type = abi_value_type(&self.function.return_type);
+        let value_operand = value.map_or("0", |value| value.operand.as_str());
+        let first = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {first} = insertvalue {result_type} poison, i1 true, 0"
+        );
+        let second = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {second} = insertvalue {result_type} {first}, ptr null, 1"
+        );
+        let third = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {third} = insertvalue {result_type} {second}, {value_type} {value_operand}, 2"
+        );
+        let _ = writeln!(self.output, "  ret {result_type} {third}");
+    }
+
+    pub(super) fn emit_failure_return(&mut self, error: &str) {
+        let result_type = function_return_type(self.function);
+        let value_type = abi_value_type(&self.function.return_type);
+        let first = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {first} = insertvalue {result_type} poison, i1 false, 0"
+        );
+        let second = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {second} = insertvalue {result_type} {first}, ptr {error}, 1"
+        );
+        let third = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {third} = insertvalue {result_type} {second}, {value_type} zeroinitializer, 2"
+        );
+        let _ = writeln!(self.output, "  ret {result_type} {third}");
+        self.terminated = true;
+    }
+
+    pub(super) fn route_error(&mut self, error: &str, span: Span) {
+        self.emit_error_drops();
+        if let Some(target) = self.catch_targets.last().cloned() {
+            let _ = writeln!(
+                self.output,
+                "  store ptr {error}, ptr {}",
+                target.error_slot
+            );
+            let _ = writeln!(self.output, "  br label %{}", target.label);
+            self.terminated = true;
+        } else if self.function.throws_type.is_some() {
+            self.emit_failure_return(error);
+        } else {
+            self.report(
+                CodegenErrorKind::UnsupportedStatement(
+                    "throwing operation has no propagation or catch target",
+                ),
+                span,
+            );
+            self.output.push_str("  unreachable\n");
+            self.terminated = true;
+        }
+    }
+
+    pub(super) fn wrap_error_text(&mut self, c_string: &str) -> String {
+        self.module.uses_heap_allocations = true;
+        let descriptor = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {descriptor} = call ptr @ashe_wrap_c_string(ptr {c_string})"
+        );
+        descriptor
+    }
+
+    pub(super) fn emit_do_catch(
+        &mut self,
+        body: &[Statement],
+        error_name: &str,
+        catch_body: &[Statement],
+        span: Span,
+    ) {
+        let error_slot = self.stack_slot("ptr");
+        let catch_label = self.label("catch.error");
+        let end_label = self.label("catch.end");
+        let outer_locals = self.locals.clone();
+
+        self.catch_targets.push(CatchTarget {
+            label: catch_label.clone(),
+            error_slot: error_slot.clone(),
+        });
+        for statement in body {
+            self.statement(statement);
+        }
+        self.catch_targets.pop();
+        let body_terminated = self.terminated;
+        if !self.terminated {
+            let _ = writeln!(self.output, "  br label %{end_label}");
+            self.terminated = true;
+        }
+
+        self.locals = outer_locals.clone();
+        self.start_block(&catch_label);
+        let error_local = Local {
+            type_: Type::Error,
+            pointer: error_slot,
+        };
+        self.binding_locals
+            .insert((error_name.to_owned(), span), error_local.clone());
+        self.locals.insert(error_name.to_owned(), error_local);
+        for statement in catch_body {
+            self.statement(statement);
+        }
+        let catch_terminated = self.terminated;
+        if !self.terminated {
+            let _ = writeln!(self.output, "  br label %{end_label}");
+            self.terminated = true;
+        }
+        self.locals = outer_locals;
+        if body_terminated && catch_terminated {
+            self.terminated = true;
+        } else {
+            self.start_block(&end_label);
+        }
+    }
+
+    pub(super) fn emit_switch(
+        &mut self,
+        value: &Expression,
+        cases: &[ashe_ir::SwitchCase],
+        span: Span,
+    ) {
+        let enum_value = self.expression(value);
+        let enum_ownership = value.ownership;
+        let Type::Enum(enum_name) = &enum_value.type_ else {
+            self.report(
+                CodegenErrorKind::UnsupportedStatement("switch value must be an enum"),
+                span,
+            );
+            return;
+        };
+        let enum_type = llvm_type(&enum_value.type_).expect("enum has an LLVM representation");
+        let tag = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {tag} = extractvalue {enum_type} {}, 0",
+            enum_value.operand
+        );
+        let case_labels = cases
+            .iter()
+            .map(|_| self.label("switch.case"))
+            .collect::<Vec<_>>();
+        let wildcard_index = cases.iter().position(|case| case.tag.is_none());
+        let invalid_label = self.label("switch.invalid");
+        let default_label = wildcard_index
+            .map(|index| case_labels[index].clone())
+            .unwrap_or(invalid_label);
+        let end_label = self.label("switch.end");
+        let _ = write!(self.output, "  switch i32 {tag}, label %{default_label} [");
+        for (case, label) in cases.iter().zip(&case_labels) {
+            if let Some(case_tag) = case.tag {
+                let _ = write!(self.output, " i32 {case_tag}, label %{label}");
+            }
+        }
+        self.output.push_str(" ]\n");
+        self.terminated = true;
+
+        let outer_locals = self.locals.clone();
+        if wildcard_index.is_none() {
+            self.start_block(&default_label);
+            self.output.push_str("  unreachable\n");
+            self.terminated = true;
+        }
+
+        let mut any_fallthrough = false;
+        for (case, label) in cases.iter().zip(case_labels) {
+            self.locals = outer_locals.clone();
+            self.start_block(&label);
+            let case_info = case.tag.and_then(|case_tag| {
+                self.module
+                    .enums
+                    .get(enum_name)
+                    .and_then(|enum_| enum_.cases.get(case_tag as usize))
+                    .cloned()
+            });
+            if case.tag.is_none() && enum_ownership == ValueOwnership::Owned {
+                self.emit_drop_value(&enum_value);
+            }
+            if let Some(case_info) = case_info {
+                if case_info.payload_types.len() != case.payload_bindings.len() {
+                    self.report(
+                        CodegenErrorKind::UnsupportedStatement(
+                            "enum payload binding count does not match its case",
+                        ),
+                        span,
+                    );
+                }
+                for (index, (pattern, type_)) in case
+                    .payload_bindings
+                    .iter()
+                    .zip(&case_info.payload_types)
+                    .enumerate()
+                {
+                    let value = self.temp();
+                    let _ = writeln!(
+                        self.output,
+                        "  {value} = extractvalue {enum_type} {}, 1, {}, {index}",
+                        enum_value.operand,
+                        case.tag.expect("payload case has a tag")
+                    );
+                    if llvm_type(type_).is_some() {
+                        self.bind_tuple_pattern(
+                            pattern,
+                            Value {
+                                type_: type_.clone(),
+                                operand: value,
+                            },
+                            enum_ownership,
+                            span,
+                        );
+                    } else {
+                        self.report(CodegenErrorKind::UnsupportedType(type_.clone()), span);
+                    }
+                }
+            }
+            for statement in &case.body {
+                self.statement(statement);
+            }
+            if !self.terminated {
+                let _ = writeln!(self.output, "  br label %{end_label}");
+                self.terminated = true;
+                any_fallthrough = true;
+            }
+        }
+        self.locals = outer_locals;
+        if any_fallthrough {
+            self.start_block(&end_label);
+        } else {
+            self.terminated = true;
+        }
+    }
+}

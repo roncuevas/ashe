@@ -1,0 +1,325 @@
+use super::*;
+
+impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+    pub(super) fn expression(&mut self, expression: &Expression) -> Value {
+        match &expression.kind {
+            ExpressionKind::Identifier(name) => {
+                let Some(local) = self.locals.get(name).cloned() else {
+                    self.report(
+                        CodegenErrorKind::UnsupportedExpression("unresolved identifier"),
+                        expression.span,
+                    );
+                    return Value {
+                        type_: expression.type_.clone(),
+                        operand: "undef".to_owned(),
+                    };
+                };
+                let ty = llvm_type(&local.type_).expect("local type was checked on declaration");
+                let result = self.temp();
+                let _ = writeln!(self.output, "  {result} = load {ty}, ptr {}", local.pointer);
+                Value {
+                    type_: local.type_,
+                    operand: result,
+                }
+            }
+            ExpressionKind::IntegerLiteral(value) => match value.parse::<i64>() {
+                Ok(value) => Value {
+                    type_: expression.type_.clone(),
+                    operand: value.to_string(),
+                },
+                Err(_) => {
+                    self.report(
+                        CodegenErrorKind::InvalidLiteral(
+                            "integer literal is outside the initial i64 range",
+                        ),
+                        expression.span,
+                    );
+                    Value {
+                        type_: Type::Int,
+                        operand: "0".to_owned(),
+                    }
+                }
+            },
+            ExpressionKind::FloatLiteral(value) => match value.parse::<f64>() {
+                Ok(value) if value.is_finite() => Value {
+                    type_: expression.type_.clone(),
+                    operand: format!("0x{:016X}", value.to_bits()),
+                },
+                _ => {
+                    self.report(
+                        CodegenErrorKind::InvalidLiteral(
+                            "floating-point literal is not finite or valid",
+                        ),
+                        expression.span,
+                    );
+                    Value {
+                        type_: Type::Float64,
+                        operand: "0x0000000000000000".to_owned(),
+                    }
+                }
+            },
+            ExpressionKind::CharacterLiteral(value) => Value {
+                type_: Type::Char,
+                operand: (*value as u32).to_string(),
+            },
+            ExpressionKind::StringLiteral(raw) => match decode_string_literal(raw) {
+                Some(value) => {
+                    let pointer = self.module.string_pointer(&value);
+                    Value {
+                        type_: Type::String,
+                        operand: pointer,
+                    }
+                }
+                None => {
+                    self.report(CodegenErrorKind::InvalidLiteral("string escapes or interpolation are not supported by this backend slice"), expression.span);
+                    Value {
+                        type_: Type::String,
+                        operand: "null".to_owned(),
+                    }
+                }
+            },
+            ExpressionKind::StringInterpolation(parts) => {
+                self.interpolation_value(parts, expression.span)
+            }
+            ExpressionKind::BooleanLiteral(value) => Value {
+                type_: Type::Bool,
+                operand: if *value { "true" } else { "false" }.to_owned(),
+            },
+            ExpressionKind::NilLiteral => Value {
+                type_: expression.type_.clone(),
+                operand: "zeroinitializer".to_owned(),
+            },
+            ExpressionKind::OptionalSome(payload) => {
+                let payload = self.expression(payload);
+                self.optional_some(payload, &expression.type_)
+            }
+            ExpressionKind::Retain(value) => {
+                let value = self.expression(value);
+                self.retain_owned_value(&value.type_, &value.operand);
+                Value {
+                    type_: value.type_,
+                    operand: value.operand,
+                }
+            }
+            ExpressionKind::NilCoalescing { optional, fallback } => {
+                self.nil_coalescing(expression, optional, fallback)
+            }
+            ExpressionKind::StructLiteral { name, fields } => {
+                self.struct_literal(expression, name, fields)
+            }
+            ExpressionKind::Try {
+                expression: inner,
+                error_drops,
+            } => {
+                let previous_drops =
+                    std::mem::replace(&mut self.current_error_drops, error_drops.clone());
+                let value = self.expression(inner);
+                self.current_error_drops = previous_drops;
+                value
+            }
+            ExpressionKind::ArrayLiteral(elements) => self.array_literal(expression, elements),
+            ExpressionKind::TupleLiteral(elements) => self.tuple_literal(expression, elements),
+            ExpressionKind::EnumCase { tag, payloads } => {
+                self.enum_case(expression, *tag, payloads)
+            }
+            ExpressionKind::Subscript { target, index } => {
+                self.subscript(expression, target, index)
+            }
+            ExpressionKind::MemberAccess { target, member } => {
+                let base = self.expression(target);
+                match &base.type_ {
+                    Type::Array(_) if member == "count" => {
+                        let aggregate_type =
+                            llvm_type(&base.type_).expect("array has an LLVM representation");
+                        let count = self.temp();
+                        let _ = writeln!(
+                            self.output,
+                            "  {count} = extractvalue {aggregate_type} {}, 1",
+                            base.operand
+                        );
+                        if target.ownership == ashe_ir::ValueOwnership::Owned {
+                            self.emit_drop_value(&base);
+                        }
+                        Value {
+                            type_: Type::Int,
+                            operand: count,
+                        }
+                    }
+                    Type::Tuple(elements) => {
+                        let Some(index) = member
+                            .parse::<usize>()
+                            .ok()
+                            .filter(|index| *index < elements.len())
+                        else {
+                            self.report(
+                                CodegenErrorKind::UnsupportedExpression(
+                                    "invalid tuple element index",
+                                ),
+                                expression.span,
+                            );
+                            return Value {
+                                type_: expression.type_.clone(),
+                                operand: "undef".to_owned(),
+                            };
+                        };
+                        let aggregate_type =
+                            llvm_type(&base.type_).expect("tuple has an LLVM representation");
+                        let element = self.temp();
+                        let _ = writeln!(
+                            self.output,
+                            "  {element} = extractvalue {aggregate_type} {}, {index}",
+                            base.operand
+                        );
+                        if target.ownership == ashe_ir::ValueOwnership::Owned {
+                            if self.module.contains_owned_storage(&elements[index]) {
+                                self.retain_owned_value(&elements[index], &element);
+                            }
+                            self.emit_drop_value(&base);
+                        }
+                        Value {
+                            type_: elements[index].clone(),
+                            operand: element,
+                        }
+                    }
+                    Type::Struct(name) => {
+                        let field = self.module.structs.get(name).and_then(|structure| {
+                            structure
+                                .fields
+                                .iter()
+                                .enumerate()
+                                .find(|(_, field)| field.name == *member)
+                                .map(|(index, field)| (index, field.type_.clone()))
+                        });
+                        let Some((index, field_type)) = field else {
+                            self.report(
+                                CodegenErrorKind::UnsupportedExpression(
+                                    "invalid struct field access",
+                                ),
+                                expression.span,
+                            );
+                            return Value {
+                                type_: expression.type_.clone(),
+                                operand: "undef".to_owned(),
+                            };
+                        };
+                        let aggregate_type = llvm_type(&base.type_).expect("struct has LLVM type");
+                        let value = self.temp();
+                        let _ = writeln!(
+                            self.output,
+                            "  {value} = extractvalue {aggregate_type} {}, {index}",
+                            base.operand
+                        );
+                        if target.ownership == ashe_ir::ValueOwnership::Owned {
+                            if self.module.contains_owned_storage(&field_type) {
+                                self.retain_owned_value(&field_type, &value);
+                            }
+                            self.emit_drop_value(&base);
+                        }
+                        Value {
+                            type_: field_type,
+                            operand: value,
+                        }
+                    }
+                    _ => {
+                        self.report(
+                            CodegenErrorKind::UnsupportedExpression("unsupported member access"),
+                            expression.span,
+                        );
+                        Value {
+                            type_: expression.type_.clone(),
+                            operand: "undef".to_owned(),
+                        }
+                    }
+                }
+            }
+            ExpressionKind::Unary { operator, operand } => {
+                if *operator == UnaryOperator::Negative
+                    && expression.type_ == Type::Int
+                    && let Some(value) = self.constant_negated_literal(operand, expression.span)
+                {
+                    return value;
+                }
+                let operand = self.expression(operand);
+                if *operator == UnaryOperator::Not {
+                    if operand.type_ != Type::Bool {
+                        self.report(
+                            CodegenErrorKind::UnsupportedExpression("`!` operand must be Bool"),
+                            expression.span,
+                        );
+                        return Value {
+                            type_: expression.type_.clone(),
+                            operand: "undef".to_owned(),
+                        };
+                    }
+                    let result = self.temp();
+                    let _ = writeln!(self.output, "  {result} = xor i1 {}, true", operand.operand);
+                    return Value {
+                        type_: Type::Bool,
+                        operand: result,
+                    };
+                }
+                let ty = llvm_type(&operand.type_).unwrap_or_else(|| "i64".to_owned());
+                let result = self.temp();
+                let opcode = match (operator, &operand.type_) {
+                    (UnaryOperator::Positive, _) => return operand,
+                    (UnaryOperator::Negative, Type::Int) => {
+                        return self.checked_integer_operation(
+                            "llvm.ssub.with.overflow.i64",
+                            "0",
+                            &operand.operand,
+                            expression.span,
+                        );
+                    }
+                    (UnaryOperator::Negative, Type::Float64) => "fneg",
+                    _ => {
+                        self.report(
+                            CodegenErrorKind::UnsupportedExpression("unary operand type"),
+                            expression.span,
+                        );
+                        return Value {
+                            type_: expression.type_.clone(),
+                            operand: "undef".to_owned(),
+                        };
+                    }
+                };
+                if opcode == "sub" {
+                    let _ = writeln!(self.output, "  {result} = sub {ty} 0, {}", operand.operand);
+                } else {
+                    let _ = writeln!(self.output, "  {result} = fneg {ty} {}", operand.operand);
+                }
+                Value {
+                    type_: expression.type_.clone(),
+                    operand: result,
+                }
+            }
+            ExpressionKind::Binary {
+                left,
+                operator,
+                right,
+            } => self.binary(expression, left, *operator, right),
+            ExpressionKind::Call {
+                function,
+                arguments,
+            } if function.starts_with("__ashe_int_") => {
+                if function.starts_with("__ashe_int_checked") {
+                    self.checked_integer_method(expression, function, arguments)
+                } else {
+                    self.integer_wrapping_or_saturating(expression, function, arguments)
+                }
+            }
+            ExpressionKind::Call {
+                function,
+                arguments,
+            } if function == "__ashe_array_checkedAt" => {
+                self.checked_array_access(expression, arguments)
+            }
+            ExpressionKind::Call {
+                function,
+                arguments,
+            } => self.call(expression, function, arguments),
+            ExpressionKind::ArrayAppend { binding, value } => {
+                self.array_append(expression, binding, value)
+            }
+        }
+    }
+}

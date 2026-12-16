@@ -1,0 +1,261 @@
+use super::*;
+
+impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+    pub(super) fn string_data(&mut self, descriptor: &str) -> String {
+        let data = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {data} = call ptr @ashe_string_data(ptr {descriptor})"
+        );
+        data
+    }
+
+    pub(super) fn write_string(&mut self, descriptor: &str, stream: &str) {
+        if stream == "@stdout" {
+            let _ = writeln!(
+                self.output,
+                "  call void @ashe_print_string(ptr {descriptor})"
+            );
+        } else {
+            let status = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {status} = call i32 @ashe_write_string(ptr {descriptor}, ptr {stream})"
+            );
+        }
+    }
+
+    pub(super) fn emit_print(&mut self, argument: &Expression, span: Span) {
+        let value = self.expression(argument);
+        if matches!(value.type_, Type::String | Type::Error | Type::BoundsError) {
+            self.write_string(&value.operand, "@stdout");
+            let newline = self.module.string_pointer("\n");
+            self.write_string(&newline, "@stdout");
+            self.drop_owned_expression_value(argument, &value);
+            return;
+        }
+        if matches!(
+            &value.type_,
+            Type::Array(_) | Type::Tuple(_) | Type::Optional(_) | Type::Enum(_) | Type::Struct(_)
+        ) {
+            if let Some(string) = self.string_value(value.clone(), span) {
+                self.write_string(&string.operand, "@stdout");
+                let newline = self.module.string_pointer("\n");
+                self.write_string(&newline, "@stdout");
+                self.release_string_value(&string);
+            }
+            self.drop_owned_expression_value(argument, &value);
+            return;
+        }
+        let (format, ty, operand) = match value.type_ {
+            Type::String
+            | Type::OverflowError
+            | Type::DivisionError
+            | Type::ConversionError
+            | Type::BoundsError
+            | Type::Error => ("%s\n", "ptr", value.operand),
+            Type::Int => ("%lld\n", "i64", value.operand),
+            Type::Float64 => ("%.15g\n", "double", value.operand),
+            Type::Bool => {
+                let string = self.boolean_string_pointer(&value.operand);
+                self.write_string(&string, "@stdout");
+                let newline = self.module.string_pointer("\n");
+                self.write_string(&newline, "@stdout");
+                return;
+            }
+            Type::Char => {
+                let _ = writeln!(
+                    self.output,
+                    "  call void @ashe_print_char(i32 {})",
+                    value.operand
+                );
+                let newline = self.module.string_pointer("\n");
+                self.write_string(&newline, "@stdout");
+                return;
+            }
+            _ => {
+                self.report(CodegenErrorKind::UnsupportedType(value.type_), span);
+                return;
+            }
+        };
+        let format_pointer = self.module.c_string_pointer(format);
+        let _ = writeln!(
+            self.output,
+            "  call i32 (ptr, ...) @printf(ptr {format_pointer}, {ty} {operand})"
+        );
+    }
+
+    pub(super) fn emit_interpolation_print(&mut self, parts: &[StringPart], span: Span) {
+        for part in parts {
+            match part {
+                StringPart::Text(text) => {
+                    let pointer = self.module.string_pointer(text);
+                    self.write_string(&pointer, "@stdout");
+                }
+                StringPart::Interpolation(expression) => {
+                    let value = self.expression(expression);
+                    if matches!(
+                        &value.type_,
+                        Type::Char
+                            | Type::Array(_)
+                            | Type::Tuple(_)
+                            | Type::Optional(_)
+                            | Type::Enum(_)
+                            | Type::Struct(_)
+                            | Type::OverflowError
+                            | Type::DivisionError
+                            | Type::ConversionError
+                            | Type::BoundsError
+                    ) {
+                        if let Some(string) = self.string_value(value.clone(), expression.span) {
+                            self.write_string(&string.operand, "@stdout");
+                            self.release_string_value(&string);
+                        }
+                    } else {
+                        let printable = match &value.type_ {
+                            Type::String => {
+                                self.write_string(&value.operand, "@stdout");
+                                None
+                            }
+                            Type::Error | Type::BoundsError => {
+                                self.write_string(&value.operand, "@stdout");
+                                None
+                            }
+                            Type::Int => Some(("%lld", "i64", value.operand.clone())),
+                            Type::Float64 => Some(("%.15g", "double", value.operand.clone())),
+                            Type::Bool => {
+                                let string = self.boolean_string_pointer(&value.operand);
+                                self.write_string(&string, "@stdout");
+                                None
+                            }
+                            unsupported => {
+                                self.report(
+                                    CodegenErrorKind::UnsupportedType(unsupported.clone()),
+                                    expression.span,
+                                );
+                                self.drop_owned_expression_value(expression, &value);
+                                return;
+                            }
+                        };
+                        if let Some((format, type_, operand)) = printable {
+                            self.emit_printf(format, type_, &operand);
+                        }
+                    }
+                    self.drop_owned_expression_value(expression, &value);
+                }
+            }
+        }
+        let newline = self.module.string_pointer("\n");
+        self.write_string(&newline, "@stdout");
+        let _ = span;
+    }
+
+    pub(super) fn interpolation_value(&mut self, parts: &[StringPart], span: Span) -> Value {
+        // Evaluate expressions before opening the stream. A `try` inside an
+        // interpolation can leave its caller through the error path, so keep
+        // earlier owned values in the active cleanup scope until evaluation
+        // has completed.
+        self.temporary_cleanup_scopes.push(Vec::new());
+        let values = parts
+            .iter()
+            .map(|part| match part {
+                StringPart::Text(_) => None,
+                StringPart::Interpolation(expression) => {
+                    let value = self.expression(expression);
+                    self.track_owned_temporary(expression, &value);
+                    Some(value)
+                }
+            })
+            .collect::<Vec<_>>();
+
+        let (stream, buffer_slot, size_slot) = self.open_string_stream("interpolation.string");
+        for (part, value) in parts.iter().zip(values) {
+            match part {
+                StringPart::Text(text) => {
+                    let piece = self.module.string_pointer(text);
+                    self.emit_stream_write(&stream, &piece);
+                }
+                StringPart::Interpolation(expression) => {
+                    let value = value.expect("interpolation expression was evaluated");
+                    if let Some(string) = self.string_value(value.clone(), expression.span) {
+                        self.emit_stream_write(&stream, &string.operand);
+                        self.release_string_value(&string);
+                    }
+                    self.drop_owned_expression_value(expression, &value);
+                }
+            }
+        }
+        let operand = self.finish_string_stream(&stream, &buffer_slot, &size_slot);
+        self.finish_temporary_cleanup_scope();
+        let _ = span;
+        Value {
+            type_: Type::String,
+            operand,
+        }
+    }
+
+    pub(super) fn string_value(&mut self, value: Value, span: Span) -> Option<StringValue> {
+        match value.type_ {
+            Type::String => Some(StringValue {
+                operand: value.operand,
+                owned: false,
+            }),
+            Type::BoundsError => Some(StringValue {
+                operand: value.operand,
+                owned: false,
+            }),
+            Type::OverflowError | Type::DivisionError | Type::ConversionError => {
+                self.module.uses_heap_allocations = true;
+                let descriptor = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {descriptor} = call ptr @ashe_wrap_c_string(ptr {})",
+                    value.operand
+                );
+                Some(StringValue {
+                    operand: descriptor,
+                    owned: true,
+                })
+            }
+            Type::Error => Some(StringValue {
+                operand: value.operand,
+                owned: false,
+            }),
+            Type::Int => Some(StringValue {
+                operand: self.emit_asprintf("%lld", &[("i64".to_owned(), value.operand)]),
+                owned: true,
+            }),
+            Type::Float64 => Some(StringValue {
+                operand: self.emit_asprintf("%.15g", &[("double".to_owned(), value.operand)]),
+                owned: true,
+            }),
+            Type::Bool => Some(StringValue {
+                operand: self.boolean_string_pointer(&value.operand),
+                owned: false,
+            }),
+            Type::Char => {
+                self.module.uses_heap_allocations = true;
+                self.module.uses_char_strings = true;
+                let string = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {string} = call ptr @ashe_char_string(i32 {})",
+                    value.operand
+                );
+                Some(StringValue {
+                    operand: string,
+                    owned: true,
+                })
+            }
+            Type::Tuple(elements) => self.tuple_string_value(value.operand, &elements, span),
+            Type::Array(inner) => self.array_string_value(value.operand, &inner, span),
+            Type::Optional(inner) => self.optional_string_value(value.operand, &inner, span),
+            Type::Enum(name) => self.enum_string_value(value.operand, &name, span),
+            Type::Struct(name) => self.struct_string_value(value.operand, &name, span),
+            unsupported => {
+                self.report(CodegenErrorKind::UnsupportedType(unsupported), span);
+                None
+            }
+        }
+    }
+}
