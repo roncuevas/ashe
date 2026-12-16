@@ -76,6 +76,21 @@ def repository_revision(workspace: Path = ROOT) -> str | None:
     return result.stdout.strip() or None
 
 
+def compiler_source_hash(workspace: Path = ROOT) -> str:
+    """Hash Rust workspace inputs, including uncommitted and untracked crate files."""
+    inputs = [workspace / "Cargo.toml", workspace / "Cargo.lock"]
+    inputs.extend(path for path in (workspace / "crates").rglob("*") if path.is_file())
+    digest = hashlib.sha256()
+    for path in sorted(inputs):
+        relative = path.relative_to(workspace).as_posix().encode()
+        digest.update(len(relative).to_bytes(8, "big"))
+        digest.update(relative)
+        content = path.read_bytes()
+        digest.update(len(content).to_bytes(8, "big"))
+        digest.update(content)
+    return digest.hexdigest()
+
+
 def measure_command(
     command: list[str], env: dict[str, str] | None = None
 ) -> dict[str, int | float | str]:
@@ -96,6 +111,71 @@ def require_success(measurement: dict[str, int | float | str], command: list[str
     if measurement["returncode"]:
         details = str(measurement["stderr"] or measurement["stdout"])
         raise SystemExit(f"command failed ({measurement['returncode']}): {command}\n{details}")
+
+
+def profile_environment() -> dict[str, str]:
+    environment = os.environ.copy()
+    environment["ASHE_PROFILE_TIMINGS"] = "1"
+    return environment
+
+
+def parse_profile_stages(stderr: str) -> dict[str, int]:
+    stages: dict[str, int] = {}
+    for line in stderr.splitlines():
+        if not line.startswith("ASHE_PROFILE_STAGE\t"):
+            continue
+        _, name, elapsed = line.split("\t", maxsplit=2)
+        if name in stages:
+            raise RuntimeError(f"duplicate compiler profiling stage: {name}")
+        stages[name] = int(elapsed)
+    return stages
+
+
+def validate_expected_output(
+    binary: Path,
+    fixture: Path,
+    executable: Path,
+    release: bool,
+) -> tuple[str, str]:
+    expected_path = fixture.with_suffix(".stdout")
+    if not expected_path.is_file():
+        raise SystemExit(
+            f"missing expected-output file for benchmark fixture: {expected_path}"
+        )
+    expected = expected_path.read_text(encoding="utf-8")
+    build = cli_command(binary, "build", fixture, executable, release)
+    measurement = measure_command(build)
+    require_success(measurement, build)
+    if not executable.is_file():
+        raise SystemExit(f"build did not create an executable for {fixture}")
+    execution = measure_command([str(executable)])
+    require_success(execution, [str(executable)])
+    if execution["stdout"] != expected:
+        raise SystemExit(
+            f"benchmark fixture {fixture} produced unexpected stdout:\n"
+            f"expected: {expected!r}\nactual:   {execution['stdout']!r}"
+        )
+    if execution["stderr"]:
+        raise SystemExit(
+            f"benchmark fixture {fixture} wrote to stderr:\n{execution['stderr']}"
+        )
+    return hashlib.sha256(expected.encode()).hexdigest(), hashlib.sha256(
+        str(execution["stdout"]).encode()
+    ).hexdigest()
+
+
+def summarize_profile_stages(samples: list[dict[str, int]]) -> dict[str, object]:
+    names = sorted({name for sample in samples for name in sample})
+    summary: dict[str, object] = {}
+    for name in names:
+        values = [sample[name] for sample in samples if name in sample]
+        summary[name] = {
+            "sample_count": len(values),
+            "samples_ns": values,
+            "p50_ns": int(statistics.median(values)),
+            "p95_ns": percentile(values, 0.95),
+        }
+    return summary
 
 
 def cli_command(
@@ -123,6 +203,14 @@ def main() -> int:
     parser.add_argument("--warmup", type=int, default=2)
     parser.add_argument("--repeats", type=int, default=15)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--compiler-source-label")
+    parser.add_argument("--compiler-source-commit")
+    parser.add_argument("--compiler-source-sha256")
+    parser.add_argument(
+        "--profile-stages",
+        action="store_true",
+        help="collect internal compiler-stage durations from ASHE_PROFILE_TIMINGS",
+    )
     args = parser.parse_args()
 
     if os.name != "posix":
@@ -144,23 +232,42 @@ def main() -> int:
             executable = Path(temporary) / f"program-{index}"
             build_command = cli_command(args.binary.resolve(), "build", fixture, executable, args.release)
             setup = None
+            profile_env = profile_environment() if args.profile_stages else None
+            profile_samples = []
 
             if args.mode == "run":
-                setup = measure_command(build_command)
+                setup = measure_command(build_command, env=profile_env)
                 require_success(setup, build_command)
                 if not executable.is_file():
                     raise SystemExit(f"build did not create an executable for {fixture}")
+                expected_path = fixture.with_suffix(".stdout")
+                if not expected_path.is_file():
+                    raise SystemExit(
+                        f"missing expected-output file for benchmark fixture: {expected_path}"
+                    )
+                expected_stdout = expected_path.read_text(encoding="utf-8")
+                profile_samples.append(parse_profile_stages(str(setup["stderr"])))
                 command = [str(executable)]
             else:
+                expected_stdout_hash, observed_stdout_hash = validate_expected_output(
+                    args.binary.resolve(), fixture, executable, args.release
+                )
+                executable.unlink()
                 command = cli_command(
                     args.binary.resolve(), args.mode, fixture, executable, args.release
                 )
+            if args.mode != "run":
+                expected_stdout = fixture.with_suffix(".stdout").read_text(encoding="utf-8")
 
             for _ in range(args.warmup):
                 if args.mode == "build" and executable.exists():
                     executable.unlink()
-                warmup = measure_command(command)
+                warmup = measure_command(command, env=profile_env)
                 require_success(warmup, command)
+                if args.mode == "run" and (
+                    warmup["stdout"] != expected_stdout or warmup["stderr"]
+                ):
+                    raise SystemExit(f"warmup run output mismatch for {fixture}")
 
             timings = []
             peak_rss_samples = []
@@ -168,10 +275,21 @@ def main() -> int:
             for _ in range(args.repeats):
                 if args.mode == "build" and executable.exists():
                     executable.unlink()
-                measurement = measure_command(command)
+                measurement = measure_command(command, env=profile_env)
                 require_success(measurement, command)
+                if args.mode == "run" and (
+                    measurement["stdout"] != expected_stdout or measurement["stderr"]
+                ):
+                    raise SystemExit(f"measured run output mismatch for {fixture}")
                 timings.append(float(measurement["elapsed_seconds"]))
                 peak_rss_samples.append(int(measurement["peak_rss_bytes"]))
+                if args.profile_stages and args.mode != "run":
+                    stages = parse_profile_stages(str(measurement["stderr"]))
+                    if not stages:
+                        raise SystemExit(
+                            f"no compiler profiling stages received for {fixture}"
+                        )
+                    profile_samples.append(stages)
                 if args.mode == "build":
                     if not executable.is_file():
                         raise SystemExit(f"build did not create an executable for {fixture}")
@@ -185,6 +303,12 @@ def main() -> int:
                 ),
                 "sha256": hashlib.sha256(source).hexdigest(),
                 "source_bytes": len(source),
+                "expected_stdout_sha256": expected_stdout_hash
+                if args.mode != "run"
+                else hashlib.sha256(expected_stdout.encode()).hexdigest(),
+                "observed_stdout_sha256": observed_stdout_hash
+                if args.mode != "run"
+                else hashlib.sha256(expected_stdout.encode()).hexdigest(),
                 "samples_seconds": timings,
                 "p50_seconds": statistics.median(timings),
                 "p95_seconds": percentile(timings, 0.95),
@@ -201,6 +325,12 @@ def main() -> int:
                     "peak_rss_bytes": setup["peak_rss_bytes"],
                     "binary_size_bytes": executable.stat().st_size,
                 }
+            if args.profile_stages:
+                if args.mode == "run" and not profile_samples[0]:
+                    raise SystemExit(
+                        f"no compiler profiling stages received for {fixture} build"
+                    )
+                record["compiler_stages"] = summarize_profile_stages(profile_samples)
             records.append(record)
 
     report = {
@@ -215,7 +345,18 @@ def main() -> int:
             else args.binary.resolve().name
         ),
         "binary_sha256": hashlib.sha256(args.binary.read_bytes()).hexdigest(),
-        "commit": repository_revision(),
+        "commit": args.compiler_source_commit or repository_revision(),
+        "harness_repository_commit": repository_revision(),
+        "compiler_source_label": args.compiler_source_label
+        or ("current worktree" if args.binary.resolve() == DEFAULT_BINARY.resolve() else None),
+        "compiler_source_commit": args.compiler_source_commit
+        or (repository_revision() if args.binary.resolve() == DEFAULT_BINARY.resolve() else None),
+        "compiler_source_sha256": args.compiler_source_sha256
+        or (
+            compiler_source_hash()
+            if args.binary.resolve() == DEFAULT_BINARY.resolve()
+            else None
+        ),
         "platform": platform.platform(),
         "machine": platform.machine(),
         "host_label": args.host_label,
@@ -224,6 +365,7 @@ def main() -> int:
         "clang_version": command_version("clang", "--version"),
         "warmup_runs": args.warmup,
         "measured_runs": args.repeats,
+        "profile_stages": args.profile_stages,
         "peak_rss_method": "POSIX RUSAGE_CHILDREN; bytes on macOS, KiB converted to bytes elsewhere",
         "records": records,
         "limitations": [

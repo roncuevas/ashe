@@ -8,6 +8,7 @@ from measure_cargo_build import (
     cargo_config_hash,
     copy_workspace,
     repository_revision,
+    resolve_revision,
     source_hash,
     summarize,
 )
@@ -119,6 +120,15 @@ class MeasureCargoBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             with patch("measure_cargo_build.shutil.which", return_value=None):
                 self.assertIsNone(repository_revision(Path(temporary)))
+
+    def test_resolves_tagged_release_to_commit(self):
+        revision = resolve_revision("v0.1.0")
+
+        self.assertIsNotNone(revision)
+        self.assertEqual(len(revision), 40)
+
+    def test_unknown_revision_is_rejected(self):
+        self.assertIsNone(resolve_revision("missing-release-tag"))
 
 
 if __name__ == "__main__":

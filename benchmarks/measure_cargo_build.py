@@ -57,6 +57,19 @@ def cargo_config_hash(workspace: Path) -> str | None:
     return hashlib.sha256(config.read_bytes()).hexdigest()
 
 
+def resolve_revision(reference: str, workspace: Path = ROOT) -> str | None:
+    result = subprocess.run(
+        ["git", "rev-parse", "--verify", f"{reference}^{{commit}}"],
+        cwd=workspace,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode:
+        return None
+    return result.stdout.strip() or None
+
+
 def copy_workspace(source: Path, destination: Path, revision: str | None = None) -> None:
     if revision is not None:
         archive = subprocess.run(
@@ -132,15 +145,22 @@ def main() -> int:
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--host-label", help="additional host detail")
+    parser.add_argument(
+        "--revision",
+        help="Git commit or ref to measure (defaults to the current HEAD)",
+    )
     args = parser.parse_args()
     if args.repeats < 1:
         parser.error("--repeats must be positive")
     if os.name != "posix":
         parser.error("peak RSS measurement currently requires POSIX wait/resource APIs")
 
-    revision = repository_revision(ROOT)
-    if revision is None:
+    requested_revision = args.revision or repository_revision(ROOT)
+    if requested_revision is None:
         parser.error("run this benchmark from a Git checkout")
+    revision = resolve_revision(requested_revision)
+    if revision is None:
+        parser.error(f"unable to resolve revision {requested_revision!r}")
     with tempfile.TemporaryDirectory(prefix="ashe-cargo-benchmark-") as temporary:
         root = Path(temporary)
         workspace = root / "workspace"

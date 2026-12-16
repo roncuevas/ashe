@@ -9,6 +9,8 @@
 
 The CLI integration suite checks these fixtures so later measurements cannot silently use invalid Ashe programs. Run them directly with `cargo run -p ashe-cli -- check <path>`.
 
+Before recording a CLI timing sample, the harness requires a sibling `.stdout` file, builds and runs the fixture, checks exact stdout, requires empty stderr, and confirms success. `run` also checks every warmup and measured execution; `check` and `build` validate fixture output before timing. The integration suite independently checks the four checked-in fixtures with `cargo test --locked -p ashe-cli --test benchmark_fixtures`. Expected outputs are `core`: `sample`, `position: 12, 7`, `west`; `collections`: `count=4`, `selected=8`; `errors`: `success 7`, `failure divisionByZero`; and `performance`: `4999950000` (one line per value).
+
 After building the debug CLI binary, collect process-latency and peak-RSS samples with the Python 3.10+ standard-library harness. `check` measures frontend work, `build` includes Clang and linking and records executable size, and `run` records native startup/runtime after a separately measured build. `--release` selects the CLI's optimized build path for `build` and `run`.
 
 ```sh
@@ -22,10 +24,16 @@ python3 benchmarks/measure_cli.py --mode run --release --repeats 30 --output ben
 
 Each JSON records fixture hashes, source sizes, samples, p50/p95, peak RSS, host, and Rust/Clang versions. Peak RSS comes from POSIX child resource accounting and is not the summed simultaneous memory of the whole process tree. These CLI fixtures are smoke workloads, not isolated lexer throughput or broad native-performance benchmarks. They do not establish allocation counts or tokenizer cost. One matched checked-sum runtime comparison is documented below; it is a single-task design signal, not broad cross-language equivalence.
 
+To collect internal compiler timings, add `--profile-stages` to a `check`, `build`, or `run` command. The profile separates source read, lex, parse, semantic analysis (including type resolution and generic inference/instance registration), IR lowering, LLVM emission, Clang compile/link, and native execution where applicable. Run `python3 benchmarks/profile_scaling.py --sizes 16,64,256,1024 --repeats 15 --output benchmarks/results/<host>-scaling.json` to compare increasing assignment fixtures with fixtures that create distinct generic specializations. The report records source size, number of bindings or specializations, expected output, stage samples, and process latency. Keep Cargo compilation separate and use `cargo build --timings` when crate-level compile attribution is needed.
+
+For version comparisons, run both versions on the same host, source fixtures, tool versions, and profile. Keep raw samples and report medians, p95, and a 95% bootstrap interval for median differences; do not treat overlapping/noisy measurements as a confirmed regression. See [`../docs/performance.md`](../docs/performance.md#v02-investigation-and-proposed-regression-budget) for the current investigation and a proposed, not yet approved, budget.
+
 Measure Rust workspace compilation separately from Ashe source compilation. The Cargo harness builds a temporary copy of the workspace with isolated target directories, records empty-target cold builds, no-op warm builds, and rebuilds after touching one parser source file without changing its contents:
 
 ```sh
 python3 benchmarks/measure_cargo_build.py --repeats 5 --output benchmarks/results/macos-arm64-cargo-build.json
+# Compare a tagged release with the current committed workspace:
+python3 benchmarks/measure_cargo_build.py --revision v0.1.0 --repeats 5 --output benchmarks/results/macos-arm64-v0.1.0-cargo-build.json
 ```
 
 Cold means Cargo artifacts are absent; registry and operating-system caches remain warm. The parser invalidation sample measures the rebuild graph from `ashe-parser` through its dependents. RSS reports Cargo process usage and does not sum concurrent `rustc` processes. The source hash covers workspace manifests and crate files copied from the recorded Git commit; uncommitted and ignored files cannot silently enter the measured workspace. A workspace-local `.cargo/config.toml` is fingerprinted separately because it is host configuration, not compiler source. The script does not modify source files in the checkout. Compare reports only with matching source hashes, Cargo configuration fingerprints, host class, and toolchain versions.
