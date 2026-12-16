@@ -29,6 +29,7 @@ fn firstDynamicChar(text: String) -> Char {
 }
 fn ignoreCheckedResult(result: Result<String, BoundsError>, later: String) {}
 fn ignoreOptionalResult(result: Result<String?, BoundsError>) {}
+fn ignoreNestedResult(result: Result<Array<String>, BoundsError>) {}
 fn borrowedFallback<T>(value: T, optional: T?) -> T { return optional ?? value }
 fn checkedTextAt(index: Int) -> Result<String, BoundsError> {
     return makeTexts().checkedAt(index)
@@ -387,6 +388,8 @@ fn main() {
     ignoreOptionalResult(makeOptionalTexts().checkedAt(0))
     ignoreOptionalResult(makeOptionalTexts().checkedAt(1))
     ignoreOptionalResult(makeOptionalTexts().checkedAt(2))
+    ignoreNestedResult(makeNestedTexts().checkedAt(0))
+    ignoreNestedResult(makeNestedTexts().checkedAt(1))
     const retainedFallback = makeText(83)
     const nilFallbackResult = borrowedFallback(retainedFallback, nil)
     const presentFallbackResult = borrowedFallback(retainedFallback, makeText(84))
