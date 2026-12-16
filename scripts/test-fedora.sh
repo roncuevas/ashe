@@ -44,6 +44,29 @@ rustup toolchain install 1.100.1 --profile minimal --component clippy --componen
 printf '\n==> Formatting\n'
 cargo +1.100.1 fmt --all -- --check
 
+printf '\n==> Rust source file size policy\n'
+python3 - <<'PY'
+from pathlib import Path
+import sys
+
+files = sorted(Path("crates").rglob("*.rs"))
+sizes = [(len(path.read_text(encoding="utf-8").splitlines()), path) for path in files]
+oversized = [(lines, path) for lines, path in sizes if lines > 1_000]
+
+if oversized:
+    print("Rust source files exceed the 1,000-line review threshold:", file=sys.stderr)
+    for lines, path in oversized:
+        print(f"  {lines:>5} {path}", file=sys.stderr)
+    sys.exit(1)
+
+largest = sorted(sizes, reverse=True)[:5]
+print(f"Checked {len(files)} Rust source files; none exceed 1,000 lines.")
+if largest:
+    print("Largest files:")
+    for lines, path in largest:
+        print(f"  {lines:>5} {path}")
+PY
+
 printf '\n==> Workspace tests\n'
 cargo +1.100.1 test --workspace --locked
 
