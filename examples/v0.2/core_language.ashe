@@ -1,0 +1,53 @@
+protocol Identifiable { var id: Int { get } }
+
+struct User: Equatable, Identifiable {
+    id: Int,
+    name: String,
+}
+
+enum Selection {
+    case found(User)
+    case empty
+}
+
+enum LookupError {
+    case missing(Int)
+}
+
+fn userID<T: Equatable & Identifiable>(user: T) -> Int {
+    return user.id
+}
+
+fn findUser(id: Int) throws LookupError -> User {
+    if id == 7 {
+        return User(name: "Ada", id: 7)
+    }
+    throw LookupError.missing(id)
+}
+
+fn main() {
+    const user = User(name: "Ada", id: 7)
+    print("id=\(userID(user))")
+    print("equal=\(user == User(id: 7, name: "Ada"))")
+
+    var details = ("users", (1, "draft"))
+    details.1.0 = 2
+    details.1.1 = "ready"
+    print(details)
+
+    const users = [user]
+    for value in users {
+        const selection = Selection.found(value)
+        switch selection {
+        case .found(found) { print(found) }
+        case .empty { print("empty") }
+        }
+    }
+
+    do {
+        const missing = try findUser(99)
+        print(missing)
+    } catch error {
+        print(error)
+    }
+}
