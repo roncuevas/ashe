@@ -1,62 +1,39 @@
-# Mandatory release gates
+# Release gates by stage
 
-Apply to every release. N/A requires written justification; missing evidence is not a pass.
+Apply the gates that match the declared version scope. A failed gate blocks that version only when it is required below or when a demonstrated defect affects a promised feature. A missing measurement is an open gate; a hypothetical scenario with no supported route or reproducer is not. Record N/A with a reason in the release report.
 
-## Functionality
+## Every stage
 
-- [ ] All promised features implemented
-- [ ] No advertised placeholders
-- [ ] Documentation examples execute
-- [ ] Previous features still work
+- Deliver the features named in that stage's scope and checklist; execute documented examples and preserve accepted behavior with regression tests.
+- Require formatting, warning-free Clippy, locked workspace tests, applicable integration tests, invalid-input diagnostics, and relevant bounded fuzzing when lexer/parser behavior changes.
+- Fix demonstrated critical correctness, memory-safety, data-loss, or security defects in supported paths. Review unsafe code, FFI boundaries, dependencies, and license obligations that ship in this stage.
+- Document implemented behavior, known limitations, and any deferred work. Do not call a proposal a guarantee.
+- Reuse established infrastructure where it fits and record material custom implementations and licenses.
 
-## Code quality
+## v0.1 experimental compiler foundation
 
-- [ ] Build passes
-- [ ] No unjustified warnings
-- [ ] Clippy passes
-- [ ] Formatting passes
-- [ ] No unnecessary dead code or duplication
-- [ ] No critical TODOs
+- Freeze the feature scope in `V0.1_SCOPE.md`. Require a working `main` program, supported frontend-to-LLVM pipeline, diagnostics, documented arithmetic/array safety, and native execution on macOS ARM64 and Fedora Linux.
+- Require the finite ownership coverage and temporary-invariant check in [`OWNERSHIP_AUDIT.md`](OWNERSHIP_AUDIT.md). Do not require the v0.3 borrow checker, general lifetime analysis, concurrent reference counting, or v1.0 ABI stability.
+- Require `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, the sanitizer ownership fixture at `-O0` and `-O2`, benchmark harness tests, archive/license verification, and a fresh offline CLI install/check/run on macOS and Fedora. Fedora native performance evidence must be distinguished from container evidence.
+- Performance gate: record the source hash, commit, host, OS, tool versions, p50/p95, peak RSS, executable size, and output correctness for `check`, `build` Debug/Release, and `run` Debug/Release. Use `scripts/measure-fedora-performance.sh` (2 warmups; 30 check/run samples and 10 build samples per fixture/profile) plus `python3 benchmarks/measure_cargo_build.py --repeats 5` for cold-target, warm no-op, and parser-invalidation builds. This first release establishes a baseline; no comparison to a nonexistent Ashe release or arbitrary regression threshold is required. Native Fedora measurements are required before closing the Fedora performance gate.
+- Distribution gate: package all workspace crates offline, verify extracted archives and license metadata, install the CLI into a fresh root, and verify version/check/run output. When publishing actual release archives, generate and verify SHA-256 checksums and notices for those exact files. A Git tag is checked only at an explicitly authorized release candidate/publishing step.
 
-## Testing
+## v0.2 core language
 
-- [ ] Unit tests
-- [ ] Integration tests
-- [ ] End-to-end tests
-- [ ] Regression tests
-- [ ] Invalid inputs rejected
-- [ ] Edge cases
-- [ ] Relevant fuzzing
+- Apply every-stage gates to the published v0.2 feature list. Add only tests for implemented aggregates, collections, generics, protocols, errors, and control-flow features in scope. Ownership proof remains bounded to its supported subset; do not imply a complete borrow checker.
+- Record compilation/runtime baselines against v0.1 using matched hosts, toolchains, fixtures, and flags. Explain material regressions; do not impose a performance budget until one is approved.
+- Verify the crate packages and fresh install remain usable after adding features.
 
-## Security
+## v0.3 memory safety
 
-- [ ] No known critical vulnerabilities
-- [ ] No known leaks or undefined behavior in safe code
-- [ ] Audit unsafe code and FFI
-- [ ] Audit dependencies
+- Specify and test move paths, borrows, lifetimes, deterministic destruction, `Copyable`, partial initialization, and foreign-memory boundaries promised by v0.3.
+- Require compiler diagnostics for invalid moves/borrows, negative tests, control-flow and drop tests, and sanitizer tests. Audit shared-reference/cycle behavior only if that feature enters the stage scope.
 
-## Performance
+## v0.4–v0.9
 
-- [ ] Compare previous release
-- [ ] Justify regressions
-- [ ] Measure compilation time
-- [ ] Measure peak memory
-- [ ] Measure native runtime and binary size
-- [ ] Measure AI tokens when applicable
+- Gate each release against that checklist's concrete runtime, concurrency, ecosystem, package, tooling, or interoperability deliverables. Require platform and ABI tests only for targets/interfaces claimed by that version. Do not inherit v1.0 stability guarantees early.
 
-## Reuse
+## v1.0 release candidate and stable release
 
-- [ ] Search existing code and open source
-- [ ] Reuse LLVM optimizations
-- [ ] Justify new dependencies
-- [ ] Verify licenses
-- [ ] No unjustified rewrites
-
-## Distribution
-
-- [ ] Update changelog and README
-- [ ] Update specification
-- [ ] Document breaking changes and limitations
-- [ ] Clean install
-- [ ] Verify version and Git tag
-- [ ] Verify artifacts and checksums
+- Require complete reviewed specification, stable compatibility and ABI policy, migration guidance, supported target matrix, release artifacts with verified checksums/notices, security/dependency review, documented performance budgets and representative measurements, and a clean install from the release artifacts.
+- Any unresolved defect affecting a promised guarantee blocks GO. Future features outside the stable scope do not.

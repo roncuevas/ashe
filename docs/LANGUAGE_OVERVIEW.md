@@ -86,7 +86,7 @@ const users: Dictionary<Int, String> = [
 
 The language intends `Set<T>` and `Dictionary<K, V>` as value types, but these examples are design sketches: the current compiler supports only the documented `Array<T>` subset. Set and dictionary literals, mutation, and ownership behavior remain future work.
 
-The current native compiler implements a provisional `Array<T>` subset: homogeneous literals, `.count`, integer indexing, replacement, and `values.append(value)` through a mutable local root. Ordinary reads and writes trap for invalid bounds. `checkedAt(index) -> Result<Element, BoundsError>` returns checked success/failure. `try` cannot make ordinary subscripting recoverable. Append grows hidden capacity geometrically and detaches shared storage, so copies keep independent values. Owned local arrays are released at normal scope exits and on error routes; process tracking remains a safety net for unfinished temporary expression ownership. Iteration over non-array collections is deferred.
+The current native compiler implements a provisional `Array<T>` subset: homogeneous literals, `.count`, integer indexing, replacement, and `values.append(value)` through a mutable local root. Ordinary reads and writes trap for invalid bounds. `checkedAt(index) -> Result<Element, BoundsError>` returns checked success/failure. `try` cannot make ordinary subscripting recoverable. Append grows hidden capacity geometrically and detaches shared storage, so copies keep independent values. Owned local arrays use explicit retain/drop paths for supported routes; the finite v0.1 matrix is in [`OWNERSHIP_AUDIT.md`](OWNERSHIP_AUDIT.md). Allocation tracking is test-only and does not clean up production executables. Iteration over non-array collections is deferred.
 
 ## Structs
 
