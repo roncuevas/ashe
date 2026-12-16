@@ -34,6 +34,19 @@ if command -v systemd-detect-virt >/dev/null 2>&1; then
     fi
 fi
 
+working_tree_status="$(git status --porcelain --untracked-files=all -- Cargo.toml Cargo.lock crates scripts benchmarks)"
+ignored_crate_files="$(git ls-files --others --ignored --exclude-standard -- crates)"
+if [[ -n "$working_tree_status" || -n "$ignored_crate_files" ]]; then
+    printf 'The closure run requires committed source files and no local changes.\n' >&2
+    if [[ -n "$working_tree_status" ]]; then
+        printf '%s\n' "$working_tree_status" >&2
+    fi
+    if [[ -n "$ignored_crate_files" ]]; then
+        printf 'Ignored files under crates/:\n%s\n' "$ignored_crate_files" >&2
+    fi
+    exit 2
+fi
+
 export PATH="$HOME/.cargo/bin:$PATH"
 export RUSTUP_TOOLCHAIN=1.100.1
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
