@@ -50,6 +50,9 @@ fn readWithFailingIndex() throws ConversionError -> Array<String> {
 fn readCheckedWithFailingIndex() throws ConversionError -> Result<String, BoundsError> {
     return try makeTexts().checkedAt(try failIndex())
 }
+fn readNestedCheckedWithFailingIndex() throws ConversionError -> Result<Array<String>, BoundsError> {
+    return try makeNestedTexts().checkedAt(try failIndex())
+}
 fn failText(value: Float64) throws ConversionError -> String {
     const ignored = try Int(value)
     return "unreachable"
@@ -407,6 +410,12 @@ fn main() {
     checkedNestedSource[0] = [makeText(85)]
     showNestedResult(checkedNestedResult)
     print(checkedNestedSource)
+    do {
+        const unreachableNestedChecked = try readNestedCheckedWithFailingIndex()
+        print(unreachableNestedChecked)
+    } catch error {
+        print(error)
+    }
 }"#;
     let ast = ashe_parser::parse(source).expect("parse sanitizer program");
     let analysis = ashe_semantics::analyze(source, &ast).expect("check sanitizer program");
@@ -468,7 +477,7 @@ fn main() {
         );
         assert_eq!(
             String::from_utf8_lossy(&output.stdout),
-            "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\nconversion error\n[]\n[item-28, item-28]\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\nitem-31\n[item-32]\nvalues(item-31, [item-32])\nvalues(item-31, [item-32])\nitem-35\nitem-36\nitem-37\n(item-35, (item-36, item-37))\nconversion error\nconversion error\nconversion error\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\nconversion error\ni\n[item-71]\nconversion error\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nitem-83\nitem-83\nitem-84\n[item-19]\n[[item-85]]\n"
+            "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\nconversion error\n[]\n[item-28, item-28]\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\nitem-31\n[item-32]\nvalues(item-31, [item-32])\nvalues(item-31, [item-32])\nitem-35\nitem-36\nitem-37\n(item-35, (item-36, item-37))\nconversion error\nconversion error\nconversion error\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\nconversion error\ni\n[item-71]\nconversion error\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nitem-83\nitem-83\nitem-84\n[item-19]\n[[item-85]]\nconversion error\n"
         );
         assert!(output.stderr.is_empty());
     }
