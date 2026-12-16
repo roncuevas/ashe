@@ -30,6 +30,9 @@ fn firstDynamicChar(text: String) -> Char {
 fn ignoreCheckedResult(result: Result<String, BoundsError>, later: String) {}
 fn ignoreOptionalResult(result: Result<String?, BoundsError>) {}
 fn ignoreNestedResult(result: Result<Array<String>, BoundsError>) {}
+fn checkedNestedAt(values: Array<Array<String>>, index: Int) -> Result<Array<String>, BoundsError> {
+    return values.checkedAt(index)
+}
 fn showNestedResult(result: Result<Array<String>, BoundsError>) {
     switch result {
         case .success(value) { print(value) }
@@ -406,7 +409,7 @@ fn main() {
     print(nilFallbackResult)
     print(presentFallbackResult)
     var checkedNestedSource = makeNestedTexts()
-    const checkedNestedResult = checkedNestedSource.checkedAt(0)
+    const checkedNestedResult = checkedNestedAt(checkedNestedSource, 0)
     checkedNestedSource[0] = [makeText(85)]
     showNestedResult(checkedNestedResult)
     print(checkedNestedSource)

@@ -354,3 +354,42 @@ fn main() {
     );
     assert!(output.stderr.is_empty());
 }
+
+#[test]
+fn checked_nested_payload_survives_function_return_and_source_replacement() {
+    let source = SourceFile::new(
+        r#"fn makeText(value: Int) -> String { return "item-\(value)" }
+fn checkedNestedAt(values: Array<Array<String>>, index: Int) -> Result<Array<String>, BoundsError> {
+    return values.checkedAt(index)
+}
+fn show(result: Result<Array<String>, BoundsError>) {
+    switch result {
+        case .success(value) { print(value) }
+        case .failure(error) { print(error) }
+    }
+}
+fn main() {
+    var values: Array<Array<String>> = [[makeText(87)]]
+    const selected = checkedNestedAt(values, 0)
+    values[0] = [makeText(88)]
+    show(selected)
+    print(values)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run checked nested result through a function return");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "[item-87]\n[[item-88]]\n"
+    );
+    assert!(output.stderr.is_empty());
+}
