@@ -26,6 +26,9 @@ fn firstDynamicChar(text: String) -> Char {
     return '!'
 }
 fn ignoreCheckedResult(result: Result<String, BoundsError>, later: String) {}
+fn checkedTextAt(index: Int) -> Result<String, BoundsError> {
+    return makeTexts().checkedAt(index)
+}
 fn makePacket() -> Packet { return Packet.values(makeText(31), [makeText(32)]) }
 fn failPacket(value: Float64) throws ConversionError -> Int { return try Int(value) }
 fn failIndex() throws ConversionError -> Int { return try Int(1.5) }
@@ -239,6 +242,8 @@ fn main() {
             case .failure(_) {}
         }
     }
+    ignoreCheckedResult(checkedTextAt(0), makeText(74))
+    ignoreCheckedResult(checkedTextAt(2), makeText(75))
     const borrowedIterationSource = [makeText(71)]
     do {
         for text in borrowedIterationSource {
@@ -379,49 +384,53 @@ fn main() {
     let stem =
         std::env::temp_dir().join(format!("ashe-sanitizer-{}-{file_id}", std::process::id()));
     let llvm_path = stem.with_extension("ll");
-    let executable_path = stem.with_extension(std::env::consts::EXE_EXTENSION);
     fs::write(&llvm_path, llvm_ir).expect("write sanitizer LLVM IR");
 
-    let compile = Command::new("clang")
-        .arg("-g")
-        .arg("-fsanitize=address,undefined")
-        .arg("-fno-omit-frame-pointer")
-        .arg("-Wno-override-module")
-        .arg("-x")
-        .arg("ir")
-        .arg(&llvm_path)
-        .arg("-o")
-        .arg(&executable_path)
-        .output()
-        .expect("run Clang with address and undefined behavior sanitizers");
-    assert!(
-        compile.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compile.stderr)
-    );
+    for (profile, optimization_flag) in [("debug", "-O0"), ("release", "-O2")] {
+        let executable_path =
+            stem.with_extension(format!("{profile}.{}", std::env::consts::EXE_EXTENSION));
+        let compile = Command::new("clang")
+            .arg("-g")
+            .arg(optimization_flag)
+            .arg("-fsanitize=address,undefined")
+            .arg("-fno-omit-frame-pointer")
+            .arg("-Wno-override-module")
+            .arg("-x")
+            .arg("ir")
+            .arg(&llvm_path)
+            .arg("-o")
+            .arg(&executable_path)
+            .output()
+            .expect("run Clang with address and undefined behavior sanitizers");
+        assert!(
+            compile.status.success(),
+            "{profile} sanitizer build failed:\n{}",
+            String::from_utf8_lossy(&compile.stderr)
+        );
 
-    let asan_options = if cfg!(target_os = "macos") {
-        "halt_on_error=1"
-    } else {
-        "detect_leaks=1:halt_on_error=1"
-    };
-    let output = Command::new(&executable_path)
-        .env("ASAN_OPTIONS", asan_options)
-        .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
-        .output()
-        .expect("run sanitizer-instrumented program");
+        let asan_options = if cfg!(target_os = "macos") {
+            "halt_on_error=1"
+        } else {
+            "detect_leaks=1:halt_on_error=1"
+        };
+        let output = Command::new(&executable_path)
+            .env("ASAN_OPTIONS", asan_options)
+            .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
+            .output()
+            .expect("run sanitizer-instrumented program");
+        let _ = fs::remove_file(&executable_path);
+
+        assert!(
+            output.status.success(),
+            "{profile} sanitizer run failed:\nstderr: {}\nstdout: {}",
+            String::from_utf8_lossy(&output.stderr),
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\nconversion error\n[]\n[item-28, item-28]\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\nitem-31\n[item-32]\nvalues(item-31, [item-32])\nvalues(item-31, [item-32])\nitem-35\nitem-36\nitem-37\n(item-35, (item-36, item-37))\nconversion error\nconversion error\nconversion error\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\nconversion error\ni\n[item-71]\nconversion error\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\n"
+        );
+        assert!(output.stderr.is_empty());
+    }
     let _ = fs::remove_file(&llvm_path);
-    let _ = fs::remove_file(&executable_path);
-
-    assert!(
-        output.status.success(),
-        "stderr: {}\nstdout: {}",
-        String::from_utf8_lossy(&output.stderr),
-        String::from_utf8_lossy(&output.stdout)
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\nconversion error\n[]\n[item-28, item-28]\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\nitem-31\n[item-32]\nvalues(item-31, [item-32])\nvalues(item-31, [item-32])\nitem-35\nitem-36\nitem-37\n(item-35, (item-36, item-37))\nconversion error\nconversion error\nconversion error\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\nconversion error\ni\n[item-71]\nconversion error\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\n"
-    );
-    assert!(output.stderr.is_empty());
 }
