@@ -67,8 +67,8 @@ fn reports_machine_readable_mutable_borrow_errors() {
 
 #[test]
 fn reports_machine_readable_copyable_constraint_error() {
-    let source =
-        SourceFile::new("fn duplicate<T>(value: copy T) -> T { return value } fn main() {}");
+    let source_text = "fn duplicate<T>(value: copy T) -> T { return value } fn main() {}";
+    let source = SourceFile::new(source_text);
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
         .arg("check")
         .arg(source.path())
@@ -79,9 +79,19 @@ fn reports_machine_readable_copyable_constraint_error() {
 
     assert_eq!(output.status.code(), Some(1));
     let diagnostic = String::from_utf8_lossy(&output.stderr);
-    assert!(diagnostic.contains("\"code\":\"semantic.type_does_not_conform\""));
-    assert!(diagnostic.contains("\"range\":{"));
-    assert!(diagnostic.contains("Copyable"));
+    let parameter_start = source_text
+        .find("value: copy T")
+        .expect("copy parameter is present");
+    let parameter_end = parameter_start + "value: copy T".len();
+    assert!(diagnostic.contains(
+        "\"code\":\"semantic.type_does_not_conform\",\"message\":\"type `T` does not conform to `Copyable`\""
+    ), "{diagnostic}");
+    assert!(
+        diagnostic.contains(&format!(
+            "\"range\":{{\"start\":{parameter_start},\"end\":{parameter_end}}}"
+        )),
+        "{diagnostic}"
+    );
 }
 
 #[test]
