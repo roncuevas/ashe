@@ -283,3 +283,38 @@ fn main() {
     );
     assert!(output.stderr.is_empty());
 }
+
+#[test]
+fn checked_access_preserves_optional_payloads_in_both_result_cases() {
+    let source = SourceFile::new(
+        r#"fn makeText(value: Int) -> String { return "item-\(value)" }
+fn show(result: Result<String?, BoundsError>) {
+    switch result {
+        case .success(value) { print(value) }
+        case .failure(error) { print(error) }
+    }
+}
+fn main() {
+    const values: Array<String?> = [makeText(81), nil]
+    show(values.checkedAt(0))
+    show(values.checkedAt(1))
+    show(values.checkedAt(2))
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run checked access for optional string elements");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "item-81\nnil\narray index out of bounds\n"
+    );
+    assert!(output.stderr.is_empty());
+}

@@ -14,6 +14,7 @@ enum LookupError { case missing(String) }
 fn makeText(value: Int) -> String { return "item-\(value)" }
 fn makeBag() -> Bag { return Bag(name: makeText(0), values: [makeText(1), makeText(2)]) }
 fn makeTexts() -> Array<String> { return [makeText(9), makeText(10)] }
+fn makeOptionalTexts() -> Array<String?> { return [makeText(80), nil] }
 fn makeNestedTexts() -> Array<Array<String>> { return [[makeText(19)]] }
 fn makeTextTuple() -> (String, (String, String)) {
     return (makeText(35), (makeText(36), makeText(37)))
@@ -27,6 +28,7 @@ fn firstDynamicChar(text: String) -> Char {
     return '!'
 }
 fn ignoreCheckedResult(result: Result<String, BoundsError>, later: String) {}
+fn ignoreOptionalResult(result: Result<String?, BoundsError>) {}
 fn checkedTextAt(index: Int) -> Result<String, BoundsError> {
     return makeTexts().checkedAt(index)
 }
@@ -381,6 +383,9 @@ fn main() {
     optionalTexts.append(nil)
     var originalOptionalTexts = optionalTexts
     optionalTexts[0] = makeText(78)
+    ignoreOptionalResult(makeOptionalTexts().checkedAt(0))
+    ignoreOptionalResult(makeOptionalTexts().checkedAt(1))
+    ignoreOptionalResult(makeOptionalTexts().checkedAt(2))
 }"#;
     let ast = ashe_parser::parse(source).expect("parse sanitizer program");
     let analysis = ashe_semantics::analyze(source, &ast).expect("check sanitizer program");
