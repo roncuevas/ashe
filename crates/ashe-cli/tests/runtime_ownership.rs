@@ -601,6 +601,9 @@ fn maybeMoveCopy(value: copy String, shouldMove: Bool) {
 }
 fn fail() throws ConversionError -> Int { return try Int(1.5) }
 fn consumeCopy(value: copy String, count: Int) {}
+fn failAfterCopy(value: copy String) throws ConversionError {
+    const converted = try Int(1.5)
+}
 fn main() {
     var values = [makeText(1)]
     const basket = Basket(items: values)
@@ -618,6 +621,11 @@ fn main() {
     maybeMoveCopy(original, false)
     do {
         consumeCopy(original, try fail())
+    } catch error {
+        print(error)
+    }
+    do {
+        try failAfterCopy(original)
     } catch error {
         print(error)
     }
@@ -642,6 +650,6 @@ fn main() {
 
     assert_sanitized_execution(
         &llvm_ir,
-        "conversion error\n[text=1]\n[text=1]\ntext=4\ntext=4\nreplacement\ntext=4\n([text=1], text=4)\ntext=4\ncontents([text=1])\n42\n",
+        "conversion error\nconversion error\n[text=1]\n[text=1]\ntext=4\ntext=4\nreplacement\ntext=4\n([text=1], text=4)\ntext=4\ncontents([text=1])\n42\n",
     );
 }
