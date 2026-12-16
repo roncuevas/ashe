@@ -40,6 +40,7 @@ pub(super) struct Analyzer<'source, 'program> {
 mod calls;
 mod declarations;
 mod expressions;
+mod generic_calls;
 mod generics;
 mod protocols;
 mod signatures;
