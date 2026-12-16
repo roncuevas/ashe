@@ -1,0 +1,492 @@
+use super::*;
+
+impl<'source, 'program> Analyzer<'source, 'program> {
+    pub(super) fn check_constant_overflows(
+        &mut self,
+        expression: &Expression,
+        symbols: &HashMap<String, LocalBinding>,
+    ) {
+        match const_integer_value(expression, symbols) {
+            Err(ConstIntError::Overflow(span)) => {
+                self.error(SemanticErrorKind::IntegerOverflow, span)
+            }
+            Err(ConstIntError::DivisionByZero(span)) => {
+                self.error(SemanticErrorKind::IntegerDivisionByZero, span)
+            }
+            Ok(Some(value)) if self.expression_types.get(&expression.span) == Some(&Type::Int) => {
+                self.constant_integers.insert(expression.span, value as i64);
+            }
+            Ok(_) => {}
+        }
+        for child in expression_children(expression) {
+            self.check_constant_overflows(child, symbols);
+        }
+    }
+
+    pub(super) fn expression_type(
+        &mut self,
+        expression: &Expression,
+        symbols: &HashMap<String, LocalBinding>,
+    ) -> Option<Type> {
+        self.expression_type_expected(expression, symbols, None)
+    }
+
+    pub(super) fn expression_type_expected(
+        &mut self,
+        expression: &Expression,
+        symbols: &HashMap<String, LocalBinding>,
+        expected: Option<&Type>,
+    ) -> Option<Type> {
+        let result = match &expression.kind {
+            ExpressionKind::Identifier(name) => match symbols.get(name) {
+                Some(binding) => binding.type_.clone(),
+                None => {
+                    self.error(
+                        SemanticErrorKind::UnknownName(name.clone()),
+                        expression.span,
+                    );
+                    None
+                }
+            },
+            ExpressionKind::IntegerLiteral(_) => Some(Type::Int),
+            ExpressionKind::FloatLiteral(_) => Some(Type::Float64),
+            ExpressionKind::CharacterLiteral(_) => Some(Type::Char),
+            ExpressionKind::StringLiteral(_) => Some(Type::String),
+            ExpressionKind::StringInterpolation(parts) => {
+                for part in parts {
+                    if let StringPart::Interpolation(expression) = part {
+                        self.expression_type(expression, symbols);
+                    }
+                }
+                Some(Type::String)
+            }
+            ExpressionKind::BooleanLiteral(_) => Some(Type::Bool),
+            ExpressionKind::TupleLiteral(elements) => {
+                let expected_tuple = match expected {
+                    Some(Type::Tuple(expected)) => Some(expected.as_slice()),
+                    _ => None,
+                };
+                let arity_matches =
+                    expected_tuple.is_none_or(|expected| expected.len() == elements.len());
+                if let Some(expected) = expected_tuple
+                    && !arity_matches
+                {
+                    self.error(
+                        SemanticErrorKind::InvalidOperands {
+                            operator: "tuple arity".into(),
+                            left: Type::Tuple(expected.to_vec()),
+                            right: None,
+                        },
+                        expression.span,
+                    );
+                }
+                let mut types = Vec::with_capacity(elements.len());
+                for (index, element) in elements.iter().enumerate() {
+                    let expected_element = expected_tuple.and_then(|expected| expected.get(index));
+                    if let Some(actual) =
+                        self.expression_type_expected(element, symbols, expected_element)
+                    {
+                        if let Some(expected) = expected_element
+                            && !is_assignable(expected, &actual)
+                        {
+                            self.error(
+                                SemanticErrorKind::TypeMismatch {
+                                    expected: expected.clone(),
+                                    actual,
+                                },
+                                element.span,
+                            );
+                            types.push(expected.clone());
+                        } else if actual == Type::Unit {
+                            self.error(
+                                SemanticErrorKind::InvalidOperands {
+                                    operator: "tuple element".into(),
+                                    left: Type::Unit,
+                                    right: None,
+                                },
+                                element.span,
+                            );
+                            types.push(actual);
+                        } else if let Some(expected) = expected_element {
+                            types.push(expected.clone());
+                        } else {
+                            types.push(actual);
+                        }
+                    }
+                }
+                if !arity_matches {
+                    expected.cloned()
+                } else if types.len() == elements.len() {
+                    Some(Type::Tuple(types))
+                } else {
+                    None
+                }
+            }
+            ExpressionKind::StructLiteral { name, fields } => {
+                let Some(declared_fields) = self.struct_fields.get(name).cloned() else {
+                    for field in fields {
+                        self.expression_type(&field.value, symbols);
+                    }
+                    self.error(
+                        SemanticErrorKind::UnknownStruct(name.clone()),
+                        expression.span,
+                    );
+                    return None;
+                };
+                let mut initialized = HashSet::new();
+                for field in fields {
+                    if !initialized.insert(field.name.clone()) {
+                        self.error(
+                            SemanticErrorKind::DuplicateStructInitializerField(field.name.clone()),
+                            field.span,
+                        );
+                        self.expression_type(&field.value, symbols);
+                        continue;
+                    }
+                    let Some((_, expected_type)) = declared_fields
+                        .iter()
+                        .find(|(declared_name, _)| declared_name == &field.name)
+                    else {
+                        self.error(
+                            SemanticErrorKind::UnknownStructField {
+                                struct_name: name.clone(),
+                                field_name: field.name.clone(),
+                            },
+                            field.span,
+                        );
+                        self.expression_type(&field.value, symbols);
+                        continue;
+                    };
+                    if let Some(actual_type) =
+                        self.expression_type_expected(&field.value, symbols, Some(expected_type))
+                        && !is_assignable(expected_type, &actual_type)
+                    {
+                        self.error(
+                            SemanticErrorKind::TypeMismatch {
+                                expected: expected_type.clone(),
+                                actual: actual_type,
+                            },
+                            field.value.span,
+                        );
+                    }
+                }
+                let missing = declared_fields
+                    .iter()
+                    .filter(|(field_name, _)| !initialized.contains(field_name))
+                    .map(|(field_name, _)| field_name.clone())
+                    .collect::<Vec<_>>();
+                if !missing.is_empty() {
+                    self.error(
+                        SemanticErrorKind::MissingStructFields(missing),
+                        expression.span,
+                    );
+                }
+                Some(Type::Struct(name.clone()))
+            }
+            ExpressionKind::NilLiteral => match expected {
+                Some(Type::Optional(inner)) => Some(Type::Optional(inner.clone())),
+                _ => {
+                    self.error(SemanticErrorKind::CannotInferNil, expression.span);
+                    None
+                }
+            },
+            ExpressionKind::Try(inner) => {
+                self.try_depth += 1;
+                let inner_type = self.expression_type(inner, symbols);
+                self.try_depth -= 1;
+                match self.error_type_of_expression(inner) {
+                    Some(error_type)
+                        if self.current_function_throws.as_ref() == Some(&error_type)
+                            || self.caught_errors.contains(&error_type) =>
+                    {
+                        inner_type
+                    }
+                    Some(error_type) => {
+                        self.error(
+                            SemanticErrorKind::UnhandledError(error_type),
+                            expression.span,
+                        );
+                        inner_type
+                    }
+                    None => {
+                        self.error(SemanticErrorKind::UnnecessaryTry, expression.span);
+                        inner_type
+                    }
+                }
+            }
+            ExpressionKind::NilCoalescing { optional, fallback } => {
+                let left = self.expression_type(optional, symbols);
+                let right = self.expression_type(fallback, symbols);
+                match (left, right.clone()) {
+                    (Some(Type::Optional(inner)), Some(right)) if *inner == right => Some(right),
+                    (Some(actual), _) => {
+                        self.error(
+                            SemanticErrorKind::InvalidOperands {
+                                operator: "??".into(),
+                                left: actual,
+                                right,
+                            },
+                            expression.span,
+                        );
+                        None
+                    }
+                    _ => None,
+                }
+            }
+            ExpressionKind::Unary { operator, operand } => {
+                let operand_type = self.expression_type(operand, symbols)?;
+                if *operator == UnaryOperator::Not {
+                    if operand_type == Type::Bool {
+                        Some(Type::Bool)
+                    } else {
+                        self.error(
+                            SemanticErrorKind::InvalidOperands {
+                                operator: unary_name(*operator).to_owned(),
+                                left: operand_type,
+                                right: None,
+                            },
+                            expression.span,
+                        );
+                        None
+                    }
+                } else if is_numeric(&operand_type) {
+                    Some(operand_type)
+                } else {
+                    self.error(
+                        SemanticErrorKind::InvalidOperands {
+                            operator: unary_name(*operator).to_owned(),
+                            left: operand_type,
+                            right: None,
+                        },
+                        expression.span,
+                    );
+                    None
+                }
+            }
+            ExpressionKind::Binary {
+                left,
+                operator,
+                right,
+            } => {
+                let left_type = self.expression_type(left, symbols);
+                let right_type = self.expression_type(right, symbols);
+                match (left_type, right_type) {
+                    (Some(Type::Bool), Some(Type::Bool))
+                        if matches!(
+                            operator,
+                            BinaryOperator::LogicalAnd | BinaryOperator::LogicalOr
+                        ) =>
+                    {
+                        Some(Type::Bool)
+                    }
+                    (Some(left_type), Some(right_type))
+                        if left_type == right_type
+                            && is_comparison(*operator)
+                            && self.is_comparable_type(&left_type) =>
+                    {
+                        Some(Type::Bool)
+                    }
+                    (Some(left_type), Some(right_type))
+                        if left_type == right_type
+                            && is_ordering(*operator)
+                            && is_numeric(&left_type) =>
+                    {
+                        Some(Type::Bool)
+                    }
+                    (Some(left_type), Some(right_type))
+                        if left_type == right_type && is_numeric(&left_type) =>
+                    {
+                        Some(left_type)
+                    }
+                    (Some(left_type), Some(right_type)) => {
+                        self.error(
+                            SemanticErrorKind::InvalidOperands {
+                                operator: binary_name(*operator).to_owned(),
+                                left: left_type,
+                                right: Some(right_type),
+                            },
+                            expression.span,
+                        );
+                        None
+                    }
+                    _ => None,
+                }
+            }
+            ExpressionKind::ArrayLiteral(elements) => {
+                let mut element_type = match expected {
+                    Some(Type::Array(element)) => Some(element.as_ref().clone()),
+                    _ => None,
+                };
+                for element in elements {
+                    if let Some(actual) =
+                        self.expression_type_expected(element, symbols, element_type.as_ref())
+                    {
+                        match &element_type {
+                            Some(previous) if !is_assignable(previous, &actual) => self.error(
+                                SemanticErrorKind::TypeMismatch {
+                                    expected: previous.clone(),
+                                    actual,
+                                },
+                                element.span,
+                            ),
+                            None => element_type = Some(actual),
+                            _ => {}
+                        }
+                    }
+                }
+                if element_type.is_none() {
+                    self.error(SemanticErrorKind::CannotInferArray, expression.span);
+                }
+                element_type.map(|element| Type::Array(Box::new(element)))
+            }
+            ExpressionKind::Subscript { target, index } => {
+                let target_type = self.expression_type(target, symbols);
+                let index_type = self.expression_type(index, symbols);
+                if let Some(actual) = &index_type
+                    && *actual != Type::Int
+                {
+                    self.error(
+                        SemanticErrorKind::TypeMismatch {
+                            expected: Type::Int,
+                            actual: actual.clone(),
+                        },
+                        index.span,
+                    );
+                }
+                match target_type {
+                    Some(Type::Array(element)) => Some(*element),
+                    Some(actual) => {
+                        self.error(
+                            SemanticErrorKind::InvalidOperands {
+                                operator: "[]".into(),
+                                left: actual,
+                                right: index_type,
+                            },
+                            target.span,
+                        );
+                        None
+                    }
+                    None => None,
+                }
+            }
+            ExpressionKind::MemberAccess { target, member } => {
+                if let ExpressionKind::Identifier(enum_name) = &target.kind
+                    && let Some(cases) = self.enum_cases.get(enum_name).cloned()
+                {
+                    if cases.contains(member) {
+                        let payload_count = self
+                            .enum_payloads
+                            .get(&(enum_name.clone(), member.clone()))
+                            .map_or(0, Vec::len);
+                        if payload_count != 0 {
+                            self.error(
+                                SemanticErrorKind::EnumPayloadArity {
+                                    enum_name: enum_name.clone(),
+                                    case_name: member.clone(),
+                                    expected: payload_count,
+                                    actual: 0,
+                                },
+                                expression.span,
+                            );
+                            None
+                        } else {
+                            Some(Type::Enum(enum_name.clone()))
+                        }
+                    } else {
+                        self.error(
+                            SemanticErrorKind::UnknownEnumCase {
+                                enum_name: enum_name.clone(),
+                                case_name: member.clone(),
+                            },
+                            expression.span,
+                        );
+                        None
+                    }
+                } else {
+                    match self.expression_type(target, symbols) {
+                        Some(Type::Array(_)) if member == "count" => Some(Type::Int),
+                        Some(Type::Tuple(elements)) => member
+                            .parse::<usize>()
+                            .ok()
+                            .and_then(|index| elements.get(index).cloned())
+                            .or_else(|| {
+                                self.error(
+                                    SemanticErrorKind::InvalidOperands {
+                                        operator: format!(".{member}"),
+                                        left: Type::Tuple(elements),
+                                        right: None,
+                                    },
+                                    expression.span,
+                                );
+                                None
+                            }),
+                        Some(Type::Struct(name)) => self
+                            .struct_fields
+                            .get(&name)
+                            .and_then(|fields| {
+                                fields
+                                    .iter()
+                                    .find(|(field_name, _)| field_name == member)
+                                    .map(|(_, field_type)| field_type.clone())
+                            })
+                            .or_else(|| {
+                                self.error(
+                                    SemanticErrorKind::UnknownStructField {
+                                        struct_name: name,
+                                        field_name: member.clone(),
+                                    },
+                                    expression.span,
+                                );
+                                None
+                            }),
+                        Some(Type::TypeParameter(name)) => {
+                            self.protocol_property_type(&name, member, expression.span)
+                        }
+                        Some(actual) => {
+                            self.error(
+                                SemanticErrorKind::InvalidOperands {
+                                    operator: format!(".{member}"),
+                                    left: actual,
+                                    right: None,
+                                },
+                                expression.span,
+                            );
+                            None
+                        }
+                        None => None,
+                    }
+                }
+            }
+            ExpressionKind::Call { callee, arguments } => {
+                self.call_type(callee, arguments, None, None, expression.span, symbols)
+            }
+            ExpressionKind::LabeledCall { callee, arguments } => {
+                let labels = arguments
+                    .iter()
+                    .map(|argument| argument.label.clone())
+                    .collect::<Vec<_>>();
+                let label_spans = arguments
+                    .iter()
+                    .map(|argument| argument.span)
+                    .collect::<Vec<_>>();
+                let values = arguments
+                    .iter()
+                    .map(|argument| argument.value.clone())
+                    .collect::<Vec<_>>();
+                self.call_type(
+                    callee,
+                    &values,
+                    Some(&labels),
+                    Some(&label_spans),
+                    expression.span,
+                    symbols,
+                )
+            }
+        };
+
+        if let Some(type_) = &result {
+            self.expression_types.insert(expression.span, type_.clone());
+        }
+        result
+    }
+}

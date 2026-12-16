@@ -1,0 +1,157 @@
+use super::*;
+
+#[derive(Clone)]
+pub(super) struct Analyzer<'source, 'program> {
+    source: &'source str,
+    program: &'program Program,
+    signatures: HashMap<String, Signature>,
+    function_signatures: Vec<Signature>,
+    errors: Vec<SemanticError>,
+    expression_types: HashMap<Span, Type>,
+    constant_integers: HashMap<Span, i64>,
+    current_function_throws: Option<Type>,
+    current_function_is_generic: bool,
+    current_function_name: String,
+    loop_depth: usize,
+    caught_errors: Vec<Type>,
+    try_depth: usize,
+    enum_cases: HashMap<String, Vec<String>>,
+    enum_payloads: HashMap<(String, String), Vec<Type>>,
+    synthetic_enums: Vec<SyntheticEnum>,
+    result_enum_names: HashMap<(Type, Type), String>,
+    struct_names: HashSet<String>,
+    struct_fields: HashMap<String, Vec<(String, Type)>>,
+    type_alias_declarations: HashMap<String, TypeAliasDecl>,
+    type_aliases: HashMap<String, Type>,
+    resolving_type_aliases: HashSet<String>,
+    equatable_types: HashSet<String>,
+    protocol_names: HashSet<String>,
+    protocol_properties: HashMap<String, Vec<(String, Type)>>,
+    protocol_conformances: HashSet<(String, String)>,
+    current_type_parameters: HashSet<String>,
+    current_equatable_parameters: HashSet<String>,
+    current_protocol_constraints: BTreeMap<String, Vec<String>>,
+    generic_instances: Vec<GenericInstance>,
+    generic_call_targets: HashMap<Span, String>,
+    generic_call_templates: HashMap<(String, Span), GenericCallTarget>,
+    specialized_generic_call_targets: HashMap<(String, Span), String>,
+}
+
+mod calls;
+mod declarations;
+mod expressions;
+mod generics;
+mod protocols;
+mod signatures;
+mod statements;
+mod types;
+
+impl<'source, 'program> Analyzer<'source, 'program> {
+    pub(super) fn new(source: &'source str, program: &'program Program) -> Self {
+        Self {
+            source,
+            program,
+            signatures: HashMap::new(),
+            function_signatures: Vec::new(),
+            errors: Vec::new(),
+            expression_types: HashMap::new(),
+            constant_integers: HashMap::new(),
+            current_function_throws: None,
+            current_function_is_generic: false,
+            current_function_name: String::new(),
+            loop_depth: 0,
+            caught_errors: Vec::new(),
+            try_depth: 0,
+            enum_cases: HashMap::from([(
+                "ArithmeticError".to_owned(),
+                vec!["overflow".to_owned(), "divisionByZero".to_owned()],
+            )]),
+            enum_payloads: HashMap::new(),
+            synthetic_enums: vec![SyntheticEnum {
+                name: "ArithmeticError".to_owned(),
+                cases: vec![
+                    SyntheticEnumCase {
+                        name: "overflow".to_owned(),
+                        payload_types: Vec::new(),
+                    },
+                    SyntheticEnumCase {
+                        name: "divisionByZero".to_owned(),
+                        payload_types: Vec::new(),
+                    },
+                ],
+            }],
+            result_enum_names: HashMap::new(),
+            struct_names: HashSet::new(),
+            struct_fields: HashMap::new(),
+            type_alias_declarations: HashMap::new(),
+            type_aliases: HashMap::new(),
+            resolving_type_aliases: HashSet::new(),
+            equatable_types: HashSet::new(),
+            protocol_names: HashSet::new(),
+            protocol_properties: HashMap::new(),
+            protocol_conformances: HashSet::new(),
+            current_type_parameters: HashSet::new(),
+            current_equatable_parameters: HashSet::new(),
+            current_protocol_constraints: BTreeMap::new(),
+            generic_instances: Vec::new(),
+            generic_call_targets: HashMap::new(),
+            generic_call_templates: HashMap::new(),
+            specialized_generic_call_targets: HashMap::new(),
+        }
+    }
+
+    pub(super) fn run(mut self) -> Result<Analysis, Vec<SemanticError>> {
+        self.collect_protocols();
+        self.collect_enums();
+        self.collect_struct_names();
+        self.collect_type_aliases();
+        self.collect_struct_fields();
+        self.collect_enum_payloads();
+        self.collect_protocol_properties();
+        self.collect_type_conformances();
+        self.validate_value_type_layouts();
+        self.collect_signatures();
+        self.infer_expression_body_returns();
+        self.validate_entry_point();
+        for (function, signature) in self
+            .program
+            .functions
+            .iter()
+            .zip(self.function_signatures.clone())
+        {
+            self.check_function(function, &signature);
+        }
+
+        if self.errors.is_empty() {
+            self.expand_generic_instances();
+        }
+
+        if self.errors.is_empty() {
+            Ok(Analysis {
+                expression_types: self.expression_types,
+                constant_integers: self.constant_integers,
+                type_aliases: self.type_aliases,
+                enum_payloads: self.enum_payloads,
+                synthetic_enums: self.synthetic_enums,
+                struct_fields: self.struct_fields,
+                generic_instances: self.generic_instances,
+                generic_call_targets: self.generic_call_targets,
+                specialized_generic_call_targets: self.specialized_generic_call_targets,
+                inferred_function_returns: self
+                    .program
+                    .functions
+                    .iter()
+                    .filter(|function| function.expression_body)
+                    .filter_map(|function| {
+                        self.signatures
+                            .get(&function.name)
+                            .and_then(|signature| signature.return_type.clone())
+                            .map(|return_type| (function.name.clone(), return_type))
+                    })
+                    .collect(),
+            })
+        } else {
+            Err(self.errors)
+        }
+    }
+}

@@ -1,0 +1,387 @@
+use std::fmt;
+
+use ashe_ast::Span;
+
+use super::Type;
+
+/// A source-located semantic diagnostic.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SemanticError {
+    pub kind: SemanticErrorKind,
+    pub span: Span,
+    pub line: usize,
+    pub column: usize,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SemanticErrorKind {
+    MissingEntryPoint,
+    InvalidEntryPoint(&'static str),
+    UnknownType(String),
+    DuplicateTypeAlias(String),
+    RecursiveTypeAlias(String),
+    DuplicateFunction(String),
+    DuplicateName(String),
+    TuplePatternRequiresTuple(Type),
+    TuplePatternArity {
+        expected: usize,
+        actual: usize,
+    },
+    ForInRequiresIterable(Type),
+    UnknownName(String),
+    UnknownFunction(String),
+    ArgumentCount {
+        function: String,
+        expected: usize,
+        actual: usize,
+    },
+    ArgumentLabel {
+        function: String,
+        index: usize,
+        expected: Option<String>,
+        actual: Option<String>,
+    },
+    TypeMismatch {
+        expected: Type,
+        actual: Type,
+    },
+    ImmutableAssignment(String),
+    InvalidAssignmentTarget,
+    InvalidOperands {
+        operator: String,
+        left: Type,
+        right: Option<Type>,
+    },
+    CannotInferNil,
+    CannotInferArray,
+    ExpectedOptional,
+    ReturnTypeRequired,
+    CannotInferReturnType(String),
+    MissingReturnValue,
+    MissingReturn,
+    NotCallable,
+    IntegerOverflow,
+    IntegerDivisionByZero,
+    MissingTry,
+    UnnecessaryTry,
+    UnhandledError(Type),
+    UnsupportedThrownType(Type),
+    DuplicateEnum(String),
+    DuplicateEnumCase(String),
+    UnknownEnumCase {
+        enum_name: String,
+        case_name: String,
+    },
+    SwitchRequiresEnum(Type),
+    DuplicateSwitchCase(String),
+    WildcardSwitchCaseMustBeLast,
+    LoopControlOutsideLoop(String),
+    MissingSwitchCases(Vec<String>),
+    EnumPayloadArity {
+        enum_name: String,
+        case_name: String,
+        expected: usize,
+        actual: usize,
+    },
+    RecursiveValueType(String),
+    UnsupportedProtocol(String),
+    DuplicateProtocolConformance(String),
+    DuplicateProtocolDeclaration(String),
+    DuplicateProtocolProperty(String),
+    UnknownProtocolProperty {
+        type_parameter: String,
+        property: String,
+    },
+    ConflictingProtocolProperty(String),
+    DuplicateStruct(String),
+    DuplicateStructField(String),
+    UnknownStruct(String),
+    UnknownStructField {
+        struct_name: String,
+        field_name: String,
+    },
+    DuplicateStructInitializerField(String),
+    MissingStructFields(Vec<String>),
+    RecursiveStruct(String),
+    DuplicateTypeParameter(String),
+    DuplicateProtocolConstraint(String),
+    UnsupportedTypeParameterConstraint(String),
+    TypeDoesNotConform {
+        type_: Type,
+        protocol: String,
+    },
+    CannotInferTypeParameter(String),
+    RecursiveGenericInstantiation(String),
+}
+
+impl fmt::Display for SemanticError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{}:{}: semantic error: {}",
+            self.line,
+            self.column,
+            self.message()
+        )
+    }
+}
+
+impl SemanticError {
+    pub fn message(&self) -> String {
+        match &self.kind {
+            SemanticErrorKind::MissingEntryPoint => "program must define `fn main()`".to_owned(),
+            SemanticErrorKind::InvalidEntryPoint(reason) => (*reason).to_owned(),
+            SemanticErrorKind::UnknownType(name) => format!("unknown type `{name}`"),
+            SemanticErrorKind::DuplicateTypeAlias(name) => {
+                format!("type alias `{name}` conflicts with an existing type or alias")
+            }
+            SemanticErrorKind::RecursiveTypeAlias(name) => {
+                format!("type alias `{name}` is part of a recursive alias cycle")
+            }
+            SemanticErrorKind::DuplicateFunction(name) => {
+                format!("function `{name}` is declared more than once")
+            }
+            SemanticErrorKind::DuplicateName(name) => {
+                format!("name `{name}` is already declared in this scope")
+            }
+            SemanticErrorKind::TuplePatternRequiresTuple(actual) => {
+                format!("tuple binding pattern requires a tuple value, found {actual}")
+            }
+            SemanticErrorKind::TuplePatternArity { expected, actual } => {
+                format!("tuple binding pattern has {expected} elements, but the value has {actual}")
+            }
+            SemanticErrorKind::ForInRequiresIterable(actual) => {
+                format!("for-in iteration requires an Array or String value, found {actual}")
+            }
+            SemanticErrorKind::UnknownName(name) => format!("unknown name `{name}`"),
+            SemanticErrorKind::UnknownFunction(name) => format!("unknown function `{name}`"),
+            SemanticErrorKind::ArgumentCount {
+                function,
+                expected,
+                actual,
+            } => format!(
+                "function `{function}` expects {expected} argument(s), but received {actual}"
+            ),
+            SemanticErrorKind::ArgumentLabel {
+                function,
+                index,
+                expected,
+                actual,
+            } => match (expected, actual) {
+                (Some(expected), Some(actual)) => format!(
+                    "argument {} of `{function}` must use label `{expected}`, not `{actual}`",
+                    index + 1
+                ),
+                (Some(expected), None) => format!(
+                    "argument {} of `{function}` is missing label `{expected}`",
+                    index + 1
+                ),
+                (None, Some(actual)) => format!(
+                    "argument {} of `{function}` does not accept label `{actual}`",
+                    index + 1
+                ),
+                (None, None) => unreachable!("matching labels do not produce a diagnostic"),
+            },
+            SemanticErrorKind::TypeMismatch { expected, actual } => {
+                format!("expected type {expected}, found {actual}")
+            }
+            SemanticErrorKind::ImmutableAssignment(name) => {
+                format!("cannot assign to immutable binding `{name}`")
+            }
+            SemanticErrorKind::InvalidAssignmentTarget => {
+                "assignment target must be a variable or an aggregate member".to_owned()
+            }
+            SemanticErrorKind::InvalidOperands {
+                operator,
+                left,
+                right,
+            } => match right {
+                Some(right) => {
+                    format!("operator `{operator}` cannot be applied to {left} and {right}")
+                }
+                None => format!("operator `{operator}` cannot be applied to {left}"),
+            },
+            SemanticErrorKind::CannotInferNil => {
+                "cannot infer the type of `nil`; add an optional type annotation".to_owned()
+            }
+            SemanticErrorKind::CannotInferArray => {
+                "cannot infer the element type of an empty array; add an `Array<T>` annotation"
+                    .to_owned()
+            }
+            SemanticErrorKind::ExpectedOptional => {
+                "expected an optional value for this operation".to_owned()
+            }
+            SemanticErrorKind::ReturnTypeRequired => {
+                "this function needs an explicit return type".to_owned()
+            }
+            SemanticErrorKind::CannotInferReturnType(name) => {
+                format!("cannot infer the return type of `{name}`; add an explicit `->` type")
+            }
+            SemanticErrorKind::MissingReturnValue => {
+                "this return statement needs a value".to_owned()
+            }
+            SemanticErrorKind::MissingReturn => "not all paths return a value".to_owned(),
+            SemanticErrorKind::NotCallable => {
+                "this value cannot be called as a function".to_owned()
+            }
+            SemanticErrorKind::IntegerOverflow => {
+                "integer overflow in constant expression".to_owned()
+            }
+            SemanticErrorKind::IntegerDivisionByZero => {
+                "division by zero in constant expression".to_owned()
+            }
+            SemanticErrorKind::MissingTry => {
+                "this operation can fail; handle it with `try`".to_owned()
+            }
+            SemanticErrorKind::UnnecessaryTry => {
+                "`try` is only valid on an operation that can fail".to_owned()
+            }
+            SemanticErrorKind::UnhandledError(error) => {
+                format!("error `{error}` must be caught or declared with `throws`")
+            }
+            SemanticErrorKind::UnsupportedThrownType(error) => {
+                format!("`throws {error}` is not supported in this compiler version")
+            }
+            SemanticErrorKind::DuplicateEnum(name) => format!(
+                "enum `{name}` is declared more than once or conflicts with a built-in type"
+            ),
+            SemanticErrorKind::DuplicateEnumCase(name) => {
+                format!("enum case `{name}` is declared more than once")
+            }
+            SemanticErrorKind::UnknownEnumCase {
+                enum_name,
+                case_name,
+            } => format!("enum `{enum_name}` has no case `{case_name}`"),
+            SemanticErrorKind::SwitchRequiresEnum(actual) => {
+                format!("`switch` requires an enum value, found {actual}")
+            }
+            SemanticErrorKind::DuplicateSwitchCase(name) => {
+                if name == "_" {
+                    "switch wildcard `case _` appears more than once".to_owned()
+                } else {
+                    format!("switch case `.{name}` appears more than once")
+                }
+            }
+            SemanticErrorKind::WildcardSwitchCaseMustBeLast => {
+                "wildcard `case _` must be the last switch branch".to_owned()
+            }
+            SemanticErrorKind::LoopControlOutsideLoop(keyword) => {
+                format!("`{keyword}` can only be used inside a loop")
+            }
+            SemanticErrorKind::MissingSwitchCases(names) => format!(
+                "switch is missing case(s): {}",
+                names
+                    .iter()
+                    .map(|name| format!(".{name}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            SemanticErrorKind::EnumPayloadArity {
+                enum_name,
+                case_name,
+                expected,
+                actual,
+            } => format!(
+                "enum case `{enum_name}.{case_name}` expects {expected} payload value(s), but received {actual}"
+            ),
+            SemanticErrorKind::RecursiveValueType(name) => {
+                format!("value type `{name}` has an infinitely sized recursive layout")
+            }
+            SemanticErrorKind::DuplicateStruct(name) => {
+                format!("struct `{name}` is declared more than once or conflicts with another type")
+            }
+            SemanticErrorKind::DuplicateStructField(name) => {
+                format!("struct field `{name}` is declared more than once")
+            }
+            SemanticErrorKind::UnknownStruct(name) => format!("unknown struct `{name}`"),
+            SemanticErrorKind::UnknownStructField {
+                struct_name,
+                field_name,
+            } => format!("struct `{struct_name}` has no field `{field_name}`"),
+            SemanticErrorKind::DuplicateStructInitializerField(name) => {
+                format!("struct field `{name}` is initialized more than once")
+            }
+            SemanticErrorKind::MissingStructFields(names) => format!(
+                "struct initializer is missing field(s): {}",
+                names.join(", ")
+            ),
+            SemanticErrorKind::RecursiveStruct(name) => {
+                format!("struct `{name}` has an infinitely sized recursive field layout")
+            }
+            SemanticErrorKind::DuplicateTypeParameter(name) => {
+                format!("generic type parameter `{name}` is declared more than once")
+            }
+            SemanticErrorKind::DuplicateProtocolConstraint(name) => {
+                format!("protocol constraint `{name}` is repeated")
+            }
+            SemanticErrorKind::UnsupportedTypeParameterConstraint(name) => {
+                format!("unsupported protocol constraint `{name}`; declare the protocol first")
+            }
+            SemanticErrorKind::TypeDoesNotConform { type_, protocol } => {
+                format!("type `{type_}` does not conform to `{protocol}`")
+            }
+            SemanticErrorKind::CannotInferTypeParameter(name) => {
+                format!("cannot infer generic type parameter `{name}` from the arguments")
+            }
+            SemanticErrorKind::RecursiveGenericInstantiation(name) => format!(
+                "recursive generic instantiation of `{name}` changes type arguments and cannot be monomorphized finitely"
+            ),
+            SemanticErrorKind::UnsupportedProtocol(name) => {
+                format!("protocol `{name}` is not available")
+            }
+            SemanticErrorKind::DuplicateProtocolDeclaration(name) => {
+                format!("protocol `{name}` is declared more than once")
+            }
+            SemanticErrorKind::DuplicateProtocolProperty(name) => {
+                format!("protocol property `{name}` is declared more than once")
+            }
+            SemanticErrorKind::UnknownProtocolProperty {
+                type_parameter,
+                property,
+            } => format!(
+                "protocol constraints on `{type_parameter}` do not provide a readable property `{property}`"
+            ),
+            SemanticErrorKind::ConflictingProtocolProperty(name) => {
+                format!("composed protocols require incompatible types for property `{name}`")
+            }
+            SemanticErrorKind::DuplicateProtocolConformance(name) => {
+                format!("type declares conformance to `{name}` more than once")
+            }
+        }
+    }
+}
+
+impl fmt::Display for Type {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Type::Int => formatter.write_str("Int"),
+            Type::Float64 => formatter.write_str("Float64"),
+            Type::Bool => formatter.write_str("Bool"),
+            Type::Char => formatter.write_str("Char"),
+            Type::String => formatter.write_str("String"),
+            Type::OverflowError => formatter.write_str("OverflowError"),
+            Type::DivisionError => formatter.write_str("DivisionError"),
+            Type::ConversionError => formatter.write_str("ConversionError"),
+            Type::BoundsError => formatter.write_str("BoundsError"),
+            Type::Error => formatter.write_str("Error"),
+            Type::Optional(inner) => write!(formatter, "{inner}?"),
+            Type::Array(inner) => write!(formatter, "Array<{inner}>"),
+            Type::Tuple(elements) => {
+                formatter.write_str("(")?;
+                for (index, element) in elements.iter().enumerate() {
+                    if index > 0 {
+                        formatter.write_str(", ")?;
+                    }
+                    write!(formatter, "{element}")?;
+                }
+                formatter.write_str(")")
+            }
+            Type::Enum(name) => formatter.write_str(name),
+            Type::Struct(name) => formatter.write_str(name),
+            Type::TypeParameter(name) => formatter.write_str(name),
+            Type::Unit => formatter.write_str("Unit"),
+        }
+    }
+}
+
+impl std::error::Error for SemanticError {}
