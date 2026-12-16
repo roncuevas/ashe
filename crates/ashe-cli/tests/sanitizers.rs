@@ -1,8 +1,5 @@
 mod common;
 use common::*;
-use std::fs;
-use std::process::Command;
-use std::sync::atomic::Ordering;
 
 #[test]
 fn executes_heap_and_c_runtime_paths_under_sanitizers() {
@@ -436,65 +433,8 @@ fn main() {
     let analysis = ashe_semantics::analyze(source, &ast).expect("check sanitizer program");
     let program = ashe_ir::lower(&ast, &analysis).expect("lower sanitizer program");
     let llvm_ir = ashe_codegen_llvm::emit(&program).expect("emit sanitizer program");
-    let cleanup_call = "  call void @ashe_cleanup_allocations()\n";
-    assert_eq!(llvm_ir.matches(cleanup_call).count(), 1);
-    let llvm_ir = llvm_ir.replace(
-        cleanup_call,
-        "  call void @ashe_test_assert_no_live_allocations()\n  call void @ashe_cleanup_allocations()\n",
+    assert_sanitized_execution(
+        &llvm_ir,
+        "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\nconversion error\n[]\n[item-28, item-28]\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\nitem-31\n[item-32]\nvalues(item-31, [item-32])\nvalues(item-31, [item-32])\nitem-35\nitem-36\nitem-37\n(item-35, (item-36, item-37))\nconversion error\nconversion error\nconversion error\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\nconversion error\ni\n[item-71]\nconversion error\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nitem-83\nitem-83\nitem-84\n[item-19]\n[[item-85]]\nconversion error\n",
     );
-    let llvm_ir = format!("{llvm_ir}{LIVE_ALLOCATIONS_PROBE}");
-
-    let file_id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
-    let stem =
-        std::env::temp_dir().join(format!("ashe-sanitizer-{}-{file_id}", std::process::id()));
-    let llvm_path = stem.with_extension("ll");
-    fs::write(&llvm_path, llvm_ir).expect("write sanitizer LLVM IR");
-
-    for (profile, optimization_flag) in [("debug", "-O0"), ("release", "-O2")] {
-        let executable_path =
-            stem.with_extension(format!("{profile}.{}", std::env::consts::EXE_EXTENSION));
-        let compile = Command::new("clang")
-            .arg("-g")
-            .arg(optimization_flag)
-            .arg("-fsanitize=address,undefined")
-            .arg("-fno-omit-frame-pointer")
-            .arg("-Wno-override-module")
-            .arg("-x")
-            .arg("ir")
-            .arg(&llvm_path)
-            .arg("-o")
-            .arg(&executable_path)
-            .output()
-            .expect("run Clang with address and undefined behavior sanitizers");
-        assert!(
-            compile.status.success(),
-            "{profile} sanitizer build failed:\n{}",
-            String::from_utf8_lossy(&compile.stderr)
-        );
-
-        let asan_options = if cfg!(target_os = "macos") {
-            "halt_on_error=1"
-        } else {
-            "detect_leaks=1:halt_on_error=1"
-        };
-        let output = Command::new(&executable_path)
-            .env("ASAN_OPTIONS", asan_options)
-            .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
-            .output()
-            .expect("run sanitizer-instrumented program");
-        let _ = fs::remove_file(&executable_path);
-
-        assert!(
-            output.status.success(),
-            "{profile} sanitizer run failed:\nstderr: {}\nstdout: {}",
-            String::from_utf8_lossy(&output.stderr),
-            String::from_utf8_lossy(&output.stdout)
-        );
-        assert_eq!(
-            String::from_utf8_lossy(&output.stdout),
-            "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\nconversion error\n[]\n[item-28, item-28]\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\nitem-31\n[item-32]\nvalues(item-31, [item-32])\nvalues(item-31, [item-32])\nitem-35\nitem-36\nitem-37\n(item-35, (item-36, item-37))\nconversion error\nconversion error\nconversion error\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\nconversion error\ni\n[item-71]\nconversion error\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nitem-83\nitem-83\nitem-84\n[item-19]\n[[item-85]]\nconversion error\n"
-        );
-        assert!(output.stderr.is_empty());
-    }
-    let _ = fs::remove_file(&llvm_path);
 }

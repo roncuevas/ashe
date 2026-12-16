@@ -38,6 +38,66 @@ clean:
 }
 "#;
 
+pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
+    let cleanup_call = "  call void @ashe_cleanup_allocations()\n";
+    assert_eq!(llvm_ir.matches(cleanup_call).count(), 1);
+    let instrumented_ir = llvm_ir.replace(
+        cleanup_call,
+        "  call void @ashe_test_assert_no_live_allocations()\n  call void @ashe_cleanup_allocations()\n",
+    );
+    let instrumented_ir = format!("{instrumented_ir}{LIVE_ALLOCATIONS_PROBE}");
+    let file_id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
+    let stem =
+        std::env::temp_dir().join(format!("ashe-sanitizer-{}-{file_id}", std::process::id()));
+    let llvm_path = stem.with_extension("ll");
+    fs::write(&llvm_path, instrumented_ir).expect("write sanitizer LLVM IR");
+
+    for (profile, optimization_flag) in [("debug", "-O0"), ("release", "-O2")] {
+        let executable_path =
+            stem.with_extension(format!("{profile}.{}", std::env::consts::EXE_EXTENSION));
+        let compile = Command::new("clang")
+            .arg("-g")
+            .arg(optimization_flag)
+            .arg("-fsanitize=address,undefined")
+            .arg("-fno-omit-frame-pointer")
+            .arg("-Wno-override-module")
+            .arg("-x")
+            .arg("ir")
+            .arg(&llvm_path)
+            .arg("-o")
+            .arg(&executable_path)
+            .output()
+            .expect("run Clang with address and undefined behavior sanitizers");
+        assert!(
+            compile.status.success(),
+            "{profile} sanitizer build failed:\n{}",
+            String::from_utf8_lossy(&compile.stderr)
+        );
+
+        let asan_options = if cfg!(target_os = "macos") {
+            "halt_on_error=1"
+        } else {
+            "detect_leaks=1:halt_on_error=1"
+        };
+        let output = Command::new(&executable_path)
+            .env("ASAN_OPTIONS", asan_options)
+            .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
+            .output()
+            .expect("run sanitizer-instrumented program");
+        let _ = fs::remove_file(&executable_path);
+
+        assert!(
+            output.status.success(),
+            "{profile} sanitizer run failed:\nstderr: {}\nstdout: {}",
+            String::from_utf8_lossy(&output.stderr),
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected_stdout);
+        assert!(output.stderr.is_empty());
+    }
+    let _ = fs::remove_file(&llvm_path);
+}
+
 pub(crate) struct SourceFile(PathBuf);
 
 impl SourceFile {
