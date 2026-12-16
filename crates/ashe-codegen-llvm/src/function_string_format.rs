@@ -207,78 +207,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         })
     }
 
-    pub(super) fn open_string_stream(&mut self, prefix: &str) -> (String, String, String) {
-        self.module.uses_array_streams = true;
-        self.module.uses_heap_allocations = true;
-        let buffer_slot = self.stack_slot("ptr");
-        let size_slot = self.stack_slot("i64");
-        let _ = writeln!(self.output, "  store ptr null, ptr {buffer_slot}");
-        let _ = writeln!(self.output, "  store i64 0, ptr {size_slot}");
-        let stream = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {stream} = call ptr @open_memstream(ptr {buffer_slot}, ptr {size_slot})"
-        );
-        let stream_failed = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {stream_failed} = icmp eq ptr {stream}, null"
-        );
-        let open_failed = self.label(&format!("{prefix}.stream.failed"));
-        let opened = self.label(&format!("{prefix}.stream.opened"));
-        let _ = writeln!(
-            self.output,
-            "  br i1 {stream_failed}, label %{open_failed}, label %{opened}"
-        );
-        self.terminated = true;
-        self.start_block(&open_failed);
-        self.output
-            .push_str("  call void @abort()\n  unreachable\n");
-        self.terminated = true;
-        self.start_block(&opened);
-        (stream, buffer_slot, size_slot)
-    }
-
-    pub(super) fn finish_string_stream(
-        &mut self,
-        stream: &str,
-        buffer_slot: &str,
-        size_slot: &str,
-    ) -> String {
-        let close_status = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {close_status} = call i32 @fclose(ptr {stream})"
-        );
-        let close_failed = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {close_failed} = icmp ne i32 {close_status}, 0"
-        );
-        let close_failure = self.label("interpolation.stream.close.failed");
-        let closed = self.label("interpolation.stream.closed");
-        let _ = writeln!(
-            self.output,
-            "  br i1 {close_failed}, label %{close_failure}, label %{closed}"
-        );
-        self.terminated = true;
-        self.start_block(&close_failure);
-        self.output
-            .push_str("  call void @abort()\n  unreachable\n");
-        self.terminated = true;
-        self.start_block(&closed);
-        let buffer = self.temp();
-        let _ = writeln!(self.output, "  {buffer} = load ptr, ptr {buffer_slot}");
-        let length = self.temp();
-        let _ = writeln!(self.output, "  {length} = load i64, ptr {size_slot}");
-        let descriptor = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {descriptor} = call ptr @ashe_make_string(ptr {buffer}, i64 {length})"
-        );
-        descriptor
-    }
-
     pub(super) fn array_string_value(
         &mut self,
         array: String,
@@ -371,28 +299,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             operand: self.finish_string_stream(&stream, &buffer_slot, &size_slot),
             owned: true,
         })
-    }
-
-    pub(super) fn emit_stream_write(&mut self, stream: &str, string: &str) {
-        let status = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {status} = call i32 @ashe_write_string(ptr {string}, ptr {stream})"
-        );
-        let failed = self.temp();
-        let _ = writeln!(self.output, "  {failed} = icmp slt i32 {status}, 0");
-        let failure = self.label("interpolation.stream.write.failed");
-        let success = self.label("interpolation.stream.write.ok");
-        let _ = writeln!(
-            self.output,
-            "  br i1 {failed}, label %{failure}, label %{success}"
-        );
-        self.terminated = true;
-        self.start_block(&failure);
-        self.output
-            .push_str("  call void @abort()\n  unreachable\n");
-        self.terminated = true;
-        self.start_block(&success);
     }
 
     pub(super) fn optional_string_value(
