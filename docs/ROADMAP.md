@@ -40,6 +40,7 @@ These version labels are planning only. They do not commit dates, guarantees, or
 - Preventive engineering reference: [`ENGINEERING_GUIDELINES.md`](ENGINEERING_GUIDELINES.md) §§2.2–2.3, 3, and 6; v0.1 remains closed absent a demonstrated supported-path defect or invalidated evidence.
 
 ### v0.2 — Core Language
+- **Technical stage GO, 2026-12-16:** v0.2 checklist and main-only Fedora CI/fuzz gates passed on `91f581a`; scope and limitations are recorded in [`releases/v0.2.0-report.md`](releases/v0.2.0-report.md). No `v0.2.0` tag or release publication is implied. The next development stage is v0.3; review its release pack before implementation.
 - Grow the useful value model with structs, enums, tuples, collections, and pattern matching.
 - Implement the provisional `Array<T>` value-copy direction with owned storage, uniqueness checks before mutation, and deterministic release; keep `Set` and `Dictionary` copy semantics open until their storage is designed.
 - The initial struct slice, including field mutation guarded by `var` roots and equality over recursively comparable fields, is implemented provisionally. Extend it with custom initializers and reference-backed copy rules only after those semantics are specified; revisit synthesized equality when protocol conformance and user-defined operators are designed.
