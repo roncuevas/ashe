@@ -161,6 +161,8 @@ fn main() {
     print(optional ?? "empty")
     print(optionalText(0) ?? makeText(22))
     print(optionalText(23) ?? makeText(24))
+    print((maybeTextArray(true) ?? makeTexts()).count)
+    print((maybeTextArray(false) ?? makeTexts()).count)
     print("items \(values.count): \(bag.name)")
     print(optionalText(0) otherwise makeText(11))
     print(optionalText(12) ?? "fallback")
@@ -448,6 +450,6 @@ fn main() {
     let llvm_ir = ashe_codegen_llvm::emit(&program).expect("emit sanitizer program");
     assert_sanitized_execution(
         &llvm_ir,
-        "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\nconversion error\n[]\n[item-28, item-28]\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\nitem-31\n[item-32]\nvalues(item-31, [item-32])\nvalues(item-31, [item-32])\nitem-35\nitem-36\nitem-37\n(item-35, (item-36, item-37))\nconversion error\nconversion error\nconversion error\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\nconversion error\ni\n[item-71]\nconversion error\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nitem-83\nitem-83\nitem-84\n[item-19]\n[[item-85]]\nconversion error\n",
+        "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\nconversion error\n[]\n[item-28, item-28]\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\n2\n2\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\nitem-31\n[item-32]\nvalues(item-31, [item-32])\nvalues(item-31, [item-32])\nitem-35\nitem-36\nitem-37\n(item-35, (item-36, item-37))\nconversion error\nconversion error\nconversion error\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\nconversion error\ni\n[item-71]\nconversion error\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nitem-83\nitem-83\nitem-84\n[item-19]\n[[item-85]]\nconversion error\n",
     );
 }
