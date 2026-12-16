@@ -43,6 +43,7 @@ mod expressions;
 mod generics;
 mod protocols;
 mod signatures;
+mod statement_bindings;
 mod statements;
 mod types;
 
