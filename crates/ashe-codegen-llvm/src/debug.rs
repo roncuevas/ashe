@@ -34,9 +34,10 @@ impl DebugMetadata {
         let mut function_ids = HashMap::new();
         let mut function_locations = HashMap::new();
         let mut statement_locations = HashMap::new();
+        let positions = source_positions(program, source);
 
         for function in &program.functions {
-            let (line, _) = source_location(source, function.span.start);
+            let (line, column) = position_at(&positions, function.span.start);
             let function_id = nodes.len();
             function_ids.insert(function.name.clone(), function_id);
             nodes.push(format!(
@@ -46,13 +47,13 @@ impl DebugMetadata {
             ));
             let function_location = nodes.len();
             function_locations.insert(function.name.clone(), function_location);
-            nodes.push(location_node(source, function.span.start, function_id));
+            nodes.push(location_node(line, column, function_id));
             for statement in &function.body {
                 collect_statement_locations(
                     statement,
                     &function.name,
                     function_id,
-                    source,
+                    &positions,
                     &mut nodes,
                     &mut statement_locations,
                 );
@@ -80,13 +81,14 @@ fn collect_statement_locations(
     statement: &Statement,
     function_name: &str,
     scope_id: usize,
-    source: &str,
+    positions: &[(usize, (usize, usize))],
     nodes: &mut Vec<String>,
     locations: &mut HashMap<(String, Span), usize>,
 ) {
     let span = statement_span(statement);
     let id = nodes.len();
-    nodes.push(location_node(source, span.start, scope_id));
+    let (line, column) = position_at(positions, span.start);
+    nodes.push(location_node(line, column, scope_id));
     locations.insert((function_name.to_owned(), span), id);
     match statement {
         Statement::If {
@@ -94,9 +96,23 @@ fn collect_statement_locations(
             else_body,
             ..
         } => {
-            collect_nested_locations(then_body, function_name, scope_id, source, nodes, locations);
+            collect_nested_locations(
+                then_body,
+                function_name,
+                scope_id,
+                positions,
+                nodes,
+                locations,
+            );
             if let Some(body) = else_body {
-                collect_nested_locations(body, function_name, scope_id, source, nodes, locations);
+                collect_nested_locations(
+                    body,
+                    function_name,
+                    scope_id,
+                    positions,
+                    nodes,
+                    locations,
+                );
             }
         }
         Statement::IfLet {
@@ -104,26 +120,40 @@ fn collect_statement_locations(
             else_body,
             ..
         } => {
-            collect_nested_locations(then_body, function_name, scope_id, source, nodes, locations);
+            collect_nested_locations(
+                then_body,
+                function_name,
+                scope_id,
+                positions,
+                nodes,
+                locations,
+            );
             if let Some(body) = else_body {
-                collect_nested_locations(body, function_name, scope_id, source, nodes, locations);
+                collect_nested_locations(
+                    body,
+                    function_name,
+                    scope_id,
+                    positions,
+                    nodes,
+                    locations,
+                );
             }
         }
         Statement::While { body, .. }
         | Statement::DoWhile { body, .. }
         | Statement::ForInRange { body, .. }
         | Statement::ForInCollection { body, .. } => {
-            collect_nested_locations(body, function_name, scope_id, source, nodes, locations);
+            collect_nested_locations(body, function_name, scope_id, positions, nodes, locations);
         }
         Statement::DoCatch {
             body, catch_body, ..
         } => {
-            collect_nested_locations(body, function_name, scope_id, source, nodes, locations);
+            collect_nested_locations(body, function_name, scope_id, positions, nodes, locations);
             collect_nested_locations(
                 catch_body,
                 function_name,
                 scope_id,
-                source,
+                positions,
                 nodes,
                 locations,
             );
@@ -134,7 +164,7 @@ fn collect_statement_locations(
                     &case.body,
                     function_name,
                     scope_id,
-                    source,
+                    positions,
                     nodes,
                     locations,
                 );
@@ -156,12 +186,19 @@ fn collect_nested_locations(
     statements: &[Statement],
     function_name: &str,
     scope_id: usize,
-    source: &str,
+    positions: &[(usize, (usize, usize))],
     nodes: &mut Vec<String>,
     locations: &mut HashMap<(String, Span), usize>,
 ) {
     for statement in statements {
-        collect_statement_locations(statement, function_name, scope_id, source, nodes, locations);
+        collect_statement_locations(
+            statement,
+            function_name,
+            scope_id,
+            positions,
+            nodes,
+            locations,
+        );
     }
 }
 
@@ -187,26 +224,107 @@ pub(super) fn statement_span(statement: &Statement) -> Span {
     }
 }
 
-fn location_node(source: &str, offset: usize, scope_id: usize) -> String {
-    let (line, column) = source_location(source, offset);
+fn location_node(line: usize, column: usize, scope_id: usize) -> String {
     format!("!DILocation(line: {line}, column: {column}, scope: !{scope_id})")
 }
 
-fn source_location(source: &str, offset: usize) -> (usize, usize) {
-    let offset = offset.min(source.len());
-    let offset = (0..=offset)
-        .rev()
-        .find(|candidate| source.is_char_boundary(*candidate))
-        .unwrap_or(0);
-    let prefix = &source[..offset];
-    let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
-    let column = prefix
-        .rsplit_once('\n')
-        .map_or(prefix, |(_, trailing)| trailing)
-        .chars()
-        .count()
-        + 1;
-    (line, column)
+fn source_positions(program: &Program, source: &str) -> Vec<(usize, (usize, usize))> {
+    let mut offsets = Vec::new();
+    for function in &program.functions {
+        offsets.push(function.span.start);
+        for statement in &function.body {
+            collect_statement_offsets(statement, &mut offsets);
+        }
+    }
+    for offset in &mut offsets {
+        *offset = (*offset).min(source.len());
+        while *offset > 0 && !source.is_char_boundary(*offset) {
+            *offset -= 1;
+        }
+    }
+    offsets.sort_unstable();
+    offsets.dedup();
+
+    let mut positions = Vec::with_capacity(offsets.len());
+    let mut next_offset = 0;
+    let mut line = 1;
+    let mut column = 1;
+    for (byte_offset, character) in source.char_indices() {
+        while offsets.get(next_offset) == Some(&byte_offset) {
+            positions.push((byte_offset, (line, column)));
+            next_offset += 1;
+        }
+        if character == '\n' {
+            line += 1;
+            column = 1;
+        } else {
+            column += 1;
+        }
+    }
+    while offsets.get(next_offset) == Some(&source.len()) {
+        positions.push((source.len(), (line, column)));
+        next_offset += 1;
+    }
+    positions
+}
+
+fn collect_statement_offsets(statement: &Statement, offsets: &mut Vec<usize>) {
+    offsets.push(statement_span(statement).start);
+    match statement {
+        Statement::If {
+            then_body,
+            else_body,
+            ..
+        }
+        | Statement::IfLet {
+            then_body,
+            else_body,
+            ..
+        } => {
+            collect_nested_offsets(then_body, offsets);
+            if let Some(body) = else_body {
+                collect_nested_offsets(body, offsets);
+            }
+        }
+        Statement::While { body, .. }
+        | Statement::DoWhile { body, .. }
+        | Statement::ForInRange { body, .. }
+        | Statement::ForInCollection { body, .. } => collect_nested_offsets(body, offsets),
+        Statement::DoCatch {
+            body, catch_body, ..
+        } => {
+            collect_nested_offsets(body, offsets);
+            collect_nested_offsets(catch_body, offsets);
+        }
+        Statement::Switch { cases, .. } => {
+            for case in cases {
+                collect_nested_offsets(&case.body, offsets);
+            }
+        }
+        Statement::Binding { .. }
+        | Statement::TupleBinding { .. }
+        | Statement::Assignment { .. }
+        | Statement::Return { .. }
+        | Statement::Throw { .. }
+        | Statement::Break { .. }
+        | Statement::Continue { .. }
+        | Statement::Drop { .. }
+        | Statement::Expression(_) => {}
+    }
+}
+
+fn collect_nested_offsets(statements: &[Statement], offsets: &mut Vec<usize>) {
+    for statement in statements {
+        collect_statement_offsets(statement, offsets);
+    }
+}
+
+fn position_at(positions: &[(usize, (usize, usize))], offset: usize) -> (usize, usize) {
+    positions
+        .binary_search_by_key(&offset, |(position, _)| *position)
+        .ok()
+        .map(|index| positions[index].1)
+        .expect("debug source position is collected before metadata emission")
 }
 
 fn llvm_metadata_string(value: &str) -> String {
@@ -220,4 +338,46 @@ fn llvm_metadata_string(value: &str) -> String {
     }
     output.push('"');
     output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_positions_track_lines_and_unicode_scalar_columns() {
+        let source = "a\nér\n";
+        let expression = |start| {
+            Statement::Expression(Expression {
+                kind: ExpressionKind::BooleanLiteral(true),
+                type_: Type::Bool,
+                ownership: ValueOwnership::Borrowed,
+                span: Span {
+                    start,
+                    end: start + 1,
+                },
+            })
+        };
+        let program = Program {
+            enums: Vec::new(),
+            structs: Vec::new(),
+            functions: vec![Function {
+                name: "main".to_owned(),
+                parameters: Vec::new(),
+                return_type: Type::Unit,
+                throws_type: None,
+                body: vec![expression(2), expression(4), expression(6)],
+                span: Span {
+                    start: 0,
+                    end: source.len(),
+                },
+            }],
+        };
+        let positions = source_positions(&program, source);
+
+        assert_eq!(position_at(&positions, 0), (1, 1));
+        assert_eq!(position_at(&positions, 2), (2, 1));
+        assert_eq!(position_at(&positions, 4), (2, 2));
+        assert_eq!(position_at(&positions, 6), (3, 1));
+    }
 }
