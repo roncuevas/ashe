@@ -113,6 +113,26 @@ fn main() {
 }
 
 #[test]
+fn drops_caught_error_when_handler_returns_a_formatted_recovery_value() {
+    let source = r#"fn recover() -> String {
+    do {
+        const value = try Int(1.5)
+        return "converted: \(value)"
+    } catch error {
+        return "recovered: \(error)"
+    }
+}
+fn main() { print(recover()) }"#;
+    let ast = ashe_parser::parse(source).expect("parse catch-return ownership program");
+    let analysis =
+        ashe_semantics::analyze(source, &ast).expect("check catch-return ownership program");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower catch-return ownership program");
+    let llvm_ir = ashe_codegen_llvm::emit(&program).expect("emit catch-return ownership program");
+
+    assert_sanitized_execution(&llvm_ir, "recovered: conversion error\n");
+}
+
+#[test]
 fn catches_errors_from_values_inside_interpolated_string_expressions() {
     let source = SourceFile::new(
         r#"fn makeText(value: Int) -> String { return "text=\(value)" }
