@@ -38,6 +38,10 @@ python3 benchmarks/measure_cargo_build.py --revision v0.1.0 --repeats 5 --output
 
 Cold means Cargo artifacts are absent; registry and operating-system caches remain warm. The parser invalidation sample measures the rebuild graph from `ashe-parser` through its dependents. RSS reports Cargo process usage and does not sum concurrent `rustc` processes. The source hash covers workspace manifests and crate files copied from the recorded Git commit; uncommitted and ignored files cannot silently enter the measured workspace. A workspace-local `.cargo/config.toml` is fingerprinted separately because it is host configuration, not compiler source. The script does not modify source files in the checkout. Compare reports only with matching source hashes, Cargo configuration fingerprints, host class, and toolchain versions.
 
+## Experimental LLVM coroutine probe
+
+The v0.4 architecture probe in [`fixtures/runtime/llvm_coroutine_probe.cpp`](fixtures/runtime/llvm_coroutine_probe.cpp) verifies that the installed Clang/LLVM coroutine passes expose and lower a stackless C++20 coroutine at `-O0`, and that the fixture runs with the expected output at `-O0` and `-O2`. Run `bash scripts/probe-llvm-coroutines.sh`; it requires `clang++`, `clang`, and `opt` from a compatible LLVM installation. This probes toolchain support only; it is not an Ashe feature test or a v0.3 release gate.
+
 ## Checked-sum runtime comparison
 
 `fixtures/performance/{ashe,rust,swift}/checked_sum.*` implements the same 100,000,000-iteration integer sum in all three languages. Ashe ordinary arithmetic is checked by the compiler and traps on overflow; rebuild optimized programs before comparing after source changes. Historical measurements in [`checked-sum-runtime-macos-arm64.json`](results/checked-sum-runtime-macos-arm64.json) predate the current source fixture. Run measurements with five warmups and 30 samples per installed binary. All versions must print `4999999950000000`. The report includes per-sample timings, peak RSS, toolchain data, source and binary hashes. It does not measure compile time, allocations, or native Fedora performance.
