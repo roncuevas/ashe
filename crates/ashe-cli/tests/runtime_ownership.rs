@@ -88,6 +88,31 @@ fn catches_payload_free_errors_and_releases_the_error_descriptor() {
 }
 
 #[test]
+fn releases_caught_error_when_catch_body_propagates_another_error() {
+    let source = r#"fn fail(value: Float64) throws ConversionError -> Int {
+    return try Int(value)
+}
+fn main() {
+    do {
+        do {
+            const unreachable = try fail(1.5)
+        } catch inner {
+            print(inner)
+            const propagated = try fail(2.5)
+        }
+    } catch outer {
+        print(outer)
+    }
+}"#;
+    let ast = ashe_parser::parse(source).expect("parse nested error-scope program");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("check nested error-scope program");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower nested error-scope program");
+    let llvm_ir = ashe_codegen_llvm::emit(&program).expect("emit nested error-scope program");
+
+    assert_sanitized_execution(&llvm_ir, "conversion error\nconversion error\n");
+}
+
+#[test]
 fn catches_errors_from_values_inside_interpolated_string_expressions() {
     let source = SourceFile::new(
         r#"fn makeText(value: Int) -> String { return "text=\(value)" }
