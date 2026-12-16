@@ -1,25 +1,25 @@
 {
   "benchmark": "Ashe workspace Cargo build latency and peak RSS",
-  "captured_at_utc": "2026-12-16T05:04:10.736488+00:00",
+  "captured_at_utc": "2026-12-16T06:06:10.852602+00:00",
   "cargo_version": "cargo 1.99.1 (5f94df478 2026-08-27)",
   "cold_build": {
-    "p50_peak_rss_bytes": 252755968,
-    "p50_seconds": 1.8943544998764992,
-    "p95_peak_rss_bytes": 255279104,
-    "p95_seconds": 1.910710166906938,
+    "p50_peak_rss_bytes": 252592128,
+    "p50_seconds": 1.9218564580660313,
+    "p95_peak_rss_bytes": 252854272,
+    "p95_seconds": 2.8676981248427182,
     "peak_rss_samples_bytes": [
-      250822656,
-      251756544,
-      255279104,
-      253296640,
-      252755968
+      252215296,
+      251904000,
+      252854272,
+      252690432,
+      252592128
     ],
     "samples_seconds": [
-      1.8943544998764992,
-      1.9101446671411395,
-      1.8916492080315948,
-      1.8733019579667598,
-      1.910710166906938
+      2.8676981248427182,
+      1.934994415845722,
+      1.921383542008698,
+      1.8868159579578787,
+      1.9218564580660313
     ]
   },
   "command": [
@@ -31,8 +31,8 @@
     "--manifest-path",
     "<temporary-workspace>/Cargo.toml"
   ],
-  "commit": "76b56d00af06df43b251f6d64e518e0a3eff7065",
-  "host_label": "macOS ARM64, local workspace build",
+  "commit": "3f9ac5c1abf245ee1154ee06c81db1dc1978a948",
+  "host_label": null,
   "incremental_invalidation_source": "crates/ashe-parser/src/expressions.rs",
   "limitations": [
     "Cold samples use empty Cargo target directories; Cargo registry and OS file caches are warm.",
@@ -50,43 +50,43 @@
   "schema_version": 1,
   "source_invalidated_incremental_build": {
     "p50_peak_rss_bytes": 102170624,
-    "p50_seconds": 0.33095237519592047,
-    "p95_peak_rss_bytes": 102629376,
-    "p95_seconds": 0.34766758419573307,
+    "p50_seconds": 0.33168966602534056,
+    "p95_peak_rss_bytes": 102400000,
+    "p95_seconds": 0.3335336670279503,
     "peak_rss_samples_bytes": [
-      102629376,
-      102072320,
+      102252544,
+      102121472,
+      102400000,
       102170624,
-      102170624,
-      102203392
+      102121472
     ],
     "samples_seconds": [
-      0.32149100000970066,
-      0.34766758419573307,
-      0.33095237519592047,
-      0.3332177090924233,
-      0.326127375010401
+      0.33242279198020697,
+      0.3307759161107242,
+      0.32181358290836215,
+      0.33168966602534056,
+      0.3335336670279503
     ]
   },
-  "source_sha256": "ad367378b8363ba9dab3fac5ba2710ca9115db8cbb1378d63ed6cb2067175c72",
+  "source_sha256": "acf25c9d1dd226ab4673b6898ff89f1b8743268eb0eb9205a35e1e238bb2e915",
   "warm_noop_build": {
     "p50_peak_rss_bytes": 22511616,
-    "p50_seconds": 0.030099541880190372,
+    "p50_seconds": 0.030021334066987038,
     "p95_peak_rss_bytes": 22642688,
-    "p95_seconds": 0.03035112493671477,
+    "p95_seconds": 0.03143962495960295,
     "peak_rss_samples_bytes": [
+      22462464,
+      22413312,
       22642688,
-      22429696,
-      22495232,
-      22528000,
+      22593536,
       22511616
     ],
     "samples_seconds": [
-      0.030099541880190372,
-      0.029981000116094947,
-      0.029969166964292526,
-      0.03026425000280142,
-      0.03035112493671477
+      0.029699542094022036,
+      0.030021334066987038,
+      0.02990741585381329,
+      0.03143962495960295,
+      0.03097750013694167
     ]
   },
   "warmup_runs": 2

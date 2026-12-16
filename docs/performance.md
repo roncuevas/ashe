@@ -18,15 +18,15 @@ The timing reports retain all per-fixture samples, hashes, p95, toolchain metada
 
 ## macOS ARM64 Cargo build baseline (2026-12-16)
 
-The workspace build baseline was measured on macOS 27.2.1 ARM64 with Rust/Cargo 1.99.1. The harness made five builds with empty Cargo target directories, then two warmups and five no-op rebuilds, followed by five rebuilds after touching `crates/ashe-parser/src/expressions.rs` in a temporary workspace copy. The source content was unchanged. Raw samples, peak RSS, source hash, commit, and tool versions are in [`macos-arm64-cargo-build.json`](../benchmarks/results/macos-arm64-cargo-build.json).
+The workspace build baseline was refreshed on commit `3f9ac5c` on macOS 27.2.1 ARM64 with Rust/Cargo 1.99.1. The harness made five builds with empty Cargo target directories, then two warmups and five no-op rebuilds, followed by five rebuilds after touching `crates/ashe-parser/src/expressions.rs` in a temporary workspace copy. The source content was unchanged. Raw samples, peak RSS, source hash, commit, and tool versions are in [`macos-arm64-cargo-build.json`](../benchmarks/results/macos-arm64-cargo-build.json).
 
 | Build state | p50 wall time | p95 wall time | p50 peak RSS |
 | --- | ---: | ---: | ---: |
-| Cold Cargo target | 1.89 s | 1.91 s | 241.1 MiB |
-| Warm no-op | 30.1 ms | 30.4 ms | 21.5 MiB |
-| Parser source invalidated | 331 ms | 348 ms | 97.4 MiB |
+| Cold Cargo target | 1.92 s | 2.87 s | 240.9 MiB |
+| Warm no-op | 30.0 ms | 31.4 ms | 21.5 MiB |
+| Parser source invalidated | 332 ms | 334 ms | 97.4 MiB |
 
-“Cold” means an empty Cargo target directory while Cargo registry and OS file caches are warm. The incremental result covers this one parser-file invalidation graph, not an IDE query engine or arbitrary edit distribution. RSS is the Cargo process measurement from POSIX `RUSAGE_CHILDREN`; it does not sum concurrent Cargo and rustc memory. This records compilation time and memory on macOS only; native Fedora and clean-machine cold-cache measurements remain outstanding.
+“Cold” means an empty Cargo target directory while Cargo registry and OS file caches are warm. One cold sample took 2.87 s while the remaining four were 1.89–1.93 s, so the reported p95 reflects that outlier. The incremental result covers this one parser-file invalidation graph, not an IDE query engine or arbitrary edit distribution. RSS is the Cargo process measurement from POSIX `RUSAGE_CHILDREN`; it does not sum concurrent Cargo and rustc memory. This records compilation time and memory on macOS only; native Fedora and clean-machine cold-cache measurements remain outstanding.
 
 The same harness also passes in Fedora 44 aarch64 Docker on the ARM64 macOS host with Rust/Cargo 1.100.1. Five samples give p50/p95 1.67/1.77 s for empty Cargo targets, 15.7/16.1 ms for no-op builds, and 381/414 ms after parser-source invalidation. The shared source hash matches the macOS report. These container timings validate portability and are retained in [`fedora44-docker-aarch64-cargo-build.json`](../benchmarks/results/fedora44-docker-aarch64-cargo-build.json); they are not native Fedora performance evidence and should not be compared directly with the macOS measurements.
 
