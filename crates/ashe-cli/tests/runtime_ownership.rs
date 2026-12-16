@@ -576,6 +576,7 @@ fn main() {
 #[test]
 fn copy_parameters_preserve_callers_and_drop_independent_cow_values() {
     let source = r#"struct Basket { items: Array<String> }
+enum Parcel { case contents(Array<String>) }
 fn makeText(value: Int) -> String { return "text=\(value)" }
 fn appendCopy(values: copy Array<String>) {
     values.append(makeText(2))
@@ -601,6 +602,12 @@ fn main() {
     const basket = Basket(items: values)
     const original = makeText(4)
     const copied = duplicate(original)
+    const copiedScalar = duplicate(42)
+    const pair = duplicate((values, original))
+    const maybeOriginal: String? = original
+    const maybeCopy = duplicate(maybeOriginal)
+    const parcel = Parcel.contents(values)
+    const copiedParcel = duplicate(parcel)
     const replaced = replaceCopy(original)
     const moved = moveCopyIntoOwner(original)
     do {
@@ -616,6 +623,10 @@ fn main() {
     print(copied)
     print(replaced)
     print(moved)
+    print(pair)
+    print(maybeCopy)
+    print(copiedParcel)
+    print(copiedScalar)
 }"#;
     let ast = ashe_parser::parse(source).expect("parse copy-parameter program");
     let analysis = ashe_semantics::analyze(source, &ast).expect("check copy-parameter program");
@@ -625,6 +636,6 @@ fn main() {
 
     assert_sanitized_execution(
         &llvm_ir,
-        "conversion error\n[text=1]\n[text=1]\ntext=4\ntext=4\nreplacement\ntext=4\n",
+        "conversion error\n[text=1]\n[text=1]\ntext=4\ntext=4\nreplacement\ntext=4\n([text=1], text=4)\ntext=4\ncontents([text=1])\n42\n",
     );
 }
