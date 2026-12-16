@@ -2,6 +2,10 @@
 
 Measure cold/warm compilation, incremental builds, peak RSS, runtime, startup, binary size, and memory usage. Compare equivalent programs with Rust and Swift. Record hardware, OS, toolchain, flags, workload, repetitions and variability.
 
+## v0.1 release threshold
+
+Because v0.1 is the first Ashe release stage, its performance gate establishes a reproducible baseline; it does not compare against a nonexistent Ashe release or impose an unapproved regression threshold. On native Fedora 45 x86_64, run `bash scripts/close-v0.1-fedora.sh`. It reruns full Fedora validation, then calls the existing CLI and Cargo build harnesses. Preserve host, OS, tool versions, source hash, correctness output, samples, p50/p95, peak RSS, and executable size. The CLI script runs 2 warmups, then 30 check/run samples and 10 build samples per fixture/profile. The Cargo script collects five samples each for empty-target, warm no-op, and parser-source invalidation builds. Docker and VM data verify portability only; they do not satisfy the native Fedora performance gate. The v0.1 gate requires an actual Fedora host run, not an Ashe-versus-Rust/Swift ranking.
+
 ## macOS ARM64 CLI baseline (2026-12-15)
 
 Refreshed on the current worktree on macOS 27.2.1 ARM64 with Rust 1.99.1, Python 3.14.7, and Clang 22.1.8. It uses four small single-file fixtures, two warmups, 30 samples for `check`/`run`, and 10 samples for full `build`. These are warm-host smoke measurements, not comparisons against Rust/Swift or a previous Ashe release.
@@ -31,6 +35,28 @@ The workspace build baseline was refreshed on commit `3f9ac5c` on macOS 27.2.1 A
 The same harness also passes in Fedora 44 aarch64 Docker on the ARM64 macOS host with Rust/Cargo 1.100.1. Five samples give p50/p95 1.67/1.77 s for empty Cargo targets, 15.7/16.1 ms for no-op builds, and 381/414 ms after parser-source invalidation. The shared source hash matches the macOS report. These container timings validate portability and are retained in [`fedora44-docker-aarch64-cargo-build.json`](../benchmarks/results/fedora44-docker-aarch64-cargo-build.json); they are not native Fedora performance evidence and should not be compared directly with the macOS measurements.
 
 The harness also completes on Fedora 44 x86_64 Docker under ARM64 emulation with Rust/Cargo 1.100.1 (three samples per state). Its source hash matches the macOS and aarch64 artifacts. The measurements are retained in [`fedora44-docker-x86_64-cargo-build.json`](../benchmarks/results/fedora44-docker-x86_64-cargo-build.json) as an architecture/portability check only; emulation makes its timings unsuitable for performance comparison, and it is not native x86_64 Fedora evidence.
+
+## Current v0.1 closure baseline — macOS ARM64 (2026-12-16)
+
+The baseline was refreshed after the ownership and temporary-tracking changes using the existing benchmark harnesses, macOS 27.2.1 ARM64, Rust/Cargo 1.99.1, Clang 22.1.8, and Python 3.14.7. Each CLI report uses 2 warmups, 30 `check`/`run` samples or 10 `build` samples per fixture. Cargo build measurement uses five samples per state. Raw samples and binary hashes are in the six linked JSON files below.
+
+| Mode / profile | p50 latency across fixtures | p95 latency across fixtures | p50 peak RSS | Executable size |
+| --- | ---: | ---: | ---: | ---: |
+| `check` | 4.11–4.55 ms | 4.44–5.32 ms | 3.58–3.88 MiB | — |
+| `build` Debug | 169.46–175.03 ms | 173.60–177.61 ms | 44.86–45.06 MiB | 35,432–35,640 B |
+| `build --release` | 179.59–186.93 ms | 183.97–191.41 ms | 44.93–45.04 MiB | 33,960–34,072 B |
+| `run` Debug | 3.47–4.22 ms | 5.71–8.19 ms | 1.62 MiB | 35,432–35,640 B (build setup) |
+| `run --release` | 3.16–3.66 ms | 3.50–5.52 ms | 1.61–1.62 MiB | 33,960–34,072 B (build setup) |
+
+The separate Rust workspace build harness reports:
+
+| Build state | p50 / p95 | p50 peak RSS |
+| --- | ---: | ---: |
+| Empty target | 1.924 / 2.609 s | 241.4 MiB |
+| Warm no-op | 30 / 33 ms | 21.4 MiB |
+| Parser-source invalidated | 332 / 337 ms | 97.5 MiB |
+
+Reports: [`check`](../benchmarks/results/macos-arm64-v0.1-closure-check.json), [`build Debug`](../benchmarks/results/macos-arm64-v0.1-closure-build-debug.json), [`run Debug`](../benchmarks/results/macos-arm64-v0.1-closure-run-debug.json), [`build Release`](../benchmarks/results/macos-arm64-v0.1-closure-build-release.json), [`run Release`](../benchmarks/results/macos-arm64-v0.1-closure-run-release.json), and [`Cargo builds`](../benchmarks/results/macos-arm64-v0.1-closure-cargo-build.json). This is a first-release baseline, not a previous-release comparison. Native Fedora measurements remain open.
 
 ## Checked-sum runtime comparison
 
