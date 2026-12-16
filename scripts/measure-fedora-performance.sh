@@ -47,14 +47,15 @@ target_dir="${CARGO_TARGET_DIR:-target}"
 compiler="${target_dir%/}/debug/ashe"
 
 if ! command -v cargo >/dev/null 2>&1 || ! command -v clang >/dev/null 2>&1; then
-    echo "Install Rust/Cargo and Clang 22.1.8 first; see docs/PLATFORMS.md." >&2
+    echo "Install Rust/Cargo and Clang first; see docs/PLATFORMS.md." >&2
     exit 1
 fi
 clang_version="$(clang --version | head -n 1)"
-if [[ "$clang_version" != *22.1.8* ]]; then
-    echo "Expected Clang 22.1.8; detected ${clang_version}." >&2
+if [[ -z "$clang_version" ]]; then
+    echo "Could not read the installed Clang version." >&2
     exit 1
 fi
+echo "Using ${clang_version}; each CLI report records the Clang version."
 
 echo "Building Ashe CLI on ${host_label}..."
 cargo build --locked -p ashe-cli

@@ -85,8 +85,8 @@ For compiler reuse, performance, tokenizer, or AI-facing tooling work, also read
 ## Current technical direction
 - Compiler implementation: Rust Edition 2024.
 - Workspace: Cargo workspace.
-- Backend: textual LLVM IR compiled and linked by Clang/LLVM 22.1.8; no Rust LLVM binding is selected or required.
-- Verified development targets: macOS ARM64 and Fedora 44 x86_64/aarch64 containers. The user reports all Fedora checks passing on native Fedora Linux 45 Workstation Edition x86_64; the tested commit and tool versions were not provided. GitHub Actions CI is Linux-only: run 49594865626 passed the Fedora 44 container checks on commit ab73a45, and fuzz run 49594864170 passed both Linux targets. No macOS runner is configured. See [`docs/PLATFORMS.md`](docs/PLATFORMS.md).
+- Backend: textual LLVM IR compiled and linked by system Clang; 22.1.8 is used on macOS and Fedora 44 CI, while native Fedora 45 provides 23.1.6. No Rust LLVM binding is selected or required. Record exact tool versions in benchmarks and compare only matching toolchains.
+- Verified development targets: macOS ARM64 and Fedora 44 x86_64/aarch64 containers. The user reports Fedora 45 x86_64 functional checks passed with Clang 23.1.6; commit and Rust toolchain versions were not captured. GitHub Actions CI is Linux-only: run 49594865626 passed the Fedora 44 container checks on commit ab73a45, and fuzz run 49594864170 passed both Linux targets. No macOS runner is configured. See [`docs/PLATFORMS.md`](docs/PLATFORMS.md).
 - GitHub Actions CI and fuzzing run only on pushes to `main`; feature-branch pushes, pull requests, and manual workflow dispatch do not trigger them. Merging to `main` creates the push that starts both workflows.
 - Frontend crates remain independent of LLVM-specific Rust bindings and must be testable without loading LLVM.
 
