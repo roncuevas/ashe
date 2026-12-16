@@ -34,6 +34,8 @@ if grep -Eq 'call .*@llvm\.coro\.' "$tmp_dir/lowered.ll"; then
     exit 1
 fi
 clang -c "$tmp_dir/lowered.ll" -o "$tmp_dir/lowered.o"
+clang -O0 -c "$tmp_dir/unlowered.ll" -o "$tmp_dir/direct-debug.o"
+clang -O2 -c "$tmp_dir/unlowered.ll" -o "$tmp_dir/direct-release.o"
 
 for profile in debug release; do
     if [[ "$profile" == debug ]]; then
