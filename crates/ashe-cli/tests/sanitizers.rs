@@ -321,6 +321,18 @@ fn main() {
         const ignoredError = error
     }
     do {
+        const ignoredSuccessfulCheckedTuple = (makeNestedTexts().checkedAt(0), try failText(1.5))
+        print(ignoredSuccessfulCheckedTuple)
+    } catch error {
+        const ignoredError = error
+    }
+    do {
+        const ignoredFailedCheckedTuple = (makeNestedTexts().checkedAt(1), try failText(1.5))
+        print(ignoredFailedCheckedTuple)
+    } catch error {
+        const ignoredError = error
+    }
+    do {
         ignorePair((makeText(58), makeBag()), try failText(1.5))
     } catch error {
         const ignoredError = error
