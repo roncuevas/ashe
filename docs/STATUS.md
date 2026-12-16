@@ -8,7 +8,7 @@ The v0.1 feature scope is frozen. Its current gate results, finite acceptance pl
 
 The ownership architecture has been audited across lowering, typed IR, temporary scopes, drop glue, error cleanup, and LLVM emission. Ordinary generated programs no longer contain the process-wide allocation registry or exit sweep; allocation tracking is enabled only for sanitizer tests. A centralized temporary verifier requires each tracked owned temporary to be dropped or transferred, and reports a source-located codegen error otherwise. The finite v0.1 coverage and its limits are documented in [`OWNERSHIP_AUDIT.md`](OWNERSHIP_AUDIT.md). No leak is currently demonstrated in the supported paths. General move analysis, borrowing, lifetimes, atomic sharing, and cycles are future-version work.
 
-macOS ARM64 passed all 263 workspace tests, formatting, Clippy with warnings denied, 13 benchmark harness tests, archive/license verification, fresh offline CLI install/check/run, and `git diff --check` on the current tree. The full Fedora 44 aarch64 container script also passed after the final module extraction, including archive/license verification, ASan/UBSan, sample execution, and fresh CLI install/check/run. These close current-tree functional platform checks. The remaining v0.1 release gate is physical Fedora performance measurement; the earlier user-reported Fedora 45 checks are historical and no native performance results are recorded. Therefore v0.1 remains **NO-GO for missing performance evidence**, not for a demonstrated ownership defect.
+macOS ARM64 passed all 263 workspace tests, formatting, Clippy with warnings denied, 13 benchmark harness tests, archive/license verification, fresh offline CLI install/check/run, and `git diff --check` on the current tree. The full Fedora 44 aarch64 container script also passed after the final module extraction, including archive/license verification, ASan/UBSan, sample execution, and fresh CLI install/check/run. The user now reports all Fedora checks passed natively on Fedora 45 Workstation Edition x86_64; detailed tool versions and a source hash were not captured. The remaining v0.1 gate is native Fedora performance measurement, whose JSON artifacts are not yet available here. Therefore v0.1 remains **NO-GO for missing performance evidence**, not for a demonstrated ownership defect.
 
 ## Language decisions and implementation evidence
 
@@ -245,6 +245,6 @@ Desired CLI commands include:
 
 ## Immediate next actions
 1. Keep v0.1 scope frozen. Do not expand the ownership matrix without a reproduced supported-path defect or a scope change.
-2. Finish the current-tree Fedora 44 container rerun, then validate the same source tree on the user's Fedora 45 x86_64 host and preserve its source hash/tool versions.
-3. Run the documented native Fedora performance commands in the v0.1.0 report. This first release needs a repeatable baseline, not a comparison with a prior Ashe version.
+2. Current-tree Fedora 44 container checks and the user-reported Fedora 45 native functional checks are complete; record source hash and tool versions with the native performance report when available.
+3. Finish the documented native Fedora performance commands in the v0.1.0 report. This first release needs a repeatable baseline, not a comparison with a prior Ashe version.
 4. Before any authorized release artifacts are published, verify notices and SHA-256 checksums against those exact files.
