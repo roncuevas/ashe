@@ -119,6 +119,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.binding_locals
             .insert((name.to_owned(), span), local.clone());
         self.locals.insert(name.to_owned(), local);
+        self.register_owned_binding(name, span, inner_type);
         for statement in then_body {
             self.statement(statement);
         }

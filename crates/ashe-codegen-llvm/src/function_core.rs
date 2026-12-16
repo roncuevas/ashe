@@ -28,6 +28,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             loop_targets: Vec::new(),
             current_error_drops: Vec::new(),
             temporary_cleanup_scopes: Vec::new(),
+            owned_flags: HashMap::new(),
+            requires_drop_flags: function_move_tracking::move_sources(&function.body),
         }
     }
 
@@ -59,13 +61,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             let ty = llvm_type(&parameter.type_).unwrap_or_else(|| "i64".to_owned());
             let slot = self.stack_slot(&ty);
             let _ = writeln!(self.output, "  store {ty} %arg{index}, ptr {slot}");
-            self.locals.insert(
-                parameter.name.clone(),
-                Local {
-                    type_: parameter.type_.clone(),
-                    pointer: slot,
-                },
-            );
+            let local = Local {
+                type_: parameter.type_.clone(),
+                pointer: slot,
+            };
+            self.locals.insert(parameter.name.clone(), local.clone());
+            self.binding_locals
+                .insert((parameter.name.clone(), parameter.span), local);
+            if parameter.ownership == ParameterOwnership::Own {
+                self.register_owned_binding(&parameter.name, parameter.span, &parameter.type_);
+            }
         }
 
         for statement in &self.function.body {
@@ -134,7 +139,29 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let Some(dropper) = self.module.drop_glue_for(&drop.type_) else {
             return;
         };
-        let _ = writeln!(self.output, "  call void {dropper}(ptr {pointer})");
+        if let Some(flag) = self
+            .owned_flags
+            .get(&(drop.name.clone(), drop.span))
+            .cloned()
+        {
+            let is_live = self.temp();
+            let drop_label = self.label("drop.live");
+            let end_label = self.label("drop.end");
+            let _ = writeln!(self.output, "  {is_live} = load i1, ptr {flag}");
+            let _ = writeln!(
+                self.output,
+                "  br i1 {is_live}, label %{drop_label}, label %{end_label}"
+            );
+            self.terminated = true;
+            self.start_block(&drop_label);
+            let _ = writeln!(self.output, "  store i1 false, ptr {flag}");
+            let _ = writeln!(self.output, "  call void {dropper}(ptr {pointer})");
+            let _ = writeln!(self.output, "  br label %{end_label}");
+            self.terminated = true;
+            self.start_block(&end_label);
+        } else {
+            let _ = writeln!(self.output, "  call void {dropper}(ptr {pointer})");
+        }
     }
 
     pub(super) fn emit_drop_value(&mut self, value: &Value) {
@@ -390,5 +417,29 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
     pub(super) fn report(&mut self, kind: CodegenErrorKind, span: Span) {
         self.module.errors.push(CodegenError { kind, span });
+    }
+
+    pub(super) fn register_owned_binding(&mut self, name: &str, span: Span, type_: &Type) {
+        let key = (name.to_owned(), span);
+        if self.requires_drop_flags.contains(name) && self.module.contains_owned_storage(type_) {
+            let flag = self.stack_slot("i1");
+            let _ = writeln!(self.output, "  store i1 true, ptr {flag}");
+            self.owned_flags.insert(key, flag);
+        }
+    }
+
+    pub(super) fn set_binding_live(&mut self, name: &str, live: bool) {
+        let Some(local) = self.locals.get(name) else {
+            return;
+        };
+        let key = self
+            .binding_locals
+            .iter()
+            .find(|(_, binding)| binding.pointer == local.pointer)
+            .map(|(key, _)| key);
+        let Some(flag) = key.and_then(|key| self.owned_flags.get(key)).cloned() else {
+            return;
+        };
+        let _ = writeln!(self.output, "  store i1 {}, ptr {flag}", live);
     }
 }

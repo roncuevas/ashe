@@ -151,7 +151,8 @@ pub(super) fn annotate_error_drops(
                 }
             }
         }
-        ExpressionKind::OptionalSome(value)
+        ExpressionKind::Move(value)
+        | ExpressionKind::OptionalSome(value)
         | ExpressionKind::Retain(value)
         | ExpressionKind::Unary { operand: value, .. }
         | ExpressionKind::MemberAccess { target: value, .. } => {

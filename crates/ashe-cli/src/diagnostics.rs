@@ -103,6 +103,10 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::UnsupportedParameterOwnership(_) => {
                     "semantic.unsupported_parameter_ownership"
                 }
+                SemanticErrorKind::UseAfterMove(_) => "semantic.use_after_move",
+                SemanticErrorKind::MaybeMoved(_) => "semantic.maybe_moved",
+                SemanticErrorKind::PartialMoveUnsupported => "semantic.partial_move_unsupported",
+                SemanticErrorKind::CannotMoveBorrowed(_) => "semantic.cannot_move_borrowed",
                 SemanticErrorKind::ArgumentCount { .. } => "semantic.argument_count",
                 SemanticErrorKind::ArgumentLabel { .. } => "semantic.argument_label",
                 SemanticErrorKind::TypeMismatch { .. } => "semantic.type_mismatch",

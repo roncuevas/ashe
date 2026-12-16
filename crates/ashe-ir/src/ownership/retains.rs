@@ -135,7 +135,8 @@ fn insert_expression_retains(expression: &mut Expression, enums: &[Enum], struct
                 retain_if_borrowed(value, enums, structs);
             }
         }
-        ExpressionKind::Unary { operand, .. }
+        ExpressionKind::Move(operand)
+        | ExpressionKind::Unary { operand, .. }
         | ExpressionKind::Try {
             expression: operand,
             ..

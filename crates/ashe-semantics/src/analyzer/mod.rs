@@ -124,6 +124,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             self.check_function(function, &signature);
         }
 
+        let (ownership_transfers, move_errors) =
+            super::move_analysis::analyze(self.source, self.program);
+        self.errors.extend(move_errors);
+
         if self.errors.is_empty() {
             self.expand_generic_instances();
         }
@@ -151,6 +155,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                             .map(|return_type| (function.name.clone(), return_type))
                     })
                     .collect(),
+                ownership_transfers,
             })
         } else {
             Err(self.errors)

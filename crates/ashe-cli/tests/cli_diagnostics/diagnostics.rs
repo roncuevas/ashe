@@ -274,8 +274,24 @@ fn reports_machine_readable_semantic_diagnostics() {
             "semantic.unsupported_type_parameter_constraint",
         ),
         (
-            "fn take(value: own String) {} fn main() {}",
+            "fn take(value: borrow mutable String) {} fn main() {}",
             "semantic.unsupported_parameter_ownership",
+        ),
+        (
+            "fn take(value: own String) {} fn relay(value: String) { take(value) } fn main() {}",
+            "semantic.cannot_move_borrowed",
+        ),
+        (
+            "fn take(value: own String) {} fn main() { const value = \"moved\" take(value) print(value) }",
+            "semantic.use_after_move",
+        ),
+        (
+            "fn take(value: own String) {} fn main() { const value = \"maybe\" if true { take(value) } print(value) }",
+            "semantic.maybe_moved",
+        ),
+        (
+            "fn take(value: own String) {} fn main() { const pair = (\"a\", \"b\") take(pair.0) }",
+            "semantic.partial_move_unsupported",
         ),
         (
             "struct Point: Printable { x: Int } fn main() {}",

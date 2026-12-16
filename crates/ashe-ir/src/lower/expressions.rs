@@ -13,18 +13,30 @@ impl Lowerer<'_> {
                 Type::Unit
             }
         };
-        let kind = if semantic_type == Some(SemanticType::Int)
+        let transfers_ownership = self.analysis.ownership_transfers.contains(&expression.span);
+        let kind = if !transfers_ownership
+            && semantic_type == Some(SemanticType::Int)
             && let Some(value) = self.analysis.constant_integers.get(&expression.span)
         {
             ExpressionKind::IntegerLiteral(value.to_string())
         } else {
             self.expression_kind(&expression.kind, expression.span, &type_)
         };
-        Expression {
+        let value = Expression {
             kind,
             type_,
             ownership: self.expression_ownership(expression),
             span: expression.span,
+        };
+        if transfers_ownership {
+            Expression {
+                kind: ExpressionKind::Move(Box::new(value.clone())),
+                type_: value.type_.clone(),
+                ownership: ValueOwnership::Owned,
+                span: value.span,
+            }
+        } else {
+            value
         }
     }
 

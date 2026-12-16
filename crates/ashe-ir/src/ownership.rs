@@ -29,8 +29,26 @@ pub(super) fn insert_owned_value_drops(program: &mut Program) {
     } = program;
     for function in functions {
         let body = std::mem::take(&mut function.body);
+        let active = function
+            .parameters
+            .iter()
+            .filter(|parameter| parameter.ownership == crate::ParameterOwnership::Own)
+            .filter(|parameter| {
+                type_contains_owned_storage(
+                    &parameter.type_,
+                    enums,
+                    structs,
+                    &mut std::collections::HashSet::new(),
+                )
+            })
+            .map(|parameter| OwnedBinding {
+                name: parameter.name.clone(),
+                type_: parameter.type_.clone(),
+                span: parameter.span,
+            })
+            .collect();
         function.body =
-            rewrite_owned_scope(body, Vec::new(), 0, &DropContext::default(), enums, structs);
+            rewrite_owned_scope(body, active, 0, &DropContext::default(), enums, structs);
     }
 }
 

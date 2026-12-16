@@ -11,7 +11,6 @@ fn analyze_source(source: &str) -> Result<super::Analysis, Vec<super::SemanticEr
 #[test]
 fn rejects_parameter_modes_until_move_and_borrow_analysis_is_available() {
     for (mode, source) in [
-        ("own", "fn take(value: own String) {} fn main() {}"),
         (
             "borrow mutable",
             "fn update(value: borrow mutable String) {} fn main() {}",
@@ -28,6 +27,106 @@ fn rejects_parameter_modes_until_move_and_borrow_analysis_is_available() {
     }
     analyze_source("fn inspect(value: borrow String) {} fn main() {}")
         .expect("explicit immutable borrow matches the default mode");
+}
+
+#[test]
+fn own_arguments_move_whole_bindings_and_reject_later_reads() {
+    let errors = analyze_source(
+        "fn consume(value: own String) {} fn main() { const text = \"owned\" consume(text) print(text) }",
+    )
+    .expect_err("a moved value cannot be read again");
+    assert!(errors.iter().any(|error| {
+        matches!(&error.kind, SemanticErrorKind::UseAfterMove(name) if name == "text")
+    }));
+}
+
+#[test]
+fn own_arguments_reject_partial_moves_and_track_branch_joins() {
+    let partial = analyze_source(
+        "fn consume(value: own String) {} fn main() { const pair = (\"left\", \"right\") consume(pair.0) }",
+    )
+    .expect_err("partial aggregate moves are not supported");
+    assert!(
+        partial
+            .iter()
+            .any(|error| matches!(error.kind, SemanticErrorKind::PartialMoveUnsupported))
+    );
+
+    let joined = analyze_source(
+        "fn consume(value: own String) {} fn main() { const text = \"owned\" if true { consume(text) } print(text) }",
+    )
+    .expect_err("a value moved on one branch may not be used after the join");
+    assert!(joined.iter().any(|error| {
+        matches!(&error.kind, SemanticErrorKind::MaybeMoved(name) if name == "text")
+    }));
+}
+
+#[test]
+fn moved_mutable_binding_can_be_reinitialized() {
+    analyze_source(
+        "fn consume(value: own String) {} fn main() { var text = \"first\" consume(text) text = \"second\" print(text) }",
+    )
+    .expect("a moved mutable binding can be assigned a new value");
+}
+
+#[test]
+fn borrowed_parameters_cannot_be_transferred_to_owned_parameters() {
+    let errors = analyze_source(
+        "fn consume(value: own String) {} fn relay(value: String) { consume(value) } fn main() {}",
+    )
+    .expect_err("a borrowed parameter cannot be transferred out of its call region");
+    assert!(errors.iter().any(|error| {
+        matches!(&error.kind, SemanticErrorKind::CannotMoveBorrowed(name) if name == "value")
+    }));
+}
+
+#[test]
+fn moved_binding_cannot_be_used_as_a_member_call_receiver() {
+    let errors = analyze_source(
+        "fn consume(values: own Array<Int>) {} fn main() { var values = [1] consume(values) values.append(2) }",
+    )
+    .expect_err("a moved binding cannot be used as an array receiver");
+    assert!(errors.iter().any(|error| {
+        matches!(&error.kind, SemanticErrorKind::UseAfterMove(name) if name == "values")
+    }));
+}
+
+#[test]
+fn loop_exit_joins_moved_and_available_states() {
+    let errors = analyze_source(
+        "fn consume(value: own String) {} fn main() { var text = \"x\" while true { consume(text) break } print(text) }",
+    )
+    .expect_err("a loop may execute zero times, so its moved binding is maybe moved");
+    assert!(errors.iter().any(|error| {
+        matches!(&error.kind, SemanticErrorKind::MaybeMoved(name) if name == "text")
+    }));
+}
+
+#[test]
+fn returning_branch_does_not_taint_fallthrough_move_state() {
+    analyze_source(
+        "fn consume(value: own String) {} fn main() { var text = \"x\" if true { consume(text) return } print(text) }",
+    )
+    .expect("the branch that moved text returns, so only the available path reaches print");
+}
+
+#[test]
+fn all_returning_branches_do_not_create_a_fallthrough_path() {
+    analyze_source(
+        "fn consume(value: own String) {} fn main() { const text = \"x\" if true { consume(text) return } else { consume(text) return } print(text) }",
+    )
+    .expect("each branch transfers text and returns, so unreachable code adds no read error");
+}
+
+#[test]
+fn catch_paths_observe_moves_before_a_later_throwing_expression() {
+    let errors = analyze_source(
+        "fn consume(value: own String, count: Int) {} fn fail() throws ConversionError -> Int { return try Int(1.5) } fn main() { const text = \"x\" do { consume(text, try fail()) } catch error { print(text) } }",
+    )
+    .expect_err("the catch path sees that the first argument already moved the value");
+    assert!(errors.iter().any(|error| {
+        matches!(&error.kind, SemanticErrorKind::UseAfterMove(name) if name == "text")
+    }));
 }
 
 #[path = "aggregates.rs"]

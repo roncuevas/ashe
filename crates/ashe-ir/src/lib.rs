@@ -290,6 +290,8 @@ pub enum ValueOwnership {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ExpressionKind {
     Identifier(String),
+    /// Transfers a complete local binding into an `own` call parameter.
+    Move(Box<Expression>),
     IntegerLiteral(String),
     FloatLiteral(String),
     CharacterLiteral(char),

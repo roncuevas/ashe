@@ -34,6 +34,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 self.binding_locals
                     .insert((name.clone(), *span), local.clone());
                 self.locals.insert(name.clone(), local);
+                self.register_owned_binding(name, *span, type_);
             }
             Statement::TupleBinding {
                 pattern,
@@ -91,6 +92,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                             "  store {ty} {}, ptr {}",
                             value.operand, local.pointer
                         );
+                        self.set_binding_live(name, true);
                     }
                     AssignmentTarget::AggregateMembers { binding, path } => {
                         let value = self.expression(value);

@@ -74,6 +74,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.temporary_cleanup_scopes
             .push(TemporaryCleanupScope::default());
         let mut values = Vec::new();
+        let mut argument_temporaries = Vec::new();
         for (index, argument) in arguments.iter().enumerate() {
             let value = self.expression(argument);
             let value = match signature.parameters.get(index) {
@@ -89,7 +90,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 },
                 None => value,
             };
-            self.track_owned_temporary(argument, &value);
+            argument_temporaries.push(self.track_owned_temporary(argument, &value));
             values.push(value);
         }
         let args = values
@@ -104,6 +105,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .collect::<Vec<_>>()
             .join(", ");
         let return_type = callable_return_type(&signature.return_type, &signature.throws_type);
+        for (index, temporary) in argument_temporaries.into_iter().enumerate() {
+            if signature.parameter_ownership.get(index) == Some(&ParameterOwnership::Own) {
+                self.transfer_temporary(temporary);
+            }
+        }
         if signature.throws_type.is_some() {
             let result = self.temp();
             let _ = writeln!(

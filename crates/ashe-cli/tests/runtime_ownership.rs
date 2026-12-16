@@ -36,6 +36,40 @@ fn main() {
 }
 
 #[test]
+fn transfers_owned_string_arguments_and_drops_them_once() {
+    let source = r#"fn consume(value: own String, count: Int) {
+    print(value)
+    print(count)
+}
+fn returnOwned(value: own String) -> String { return value }
+fn forward(value: own String, shouldConsume: Bool) {
+    if shouldConsume { consume(value, 0) }
+}
+fn fail() throws ConversionError -> Int { return try Int(1.5) }
+fn main() {
+    print(returnOwned("returned \(0)"))
+    forward("taken \(1)", true)
+    forward("dropped \(2)", false)
+    var message = "reinitialized \(3)"
+    consume(message, 4)
+    message = "assigned again \(5)"
+    print(message)
+    var pending = "pending \(6)"
+    do { consume(pending, try fail()) } catch error { print(error) }
+}"#;
+    let ast = ashe_parser::parse(source).expect("parse owned-parameter program");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("check owned-parameter program");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower owned-parameter program");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("emit owned-parameter program");
+
+    assert_sanitized_execution(
+        &llvm_ir,
+        "returned 0\ntaken 1\n0\nreinitialized 3\n4\nassigned again 5\nconversion error\n",
+    );
+}
+
+#[test]
 fn throws_and_catches_user_defined_enum_errors() {
     let source = SourceFile::new(
         r#"enum LookupError { case missing(Int) case invalid(String) }

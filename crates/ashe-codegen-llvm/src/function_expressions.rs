@@ -22,6 +22,43 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     operand: result,
                 }
             }
+            ExpressionKind::Move(value) => {
+                let ExpressionKind::Identifier(name) = &value.kind else {
+                    self.report(
+                        CodegenErrorKind::UnsupportedExpression(
+                            "move source must be a whole local binding",
+                        ),
+                        expression.span,
+                    );
+                    return Value {
+                        type_: expression.type_.clone(),
+                        operand: "undef".to_owned(),
+                    };
+                };
+                let Some(local) = self.locals.get(name).cloned() else {
+                    self.report(
+                        CodegenErrorKind::UnsupportedExpression("unresolved move source"),
+                        expression.span,
+                    );
+                    return Value {
+                        type_: expression.type_.clone(),
+                        operand: "undef".to_owned(),
+                    };
+                };
+                let ty = llvm_type(&local.type_).expect("local type was checked on declaration");
+                let result = self.temp();
+                let _ = writeln!(self.output, "  {result} = load {ty}, ptr {}", local.pointer);
+                let _ = writeln!(
+                    self.output,
+                    "  store {ty} zeroinitializer, ptr {}",
+                    local.pointer
+                );
+                self.set_binding_live(name, false);
+                Value {
+                    type_: local.type_,
+                    operand: result,
+                }
+            }
             ExpressionKind::IntegerLiteral(value) => match value.parse::<i64>() {
                 Ok(value) => Value {
                     type_: expression.type_.clone(),

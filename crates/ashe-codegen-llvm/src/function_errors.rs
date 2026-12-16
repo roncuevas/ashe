@@ -21,6 +21,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 };
                 let slot = self.stack_slot(&ty);
                 let _ = writeln!(self.output, "  store {ty} {}, ptr {slot}", value.operand);
+                let value_type = value.type_.clone();
                 let local = Local {
                     type_: value.type_,
                     pointer: slot,
@@ -28,6 +29,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 self.binding_locals
                     .insert((name.clone(), span), local.clone());
                 self.locals.insert(name.clone(), local);
+                self.register_owned_binding(name, span, &value_type);
             }
             BindingPattern::Tuple(patterns) => {
                 let Type::Tuple(types) = &value.type_ else {
@@ -192,6 +194,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.binding_locals
             .insert((error_name.to_owned(), span), error_local.clone());
         self.locals.insert(error_name.to_owned(), error_local);
+        self.register_owned_binding(error_name, span, &Type::Error);
         for statement in catch_body {
             self.statement(statement);
         }

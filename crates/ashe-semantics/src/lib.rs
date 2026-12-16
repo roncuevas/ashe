@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 mod analyzer;
 mod diagnostics;
 mod generic_inference;
+mod move_analysis;
 
 use analyzer::Analyzer;
 pub use diagnostics::{SemanticError, SemanticErrorKind};
@@ -49,6 +50,8 @@ pub struct Analysis {
     pub generic_call_targets: HashMap<Span, String>,
     pub specialized_generic_call_targets: HashMap<(String, Span), String>,
     pub inferred_function_returns: HashMap<String, Type>,
+    /// Spans of whole local values transferred into owned contexts.
+    pub ownership_transfers: HashSet<Span>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -60,7 +60,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     pub(super) fn collect_signatures(&mut self) {
         for function in &self.program.functions {
             for parameter in &function.parameters {
-                if !matches!(parameter.ownership, ashe_ast::ParameterOwnership::Borrow) {
+                if matches!(
+                    parameter.ownership,
+                    ashe_ast::ParameterOwnership::BorrowMutable
+                        | ashe_ast::ParameterOwnership::Copy
+                ) {
                     self.error(
                         SemanticErrorKind::UnsupportedParameterOwnership(parameter.ownership),
                         parameter.span,

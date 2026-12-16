@@ -6,8 +6,8 @@ use std::fmt::Write as _;
 use ashe_ir::Span;
 use ashe_ir::{
     AssignmentTarget, BinaryOperator, BindingPattern, DropBinding, Enum, Expression,
-    ExpressionKind, Function, Program, Statement, StringPart, Struct, Type, UnaryOperator,
-    ValueOwnership,
+    ExpressionKind, Function, ParameterOwnership, Program, Statement, StringPart, Struct, Type,
+    UnaryOperator, ValueOwnership,
 };
 
 mod debug;
@@ -23,6 +23,7 @@ mod function_core;
 mod function_errors;
 mod function_expressions;
 mod function_loops;
+mod function_move_tracking;
 mod function_numeric;
 mod function_operators;
 mod function_statements;
@@ -95,6 +96,11 @@ fn emit_module(
                             .parameters
                             .iter()
                             .map(|parameter| parameter.type_.clone())
+                            .collect(),
+                        parameter_ownership: function
+                            .parameters
+                            .iter()
+                            .map(|parameter| parameter.ownership)
                             .collect(),
                         return_type: function.return_type.clone(),
                         throws_type: function.throws_type.clone(),
@@ -312,6 +318,7 @@ struct ModuleEmitter {
 #[derive(Clone)]
 struct FunctionSignature {
     parameters: Vec<Type>,
+    parameter_ownership: Vec<ParameterOwnership>,
     return_type: Type,
     throws_type: Option<Type>,
 }
@@ -381,6 +388,8 @@ struct FunctionEmitter<'function, 'module, 'debug> {
     loop_targets: Vec<LoopTarget>,
     current_error_drops: Vec<DropBinding>,
     temporary_cleanup_scopes: Vec<TemporaryCleanupScope>,
+    owned_flags: HashMap<(String, Span), String>,
+    requires_drop_flags: HashSet<String>,
 }
 
 fn llvm_type(type_: &Type) -> Option<String> {

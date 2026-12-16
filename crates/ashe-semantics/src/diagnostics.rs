@@ -31,6 +31,10 @@ pub enum SemanticErrorKind {
     UnknownName(String),
     UnknownFunction(String),
     UnsupportedParameterOwnership(ParameterOwnership),
+    UseAfterMove(String),
+    MaybeMoved(String),
+    PartialMoveUnsupported,
+    CannotMoveBorrowed(String),
     ArgumentCount {
         function: String,
         expected: usize,
@@ -165,6 +169,18 @@ impl SemanticError {
                     ParameterOwnership::Copy => "copy",
                 }
             ),
+            SemanticErrorKind::UseAfterMove(name) => {
+                format!("cannot use `{name}` after its value was moved")
+            }
+            SemanticErrorKind::MaybeMoved(name) => {
+                format!("cannot use `{name}` because it may have been moved on another path")
+            }
+            SemanticErrorKind::PartialMoveUnsupported => {
+                "moving an aggregate field or indexed element is not supported yet; move the whole value".to_owned()
+            }
+            SemanticErrorKind::CannotMoveBorrowed(name) => {
+                format!("cannot move borrowed parameter `{name}`; declare it `own` first")
+            }
             SemanticErrorKind::ArgumentCount {
                 function,
                 expected,
