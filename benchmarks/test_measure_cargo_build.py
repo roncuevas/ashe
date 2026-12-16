@@ -122,7 +122,27 @@ class MeasureCargoBuildTests(unittest.TestCase):
                 self.assertIsNone(repository_revision(Path(temporary)))
 
     def test_resolves_tagged_release_to_commit(self):
-        revision = resolve_revision("v0.1.0")
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = Path(temporary)
+            subprocess.run(["git", "init", "-q"], cwd=workspace, check=True)
+            subprocess.run(
+                ["git", "config", "user.name", "Ashe Test"],
+                cwd=workspace,
+                check=True,
+            )
+            subprocess.run(
+                ["git", "config", "user.email", "ashe-test@example.invalid"],
+                cwd=workspace,
+                check=True,
+            )
+            subprocess.run(
+                ["git", "commit", "--allow-empty", "-qm", "tag fixture"],
+                cwd=workspace,
+                check=True,
+            )
+            subprocess.run(["git", "tag", "v0.1.0"], cwd=workspace, check=True)
+
+            revision = resolve_revision("v0.1.0", workspace)
 
         self.assertIsNotNone(revision)
         self.assertEqual(len(revision), 40)
