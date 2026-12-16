@@ -20,7 +20,7 @@ log("started", at: 2)
 add(2, 3) // Existing syntax remains valid.
 ```
 
-Labels and internal names are independent and may be mixed in any parameter list. The parser and type checker support labels on ordinary and generic function calls. Labels do not change a parameter's type, ownership, or borrowing rules. Ownership modes (`borrow`, `borrow mutable`, `own`, or `copy`) are not implemented yet; once added, labels remain orthogonal to those modes. A missing, unexpected, or out-of-order label is a source-located compile-time diagnostic.
+Labels and internal names are independent and may be mixed in any parameter list. The parser and type checker support labels on ordinary and generic function calls, including generic functions constrained by `Equatable` and user protocols. Labels do not change a parameter's type, ownership, or borrowing rules. Ownership modes (`borrow`, `borrow mutable`, `own`, or `copy`) are not implemented yet; once added, labels remain orthogonal to those modes. A missing, unexpected, or out-of-order label is a source-located compile-time diagnostic.
 
 ```ashe
 fn same<T: Equatable>(lhs left: borrow T, rhs right: borrow T) -> Bool {
