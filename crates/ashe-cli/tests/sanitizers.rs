@@ -10,6 +10,7 @@ fn executes_heap_and_c_runtime_paths_under_sanitizers() {
 struct Label { text: String }
 struct TextPair { first: String, second: String }
 enum Packet { case values(String, Array<String>) }
+enum LookupError { case missing(String) }
 fn makeText(value: Int) -> String { return "item-\(value)" }
 fn makeBag() -> Bag { return Bag(name: makeText(0), values: [makeText(1), makeText(2)]) }
 fn makeTexts() -> Array<String> { return [makeText(9), makeText(10)] }
@@ -31,6 +32,7 @@ fn checkedTextAt(index: Int) -> Result<String, BoundsError> {
 }
 fn makePacket() -> Packet { return Packet.values(makeText(31), [makeText(32)]) }
 fn failPacket(value: Float64) throws ConversionError -> Int { return try Int(value) }
+fn failLookup() throws LookupError { throw LookupError.missing(makeText(76)) }
 fn failIndex() throws ConversionError -> Int { return try Int(1.5) }
 fn readWithFailingIndex() throws ConversionError -> Array<String> {
     return try makeNestedTexts()[try failIndex()]
@@ -366,6 +368,11 @@ fn main() {
     do {
         const ignoredPacket = Packet.values(makeText(72), [makeText(73), try failText(1.5)])
         print(ignoredPacket)
+    } catch error {
+        const ignoredError = error
+    }
+    do {
+        try failLookup()
     } catch error {
         const ignoredError = error
     }
