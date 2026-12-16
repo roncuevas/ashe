@@ -64,6 +64,18 @@ def command_version(name: str, argument: str) -> str | None:
     return (result.stdout or result.stderr).splitlines()[0]
 
 
+def repository_revision(workspace: Path = ROOT) -> str | None:
+    git = shutil.which("git")
+    if git is None:
+        return None
+    result = subprocess.run(
+        [git, "rev-parse", "HEAD"], cwd=workspace, capture_output=True, text=True, check=False
+    )
+    if result.returncode:
+        return None
+    return result.stdout.strip() or None
+
+
 def measure_command(
     command: list[str], env: dict[str, str] | None = None
 ) -> dict[str, int | float | str]:
@@ -203,6 +215,7 @@ def main() -> int:
             else args.binary.resolve().name
         ),
         "binary_sha256": hashlib.sha256(args.binary.read_bytes()).hexdigest(),
+        "commit": repository_revision(),
         "platform": platform.platform(),
         "machine": platform.machine(),
         "host_label": args.host_label,

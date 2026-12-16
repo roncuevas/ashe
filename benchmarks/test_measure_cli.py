@@ -2,12 +2,17 @@ import os
 import sys
 import unittest
 
-from measure_cli import measure_command, percentile
+from measure_cli import measure_command, percentile, repository_revision
 
 
 class MeasureCliTests(unittest.TestCase):
     def test_percentile_uses_nearest_rank(self):
         self.assertEqual(percentile([4.0, 1.0, 3.0, 2.0], 0.95), 4.0)
+
+    def test_repository_revision_is_a_commit_or_unavailable(self):
+        revision = repository_revision()
+
+        self.assertTrue(revision is None or len(revision) == 40)
 
     def test_measure_command_reports_child_output_and_peak_rss(self):
         measurement = measure_command(

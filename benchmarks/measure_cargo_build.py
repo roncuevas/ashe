@@ -17,7 +17,13 @@ import tempfile
 import time
 from pathlib import Path
 
-from measure_cli import command_version, measure_command, percentile, require_success
+from measure_cli import (
+    command_version,
+    measure_command,
+    percentile,
+    repository_revision,
+    require_success,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,18 +59,6 @@ def copy_workspace(source: Path, destination: Path) -> None:
     shutil.copytree(source, destination, ignore=ignore, symlinks=True)
 
 
-def repository_revision(workspace: Path) -> str | None:
-    git = shutil.which("git")
-    if git is None:
-        return None
-    result = subprocess.run(
-        [git, "rev-parse", "HEAD"], cwd=workspace, capture_output=True, text=True, check=False
-    )
-    if result.returncode:
-        return None
-    return result.stdout.strip() or None
-
-
 def run_build(target: Path, command: list[str]) -> dict[str, int | float | str]:
     environment = os.environ.copy()
     environment["CARGO_TARGET_DIR"] = str(target)
@@ -98,7 +92,7 @@ def main() -> int:
     if os.name != "posix":
         parser.error("peak RSS measurement currently requires POSIX wait/resource APIs")
 
-    revision = repository_revision(ROOT)
+    revision = repository_revision()
     with tempfile.TemporaryDirectory(prefix="ashe-cargo-benchmark-") as temporary:
         root = Path(temporary)
         workspace = root / "workspace"
