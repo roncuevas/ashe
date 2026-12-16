@@ -109,7 +109,7 @@ The compiler crates listed above are implemented. `ashe-runtime`, `std/`, and th
 
 - `ashe-semantics/src/lib.rs` defines the public semantic types and entry point. Diagnostics and generic type inference live in `diagnostics.rs` and `generic_inference.rs`; declaration collection, signatures, statements, expressions, calls, protocols, generics, and type resolution are grouped under `src/analyzer/`. Semantic regression tests are grouped by feature under `src/tests/`.
 - `ashe-codegen-llvm/src/lib.rs` owns module setup and shared IR types. DWARF metadata, generated runtime text, and module-level emission helpers live in `debug.rs`, `runtime.rs`, and `module_emitter.rs`. `function_*.rs` files divide function emission by expressions, arrays, aggregates, strings, control flow, error paths, and cleanup. Backend tests are grouped under `src/tests/`.
-- CLI integration tests under `crates/ashe-cli/tests/` are split by compiler behavior, language feature, diagnostics, and runtime ownership. Shared temporary-file and fixture helpers live in `tests/common/mod.rs`.
+- CLI integration tests under `crates/ashe-cli/tests/` are split by compiler behavior, language feature, diagnostics, and runtime ownership. Shared temporary-file, fixture, and ASan/UBSan execution helpers live in `tests/common/mod.rs`; broader sanitizer probes and focused checked-result paths are kept in separate test files.
 - Keep these boundaries aligned with code ownership. Split further when a file grows past roughly 1,000 lines or combines responsibilities; prefer cohesive 200–500 line modules where reasonable, and avoid one-use forwarding layers.
 
 ## Build strategy
