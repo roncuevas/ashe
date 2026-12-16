@@ -20,7 +20,7 @@ log("started", at: 2)
 add(2, 3) // Existing syntax remains valid.
 ```
 
-Labels and internal names are independent and may be mixed in any parameter list. The parser and type checker support labels on ordinary and generic function calls, including generic functions constrained by `Equatable` and user protocols. Labels do not change a parameter's type, ownership, or borrowing rules. Ownership modes are being added in v0.3; their parser and AST/IR representation exist, while semantic move/borrow analysis is pending. Until that analysis lands, non-default modes are rejected with `semantic.unsupported_parameter_ownership`. Once implemented, labels remain orthogonal to ownership modes. A missing, unexpected, or out-of-order label is a source-located compile-time diagnostic.
+Labels and internal names are independent and may be mixed in any parameter list. The parser and type checker support labels on ordinary and generic function calls, including generic functions constrained by `Equatable` and user protocols. Labels do not change a parameter's type, ownership, or borrowing rules. In v0.3, `own` supports whole-local transfer to calls and returns, moved/maybe-moved diagnostics, reassignment of moved `var` bindings, conditional drop flags, and callee cleanup for the tested subset. Moving borrowed parameters and partial field/index moves are rejected; `borrow mutable` and `copy` remain explicitly unsupported. Full v0.3 status and coverage limits are recorded in [`releases/v0.3.0-report.md`](releases/v0.3.0-report.md). A missing, unexpected, or out-of-order label is a source-located compile-time diagnostic.
 
 ```ashe
 fn same<T: Equatable>(lhs left: borrow T, rhs right: borrow T) -> Bool {
