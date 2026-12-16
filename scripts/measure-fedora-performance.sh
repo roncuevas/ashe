@@ -4,6 +4,11 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
+if (( $# > 1 )); then
+    echo "Usage: $0 [output-directory]" >&2
+    exit 2
+fi
+
 if [[ ! -r /etc/os-release ]]; then
     echo "Cannot identify the host OS: /etc/os-release is unavailable." >&2
     exit 1
@@ -42,7 +47,7 @@ fi
 arch="$(uname -m)"
 host_label="native Fedora ${VERSION_ID:-unknown} ${arch}"
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
-output_dir="benchmarks/results/fedora${VERSION_ID:-unknown}-${arch}-native-${timestamp}-$$"
+output_dir="${1:-benchmarks/results/fedora${VERSION_ID:-unknown}-${arch}-native-${timestamp}-$$}"
 target_dir="${CARGO_TARGET_DIR:-target}"
 compiler="${target_dir%/}/debug/ashe"
 

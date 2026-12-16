@@ -36,17 +36,34 @@ fi
 
 export PATH="$HOME/.cargo/bin:$PATH"
 export RUSTUP_TOOLCHAIN=1.100.1
+timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
+run_id="fedora${VERSION_ID}-${architecture}-native-${timestamp}-$$"
+cli_report_dir="benchmarks/results/${run_id}"
+cargo_report="benchmarks/results/fedora${VERSION_ID}-${architecture}-native-cargo-build-${timestamp}-$$.json"
+
+if [[ -e "$cli_report_dir" || -e "$cargo_report" ]]; then
+    printf 'Refusing to overwrite benchmark artifacts for run %s.\n' "$run_id" >&2
+    exit 2
+fi
 
 printf '==> Full Fedora validation\n'
 bash scripts/test-fedora.sh
 
 printf '\n==> Native Fedora CLI performance\n'
-bash scripts/measure-fedora-performance.sh
+bash scripts/measure-fedora-performance.sh "$cli_report_dir"
 
 printf '\n==> Native Fedora Cargo build performance\n'
 python3 benchmarks/measure_cargo_build.py \
     --repeats 5 \
     --host-label "Fedora Linux ${VERSION_ID} ${architecture} native" \
-    --output "benchmarks/results/fedora${VERSION_ID}-${architecture}-native-cargo-build.json"
+    --output "$cargo_report"
+
+printf '\n==> Commit Fedora v0.1 baseline reports\n'
+git add -- "$cli_report_dir" "$cargo_report"
+git commit --only \
+    -m "perf(benchmarks): record Fedora 45 v0.1 baseline" \
+    -m "Run ID: ${run_id}" \
+    -- "$cli_report_dir" "$cargo_report"
 
 printf '\nFedora 45 v0.1 closure checks and baselines passed.\n'
+printf 'Created commit %s; push it to origin when ready.\n' "$(git rev-parse --short HEAD)"
