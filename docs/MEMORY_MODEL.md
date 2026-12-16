@@ -78,6 +78,7 @@ fn duplicate(user: copy User) {
 - `checkedAt` also returns `Result<Array<String>, BoundsError>` from a temporary nested array on both the success and bounds-failure paths. Discarding each result leaves no tracked allocations under ASan/UBSan on macOS ARM64 and Fedora 44 aarch64 and x86_64 Docker; this adds evidence for recursive payload cleanup, not every element type or expression context.
 - A checked result from a borrowed `Array<Array<String>>` remains usable after replacing its source element: the selected inner array keeps its original string while the source contains the replacement. The execution regression and allocation probe pass on macOS ARM64 and Fedora 44 aarch64 and x86_64 Docker; workspace checks pass with 258 tests. This verifies one nested payload mutation path.
 - If evaluating the index throws during `makeNestedTexts().checkedAt(try failIndex())`, the owned outer array and nested string are released before the error is caught. ASan/UBSan and the empty-allocation assertion pass on macOS ARM64 and Fedora 44 aarch64 and x86_64 Docker; this verifies one checked-access error route.
+- `Result<Array<String>, BoundsError>` returned by a helper around `checkedAt` keeps its nested payload alive after the borrowed source array's element is replaced. The output and ASan/UBSan tests pass on macOS ARM64 and both Fedora 44 Docker architectures; the validated workspace suite has 259 tests. This is one function-return and mutation path.
 
 ## Not yet decided
 - Exact lifetime annotation syntax.
