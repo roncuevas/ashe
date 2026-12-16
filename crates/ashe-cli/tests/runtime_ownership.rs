@@ -36,6 +36,25 @@ fn main() {
 }
 
 #[test]
+fn returns_an_owned_string_value_from_a_shared_borrow() {
+    let source = r#"fn makeText(value: Int) -> String { return "value=\(value)" }
+fn returnValue(value: String) -> String { return value }
+fn main() {
+    const original = makeText(8)
+    const returned = returnValue(original)
+    print(original)
+    print(returned)
+}"#;
+    let ast = ashe_parser::parse(source).expect("parse borrowed-return program");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("check borrowed-return program");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower borrowed-return program");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("emit borrowed-return program");
+
+    assert_sanitized_execution(&llvm_ir, "value=8\nvalue=8\n");
+}
+
+#[test]
 fn transfers_owned_string_arguments_and_drops_them_once() {
     let source = r#"fn consume(value: own String, count: Int) {
     print(value)
@@ -68,6 +87,37 @@ fn main() {
     assert_sanitized_execution(
         &llvm_ir,
         "returned 0\ntaken 1\n0\nreinitialized 3\n4\nassigned again 5\nconversion error\n",
+    );
+}
+
+#[test]
+fn transfers_owned_aggregate_parameters_and_drops_nested_values() {
+    let source = r#"struct Basket { items: Array<String> }
+enum Parcel { case contents(Array<String>) }
+fn makeText(value: Int) -> String { return "text=\(value)" }
+fn consumeArray(value: own Array<String>) { print(value) }
+fn consumeBasket(value: own Basket) { print(value) }
+fn consumeTuple(value: own (String, Array<String>)) { print(value) }
+fn consumeParcel(value: own Parcel) { print(value) }
+fn main() {
+    const values = [makeText(1)]
+    const basket = Basket(items: values)
+    const pair = (makeText(2), [makeText(3)])
+    const parcel = Parcel.contents([makeText(4)])
+    consumeArray(values)
+    consumeBasket(basket)
+    consumeTuple(pair)
+    consumeParcel(parcel)
+}"#;
+    let ast = ashe_parser::parse(source).expect("parse owned-aggregate program");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("check owned-aggregate program");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower owned-aggregate program");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("emit owned-aggregate program");
+
+    assert_sanitized_execution(
+        &llvm_ir,
+        "[text=1]\nBasket(items: [text=1])\n(text=2, [text=3])\ncontents([text=4])\n",
     );
 }
 
@@ -581,6 +631,10 @@ fn makeText(value: Int) -> String { return "text=\(value)" }
 fn appendCopy(values: copy Array<String>) {
     values.append(makeText(2))
 }
+fn mutateWithCopy(values: borrow mutable Array<String>, snapshot: copy Array<String>) {
+    values.append(makeText(7))
+    print(snapshot)
+}
 fn editCopy(basket: copy Basket) {
     basket.items = [makeText(3)]
 }
@@ -617,6 +671,7 @@ fn main() {
     const copiedParcel = duplicate(parcel)
     const replaced = replaceCopy(original)
     const moved = moveCopyIntoOwner(original)
+    mutateWithCopy(values, values)
     maybeMoveCopy(original, true)
     maybeMoveCopy(original, false)
     do {
@@ -650,6 +705,6 @@ fn main() {
 
     assert_sanitized_execution(
         &llvm_ir,
-        "conversion error\nconversion error\n[text=1]\n[text=1]\ntext=4\ntext=4\nreplacement\ntext=4\n([text=1], text=4)\ntext=4\ncontents([text=1])\n42\n",
+        "[text=1]\nconversion error\nconversion error\n[text=1, text=7]\n[text=1]\ntext=4\ntext=4\nreplacement\ntext=4\n([text=1], text=4)\ntext=4\ncontents([text=1])\n42\n",
     );
 }
