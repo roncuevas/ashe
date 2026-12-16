@@ -12,7 +12,7 @@ macOS ARM64 passed all 263 workspace tests, formatting, Clippy with warnings den
 
 ## v0.3 current progress — 2026-12-16
 
-The initial v0.3 slices support whole-binding `own` moves and call-scoped `borrow mutable` on whole `var` bindings. Move analysis checks branch and loop paths; mutable borrows pass pointers, permit caller-visible struct/array mutation and reborrowing, and reject overlapping same-root call arguments. Mutable field/index places and `copy` remain unsupported. Workspace and sanitizer evidence and limitations are recorded in [`releases/v0.3.0-report.md`](releases/v0.3.0-report.md). The v0.3 checklist and stage gates remain open; v0.1 remains GO and is not reopened.
+The initial v0.3 slices support whole-binding `own` moves and call-scoped `borrow mutable` on whole `var` bindings. Move analysis checks branch and loop paths; mutable borrows pass pointers, permit caller-visible struct/array mutation and reborrowing, and reject overlapping same-root call arguments. Structural `Copyable` checks now cover current scalar and aggregate types, including generic constraints; `copy` parameters preserve the caller value and own a retained logical copy in the callee. Mutable field/index places and partial field/index moves remain unsupported. Workspace and sanitizer evidence and limitations are recorded in [`releases/v0.3.0-report.md`](releases/v0.3.0-report.md). The v0.3 checklist and stage gates remain open; v0.1 remains GO and is not reopened.
 
 ## Language decisions and implementation evidence
 
