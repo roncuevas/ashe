@@ -14,6 +14,10 @@ fn copy_parameters_require_copyable_types_and_copyable_generic_bounds() {
         "struct Box { values: Array<String> } fn duplicate<T: Copyable>(value: copy T) -> T { return value } fn main() { var values = [\"x\"] const box = Box(values: values) const result = duplicate(box) }",
     )
     .expect("Copyable is structural for arrays and aggregates and can constrain generic copies");
+    analyze_source(
+        "fn update(values: borrow mutable Array<Int>, snapshot: copy Array<Int>) {} fn main() { var values = [1] update(values, values) }",
+    )
+    .expect("a copy argument is independent of a mutable borrow of its source");
 
     let errors =
         analyze_source("fn duplicate<T>(value: copy T) -> T { return value } fn main() {}")
@@ -26,6 +30,14 @@ fn copy_parameters_require_copyable_types_and_copyable_generic_bounds() {
     }));
     analyze_source("fn inspect(value: borrow String) {} fn main() {}")
         .expect("explicit immutable borrow matches the default mode");
+}
+
+#[test]
+fn immutable_borrows_can_alias_at_one_call() {
+    analyze_source(
+        "fn inspect(explicit: borrow String, implicit: String) {} fn main() { const value = \"shared\" inspect(value, value) }",
+    )
+    .expect("explicit and default immutable borrows may share the same source");
 }
 
 #[test]
@@ -83,15 +95,18 @@ fn own_arguments_move_whole_bindings_and_reject_later_reads() {
 
 #[test]
 fn own_arguments_reject_partial_moves_and_track_branch_joins() {
-    let partial = analyze_source(
+    for source in [
         "fn consume(value: own String) {} fn main() { const pair = (\"left\", \"right\") consume(pair.0) }",
-    )
-    .expect_err("partial aggregate moves are not supported");
-    assert!(
-        partial
-            .iter()
-            .any(|error| matches!(error.kind, SemanticErrorKind::PartialMoveUnsupported))
-    );
+        "struct Holder { text: String } fn consume(value: own String) {} fn main() { const holder = Holder(text: \"field\") consume(holder.text) }",
+        "fn consume(value: own String) {} fn main() { var values = [\"element\"] consume(values[0]) }",
+    ] {
+        let partial = analyze_source(source).expect_err("partial moves are not supported");
+        assert!(
+            partial
+                .iter()
+                .any(|error| { matches!(error.kind, SemanticErrorKind::PartialMoveUnsupported) })
+        );
+    }
 
     let joined = analyze_source(
         "fn consume(value: own String) {} fn main() { const text = \"owned\" if true { consume(text) } print(text) }",
