@@ -1,0 +1,386 @@
+use ashe_ast::*;
+use ashe_lexer::TokenKind;
+
+use super::{ParseError, ParseErrorKind, Parser, ast_span};
+
+impl Parser<'_, '_> {
+    pub(super) fn type_alias_declaration(&mut self) -> Result<TypeAliasDecl, ParseError> {
+        let start = self.expect(TokenKind::TypeAlias, "`typealias`")?.span.start;
+        let (name, _, _) = self.identifier("type alias name")?;
+        self.expect(TokenKind::Equal, "`=` after type alias name")?;
+        let type_name = self.type_name()?;
+        Ok(TypeAliasDecl {
+            name,
+            span: Span {
+                start,
+                end: type_name.span.end,
+            },
+            type_name,
+        })
+    }
+
+    pub(super) fn protocol_declaration(&mut self) -> Result<ProtocolDecl, ParseError> {
+        let start = self.expect(TokenKind::Protocol, "`protocol`")?.span.start;
+        let (name, _, _) = self.identifier("protocol name")?;
+        self.expect(TokenKind::LeftBrace, "`{` after protocol name")?;
+        let mut properties = Vec::new();
+        while !self.check(TokenKind::RightBrace) {
+            let property_start = self
+                .expect(TokenKind::Var, "`var` property requirement")?
+                .span
+                .start;
+            let (property_name, _, _) = self.identifier("property requirement name")?;
+            self.expect(TokenKind::Colon, "`:` after property requirement name")?;
+            let type_name = self.type_name()?;
+            self.expect(TokenKind::LeftBrace, "`{ get }` after property type")?;
+            let (accessor, accessor_start, accessor_end) = self.identifier("`get` accessor")?;
+            if accessor != "get" {
+                return Err(self.error_at(
+                    ParseErrorKind::UnexpectedToken {
+                        expected: "`get`",
+                        found: TokenKind::Identifier,
+                    },
+                    Span {
+                        start: accessor_start,
+                        end: accessor_end,
+                    },
+                ));
+            }
+            let property_end = self
+                .expect(TokenKind::RightBrace, "`}` after `get`")?
+                .span
+                .end;
+            properties.push(ProtocolPropertyRequirement {
+                name: property_name,
+                type_name,
+                span: Span {
+                    start: property_start,
+                    end: property_end,
+                },
+            });
+        }
+        let end = self
+            .expect(TokenKind::RightBrace, "`}` after protocol requirements")?
+            .span
+            .end;
+        Ok(ProtocolDecl {
+            name,
+            properties,
+            span: Span { start, end },
+        })
+    }
+
+    pub(super) fn struct_declaration(&mut self) -> Result<StructDecl, ParseError> {
+        let start = self.expect(TokenKind::Struct, "`struct`")?.span.start;
+        let (name, _, _) = self.identifier("struct name")?;
+        let conformances = self.type_conformances()?;
+        self.expect(TokenKind::LeftBrace, "`{` after struct name")?;
+        let mut fields = Vec::new();
+        while !self.check(TokenKind::RightBrace) {
+            let (field_name, field_start, _) = self.identifier("stored field name")?;
+            self.expect(TokenKind::Colon, "`:` after stored field name")?;
+            let type_name = self.type_name()?;
+            let field_end = type_name.span.end;
+            fields.push(StructFieldDecl {
+                name: field_name,
+                type_name,
+                span: Span {
+                    start: field_start,
+                    end: field_end,
+                },
+            });
+            if !self.take(TokenKind::Comma) {
+                break;
+            }
+        }
+        let end = self
+            .expect(TokenKind::RightBrace, "`}` after struct fields")?
+            .span
+            .end;
+        if fields.is_empty() {
+            return Err(self.error_at(
+                ParseErrorKind::UnexpectedToken {
+                    expected: "at least one stored field",
+                    found: TokenKind::RightBrace,
+                },
+                Span {
+                    start: end - 1,
+                    end,
+                },
+            ));
+        }
+        Ok(StructDecl {
+            name,
+            conformances,
+            fields,
+            span: Span { start, end },
+        })
+    }
+
+    pub(super) fn enum_declaration(&mut self) -> Result<EnumDecl, ParseError> {
+        let start = self.expect(TokenKind::Enum, "`enum`")?.span.start;
+        let (name, _, _) = self.identifier("enum name")?;
+        let conformances = self.type_conformances()?;
+        self.expect(TokenKind::LeftBrace, "`{` after enum name")?;
+        let mut cases = Vec::new();
+        while self.take(TokenKind::Case) {
+            let (case_name, case_start, case_end) = self.identifier("enum case name")?;
+            let mut payload_types = Vec::new();
+            let mut end = case_end;
+            if self.take(TokenKind::LeftParen) {
+                if !self.check(TokenKind::RightParen) {
+                    loop {
+                        payload_types.push(self.type_name()?);
+                        if !self.take(TokenKind::Comma) {
+                            break;
+                        }
+                        if self.check(TokenKind::RightParen) {
+                            break;
+                        }
+                    }
+                }
+                end = self
+                    .expect(TokenKind::RightParen, "`)` after enum payload types")?
+                    .span
+                    .end;
+            }
+            cases.push(EnumCaseDecl {
+                name: case_name,
+                payload_types,
+                span: Span {
+                    start: case_start,
+                    end,
+                },
+            });
+        }
+        let end = self
+            .expect(TokenKind::RightBrace, "`}` after enum cases")?
+            .span
+            .end;
+        if cases.is_empty() {
+            return Err(self.error_at(
+                ParseErrorKind::UnexpectedToken {
+                    expected: "at least one `case` declaration",
+                    found: TokenKind::RightBrace,
+                },
+                Span {
+                    start: end - 1,
+                    end,
+                },
+            ));
+        }
+        Ok(EnumDecl {
+            name,
+            conformances,
+            cases,
+            span: Span { start, end },
+        })
+    }
+
+    fn type_conformances(&mut self) -> Result<Vec<String>, ParseError> {
+        let mut conformances = Vec::new();
+        if self.take(TokenKind::Colon) {
+            loop {
+                conformances.push(self.identifier("protocol name")?.0);
+                if !self.take(TokenKind::Comma) {
+                    break;
+                }
+            }
+        }
+        Ok(conformances)
+    }
+
+    pub(super) fn function(&mut self) -> Result<FunctionDecl, ParseError> {
+        let start = self.expect(TokenKind::Fn, "`fn`")?.span.start;
+        let name = self.expect_identifier("function name")?;
+        let mut type_parameters = Vec::new();
+        if self.take(TokenKind::Less) {
+            loop {
+                let (name, start, end) = self.identifier("generic type parameter")?;
+                let constraints = if self.take(TokenKind::Colon) {
+                    let mut constraints = vec![self.identifier("protocol constraint")?.0];
+                    while self.take(TokenKind::Ampersand) {
+                        constraints.push(self.identifier("protocol constraint after `&`")?.0);
+                    }
+                    constraints
+                } else {
+                    Vec::new()
+                };
+                type_parameters.push(ashe_ast::TypeParameter {
+                    name,
+                    constraints,
+                    span: Span { start, end },
+                });
+                if !self.take(TokenKind::Comma) {
+                    break;
+                }
+            }
+            self.expect(TokenKind::Greater, "`>` after generic type parameters")?;
+        }
+        self.expect(TokenKind::LeftParen, "`(`")?;
+
+        let mut parameters = Vec::new();
+        if !self.check(TokenKind::RightParen) {
+            loop {
+                parameters.push(self.parameter()?);
+                if !self.take(TokenKind::Comma) {
+                    break;
+                }
+                if self.check(TokenKind::RightParen) {
+                    break;
+                }
+            }
+        }
+        self.expect(TokenKind::RightParen, "`)`")?;
+
+        let throws_type = if self.take(TokenKind::Throws) {
+            Some(self.type_name()?)
+        } else {
+            None
+        };
+        let return_type = if self.take(TokenKind::Arrow) {
+            Some(self.type_name()?)
+        } else {
+            None
+        };
+        let (body, expression_body) = if self.take(TokenKind::Equal) {
+            let expression = self.expression(0)?;
+            let span = expression.span;
+            (
+                ashe_ast::Block {
+                    statements: vec![Statement::Return {
+                        value: Some(expression),
+                        span,
+                    }],
+                    span,
+                },
+                true,
+            )
+        } else {
+            (self.block()?, false)
+        };
+        Ok(FunctionDecl {
+            name,
+            type_parameters,
+            parameters,
+            return_type,
+            expression_body,
+            throws_type,
+            span: Span {
+                start,
+                end: body.span.end,
+            },
+            body,
+        })
+    }
+
+    fn parameter(&mut self) -> Result<Parameter, ParseError> {
+        let (first_name, start, first_end) = self.identifier("parameter name")?;
+        let (external_label, name, end) = if self.check(TokenKind::Identifier) {
+            let (name, _, end) = self.identifier("internal parameter name")?;
+            let label = (first_name != "_").then_some(first_name);
+            (label, name, end)
+        } else {
+            (None, first_name, first_end)
+        };
+        self.expect(TokenKind::Colon, "`:` after parameter name")?;
+        let type_name = self.type_name()?;
+        Ok(Parameter {
+            external_label,
+            name,
+            span: Span {
+                start,
+                end: type_name.span.end.max(end),
+            },
+            type_name,
+        })
+    }
+
+    pub(super) fn type_name(&mut self) -> Result<TypeName, ParseError> {
+        if self.check(TokenKind::LeftParen) {
+            return self.tuple_type_name();
+        }
+        let (name, start, mut end) = self.identifier("type name")?;
+        let mut arguments = Vec::new();
+        if self.take(TokenKind::Less) {
+            loop {
+                arguments.push(self.type_name()?);
+                if !self.take(TokenKind::Comma) {
+                    break;
+                }
+            }
+            end = self
+                .expect(TokenKind::Greater, "`>` after generic arguments")?
+                .span
+                .end;
+        }
+        let optional = if self.take(TokenKind::QuestionMark) {
+            end = self.previous_token().span.end;
+            true
+        } else {
+            false
+        };
+        Ok(TypeName {
+            kind: TypeNameKind::Named { name, arguments },
+            optional,
+            span: Span { start, end },
+        })
+    }
+
+    fn tuple_type_name(&mut self) -> Result<TypeName, ParseError> {
+        let start = self.advance().span.start;
+        let mut elements = vec![self.type_name()?];
+        let mut is_tuple = false;
+        if self.take(TokenKind::Comma) {
+            is_tuple = true;
+            loop {
+                if self.check(TokenKind::RightParen) {
+                    break;
+                }
+                elements.push(self.type_name()?);
+                if !self.take(TokenKind::Comma) {
+                    break;
+                }
+            }
+        }
+        if is_tuple && elements.len() < 2 {
+            return Err(self.error(ParseErrorKind::UnexpectedToken {
+                expected: "a second tuple element type",
+                found: self.current_token().kind,
+            }));
+        }
+        let end = self
+            .expect(TokenKind::RightParen, "`)` after tuple type")?
+            .span
+            .end;
+        let optional = self.take(TokenKind::QuestionMark);
+        let end = if optional {
+            self.previous_token().span.end
+        } else {
+            end
+        };
+        if is_tuple {
+            Ok(TypeName {
+                kind: TypeNameKind::Tuple(elements),
+                optional,
+                span: Span { start, end },
+            })
+        } else {
+            let mut grouped = elements.pop().expect("grouped type exists");
+            if optional && grouped.optional {
+                return Err(self.error_at(
+                    ParseErrorKind::UnexpectedToken {
+                        expected: "a non-optional grouped type",
+                        found: TokenKind::QuestionMark,
+                    },
+                    ast_span(self.previous_token().span),
+                ));
+            }
+            grouped.span = Span { start, end };
+            if optional {
+                grouped.optional = true;
+            }
+            Ok(grouped)
+        }
+    }
+}
