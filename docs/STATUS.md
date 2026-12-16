@@ -194,15 +194,7 @@ The user supplied and approved the following model:
 - Universal copy-on-write behavior has not been decided.
 
 ### Concurrency
-The selected direction is a hybrid concurrency model:
-- `async/await` for asynchronous operations.
-- `Task` for concurrent units of work.
-- `Actor` for isolated mutable state.
-- `parallel` for CPU/GPU parallel work.
-- `Thread` for direct thread access.
-- `Mutex`, `RWLock`, and `Atomic` for low-level synchronization.
-- Runtime scheduler and thread pool; do not create one OS thread per Task/Actor.
-- Exact `Sendable`, `Shareable`, and `Syncable` semantics are not finalized.
+As of the v0.4 design, the approved surface spellings are `taskgroup`/`task`, `concurrent`, `async const`, `actor`/`fn`, `await actor.method()`, `parallel for`, `parallel {}`, `parallelMap`, `parallel(workers: N)`, `await operation() within duration`, and bounded `Channel<T>(capacity: N)` with `send`/`receive`. Ownership transfer is inferred from `own` parameter signatures. These are design preferences, not implemented features or a commitment to ship all of them in v0.4. Task lifetimes, error/cancellation behavior, parallel order and capture rules, timeout behavior, channel close/backpressure, and safe-sharing rules remain open; see [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md). Do not infer direct `Thread`, `Mutex`, `RWLock`, `Atomic`, or GPU APIs from this list.
 
 ### Packages and CLI
 Desired CLI commands include:

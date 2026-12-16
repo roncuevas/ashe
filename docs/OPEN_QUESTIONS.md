@@ -7,7 +7,7 @@ Do not silently resolve these questions in code. Propose a decision and record t
 2. What minimum supported macOS/Linux versions should be used?
 3. Which supported v0.1 constructs must be added next to the native backend?
 
-Fedora 44 platform details have been collected from hosted CI: x86_64, Rust/Cargo 1.100.1, Clang/LLVM 22.1.8, and Git 2.56.1. A local Fedora host has not been tested.
+Fedora 44 platform details have been collected from hosted CI: x86_64, Rust/Cargo 1.100.1, Clang/LLVM 22.1.8, and Git 2.56.1. The user also reports the full Fedora script passing on native Fedora Linux 45 Workstation Edition x86_64 for the current v0.3 branch; see [`PLATFORMS.md`](PLATFORMS.md) and [`releases/v0.3.0-report.md`](releases/v0.3.0-report.md). This does not replace CI or separate performance evidence.
 
 ## Language specification questions
 1. **Release-blocking arithmetic implementation:** the public design and first `Int`/`Array<T>` slice are implemented. `Result<T, E>` has `success`/`failure`; checked APIs are `checkedAdd`, `checkedSubtract`, `checkedMultiply`, and `checkedDivide`; checked division distinguishes zero from quotient overflow. Wrapping and saturating APIs cover addition, subtraction, and multiplication. Ordinary arithmetic and subscripting trap in every profile. `checkedAt(index)` returns `Result<Element, BoundsError>`. Remaining work is cross-platform release validation and applying equivalent rules as other integer types are added. Stdout write failures provisionally produce process status 1 without a diagnostic; a typed I/O error and final presentation policy remain open.
@@ -23,7 +23,7 @@ Fedora 44 platform details have been collected from hosted CI: x86_64, Rust/Carg
 11. Class reference ownership and cycle handling.
 12. Copy behavior for `Set` and `Dictionary`, and how collection copies interact with ownership and lifetimes.
 13. Explicit lifetime annotation syntax is deferred: the initial v0.3 borrow regions are inferred, call-scoped, and cannot escape as reference values. Revisit named lifetimes only if a later feature allows reference values to be stored or returned.
-14. `Sendable`, `Shareable`, and `Syncable` semantics.
+14. Safe concurrent sharing semantics and whether a public capability analogous to `Sendable`/`Sync` is needed; ownership transfer is inferred from `own` signatures. See [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md).
 15. WASM support and timing.
 16. Package version/range semantics, registries, and dependency source resolution.
 
