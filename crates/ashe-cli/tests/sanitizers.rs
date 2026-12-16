@@ -12,6 +12,10 @@ fn makeText(value: Int) -> String { return "item-\(value)" }
 fn makeBag() -> Bag { return Bag(name: makeText(0), values: [makeText(1), makeText(2)]) }
 fn makeTexts() -> Array<String> { return [makeText(9), makeText(10)] }
 fn makeOptionalTexts() -> Array<String?> { return [makeText(80), nil] }
+fn maybeTextArray(value: Bool) -> Array<String>? {
+    if value { return makeTexts() }
+    return nil
+}
 fn makeNestedTexts() -> Array<Array<String>> { return [[makeText(19)]] }
 fn makeTextTuple() -> (String, (String, String)) {
     return (makeText(35), (makeText(36), makeText(37)))
@@ -52,6 +56,9 @@ fn readCheckedWithFailingIndex() throws ConversionError -> Result<String, Bounds
 }
 fn readNestedCheckedWithFailingIndex() throws ConversionError -> Result<Array<String>, BoundsError> {
     return try makeNestedTexts().checkedAt(try failIndex())
+}
+fn makeArrayWithCoalescedTemporary() throws ConversionError -> Array<Array<String>> {
+    return [maybeTextArray(false) ?? makeTexts(), try makeThrowingTexts()]
 }
 fn failText(value: Float64) throws ConversionError -> String {
     const ignored = try Int(value)
@@ -314,6 +321,12 @@ fn main() {
     do {
         const ignoredTuple = (makeText(57), makeBag(), try failText(1.5))
         print(ignoredTuple)
+    } catch error {
+        const ignoredError = error
+    }
+    do {
+        const ignoredArray = try makeArrayWithCoalescedTemporary()
+        print(ignoredArray)
     } catch error {
         const ignoredError = error
     }
