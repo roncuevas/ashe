@@ -1,5 +1,7 @@
 # Provisional parser slice
 
+The v0.4 async/task grammar is approved but not implemented. Its declaration and expression forms are recorded in [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md#approved-grammar-shape-for-the-asynctask-slice); keep the parser independent of LLVM. Async executable entry syntax is still open.
+
 File-level type aliases use `typealias Name = Type`. The right-hand side accepts the existing composed type grammar, and aliases may refer forward or chain through other aliases. Generic alias parameters are not supported.
 
 `throw expression` is a statement. The expression must be an enum case value matching the current function's `throws` type or lie inside a `do/catch`; user-defined thrown values are rendered as text in the existing generic catch binding.

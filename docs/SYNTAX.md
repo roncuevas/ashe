@@ -280,6 +280,35 @@ Each function declares one error type with `throws`; use an enum to group failur
 
 Constant arithmetic overflow and constant integer division by zero are diagnosed during compilation. Ordinary runtime integer overflow, division by zero, and `Int.min / -1` trap in both Debug and Release. Checked `Int` methods return `Result`; checked division distinguishes division by zero from quotient overflow. Explicit wrapping and saturating methods are available for addition, subtraction, and multiplication.
 
+## Async functions and structured tasks (v0.4 approved design; not implemented)
+
+`async` precedes `fn`; `await` is a prefix on an async call or an `async const` child binding. An async call does not create a child task: it suspends the current task only when awaited. `taskgroup` opens a lexical task scope, and `concurrent` is an exact semantic alias. `task` and `async const` start their child when declared. `taskgroup` initially returns `Void`.
+
+```ashe
+async fn readConfig(path: String) throws ReadError -> String {
+    // ...
+}
+
+async fn loadPair() throws ReadError {
+    taskgroup {
+        async const first = readConfig("first.json")
+        async const second = readConfig("second.json")
+
+        do {
+            const firstValue = try await first
+            print(firstValue)
+        } catch error {
+            print(error)
+        }
+
+        const secondValue = try await second
+        print(secondValue)
+    }
+}
+```
+
+Normal group exit joins children without cancelling them. Exiting the group early, external cancellation, or an unhandled child error requests cooperative cancellation and joins the remaining children. A `try await` error is handled only when a `do/catch` inside the group catches it; otherwise it propagates. Non-`Copyable` child results transfer once. Unsafe borrows and shared mutable captures are rejected across tasks. When multiple unhandled errors have completed before cancellation is requested, the earliest-created child supplies the propagated error; cancellation outcomes and cleanup errors do not replace it. The entry-point form, exact parser grammar, and async runtime boundary remain under design; this section does not claim implementation or executable-entry support. See [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md).
+
 ## Imports
 
 ```ashe

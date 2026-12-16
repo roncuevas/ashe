@@ -40,7 +40,7 @@ Cold means Cargo artifacts are absent; registry and operating-system caches rema
 
 ## Experimental LLVM coroutine probe
 
-The v0.4 architecture probe in [`fixtures/runtime/llvm_coroutine_probe.cpp`](fixtures/runtime/llvm_coroutine_probe.cpp) verifies that the installed Clang/LLVM coroutine passes expose and lower a stackless C++20 coroutine at `-O0`, and that the fixture runs with the expected output at `-O0` and `-O2`. Run `bash scripts/probe-llvm-coroutines.sh`; it requires `clang++`, `clang`, and `opt` from a compatible LLVM installation. This probes toolchain support only; it is not an Ashe feature test or a v0.3 release gate.
+The v0.4 architecture probe uses [`fixtures/runtime/llvm_coroutine_probe.cpp`](fixtures/runtime/llvm_coroutine_probe.cpp) to inspect LLVM coroutine lowering and [`fixtures/runtime/explicit_state_machine_probe.c`](fixtures/runtime/explicit_state_machine_probe.c) to compare a hand-written frame/state/drop shape. Both Debug and Release runs must print `dropped`, `resumed`, `dropped`. Run `bash scripts/probe-llvm-coroutines.sh`; it requires `clang++`, `clang`, and `opt` from a compatible LLVM installation. These probes inform the lowering design only; they are not Ashe feature tests or v0.3 release gates.
 
 ## Checked-sum runtime comparison
 

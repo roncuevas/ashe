@@ -1,12 +1,13 @@
 # Concurrency and parallelism
 
-## Approved syntax direction and status
+## Approved syntax and status
 
-The following surface forms have approved design direction; this does not mean they are implemented or all required in v0.4. See [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md) for unresolved semantics and release stages.
+The first async/task slice has approved surface forms and semantics, but is not implemented yet. Actors, parallel execution, timeouts, and channels are approved future spellings whose semantics and release placement remain open. See [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md) for exact rules and finite stages.
 
 | Abstraction | Intended purpose |
 |---|---|
-| `taskgroup` / `task`, `concurrent`, `async const` | Structured concurrent tasks |
+| `async fn`, `await` | Suspending async calls; calls do not create tasks |
+| `taskgroup` / `task`, `concurrent`, `async const` | Structured child tasks; `concurrent` aliases `taskgroup` |
 | `actor` with `fn` methods | Isolated mutable state |
 | `await actor.method()` | Calls across actor isolation |
 | `parallel for`, `parallel {}`, `parallelMap`, `parallel(workers: N)` | CPU parallel work |
@@ -14,15 +15,33 @@ The following surface forms have approved design direction; this does not mean t
 | `Channel<T>(capacity: N)`, `send()`, `receive()` | Bounded message passing |
 | `own` parameters | Ownership transfer inferred from function signatures |
 
-Fragments below show the approved spellings only; they do not settle grammar, evaluation order, or scope semantics:
+The approved async/task forms are:
 
 ```ashe
 async fn downloadData() -> Data {
     // ...
 }
 
-async fn main() {
-    const data = await downloadData()
+async fn loadPair() {
+    taskgroup {
+        async const left = downloadData()
+        async const right = downloadData()
+
+        const leftValue = await left
+        const rightValue = await right
+        print(leftValue)
+        print(rightValue)
+    }
+}
+```
+
+`async fn main()` is not yet selected as the executable entry point. The snippet illustrates declarations and task use only; async entry and how the runtime drives it remain design work. A `task { ... }` child has no result binding; use `async const` when the parent needs the operation's result. Group normal exit joins children without cancellation. Early exits, external cancellation, and unhandled errors cancel cooperatively and join; the full error timing rule is in the v0.4 design.
+
+`concurrent { ... }` has exactly the same semantics as `taskgroup { ... }`:
+
+```ashe
+concurrent {
+    task { await sendNotification() }
 }
 ```
 
@@ -85,4 +104,4 @@ worker.join()
 ## Deferred work
 Concurrency is not part of the first compiler vertical slice. Do not create runtime abstractions before the basic compiler pipeline is operational.
 
-The v0.4 design is tracked in [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md). The syntax preferences are approved; the compiler and runtime do not yet implement concurrency. Define and approve the semantics required by each included slice before implementing it.
+The approved async/task semantics and staged implementation gates are tracked in [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md). The compiler and runtime do not yet implement concurrency. Resolve the remaining public semantics for actors, parallel work, timeouts, and channels before implementing those later slices.
