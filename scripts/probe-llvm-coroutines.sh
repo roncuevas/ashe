@@ -3,6 +3,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fixture="$repo_root/benchmarks/fixtures/runtime/llvm_coroutine_probe.cpp"
+state_machine_fixture="$repo_root/benchmarks/fixtures/runtime/explicit_state_machine_probe.c"
 
 for tool in clang++ clang opt; do
     if ! command -v "$tool" >/dev/null 2>&1; then
@@ -45,13 +46,22 @@ for profile in debug release; do
     fi
     clang++ -std=c++20 "$optimization" "$fixture" -o "$tmp_dir/$profile"
     output="$("$tmp_dir/$profile")"
-    if [[ "$output" != 'resumed' ]]; then
-        printf 'Unexpected %s output: %s\n' "$profile" "$output" >&2
+    expected=$'dropped\nresumed\ndropped'
+    if [[ "$output" != "$expected" ]]; then
+        printf 'Unexpected %s output:\n%s\n' "$profile" "$output" >&2
+        exit 1
+    fi
+
+    clang "$optimization" "$state_machine_fixture" -o "$tmp_dir/$profile-state-machine"
+    state_machine_output="$("$tmp_dir/$profile-state-machine")"
+    if [[ "$state_machine_output" != "$expected" ]]; then
+        printf 'Unexpected explicit state-machine %s output:\n%s\n' \
+            "$profile" "$state_machine_output" >&2
         exit 1
     fi
 done
 
 clang_version="$(clang++ --version | head -n 1)"
 opt_version="$(opt --version | sed -n '/version/{p;q;}')"
-printf 'LLVM coroutine probe passed (Clang: %s; opt: %s).\n' \
+printf 'Coroutine probes passed (Clang: %s; opt: %s).\n' \
     "$clang_version" "$opt_version"
