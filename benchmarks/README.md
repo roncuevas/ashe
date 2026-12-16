@@ -28,7 +28,7 @@ Measure Rust workspace compilation separately from Ashe source compilation. The 
 python3 benchmarks/measure_cargo_build.py --repeats 5 --output benchmarks/results/macos-arm64-cargo-build.json
 ```
 
-Cold means Cargo artifacts are absent; registry and operating-system caches remain warm. The parser invalidation sample measures the rebuild graph from `ashe-parser` through its dependents. RSS reports Cargo process usage and does not sum concurrent `rustc` processes. The source hash covers workspace manifests and crate files; a workspace-local `.cargo/config.toml` is fingerprinted separately because it is host configuration, not compiler source. The script does not modify source files in the checkout. Compare reports only with matching source hashes, Cargo configuration fingerprints, host class, and toolchain versions.
+Cold means Cargo artifacts are absent; registry and operating-system caches remain warm. The parser invalidation sample measures the rebuild graph from `ashe-parser` through its dependents. RSS reports Cargo process usage and does not sum concurrent `rustc` processes. The source hash covers workspace manifests and crate files copied from the recorded Git commit; uncommitted and ignored files cannot silently enter the measured workspace. A workspace-local `.cargo/config.toml` is fingerprinted separately because it is host configuration, not compiler source. The script does not modify source files in the checkout. Compare reports only with matching source hashes, Cargo configuration fingerprints, host class, and toolchain versions.
 
 ## Checked-sum runtime comparison
 

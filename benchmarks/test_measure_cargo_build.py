@@ -1,3 +1,4 @@
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -32,6 +33,42 @@ class MeasureCargoBuildTests(unittest.TestCase):
             self.assertTrue((destination / "crates" / "unit.rs").is_file())
             self.assertFalse((destination / ".git").exists())
             self.assertFalse((destination / "target").exists())
+
+    def test_copy_from_git_archive_uses_only_the_recorded_commit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            source.mkdir()
+
+            def git(*arguments):
+                return subprocess.run(
+                    ["git", *arguments], cwd=source, check=True, capture_output=True, text=True
+                ).stdout.strip()
+
+            git("init", "-q")
+            git("config", "user.name", "Ashe Test")
+            git("config", "user.email", "ashe-test@example.invalid")
+            (source / "Cargo.toml").write_text("[workspace]\n", encoding="utf-8")
+            (source / "Cargo.lock").write_text("version = 4\n", encoding="utf-8")
+            tracked_source = source / "crates" / "compiler.rs"
+            tracked_source.parent.mkdir()
+            tracked_source.write_text("committed source\n", encoding="utf-8")
+            git("add", "Cargo.toml", "Cargo.lock", "crates/compiler.rs")
+            git("commit", "-qm", "baseline")
+            revision = git("rev-parse", "HEAD")
+            committed_hash = source_hash(source)
+
+            tracked_source.write_text("uncommitted source\n", encoding="utf-8")
+            (source / "crates" / "ignored.rs").write_text("untracked source\n", encoding="utf-8")
+            destination = root / "copy"
+            copy_workspace(source, destination, revision)
+
+            self.assertEqual(
+                (destination / "crates" / "compiler.rs").read_text(encoding="utf-8"),
+                "committed source\n",
+            )
+            self.assertFalse((destination / "crates" / "ignored.rs").exists())
+            self.assertEqual(source_hash(destination), committed_hash)
 
     def test_source_hash_tracks_cargo_and_crate_inputs(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import hashlib
+import io
 import json
 import os
 import platform
@@ -13,9 +14,10 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from measure_cli import (
     command_version,
@@ -55,7 +57,46 @@ def cargo_config_hash(workspace: Path) -> str | None:
     return hashlib.sha256(config.read_bytes()).hexdigest()
 
 
-def copy_workspace(source: Path, destination: Path) -> None:
+def copy_workspace(source: Path, destination: Path, revision: str | None = None) -> None:
+    if revision is not None:
+        archive = subprocess.run(
+            ["git", "archive", "--format=tar", revision],
+            cwd=source,
+            capture_output=True,
+            check=False,
+        )
+        if archive.returncode:
+            raise RuntimeError(archive.stderr.decode(errors="replace").strip())
+        destination.mkdir(parents=True)
+        root = destination.resolve()
+        with tarfile.open(fileobj=io.BytesIO(archive.stdout), mode="r:") as bundle:
+            for member in bundle.getmembers():
+                member_path = PurePosixPath(member.name)
+                if member_path.is_absolute() or ".." in member_path.parts:
+                    raise RuntimeError(f"unsafe path in Git archive: {member.name}")
+                target = destination.joinpath(*member_path.parts)
+                if not target.resolve().is_relative_to(root):
+                    raise RuntimeError(f"Git archive path escapes workspace: {member.name}")
+                if member.isdir():
+                    target.mkdir(parents=True, exist_ok=True)
+                elif member.isfile():
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    source_file = bundle.extractfile(member)
+                    if source_file is None:
+                        raise RuntimeError(f"cannot read Git archive file: {member.name}")
+                    target.write_bytes(source_file.read())
+                    target.chmod(member.mode & 0o777)
+                else:
+                    raise RuntimeError(f"unsupported Git archive entry: {member.name}")
+
+        # Workspace-local settings affect build timings but are not compiler source.
+        local_config = source / ".cargo" / "config.toml"
+        if local_config.is_file():
+            copied_config = destination / ".cargo" / "config.toml"
+            copied_config.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(local_config, copied_config)
+        return
+
     ignored_names = {".git", "target", ".venv", "__pycache__", ".pytest_cache"}
 
     def ignore(_directory: str, names: list[str]) -> set[str]:
@@ -97,11 +138,13 @@ def main() -> int:
     if os.name != "posix":
         parser.error("peak RSS measurement currently requires POSIX wait/resource APIs")
 
-    revision = repository_revision()
+    revision = repository_revision(ROOT)
+    if revision is None:
+        parser.error("run this benchmark from a Git checkout")
     with tempfile.TemporaryDirectory(prefix="ashe-cargo-benchmark-") as temporary:
         root = Path(temporary)
         workspace = root / "workspace"
-        copy_workspace(ROOT, workspace)
+        copy_workspace(ROOT, workspace, revision)
         digest = source_hash(workspace)
         cargo_config_digest = cargo_config_hash(workspace)
         cargo_command = [
