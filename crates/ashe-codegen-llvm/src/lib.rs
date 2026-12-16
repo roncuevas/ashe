@@ -28,10 +28,12 @@ mod function_operators;
 mod function_statements;
 mod function_string_format;
 mod function_string_output;
+mod function_temporaries;
 mod module_emitter;
 mod runtime;
 
 use debug::{DebugMetadata, statement_span};
+use function_temporaries::{TemporaryCleanupScope, TemporaryDisposition, TemporaryId};
 use runtime::*;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -47,11 +49,21 @@ pub enum CodegenErrorKind {
     UnsupportedExpression(&'static str),
     UnsupportedStatement(&'static str),
     InvalidLiteral(&'static str),
+    OwnershipInvariant(&'static str),
 }
 
 /// Emits an LLVM module for the currently supported native subset.
 pub fn emit(program: &Program) -> Result<String, Vec<CodegenError>> {
-    emit_module(program, None)
+    emit_module(program, None, false)
+}
+
+/// Emits an instrumented module for compiler ownership tests.
+///
+/// This keeps allocation bookkeeping out of ordinary generated programs while
+/// letting sanitizer tests assert that every tracked allocation was released.
+#[doc(hidden)]
+pub fn emit_with_allocation_tracking(program: &Program) -> Result<String, Vec<CodegenError>> {
+    emit_module(program, None, true)
 }
 
 /// Emits an LLVM module with source locations for functions and statements.
@@ -63,12 +75,13 @@ pub fn emit_with_debug_info(
     optimized: bool,
 ) -> Result<String, Vec<CodegenError>> {
     let debug_info = DebugMetadata::new(program, filename, directory, source, optimized);
-    emit_module(program, Some(&debug_info))
+    emit_module(program, Some(&debug_info), false)
 }
 
 fn emit_module(
     program: &Program,
     debug_info: Option<&DebugMetadata>,
+    track_allocations: bool,
 ) -> Result<String, Vec<CodegenError>> {
     let mut module = ModuleEmitter {
         functions: program
@@ -99,6 +112,7 @@ fn emit_module(
             .iter()
             .map(|structure| (structure.name.clone(), structure.clone()))
             .collect(),
+        track_allocations,
         ..ModuleEmitter::default()
     };
     let mut functions = Vec::new();
@@ -198,13 +212,16 @@ fn emit_module(
     if !module.strings.is_empty() {
         output.push('\n');
     }
-    output.push_str(HEAP_ALLOCATION_RUNTIME);
-    output.push_str(STRING_RUNTIME);
+    append_runtime(&mut output, HEAP_ALLOCATION_RUNTIME, track_allocations);
+    append_runtime(&mut output, STRING_RUNTIME, track_allocations);
+    if track_allocations {
+        output.push_str(ALLOCATION_TRACKING_RUNTIME);
+    }
     if module.uses_string_iteration {
         output.push_str(STRING_ITERATION_RUNTIME);
     }
     if module.uses_char_strings {
-        output.push_str(CHAR_STRING_RUNTIME);
+        append_runtime(&mut output, CHAR_STRING_RUNTIME, track_allocations);
     }
     for definition in &module.value_glue_definitions {
         output.push_str(definition);
@@ -227,14 +244,51 @@ fn emit_module(
         output,
         "define i32 @main() {{\nentry:\n  call void @ashe_main()\n  %stdout.stream = load ptr, ptr @{stdout_global}\n  %stdout.flush.status = call i32 @fflush(ptr %stdout.stream)\n  %stdout.error.status = call i32 @ferror(ptr %stdout.stream)\n  %stdout.flush.failed = icmp ne i32 %stdout.flush.status, 0\n  %stdout.error.failed = icmp ne i32 %stdout.error.status, 0\n  %stdout.failed = or i1 %stdout.flush.failed, %stdout.error.failed\n  %exit.status = zext i1 %stdout.failed to i32"
     );
-    if module.uses_heap_allocations {
-        output.push_str("  call void @ashe_cleanup_allocations()\n");
-    }
     output.push_str("  ret i32 %exit.status\n}\n");
     if let Some(debug_info) = debug_info {
         output.push_str(&debug_info.llvm_metadata());
     }
     Ok(output)
+}
+
+fn append_runtime(output: &mut String, source: &str, track_allocations: bool) {
+    let tracking_instructions = [
+        (
+            ";@ASHE_TRACK_ARRAY_HEADER@",
+            "  call void @ashe_track_allocation(ptr %header)",
+        ),
+        (
+            ";@ASHE_UNTRACK_ARRAY_HEADER@",
+            "  call void @ashe_untrack_allocation(ptr %header)",
+        ),
+        (
+            ";@ASHE_UNTRACK_STRING_DATA@",
+            "  call void @ashe_untrack_allocation(ptr %data)",
+        ),
+        (
+            ";@ASHE_UNTRACK_STRING_DESCRIPTOR@",
+            "  call void @ashe_untrack_allocation(ptr %string)",
+        ),
+        (
+            ";@ASHE_TRACK_STRING_DATA@",
+            "  call void @ashe_track_allocation(ptr %data)",
+        ),
+        (
+            ";@ASHE_TRACK_STRING_DESCRIPTOR@",
+            "  call void @ashe_track_allocation(ptr %descriptor)",
+        ),
+        (
+            ";@ASHE_TRACK_CHAR_BUFFER@",
+            "  call void @ashe_track_allocation(ptr %buffer)",
+        ),
+    ];
+    let rendered =
+        tracking_instructions
+            .iter()
+            .fold(source.to_owned(), |rendered, (marker, instruction)| {
+                rendered.replace(marker, if track_allocations { instruction } else { "" })
+            });
+    output.push_str(&rendered);
 }
 
 #[derive(Default)]
@@ -244,7 +298,7 @@ struct ModuleEmitter {
     enums: HashMap<String, Enum>,
     structs: HashMap<String, Struct>,
     errors: Vec<CodegenError>,
-    uses_heap_allocations: bool,
+    track_allocations: bool,
     uses_char_strings: bool,
     uses_array_streams: bool,
     uses_string_iteration: bool,
@@ -326,7 +380,7 @@ struct FunctionEmitter<'function, 'module, 'debug> {
     catch_targets: Vec<CatchTarget>,
     loop_targets: Vec<LoopTarget>,
     current_error_drops: Vec<DropBinding>,
-    temporary_cleanup_scopes: Vec<Vec<Value>>,
+    temporary_cleanup_scopes: Vec<TemporaryCleanupScope>,
 }
 
 fn llvm_type(type_: &Type) -> Option<String> {

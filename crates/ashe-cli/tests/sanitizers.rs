@@ -31,6 +31,7 @@ fn firstDynamicChar(text: String) -> Char {
 fn ignoreCheckedResult(result: Result<String, BoundsError>, later: String) {}
 fn ignoreOptionalResult(result: Result<String?, BoundsError>) {}
 fn ignoreNestedResult(result: Result<Array<String>, BoundsError>) {}
+fn ignoreTextAndInt(text: String, later: Int) {}
 fn checkedNestedAt(values: Array<Array<String>>, index: Int) -> Result<Array<String>, BoundsError> {
     return values.checkedAt(index)
 }
@@ -101,6 +102,11 @@ fn main() {
     makeNestedTexts()[0].count
     do {
         const unreachableOptionalPayload = try throwAfterOptionalBinding(makeText(64))
+    } catch error {
+        const ignoredError = error
+    }
+    do {
+        ignoreTextAndInt(makeTextTuple().1.0, try failInt(1.5))
     } catch error {
         const ignoredError = error
     }
@@ -281,6 +287,23 @@ fn main() {
     }
     print(borrowedIterationSource)
     do {
+        for text in makeTexts() {
+            const ignored = try failText(1.5)
+            print(text)
+        }
+    } catch error {
+        const ignoredError = error
+    }
+    for text in makeTexts() {
+        do {
+            const ignored = try failText(1.5)
+        } catch error {
+            const ignoredError = error
+        }
+        if text == "" { print(text) }
+        break
+    }
+    do {
         for scalar in makeText(50) {
             const errorOwner = makeText(51)
             const ignored = try failText(1.5)
@@ -447,7 +470,8 @@ fn main() {
     let ast = ashe_parser::parse(source).expect("parse sanitizer program");
     let analysis = ashe_semantics::analyze(source, &ast).expect("check sanitizer program");
     let program = ashe_ir::lower(&ast, &analysis).expect("lower sanitizer program");
-    let llvm_ir = ashe_codegen_llvm::emit(&program).expect("emit sanitizer program");
+    let llvm_ir =
+        ashe_codegen_llvm::emit_with_allocation_tracking(&program).expect("emit sanitizer program");
     assert_sanitized_execution(
         &llvm_ir,
         "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\nconversion error\n[]\n[item-28, item-28]\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\n2\n2\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\nitem-31\n[item-32]\nvalues(item-31, [item-32])\nvalues(item-31, [item-32])\nitem-35\nitem-36\nitem-37\n(item-35, (item-36, item-37))\nconversion error\nconversion error\nconversion error\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\nconversion error\ni\n[item-71]\nconversion error\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nitem-83\nitem-83\nitem-84\n[item-19]\n[[item-85]]\nconversion error\n",

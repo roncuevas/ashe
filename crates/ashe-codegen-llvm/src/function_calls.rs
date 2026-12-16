@@ -71,7 +71,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 operand: "undef".to_owned(),
             };
         };
-        self.temporary_cleanup_scopes.push(Vec::new());
+        self.temporary_cleanup_scopes
+            .push(TemporaryCleanupScope::default());
         let mut values = Vec::new();
         for (index, argument) in arguments.iter().enumerate() {
             let value = self.expression(argument);
@@ -79,7 +80,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 Some(expected) => match self.coerce(value, expected, argument.span) {
                     Some(value) => value,
                     None => {
-                        self.temporary_cleanup_scopes.pop();
+                        self.finish_temporary_cleanup_scope();
                         return Value {
                             type_: expression.type_.clone(),
                             operand: "undef".to_owned(),
@@ -88,12 +89,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 },
                 None => value,
             };
-            if argument.ownership == ashe_ir::ValueOwnership::Owned
-                && self.module.contains_owned_storage(&value.type_)
-                && let Some(scope) = self.temporary_cleanup_scopes.last_mut()
-            {
-                scope.push(value.clone());
-            }
+            self.track_owned_temporary(argument, &value);
             values.push(value);
         }
         let args = values
@@ -172,12 +168,18 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     pub(super) fn release_call_argument_temporaries(&mut self) {
-        let Some(values) = self.temporary_cleanup_scopes.pop() else {
+        let Some(scope) = self.temporary_cleanup_scopes.last() else {
             return;
         };
-        for value in values.iter().rev() {
-            self.emit_drop_value(value);
+        let entry_count = scope.entries.len();
+        let scope_index = self.temporary_cleanup_scopes.len() - 1;
+        for entry in (0..entry_count).rev() {
+            self.drop_temporary(Some(TemporaryId {
+                scope: scope_index,
+                entry,
+            }));
         }
+        self.finish_temporary_cleanup_scope();
     }
 
     pub(super) fn coerce(&mut self, value: Value, expected: &Type, span: Span) -> Option<Value> {

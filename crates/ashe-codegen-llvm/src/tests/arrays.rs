@@ -57,7 +57,15 @@ fn array_storage_header_tracks_references_and_capacity() {
     assert!(llvm.contains(&format!("store i64 1, ptr {header}")));
     assert!(llvm.contains(&format!("getelementptr i8, ptr {header}, i64 8")));
     assert!(llvm.contains(&format!("getelementptr i8, ptr {header}, i64 16")));
-    assert!(llvm.contains(&format!("call void @ashe_track_allocation(ptr {header})")));
+    assert!(!llvm.contains("@.ashe.allocations"));
+    assert!(!llvm.contains("ashe_track_allocation"));
+    assert!(!llvm.contains("ashe_cleanup_allocations"));
+
+    let instrumented =
+        emit_with_allocation_tracking(&program).expect("instrumented array program emits");
+    assert!(instrumented.contains(&format!("call void @ashe_track_allocation(ptr {header})")));
+    assert!(instrumented.contains("@.ashe.allocations = internal global ptr null"));
+    assert!(!instrumented.contains("call void @ashe_cleanup_allocations()"));
 }
 
 #[test]

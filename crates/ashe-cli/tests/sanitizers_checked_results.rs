@@ -55,7 +55,8 @@ fn main() {
     let analysis = ashe_semantics::analyze(source, &ast)
         .expect("check optional checked-result sanitizer program");
     let program = ashe_ir::lower(&ast, &analysis).expect("lower sanitizer program");
-    let llvm_ir = ashe_codegen_llvm::emit(&program).expect("emit sanitizer program");
+    let llvm_ir =
+        ashe_codegen_llvm::emit_with_allocation_tracking(&program).expect("emit sanitizer program");
 
     assert_sanitized_execution(&llvm_ir, "");
 }

@@ -137,9 +137,6 @@ impl ModuleEmitter {
         if !self.contains_owned_storage(type_) {
             return None;
         }
-        if matches!(type_, Type::Error | Type::BoundsError) {
-            self.uses_heap_allocations = true;
-        }
         if let Some(name) = self.drop_glue.get(type_) {
             return Some(name.clone());
         }
@@ -276,9 +273,6 @@ impl ModuleEmitter {
     pub(super) fn retain_glue_for(&mut self, type_: &Type) -> Option<String> {
         if !self.contains_owned_storage(type_) {
             return None;
-        }
-        if matches!(type_, Type::Error | Type::BoundsError) {
-            self.uses_heap_allocations = true;
         }
         if let Some(name) = self.retain_glue.get(type_) {
             return Some(name.clone());

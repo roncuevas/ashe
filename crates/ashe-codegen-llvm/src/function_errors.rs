@@ -149,7 +149,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     pub(super) fn wrap_error_text(&mut self, c_string: &str) -> String {
-        self.module.uses_heap_allocations = true;
         let descriptor = self.temp();
         let _ = writeln!(
             self.output,

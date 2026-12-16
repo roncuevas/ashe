@@ -4,7 +4,8 @@ use ashe_ir::{
 };
 
 use super::{
-    CodegenError, CodegenErrorKind, FunctionEmitter, ModuleEmitter, emit, emit_with_debug_info,
+    CodegenError, CodegenErrorKind, FunctionEmitter, ModuleEmitter, emit,
+    emit_with_allocation_tracking, emit_with_debug_info,
 };
 use ashe_ir::Span;
 

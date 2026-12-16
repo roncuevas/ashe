@@ -28,14 +28,15 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
         // Evaluate children first so an error cannot expose an array buffer with
         // uninitialized elements to its recursive drop glue.
-        self.temporary_cleanup_scopes.push(Vec::new());
+        self.temporary_cleanup_scopes
+            .push(TemporaryCleanupScope::default());
         let mut values = Vec::with_capacity(elements.len());
+        let mut temporaries = Vec::with_capacity(elements.len());
         for element in elements {
             let value = self.expression(element);
-            self.track_owned_temporary(element, &value);
+            temporaries.push(self.track_owned_temporary(element, &value));
             values.push(value);
         }
-        self.module.uses_heap_allocations = true;
         let allocation_bytes = if elements.is_empty() {
             "16".to_owned()
         } else {
@@ -86,10 +87,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.output,
             "  {storage} = getelementptr i8, ptr {header}, i64 16"
         );
-        let _ = writeln!(
-            self.output,
-            "  call void @ashe_track_allocation(ptr {header})"
-        );
+        if self.module.track_allocations {
+            let _ = writeln!(
+                self.output,
+                "  call void @ashe_track_allocation(ptr {header})"
+            );
+        }
         for (index, (element, value)) in elements.iter().zip(&values).enumerate() {
             if value.type_ != **element_type {
                 self.report(
@@ -121,6 +124,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             "  {aggregate} = insertvalue {aggregate_type} {pointer}, i64 {}, 1",
             elements.len()
         );
+        for temporary in temporaries {
+            self.transfer_temporary(temporary);
+        }
         self.finish_temporary_cleanup_scope();
         Value {
             type_: expression.type_.clone(),

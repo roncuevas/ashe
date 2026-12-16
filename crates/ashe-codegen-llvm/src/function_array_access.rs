@@ -41,11 +41,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             };
         }
 
-        self.temporary_cleanup_scopes.push(Vec::new());
+        self.temporary_cleanup_scopes
+            .push(TemporaryCleanupScope::default());
         let array = self.expression(array_expression);
-        self.track_owned_temporary(array_expression, &array);
+        let array_temporary = self.track_owned_temporary(array_expression, &array);
         let index = self.expression(index_expression);
-        self.finish_temporary_cleanup_scope();
         let array_llvm_type = llvm_type(&array.type_).expect("array has LLVM type");
         let data = self.temp();
         let length = self.temp();
@@ -116,10 +116,14 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.emit_drop_value(&array);
         }
         let success_block = self.current_label.clone();
+        if array_expression.ownership == ValueOwnership::Owned {
+            self.mark_temporary_dropped(array_temporary);
+        }
         let _ = writeln!(self.output, "  br label %{merge_label}");
         self.terminated = true;
 
         self.start_block(&merge_label);
+        self.finish_temporary_cleanup_scope();
         let result = self.temp();
         let _ = writeln!(
             self.output,
@@ -158,10 +162,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             return;
         }
 
-        self.temporary_cleanup_scopes.push(Vec::new());
+        self.temporary_cleanup_scopes
+            .push(TemporaryCleanupScope::default());
         let index_value = self.expression(index);
         let replacement_value = self.expression(replacement);
-        self.track_owned_temporary(replacement, &replacement_value);
+        let replacement_temporary = self.track_owned_temporary(replacement, &replacement_value);
         let Some(replacement_value) = self.coerce(replacement_value, &element_type, span) else {
             self.finish_temporary_cleanup_scope();
             return;
@@ -244,7 +249,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
 
         self.start_block(&detach_label);
-        self.module.uses_heap_allocations = true;
         let element_llvm = llvm_type(&element_type).expect("array element has LLVM type");
         let end = self.temp();
         let _ = writeln!(
@@ -288,10 +292,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.output,
             "  {new_data} = getelementptr i8, ptr {new_header}, i64 16"
         );
-        let _ = writeln!(
-            self.output,
-            "  call void @ashe_track_allocation(ptr {new_header})"
-        );
+        if self.module.track_allocations {
+            let _ = writeln!(
+                self.output,
+                "  call void @ashe_track_allocation(ptr {new_header})"
+            );
+        }
 
         let copy_loop = self.label("array.write.copy.loop");
         let copy_body = self.label("array.write.copy.element");
@@ -394,6 +400,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             "  store {element_llvm} {}, ptr {element_slot}",
             replacement_value.operand
         );
+        self.transfer_temporary(replacement_temporary);
         self.finish_temporary_cleanup_scope();
     }
 
@@ -403,15 +410,17 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         target: &Expression,
         index: &Expression,
     ) -> Value {
-        self.temporary_cleanup_scopes.push(Vec::new());
+        self.temporary_cleanup_scopes
+            .push(TemporaryCleanupScope::default());
         let array = self.expression(target);
-        self.track_owned_temporary(target, &array);
+        let array_temporary = self.track_owned_temporary(target, &array);
         let subscript = self.expression(index);
         let Type::Array(element_type) = &array.type_ else {
             self.report(
                 CodegenErrorKind::UnsupportedExpression("subscript target is not an array"),
                 target.span,
             );
+            self.finish_temporary_cleanup_scope();
             return Value {
                 type_: expression.type_.clone(),
                 operand: "undef".to_owned(),
@@ -471,13 +480,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         {
             self.retain_owned_value(element_type, &value);
         }
-        let owned_array_temporaries = self
-            .temporary_cleanup_scopes
-            .pop()
-            .expect("subscript cleanup scope was pushed");
-        for temporary in owned_array_temporaries.iter().rev() {
-            self.emit_drop_value(temporary);
-        }
+        self.drop_temporary(array_temporary);
+        self.finish_temporary_cleanup_scope();
         Value {
             type_: (**element_type).clone(),
             operand: value,

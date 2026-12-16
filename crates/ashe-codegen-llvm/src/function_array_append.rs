@@ -38,7 +38,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let element_llvm = llvm_type(&element_type).expect("array element has LLVM type");
         let array_llvm = llvm_type(&local.type_).expect("array local has LLVM type");
 
-        self.temporary_cleanup_scopes.push(Vec::new());
+        self.temporary_cleanup_scopes
+            .push(TemporaryCleanupScope::default());
         let value = self.expression(value_expression);
         let Some(value) = self.coerce(value, &element_type, expression.span) else {
             self.finish_temporary_cleanup_scope();
@@ -47,6 +48,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 operand: String::new(),
             };
         };
+        let value_temporary = self.track_owned_temporary(value_expression, &value);
         if value.type_ != element_type {
             self.report(
                 CodegenErrorKind::UnsupportedType(value.type_),
@@ -199,7 +201,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             "  {new_capacity} = select i1 {has_capacity}, i64 {capacity}, i64 {first_or_grown}"
         );
         let allocation_bytes = self.checked_allocation_size(&new_capacity, &stride, "array.append");
-        self.module.uses_heap_allocations = true;
         let new_header = self.temp();
         let _ = writeln!(
             self.output,
@@ -237,10 +238,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.output,
             "  {new_data} = getelementptr i8, ptr {new_header}, i64 16"
         );
-        let _ = writeln!(
-            self.output,
-            "  call void @ashe_track_allocation(ptr {new_header})"
-        );
+        if self.module.track_allocations {
+            let _ = writeln!(
+                self.output,
+                "  call void @ashe_track_allocation(ptr {new_header})"
+            );
+        }
 
         let copy_loop = self.label("array.append.copy.loop");
         let copy_body = self.label("array.append.copy.element");
@@ -361,6 +364,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             "  store {array_llvm} {updated_array}, ptr {}",
             local.pointer
         );
+        self.transfer_temporary(value_temporary);
         self.finish_temporary_cleanup_scope();
         Value {
             type_: Type::Unit,

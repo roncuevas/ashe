@@ -164,7 +164,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     pub(super) fn drop_owned_expression_value(&mut self, expression: &Expression, value: &Value) {
-        if expression.ownership == ashe_ir::ValueOwnership::Owned {
+        if expression.ownership == ashe_ir::ValueOwnership::Owned
+            && !self.consume_tracked_value(value)
+        {
             self.emit_drop_value(value);
         }
     }
@@ -174,7 +176,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .temporary_cleanup_scopes
             .iter()
             .rev()
-            .flat_map(|scope| scope.iter().rev().cloned())
+            .flat_map(|scope| scope.entries.iter().rev())
+            .filter(|temporary| temporary.disposition == TemporaryDisposition::Pending)
+            .map(|temporary| temporary.value.clone())
             .collect::<Vec<_>>();
         for value in &temporary_values {
             self.emit_drop_value(value);
@@ -182,21 +186,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         for drop in self.current_error_drops.clone() {
             self.emit_drop_binding(&drop);
         }
-    }
-
-    pub(super) fn track_owned_temporary(&mut self, expression: &Expression, value: &Value) {
-        if expression.ownership == ValueOwnership::Owned
-            && self.module.contains_owned_storage(&value.type_)
-            && let Some(scope) = self.temporary_cleanup_scopes.last_mut()
-        {
-            scope.push(value.clone());
-        }
-    }
-
-    pub(super) fn finish_temporary_cleanup_scope(&mut self) {
-        self.temporary_cleanup_scopes
-            .pop()
-            .expect("temporary cleanup scope was pushed");
     }
 
     pub(super) fn attach_debug_locations(&mut self, output_start: usize, location_id: usize) {

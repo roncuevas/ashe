@@ -155,7 +155,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         // interpolation can leave its caller through the error path, so keep
         // earlier owned values in the active cleanup scope until evaluation
         // has completed.
-        self.temporary_cleanup_scopes.push(Vec::new());
+        self.temporary_cleanup_scopes
+            .push(TemporaryCleanupScope::default());
         let values = parts
             .iter()
             .map(|part| match part {
@@ -205,7 +206,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 owned: false,
             }),
             Type::OverflowError | Type::DivisionError | Type::ConversionError => {
-                self.module.uses_heap_allocations = true;
                 let descriptor = self.temp();
                 let _ = writeln!(
                     self.output,
@@ -234,7 +234,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 owned: false,
             }),
             Type::Char => {
-                self.module.uses_heap_allocations = true;
                 self.module.uses_char_strings = true;
                 let string = self.temp();
                 let _ = writeln!(
@@ -261,7 +260,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
     pub(super) fn open_string_stream(&mut self, prefix: &str) -> (String, String, String) {
         self.module.uses_array_streams = true;
-        self.module.uses_heap_allocations = true;
         let buffer_slot = self.stack_slot("ptr");
         let size_slot = self.stack_slot("i64");
         let _ = writeln!(self.output, "  store ptr null, ptr {buffer_slot}");

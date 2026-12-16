@@ -107,7 +107,8 @@ fn main() {
     let ast = ashe_parser::parse(source).expect("parse nested error-scope program");
     let analysis = ashe_semantics::analyze(source, &ast).expect("check nested error-scope program");
     let program = ashe_ir::lower(&ast, &analysis).expect("lower nested error-scope program");
-    let llvm_ir = ashe_codegen_llvm::emit(&program).expect("emit nested error-scope program");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("emit nested error-scope program");
 
     assert_sanitized_execution(&llvm_ir, "conversion error\nconversion error\n");
 }
@@ -127,7 +128,8 @@ fn main() { print(recover()) }"#;
     let analysis =
         ashe_semantics::analyze(source, &ast).expect("check catch-return ownership program");
     let program = ashe_ir::lower(&ast, &analysis).expect("lower catch-return ownership program");
-    let llvm_ir = ashe_codegen_llvm::emit(&program).expect("emit catch-return ownership program");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("emit catch-return ownership program");
 
     assert_sanitized_execution(&llvm_ir, "recovered: conversion error\n");
 }

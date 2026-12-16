@@ -215,11 +215,15 @@ pub fn codegen(path: &Path, source: &str, errors: &[CodegenError]) -> Vec<Diagno
                 CodegenErrorKind::UnsupportedExpression(_) => "codegen.unsupported_expression",
                 CodegenErrorKind::UnsupportedStatement(_) => "codegen.unsupported_statement",
                 CodegenErrorKind::InvalidLiteral(_) => "codegen.invalid_literal",
+                CodegenErrorKind::OwnershipInvariant(_) => "codegen.ownership_invariant",
             };
             let message = match &error.kind {
                 CodegenErrorKind::TypeLayoutTooLarge(type_) => format!(
                     "array element type {type_:?} exceeds the maximum supported target object size"
                 ),
+                CodegenErrorKind::OwnershipInvariant(detail) => {
+                    format!("internal ownership verification failed: {detail}")
+                }
                 _ => format!("code generation error: {:?}", error.kind),
             };
             diagnostic(

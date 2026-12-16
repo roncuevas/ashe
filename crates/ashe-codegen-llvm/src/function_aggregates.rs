@@ -39,18 +39,20 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 expression.span,
             );
         }
-        self.temporary_cleanup_scopes.push(Vec::new());
+        self.temporary_cleanup_scopes
+            .push(TemporaryCleanupScope::default());
         let enum_type = llvm_type(&expression.type_).expect("enum type has LLVM representation");
         let mut aggregate = self.temp();
         let _ = writeln!(
             self.output,
             "  {aggregate} = insertvalue {enum_type} undef, i32 {tag}, 0"
         );
+        let mut temporaries = Vec::with_capacity(payloads.len());
         for (index, (payload, expected_type)) in
             payloads.iter().zip(&case.payload_types).enumerate()
         {
             let payload_value = self.expression(payload);
-            self.track_owned_temporary(payload, &payload_value);
+            temporaries.push(self.track_owned_temporary(payload, &payload_value));
             if payload_value.type_ != *expected_type {
                 self.report(
                     CodegenErrorKind::UnsupportedType(payload_value.type_),
@@ -72,6 +74,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 payload_value.operand, tag
             );
             aggregate = next;
+        }
+        for temporary in temporaries {
+            self.transfer_temporary(temporary);
         }
         self.finish_temporary_cleanup_scope();
         Value {
@@ -106,11 +111,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             };
         }
         let aggregate_type = llvm_type(&expression.type_).expect("tuple has an LLVM type");
-        self.temporary_cleanup_scopes.push(Vec::new());
+        self.temporary_cleanup_scopes
+            .push(TemporaryCleanupScope::default());
+        let mut temporaries = Vec::with_capacity(elements.len());
         let mut aggregate = "poison".to_owned();
         for (index, (element, element_type)) in elements.iter().zip(element_types).enumerate() {
             let value = self.expression(element);
-            self.track_owned_temporary(element, &value);
+            temporaries.push(self.track_owned_temporary(element, &value));
             if &value.type_ != element_type {
                 self.report(CodegenErrorKind::UnsupportedType(value.type_), element.span);
                 continue;
@@ -123,6 +130,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 value.operand
             );
             aggregate = next;
+        }
+        for temporary in temporaries {
+            self.transfer_temporary(temporary);
         }
         self.finish_temporary_cleanup_scope();
         Value {
@@ -264,8 +274,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             };
         };
         let aggregate_type = llvm_type(&expression.type_).expect("struct literal has LLVM type");
-        self.temporary_cleanup_scopes.push(Vec::new());
+        self.temporary_cleanup_scopes
+            .push(TemporaryCleanupScope::default());
         let mut evaluated = Vec::with_capacity(values.len());
+        let mut temporaries = Vec::with_capacity(values.len());
         for (field_name, source) in values {
             let value = self.expression(source);
             let field_type = structure
@@ -281,7 +293,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     operand: "poison".to_owned(),
                 };
             };
-            self.track_owned_temporary(source, &value);
+            temporaries.push(self.track_owned_temporary(source, &value));
             evaluated.push((field_name, value));
         }
         let mut aggregate = "poison".to_owned();
@@ -311,6 +323,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 value.operand
             );
             aggregate = next;
+        }
+        for temporary in temporaries {
+            self.transfer_temporary(temporary);
         }
         self.finish_temporary_cleanup_scope();
         Value {

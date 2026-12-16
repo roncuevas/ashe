@@ -39,11 +39,19 @@ clean:
 "#;
 
 pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
-    let cleanup_call = "  call void @ashe_cleanup_allocations()\n";
-    assert_eq!(llvm_ir.matches(cleanup_call).count(), 1);
-    let instrumented_ir = llvm_ir.replace(
-        cleanup_call,
-        "  call void @ashe_test_assert_no_live_allocations()\n  call void @ashe_cleanup_allocations()\n",
+    assert_eq!(
+        llvm_ir
+            .matches("@.ashe.allocations = internal global ptr null")
+            .count(),
+        1
+    );
+    assert!(!llvm_ir.contains("call void @ashe_cleanup_allocations()"));
+    let return_marker = "  ret i32 %exit.status\n}\n";
+    assert_eq!(llvm_ir.matches(return_marker).count(), 1);
+    let instrumented_ir = llvm_ir.replacen(
+        return_marker,
+        "  call void @ashe_test_assert_no_live_allocations()\n  call void @ashe_cleanup_allocations()\n  ret i32 %exit.status\n}\n",
+        1,
     );
     let instrumented_ir = format!("{instrumented_ir}{LIVE_ALLOCATIONS_PROBE}");
     let file_id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);

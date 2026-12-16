@@ -5,7 +5,61 @@ declare void @free(ptr)
 declare ptr @memcpy(ptr, ptr, i64)
 declare void @abort() noreturn
 declare i32 @asprintf(ptr, ptr, ...)
-@.ashe.allocations = internal global ptr null
+define internal void @ashe_array_retain(ptr %data) {
+entry:
+  %header = getelementptr i8, ptr %data, i64 -16
+  %references = load i64, ptr %header
+  %invalid = icmp sle i64 %references, 0
+  %overflow = icmp eq i64 %references, 9223372036854775807
+  %failed.count = or i1 %invalid, %overflow
+  br i1 %failed.count, label %failed, label %retain
+failed:
+  call void @abort()
+  unreachable
+retain:
+  %updated = add i64 %references, 1
+  store i64 %updated, ptr %header
+  ret void
+}
+
+define internal void @ashe_array_release(ptr %data, i64 %length, i64 %stride, ptr %drop_element) {
+entry:
+  %header = getelementptr i8, ptr %data, i64 -16
+  %references = load i64, ptr %header
+  %invalid = icmp sle i64 %references, 0
+  br i1 %invalid, label %failed, label %decrement
+failed:
+  call void @abort()
+  unreachable
+decrement:
+  %updated = sub i64 %references, 1
+  store i64 %updated, ptr %header
+  %last = icmp eq i64 %updated, 0
+  br i1 %last, label %destroy, label %done
+destroy:
+  ;@ASHE_UNTRACK_ARRAY_HEADER@
+  %has_dropper = icmp ne ptr %drop_element, null
+  br i1 %has_dropper, label %loop, label %free
+loop:
+  %index = phi i64 [ 0, %destroy ], [ %next_index, %drop ]
+  %finished = icmp uge i64 %index, %length
+  br i1 %finished, label %free, label %drop
+drop:
+  %offset = mul i64 %index, %stride
+  %element = getelementptr i8, ptr %data, i64 %offset
+  call void %drop_element(ptr %element)
+  %next_index = add i64 %index, 1
+  br label %loop
+free:
+  call void @free(ptr %header)
+  br label %done
+done:
+  ret void
+}
+
+"#;
+
+pub(super) const ALLOCATION_TRACKING_RUNTIME: &str = r#"@.ashe.allocations = internal global ptr null
 
 define internal void @ashe_track_allocation(ptr %memory) {
 entry:
@@ -68,58 +122,6 @@ remove:
 advance:
   %advance.next.slot = getelementptr { ptr, ptr }, ptr %node, i32 0, i32 1
   br label %loop
-done:
-  ret void
-}
-
-define internal void @ashe_array_retain(ptr %data) {
-entry:
-  %header = getelementptr i8, ptr %data, i64 -16
-  %references = load i64, ptr %header
-  %invalid = icmp sle i64 %references, 0
-  %overflow = icmp eq i64 %references, 9223372036854775807
-  %failed.count = or i1 %invalid, %overflow
-  br i1 %failed.count, label %failed, label %retain
-failed:
-  call void @abort()
-  unreachable
-retain:
-  %updated = add i64 %references, 1
-  store i64 %updated, ptr %header
-  ret void
-}
-
-define internal void @ashe_array_release(ptr %data, i64 %length, i64 %stride, ptr %drop_element) {
-entry:
-  %header = getelementptr i8, ptr %data, i64 -16
-  %references = load i64, ptr %header
-  %invalid = icmp sle i64 %references, 0
-  br i1 %invalid, label %failed, label %decrement
-failed:
-  call void @abort()
-  unreachable
-decrement:
-  %updated = sub i64 %references, 1
-  store i64 %updated, ptr %header
-  %last = icmp eq i64 %updated, 0
-  br i1 %last, label %destroy, label %done
-destroy:
-  call void @ashe_untrack_allocation(ptr %header)
-  %has_dropper = icmp ne ptr %drop_element, null
-  br i1 %has_dropper, label %loop, label %free
-loop:
-  %index = phi i64 [ 0, %destroy ], [ %next_index, %drop ]
-  %finished = icmp uge i64 %index, %length
-  br i1 %finished, label %free, label %drop
-drop:
-  %offset = mul i64 %index, %stride
-  %element = getelementptr i8, ptr %data, i64 %offset
-  call void %drop_element(ptr %element)
-  %next_index = add i64 %index, 1
-  br label %loop
-free:
-  call void @free(ptr %header)
-  br label %done
 done:
   ret void
 }
@@ -211,9 +213,9 @@ decrement:
   br i1 %last, label %destroy, label %done
 destroy:
   %data = call ptr @ashe_string_data(ptr %string)
-  call void @ashe_untrack_allocation(ptr %data)
+  ;@ASHE_UNTRACK_STRING_DATA@
   call void @free(ptr %data)
-  call void @ashe_untrack_allocation(ptr %string)
+  ;@ASHE_UNTRACK_STRING_DESCRIPTOR@
   call void @free(ptr %string)
   br label %done
 done:
@@ -236,8 +238,8 @@ record:
   store ptr %data, ptr %data.slot
   %references.slot = getelementptr { i64, ptr, i64 }, ptr %descriptor, i32 0, i32 2
   store i64 1, ptr %references.slot
-  call void @ashe_track_allocation(ptr %data)
-  call void @ashe_track_allocation(ptr %descriptor)
+  ;@ASHE_TRACK_STRING_DATA@
+  ;@ASHE_TRACK_STRING_DESCRIPTOR@
   ret ptr %descriptor
 }
 

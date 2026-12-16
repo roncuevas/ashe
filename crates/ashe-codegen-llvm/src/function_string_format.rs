@@ -353,7 +353,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     pub(super) fn emit_asprintf(&mut self, format: &str, arguments: &[(String, String)]) -> String {
-        self.module.uses_heap_allocations = true;
         let format_pointer = self.module.c_string_pointer(format);
         let output_slot = self.stack_slot("ptr");
         let status = self.temp();

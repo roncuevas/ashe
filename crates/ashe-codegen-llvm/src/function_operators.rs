@@ -14,7 +14,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         ) {
             return self.logical(expression, left, operator, right);
         }
-        self.temporary_cleanup_scopes.push(Vec::new());
+        self.temporary_cleanup_scopes
+            .push(TemporaryCleanupScope::default());
         let left_value = self.expression(left);
         self.track_owned_temporary(left, &left_value);
         let right_value = self.expression(right);
