@@ -61,6 +61,7 @@ These version labels are planning only. They do not commit dates, guarantees, or
 - Extend the initial typed error model with separately specified runtime and ABI guarantees, then add asynchronous tasks, actors, threads, and parallel execution as independent slices.
 - Separate the minimal runtime needed by v0.1 executables from this later concurrency/runtime milestone.
 - Apply [`ENGINEERING_GUIDELINES.md`](ENGINEERING_GUIDELINES.md) §2.4 when defining and validating concurrency; do not impose its runtime requirements on earlier stages.
+- The runtime design proposal and the reconciled v0.4 release checklist are in [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md) and [`releases/v0.4.0-checklist.md`](releases/v0.4.0-checklist.md). Public syntax, cancellation/error propagation, actor reentrancy, and cross-thread ownership remain unapproved decisions; implementation depends on their approval.
 
 ### v0.5 — Ecosystem
 - Build standard library modules and package resolution around actual language/runtime needs.

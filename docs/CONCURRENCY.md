@@ -67,3 +67,5 @@ worker.join()
 
 ## Deferred work
 Concurrency is not part of the first compiler vertical slice. Do not create runtime abstractions before the basic compiler pipeline is operational.
+
+The v0.4 proposal is tracked in [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md). Its async/await, task, cancellation, actor reentrancy, and cross-thread ownership examples remain proposals until approved and implemented.
