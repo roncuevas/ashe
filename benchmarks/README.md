@@ -22,6 +22,14 @@ python3 benchmarks/measure_cli.py --mode run --release --repeats 30 --output ben
 
 Each JSON records fixture hashes, source sizes, samples, p50/p95, peak RSS, host, and Rust/Clang versions. Peak RSS comes from POSIX child resource accounting and is not the summed simultaneous memory of the whole process tree. These CLI fixtures are smoke workloads, not isolated lexer throughput or broad native-performance benchmarks. They do not establish allocation counts or tokenizer cost. One matched checked-sum runtime comparison is documented below; it is a single-task design signal, not broad cross-language equivalence.
 
+Measure Rust workspace compilation separately from Ashe source compilation. The Cargo harness builds a temporary copy of the workspace with isolated target directories, records empty-target cold builds, no-op warm builds, and rebuilds after touching one parser source file without changing its contents:
+
+```sh
+python3 benchmarks/measure_cargo_build.py --repeats 5 --output benchmarks/results/macos-arm64-cargo-build.json
+```
+
+Cold means Cargo artifacts are absent; registry and operating-system caches remain warm. The parser invalidation sample measures the rebuild graph from `ashe-parser` through its dependents. RSS reports Cargo process usage and does not sum concurrent `rustc` processes. The script does not modify source files in the checkout. Compare reports only with matching source hashes, host class, and toolchain versions.
+
 ## Checked-sum runtime comparison
 
 `fixtures/performance/{ashe,rust,swift}/checked_sum.*` implements the same 100,000,000-iteration integer sum in all three languages. Ashe ordinary arithmetic is checked by the compiler and traps on overflow; rebuild optimized programs before comparing after source changes. Historical measurements in [`checked-sum-runtime-macos-arm64.json`](results/checked-sum-runtime-macos-arm64.json) predate the current source fixture. Run measurements with five warmups and 30 samples per installed binary. All versions must print `4999999950000000`. The report includes per-sample timings, peak RSS, toolchain data, source and binary hashes. It does not measure compile time, allocations, or native Fedora performance.

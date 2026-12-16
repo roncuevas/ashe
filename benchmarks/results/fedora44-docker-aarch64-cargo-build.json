@@ -1,0 +1,93 @@
+{
+  "benchmark": "Ashe workspace Cargo build latency and peak RSS",
+  "captured_at_utc": "2026-12-16T05:12:08.908182+00:00",
+  "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "cold_build": {
+    "p50_peak_rss_bytes": 355688448,
+    "p50_seconds": 1.6661757509999973,
+    "p95_peak_rss_bytes": 365813760,
+    "p95_seconds": 1.7705256260000226,
+    "peak_rss_samples_bytes": [
+      353746944,
+      351064064,
+      365813760,
+      355688448,
+      360439808
+    ],
+    "samples_seconds": [
+      1.7705256260000226,
+      1.7001324590000024,
+      1.6513495840000019,
+      1.6661757509999973,
+      1.6533955010000057
+    ]
+  },
+  "command": [
+    "cargo",
+    "build",
+    "--workspace",
+    "--locked",
+    "--offline",
+    "--manifest-path",
+    "<temporary-workspace>/Cargo.toml"
+  ],
+  "commit": null,
+  "host_label": "Fedora 44 aarch64 Docker on ARM64",
+  "incremental_invalidation_source": "crates/ashe-parser/src/expressions.rs",
+  "limitations": [
+    "Cold samples use empty Cargo target directories; Cargo registry and OS file caches are warm.",
+    "Incremental samples touch one parser source file without changing its contents.",
+    "Peak RSS is the largest child process RSS observed, not summed simultaneous process-tree RSS.",
+    "This measures the Rust compiler workspace build, not Ashe program build latency.",
+    "Compare only reports with matching source hashes, host class, and toolchain versions."
+  ],
+  "machine": "aarch64",
+  "peak_rss_method": "POSIX RUSAGE_CHILDREN from an isolated worker; excludes summed concurrent rustc RSS",
+  "platform": "Linux-7.0.14-linuxkit-aarch64-with-glibc2.43",
+  "profile": "dev",
+  "python_version": "3.14.10",
+  "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "source_invalidated_incremental_build": {
+    "p50_peak_rss_bytes": 165986304,
+    "p50_seconds": 0.3810567919999812,
+    "p95_peak_rss_bytes": 197287936,
+    "p95_seconds": 0.41393412499999727,
+    "peak_rss_samples_bytes": [
+      161628160,
+      166178816,
+      164294656,
+      197287936,
+      165986304
+    ],
+    "samples_seconds": [
+      0.38102091700000074,
+      0.41393412499999727,
+      0.39298391700000934,
+      0.3810567919999812,
+      0.3802149169999893
+    ]
+  },
+  "source_sha256": "ad367378b8363ba9dab3fac5ba2710ca9115db8cbb1378d63ed6cb2067175c72",
+  "warm_noop_build": {
+    "p50_peak_rss_bytes": 33755136,
+    "p50_seconds": 0.015734124999994492,
+    "p95_peak_rss_bytes": 33976320,
+    "p95_seconds": 0.01613329200000635,
+    "peak_rss_samples_bytes": [
+      32215040,
+      33976320,
+      33202176,
+      33755136,
+      33902592
+    ],
+    "samples_seconds": [
+      0.015841792000003352,
+      0.015734124999994492,
+      0.015611457999995082,
+      0.01613329200000635,
+      0.01559249999999679
+    ]
+  },
+  "warmup_runs": 2
+}

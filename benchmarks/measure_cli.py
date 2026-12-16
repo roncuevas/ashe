@@ -64,13 +64,16 @@ def command_version(name: str, argument: str) -> str | None:
     return (result.stdout or result.stderr).splitlines()[0]
 
 
-def measure_command(command: list[str]) -> dict[str, int | float | str]:
+def measure_command(
+    command: list[str], env: dict[str, str] | None = None
+) -> dict[str, int | float | str]:
     """Measure one child in isolation so RUSAGE_CHILDREN is per sample."""
     worker = subprocess.run(
         [sys.executable, "-c", MEASUREMENT_WORKER, json.dumps(command)],
         capture_output=True,
         text=True,
         check=False,
+        env=env,
     )
     if worker.returncode:
         raise RuntimeError(worker.stderr.strip() or "benchmark measurement worker failed")

@@ -1,3 +1,4 @@
+import os
 import sys
 import unittest
 
@@ -17,6 +18,17 @@ class MeasureCliTests(unittest.TestCase):
         self.assertEqual(measurement["stdout"], "benchmark child\n")
         self.assertGreater(measurement["elapsed_seconds"], 0)
         self.assertGreater(measurement["peak_rss_bytes"], 0)
+
+    def test_measure_command_passes_environment_to_child(self):
+        environment = os.environ.copy()
+        environment["ASHE_BENCHMARK_TEST_VALUE"] = "isolated"
+        measurement = measure_command(
+            [sys.executable, "-c", "import os; print(os.environ['ASHE_BENCHMARK_TEST_VALUE'])"],
+            env=environment,
+        )
+
+        self.assertEqual(measurement["returncode"], 0)
+        self.assertEqual(measurement["stdout"], "isolated\n")
 
 
 if __name__ == "__main__":
