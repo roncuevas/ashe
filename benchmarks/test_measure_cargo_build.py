@@ -3,7 +3,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from measure_cargo_build import copy_workspace, repository_revision, source_hash, summarize
+from measure_cargo_build import (
+    cargo_config_hash,
+    copy_workspace,
+    repository_revision,
+    source_hash,
+    summarize,
+)
 
 
 class MeasureCargoBuildTests(unittest.TestCase):
@@ -41,6 +47,24 @@ class MeasureCargoBuildTests(unittest.TestCase):
             self.assertEqual(source_hash(workspace), initial)
             source.write_text("pub fn value() { 1 + 1; }\n", encoding="utf-8")
             self.assertNotEqual(source_hash(workspace), initial)
+
+    def test_workspace_cargo_config_is_fingerprinted_separately(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = Path(temporary)
+            (workspace / "Cargo.toml").write_text("[workspace]\n", encoding="utf-8")
+            (workspace / "Cargo.lock").write_text("version = 4\n", encoding="utf-8")
+            (workspace / "crates").mkdir()
+            source_digest = source_hash(workspace)
+            self.assertIsNone(cargo_config_hash(workspace))
+
+            config = workspace / ".cargo" / "config.toml"
+            config.parent.mkdir()
+            config.write_text("[build]\njobs = 2\n", encoding="utf-8")
+
+            self.assertEqual(source_hash(workspace), source_digest)
+            first_config_digest = cargo_config_hash(workspace)
+            config.write_text("[build]\njobs = 3\n", encoding="utf-8")
+            self.assertNotEqual(cargo_config_hash(workspace), first_config_digest)
 
     def test_summarize_keeps_samples_and_uses_medians(self):
         result = summarize(

@@ -32,11 +32,8 @@ BUILD_COMMAND = ["cargo", "build", "--workspace", "--locked", "--offline"]
 
 
 def source_hash(workspace: Path) -> str:
-    """Hash Cargo inputs and crate files, excluding generated artifacts."""
+    """Hash Cargo manifests and crate files, excluding host-local Cargo config."""
     inputs = [workspace / "Cargo.toml", workspace / "Cargo.lock"]
-    cargo_config = workspace / ".cargo" / "config.toml"
-    if cargo_config.exists():
-        inputs.append(cargo_config)
     inputs.extend(path for path in (workspace / "crates").rglob("*") if path.is_file())
 
     digest = hashlib.sha256()
@@ -48,6 +45,14 @@ def source_hash(workspace: Path) -> str:
         digest.update(len(content).to_bytes(8, "big"))
         digest.update(content)
     return digest.hexdigest()
+
+
+def cargo_config_hash(workspace: Path) -> str | None:
+    """Fingerprint workspace-local Cargo configuration separately from source."""
+    config = workspace / ".cargo" / "config.toml"
+    if not config.is_file():
+        return None
+    return hashlib.sha256(config.read_bytes()).hexdigest()
 
 
 def copy_workspace(source: Path, destination: Path) -> None:
@@ -98,6 +103,7 @@ def main() -> int:
         workspace = root / "workspace"
         copy_workspace(ROOT, workspace)
         digest = source_hash(workspace)
+        cargo_config_digest = cargo_config_hash(workspace)
         cargo_command = [
             "cargo",
             "build",
@@ -136,6 +142,7 @@ def main() -> int:
         "captured_at_utc": datetime.now(timezone.utc).isoformat(),
         "commit": revision,
         "source_sha256": digest,
+        "workspace_cargo_config_sha256": cargo_config_digest,
         "command": BUILD_COMMAND + ["--manifest-path", "<temporary-workspace>/Cargo.toml"],
         "profile": "dev",
         "incremental_invalidation_source": INVALIDATION_SOURCE.as_posix(),
