@@ -1,6 +1,66 @@
 use super::*;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
+    pub(super) fn is_copyable_type(&self, type_: &Type) -> bool {
+        self.is_copyable_type_with_seen(type_, &mut HashSet::new())
+    }
+
+    fn is_copyable_type_with_seen(&self, type_: &Type, seen: &mut HashSet<String>) -> bool {
+        match type_ {
+            Type::TypeParameter(name) => self
+                .current_protocol_constraints
+                .get(name)
+                .is_some_and(|constraints| constraints.iter().any(|item| item == "Copyable")),
+            Type::Optional(inner) | Type::Array(inner) => {
+                self.is_copyable_type_with_seen(inner, seen)
+            }
+            Type::Tuple(elements) => elements
+                .iter()
+                .all(|element| self.is_copyable_type_with_seen(element, seen)),
+            Type::Struct(name) => {
+                if !seen.insert(name.clone()) {
+                    return true;
+                }
+                let copyable = self.struct_fields.get(name).is_some_and(|fields| {
+                    fields
+                        .iter()
+                        .all(|(_, field)| self.is_copyable_type_with_seen(field, seen))
+                });
+                seen.remove(name);
+                copyable
+            }
+            Type::Enum(name) => {
+                if !seen.insert(name.clone()) {
+                    return true;
+                }
+                let copyable = self.enum_cases.get(name).is_some_and(|cases| {
+                    cases.iter().all(|case| {
+                        self.enum_payloads
+                            .get(&(name.clone(), case.clone()))
+                            .is_some_and(|payloads| {
+                                payloads
+                                    .iter()
+                                    .all(|payload| self.is_copyable_type_with_seen(payload, seen))
+                            })
+                    })
+                });
+                seen.remove(name);
+                copyable
+            }
+            Type::Int
+            | Type::Float64
+            | Type::Bool
+            | Type::Char
+            | Type::String
+            | Type::OverflowError
+            | Type::DivisionError
+            | Type::ConversionError
+            | Type::BoundsError
+            | Type::Error
+            | Type::Unit => true,
+        }
+    }
+
     pub(super) fn is_comparable_type(&self, type_: &Type) -> bool {
         self.is_comparable_type_with_seen(type_, &mut HashSet::new())
     }
@@ -49,6 +109,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
     pub(super) fn type_conforms_to_protocol(&self, type_: &Type, protocol: &str) -> bool {
         match protocol {
+            "Copyable" => self.is_copyable_type(type_),
             "Equatable" => match type_ {
                 Type::Optional(inner) => self.type_conforms_to_protocol(inner, protocol),
                 Type::TypeParameter(name) => self.current_equatable_parameters.contains(name),

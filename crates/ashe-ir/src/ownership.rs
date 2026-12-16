@@ -33,7 +33,12 @@ pub(super) fn insert_owned_value_drops(program: &mut Program) {
         let active = function
             .parameters
             .iter()
-            .filter(|parameter| parameter.ownership == crate::ParameterOwnership::Own)
+            .filter(|parameter| {
+                matches!(
+                    parameter.ownership,
+                    crate::ParameterOwnership::Own | crate::ParameterOwnership::Copy
+                )
+            })
             .filter(|parameter| {
                 type_contains_owned_storage(
                     &parameter.type_,

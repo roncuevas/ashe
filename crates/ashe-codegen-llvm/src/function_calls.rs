@@ -75,6 +75,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .push(TemporaryCleanupScope::default());
         let mut call_arguments = Vec::new();
         let mut argument_temporaries = Vec::new();
+        let mut copied_argument_temporaries = Vec::new();
         for (index, argument) in arguments.iter().enumerate() {
             if signature.parameter_ownership.get(index) == Some(&ParameterOwnership::BorrowMutable)
             {
@@ -106,6 +107,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 };
                 call_arguments.push(format!("ptr {}", local.pointer));
                 argument_temporaries.push(None);
+                copied_argument_temporaries.push(None);
                 continue;
             }
             let value = self.expression(argument);
@@ -122,6 +124,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 },
                 None => value,
             };
+            let copied_temporary =
+                if signature.parameter_ownership.get(index) == Some(&ParameterOwnership::Copy) {
+                    self.retain_owned_value(&value.type_, &value.operand);
+                    self.track_retained_temporary(argument, &value)
+                } else {
+                    None
+                };
             let temporary = self.track_owned_temporary(argument, &value);
             call_arguments.push(format!(
                 "{} {}",
@@ -129,12 +138,17 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 value.operand
             ));
             argument_temporaries.push(temporary);
+            copied_argument_temporaries.push(copied_temporary);
         }
         let args = call_arguments.join(", ");
         let return_type = callable_return_type(&signature.return_type, &signature.throws_type);
         for (index, temporary) in argument_temporaries.into_iter().enumerate() {
-            if signature.parameter_ownership.get(index) == Some(&ParameterOwnership::Own) {
-                self.transfer_temporary(temporary);
+            match signature.parameter_ownership.get(index) {
+                Some(ParameterOwnership::Own) => self.transfer_temporary(temporary),
+                Some(ParameterOwnership::Copy) => {
+                    self.transfer_temporary(copied_argument_temporaries[index]);
+                }
+                _ => {}
             }
         }
         if signature.throws_type.is_some() {

@@ -374,6 +374,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             for right in left + 1..arguments.len() {
                 let left_mode = signature.parameter_ownership.get(left);
                 let right_mode = signature.parameter_ownership.get(right);
+                if left_mode == Some(&ashe_ast::ParameterOwnership::Copy)
+                    || right_mode == Some(&ashe_ast::ParameterOwnership::Copy)
+                {
+                    continue;
+                }
                 if left_mode != Some(&ashe_ast::ParameterOwnership::BorrowMutable)
                     && right_mode != Some(&ashe_ast::ParameterOwnership::BorrowMutable)
                 {

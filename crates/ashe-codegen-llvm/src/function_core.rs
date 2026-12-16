@@ -77,7 +77,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.locals.insert(parameter.name.clone(), local.clone());
             self.binding_locals
                 .insert((parameter.name.clone(), parameter.span), local);
-            if parameter.ownership == ParameterOwnership::Own {
+            if matches!(
+                parameter.ownership,
+                ParameterOwnership::Own | ParameterOwnership::Copy
+            ) {
                 self.register_owned_binding(&parameter.name, parameter.span, &parameter.type_);
             }
         }

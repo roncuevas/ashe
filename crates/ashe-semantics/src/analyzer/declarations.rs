@@ -3,7 +3,7 @@ use super::*;
 impl<'source, 'program> Analyzer<'source, 'program> {
     pub(super) fn collect_protocols(&mut self) {
         for protocol in &self.program.protocols {
-            if protocol.name == "Equatable" {
+            if matches!(protocol.name.as_str(), "Equatable" | "Copyable") {
                 self.error(
                     SemanticErrorKind::UnsupportedProtocol(protocol.name.clone()),
                     protocol.span,
@@ -237,14 +237,16 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     );
                     continue;
                 }
-                if protocol != "Equatable" && !self.protocol_names.contains(protocol) {
+                if !matches!(protocol.as_str(), "Equatable" | "Copyable")
+                    && !self.protocol_names.contains(protocol)
+                {
                     self.error(
                         SemanticErrorKind::UnsupportedProtocol(protocol.clone()),
                         span,
                     );
                     continue;
                 }
-                if protocol != "Equatable" {
+                if !matches!(protocol.as_str(), "Equatable" | "Copyable") {
                     let requirements = self
                         .protocol_properties
                         .get(protocol)
@@ -286,6 +288,16 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 }
                 if protocol == "Equatable" {
                     self.equatable_types.insert(name.to_owned());
+                }
+                if protocol == "Copyable" && !self.is_copyable_type(&type_) {
+                    self.error(
+                        SemanticErrorKind::TypeDoesNotConform {
+                            type_: type_.clone(),
+                            protocol: protocol.clone(),
+                        },
+                        span,
+                    );
+                    continue;
                 }
                 self.protocol_conformances
                     .insert((name.to_owned(), protocol.clone()));

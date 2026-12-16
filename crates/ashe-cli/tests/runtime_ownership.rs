@@ -572,3 +572,59 @@ fn main() {
 
     assert_sanitized_execution(&llvm_ir, "42\n[1, 2]\nvalue=2\nvalue=2\n");
 }
+
+#[test]
+fn copy_parameters_preserve_callers_and_drop_independent_cow_values() {
+    let source = r#"struct Basket { items: Array<String> }
+fn makeText(value: Int) -> String { return "text=\(value)" }
+fn appendCopy(values: copy Array<String>) {
+    values.append(makeText(2))
+}
+fn editCopy(basket: copy Basket) {
+    basket.items = [makeText(3)]
+}
+fn duplicate<T: Copyable>(value: copy T) -> T {
+    return value
+}
+fn replaceCopy(value: copy String) -> String {
+    value = "replacement"
+    return value
+}
+fn moveCopyIntoOwner(value: copy String) -> String {
+    return consumeOwned(value)
+}
+fn consumeOwned(value: own String) -> String { return value }
+fn fail() throws ConversionError -> Int { return try Int(1.5) }
+fn consumeCopy(value: copy String, count: Int) {}
+fn main() {
+    var values = [makeText(1)]
+    const basket = Basket(items: values)
+    const original = makeText(4)
+    const copied = duplicate(original)
+    const replaced = replaceCopy(original)
+    const moved = moveCopyIntoOwner(original)
+    do {
+        consumeCopy(original, try fail())
+    } catch error {
+        print(error)
+    }
+    appendCopy(values)
+    editCopy(basket)
+    print(values)
+    print(basket.items)
+    print(original)
+    print(copied)
+    print(replaced)
+    print(moved)
+}"#;
+    let ast = ashe_parser::parse(source).expect("parse copy-parameter program");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("check copy-parameter program");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower copy-parameter program");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("emit copy-parameter program");
+
+    assert_sanitized_execution(
+        &llvm_ir,
+        "conversion error\n[text=1]\n[text=1]\ntext=4\ntext=4\nreplacement\ntext=4\n",
+    );
+}

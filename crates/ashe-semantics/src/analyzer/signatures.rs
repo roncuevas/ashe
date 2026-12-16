@@ -59,14 +59,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
     pub(super) fn collect_signatures(&mut self) {
         for function in &self.program.functions {
-            for parameter in &function.parameters {
-                if parameter.ownership == ashe_ast::ParameterOwnership::Copy {
-                    self.error(
-                        SemanticErrorKind::UnsupportedParameterOwnership(parameter.ownership),
-                        parameter.span,
-                    );
-                }
-            }
             let mut type_parameters = Vec::new();
             let mut protocol_constraints = BTreeMap::new();
             self.current_type_parameters.clear();
@@ -86,7 +78,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                                 SemanticErrorKind::DuplicateProtocolConstraint(constraint.clone()),
                                 parameter.span,
                             );
-                        } else if constraint == "Equatable"
+                        } else if matches!(constraint.as_str(), "Equatable" | "Copyable")
                             || self.protocol_names.contains(constraint)
                         {
                             supported_constraints.push(constraint.clone());
@@ -104,11 +96,27 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     }
                 }
             }
-            let parameter_types = function
+            let parameter_types: Vec<Option<Type>> = function
                 .parameters
                 .iter()
                 .map(|parameter| self.resolve_type(&parameter.type_name))
                 .collect();
+            self.current_protocol_constraints = protocol_constraints.clone();
+            for (parameter, type_) in function.parameters.iter().zip(&parameter_types) {
+                if parameter.ownership == ashe_ast::ParameterOwnership::Copy
+                    && type_
+                        .as_ref()
+                        .is_some_and(|type_| !self.type_conforms_to_protocol(type_, "Copyable"))
+                {
+                    self.error(
+                        SemanticErrorKind::TypeDoesNotConform {
+                            type_: type_.clone().expect("checked parameter type is present"),
+                            protocol: "Copyable".to_owned(),
+                        },
+                        parameter.span,
+                    );
+                }
+            }
             let return_type = function
                 .return_type
                 .as_ref()
@@ -162,8 +170,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     .insert(function.name.clone(), signature.clone());
             }
             self.function_signatures.push(signature);
+            self.current_protocol_constraints.clear();
         }
         self.current_type_parameters.clear();
+        self.current_protocol_constraints.clear();
     }
 
     pub(super) fn infer_expression_body_returns(&mut self) {
@@ -222,8 +232,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                             parameter.name.clone(),
                             LocalBinding {
                                 type_: type_.clone(),
-                                mutable: parameter.ownership
-                                    == ashe_ast::ParameterOwnership::BorrowMutable,
+                                mutable: matches!(
+                                    parameter.ownership,
+                                    ashe_ast::ParameterOwnership::BorrowMutable
+                                        | ashe_ast::ParameterOwnership::Copy
+                                ),
                                 constant_integer: None,
                             },
                         )

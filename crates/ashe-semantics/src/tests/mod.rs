@@ -9,14 +9,20 @@ fn analyze_source(source: &str) -> Result<super::Analysis, Vec<super::SemanticEr
 }
 
 #[test]
-fn rejects_copy_parameters_until_copy_analysis_is_available() {
-    let errors = analyze_source("fn duplicate(value: copy Int) {} fn main() {}")
-        .expect_err("unimplemented modes must be rejected");
+fn copy_parameters_require_copyable_types_and_copyable_generic_bounds() {
+    analyze_source(
+        "struct Box { values: Array<String> } fn duplicate<T: Copyable>(value: copy T) -> T { return value } fn main() { var values = [\"x\"] const box = Box(values: values) const result = duplicate(box) }",
+    )
+    .expect("Copyable is structural for arrays and aggregates and can constrain generic copies");
+
+    let errors =
+        analyze_source("fn duplicate<T>(value: copy T) -> T { return value } fn main() {}")
+            .expect_err("a generic copy parameter must declare its Copyable requirement");
     assert!(errors.iter().any(|error| {
         matches!(
-            error.kind,
-            SemanticErrorKind::UnsupportedParameterOwnership(_)
-        ) && error.message().contains("copy")
+            &error.kind,
+            SemanticErrorKind::TypeDoesNotConform { protocol, .. } if protocol == "Copyable"
+        )
     }));
     analyze_source("fn inspect(value: borrow String) {} fn main() {}")
         .expect("explicit immutable borrow matches the default mode");

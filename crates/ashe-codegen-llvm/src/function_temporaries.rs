@@ -56,6 +56,35 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         None
     }
 
+    pub(super) fn track_retained_temporary(
+        &mut self,
+        expression: &Expression,
+        value: &Value,
+    ) -> Option<TemporaryId> {
+        if !self.module.contains_owned_storage(&value.type_) {
+            return None;
+        }
+        let (scope_index, scope) = self
+            .temporary_cleanup_scopes
+            .len()
+            .checked_sub(1)
+            .and_then(|scope_index| {
+                self.temporary_cleanup_scopes
+                    .get_mut(scope_index)
+                    .map(|scope| (scope_index, scope))
+            })?;
+        let entry = scope.entries.len();
+        scope.entries.push(TrackedTemporary {
+            value: value.clone(),
+            span: expression.span,
+            disposition: TemporaryDisposition::Pending,
+        });
+        Some(TemporaryId {
+            scope: scope_index,
+            entry,
+        })
+    }
+
     pub(super) fn finish_temporary_cleanup_scope(&mut self) {
         let scope = self
             .temporary_cleanup_scopes
