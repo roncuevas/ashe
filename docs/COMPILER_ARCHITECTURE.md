@@ -34,7 +34,7 @@ The frontend and language semantics must remain independent of LLVM.
 
 ## Current implementation
 
-The workspace has `ashe-ast`, `ashe-lexer`, `ashe-parser`, `ashe-semantics`, `ashe-ir`, `ashe-codegen-llvm`, and `ashe-cli`. The codegen crate emits textual LLVM IR; the CLI invokes `clang` to compile and link it. Ashe currently uses no Rust LLVM binding and does not expose LLVM as a language-level dependency. macOS Apple Silicon passes local checks. Linux-only GitHub Actions run 49594865626 passed the Fedora 44 container checks on commit ab73a45, and fuzz run 49594864170 passed both Linux targets. The user reports all Fedora checks passing on native Fedora Linux 45 Workstation Edition x86_64, but the tested commit was not provided. See [`PLATFORMS.md`](PLATFORMS.md) for evidence and limits.
+The workspace has `ashe-ast`, `ashe-lexer`, `ashe-parser`, `ashe-semantics`, `ashe-ir`, `ashe-codegen-llvm`, and `ashe-cli`. The codegen crate emits textual LLVM IR; the CLI invokes `clang` to compile and link it. Ashe currently uses no Rust LLVM binding and does not expose LLVM as a language-level dependency. macOS Apple Silicon passes local checks. Linux-only GitHub Actions run 49594865626 passed the Fedora 44 container checks on commit ab73a45, and fuzz run 49594864170 passed both Linux targets. The user reports that `bash scripts/test-fedora.sh` passed natively on Fedora Linux 45 Workstation Edition x86_64 for the current `feat/v0.3-memory-safety` tree; the evidence is recorded in [`releases/v0.3.0-report.md`](releases/v0.3.0-report.md). See [`PLATFORMS.md`](PLATFORMS.md) for scope and limits.
 
 ## Current and planned workspace
 
