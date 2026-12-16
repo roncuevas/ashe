@@ -318,3 +318,39 @@ fn main() {
     );
     assert!(output.stderr.is_empty());
 }
+
+#[test]
+fn checked_access_keeps_nested_payload_alive_after_source_replacement() {
+    let source = SourceFile::new(
+        r#"fn makeText(value: Int) -> String { return "item-\(value)" }
+fn show(result: Result<Array<String>, BoundsError>) {
+    switch result {
+        case .success(value) { print(value) }
+        case .failure(error) { print(error) }
+    }
+}
+fn main() {
+    var values: Array<Array<String>> = [[makeText(85)]]
+    const selected = values.checkedAt(0)
+    values[0] = [makeText(86)]
+    show(selected)
+    print(values)
+}"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run checked access with a nested payload after source replacement");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "[item-85]\n[[item-86]]\n"
+    );
+    assert!(output.stderr.is_empty());
+}
