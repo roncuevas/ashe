@@ -18,7 +18,7 @@ fi
 
 printf 'Testing on %s (%s)\n' "${PRETTY_NAME:-Fedora}" "$(uname -m)"
 
-packages=(rustup clang compiler-rt gcc python3)
+packages=(git rustup clang compiler-rt gcc python3)
 if (( EUID == 0 )); then
     dnf install -y "${packages[@]}"
 else
