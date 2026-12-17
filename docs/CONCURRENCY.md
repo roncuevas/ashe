@@ -35,7 +35,7 @@ async fn loadPair() {
 }
 ```
 
-`async fn main()` is not yet selected as the executable entry point. The snippet illustrates declarations and task use only; async entry and how the runtime drives it remain design work. A `task { ... }` child has no result binding; use `async const` when the parent needs the operation's result. Group normal exit joins children without cancellation. Early exits, external cancellation, and unhandled errors cancel cooperatively and join; the full error timing rule is in the v0.4 design.
+Executables retain the existing synchronous `main`; `async main()` is not part of the design. A synchronous `main` may enter a `taskgroup`, whose structured children execute async functions. The runtime and task-group behavior are not implemented yet. A `task { ... }` child has no result binding; use `async const` when the parent needs the operation's result. Group normal exit joins children without cancellation. Early exits, external cancellation, and unhandled errors cancel cooperatively and join; the full error timing rule is in the v0.4 design.
 
 `concurrent { ... }` has exactly the same semantics as `taskgroup { ... }`:
 

@@ -1,6 +1,6 @@
 # Provisional parser slice
 
-The v0.4 async/task grammar is approved but not implemented. Its declaration and expression forms are recorded in [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md#approved-grammar-shape-for-the-asynctask-slice); keep the parser independent of LLVM. Async executable entry syntax is still open.
+The v0.4 async/task grammar is approved but not implemented. Its declaration and expression forms are recorded in [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md#approved-grammar-shape-for-the-asynctask-slice); keep the parser independent of LLVM. Executables retain the existing synchronous `main`; no `async main` syntax is defined.
 
 File-level type aliases use `typealias Name = Type`. The right-hand side accepts the existing composed type grammar, and aliases may refer forward or chain through other aliases. Generic alias parameters are not supported.
 
