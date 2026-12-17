@@ -97,12 +97,20 @@ impl ModuleEmitter {
         layout
     }
 
-    pub(super) fn contains_owned_storage(&self, type_: &Type) -> bool {
-        self.contains_owned_storage_inner(type_, &mut HashSet::new())
+    pub(super) fn contains_owned_storage(&mut self, type_: &Type) -> bool {
+        let Self {
+            enums,
+            structs,
+            owned_storage_visiting,
+            ..
+        } = self;
+        owned_storage_visiting.clear();
+        Self::contains_owned_storage_inner(enums, structs, type_, owned_storage_visiting)
     }
 
-    pub(super) fn contains_owned_storage_inner(
-        &self,
+    fn contains_owned_storage_inner(
+        enums: &HashMap<String, Enum>,
+        structs: &HashMap<String, Struct>,
         type_: &Type,
         visiting: &mut HashSet<Type>,
     ) -> bool {
@@ -113,21 +121,22 @@ impl ModuleEmitter {
             Type::Array(_) | Type::String | Type::Error | Type::BoundsError | Type::Future(..) => {
                 true
             }
-            Type::Optional(inner) => self.contains_owned_storage_inner(inner, visiting),
-            Type::Tuple(elements) => elements
-                .iter()
-                .any(|element| self.contains_owned_storage_inner(element, visiting)),
-            Type::Struct(name) => self.structs.get(name).is_some_and(|structure| {
-                structure
-                    .fields
-                    .iter()
-                    .any(|field| self.contains_owned_storage_inner(&field.type_, visiting))
+            Type::Optional(inner) => {
+                Self::contains_owned_storage_inner(enums, structs, inner, visiting)
+            }
+            Type::Tuple(elements) => elements.iter().any(|element| {
+                Self::contains_owned_storage_inner(enums, structs, element, visiting)
             }),
-            Type::Enum(name) => self.enums.get(name).is_some_and(|enum_| {
+            Type::Struct(name) => structs.get(name).is_some_and(|structure| {
+                structure.fields.iter().any(|field| {
+                    Self::contains_owned_storage_inner(enums, structs, &field.type_, visiting)
+                })
+            }),
+            Type::Enum(name) => enums.get(name).is_some_and(|enum_| {
                 enum_.cases.iter().any(|case| {
-                    case.payload_types
-                        .iter()
-                        .any(|payload| self.contains_owned_storage_inner(payload, visiting))
+                    case.payload_types.iter().any(|payload| {
+                        Self::contains_owned_storage_inner(enums, structs, payload, visiting)
+                    })
                 })
             }),
             _ => false,
@@ -402,5 +411,53 @@ impl ModuleEmitter {
         let descriptor = self.string_pointer(value);
         let name = descriptor.trim_start_matches('@');
         format!("@{name}.bytes")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn owned_storage_classification_reuses_scratch_and_handles_recursive_types() {
+        let mut module = ModuleEmitter::default();
+        module.structs.insert(
+            "Node".to_owned(),
+            Struct {
+                name: "Node".to_owned(),
+                fields: vec![
+                    ashe_ir::StructField {
+                        name: "next".to_owned(),
+                        type_: Type::Optional(Box::new(Type::Struct("Node".to_owned()))),
+                    },
+                    ashe_ir::StructField {
+                        name: "value".to_owned(),
+                        type_: Type::String,
+                    },
+                ],
+            },
+        );
+        module.structs.insert(
+            "Point".to_owned(),
+            Struct {
+                name: "Point".to_owned(),
+                fields: vec![ashe_ir::StructField {
+                    name: "x".to_owned(),
+                    type_: Type::Int,
+                }],
+            },
+        );
+
+        assert!(!module.contains_owned_storage(&Type::Struct("Point".to_owned())));
+        let retained_capacity = module.owned_storage_visiting.capacity();
+        assert!(retained_capacity > 0);
+        assert!(!module.contains_owned_storage(&Type::Struct("Point".to_owned())));
+        assert!(module.contains_owned_storage(&Type::Struct("Node".to_owned())));
+        assert!(module.contains_owned_storage(&Type::Tuple(vec![
+            Type::Struct("Point".to_owned()),
+            Type::Future(Box::new(Type::Int), None),
+        ])));
+        assert!(!module.contains_owned_storage(&Type::Struct("Point".to_owned())));
+        assert_eq!(module.owned_storage_visiting.capacity(), retained_capacity);
     }
 }
