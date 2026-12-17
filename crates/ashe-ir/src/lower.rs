@@ -60,6 +60,7 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
                 }
             }))
             .collect(),
+        structs: Vec::new(),
         struct_names: program
             .structs
             .iter()
@@ -68,6 +69,8 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
         substitutions: std::collections::HashMap::new(),
         current_specialized_name: String::new(),
         synthetic_functions: Vec::new(),
+        requires_owned_rewrite: false,
+        owned_storage_visiting: std::collections::HashSet::new(),
         used_function_names: program
             .functions
             .iter()
@@ -80,7 +83,7 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
             )
             .collect(),
     };
-    let structs = program
+    let lowered_structs: Vec<Struct> = program
         .structs
         .iter()
         .map(|declaration| {
@@ -98,11 +101,15 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
             }
         })
         .collect();
+    lowerer.structs = lowered_structs;
     let mut functions = Vec::new();
+    let mut requires_owned_rewrite = Vec::new();
     for function in &program.functions {
         if function.type_parameters.is_empty() {
             lowerer.substitutions.clear();
-            functions.push(lowerer.function(function, None));
+            let (function, requires_rewrite) = lowerer.function(function, None);
+            functions.push(function);
+            requires_owned_rewrite.push(requires_rewrite);
         } else {
             for instance in analysis
                 .generic_instances
@@ -121,19 +128,25 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
                             .map(from_semantic_type),
                     )
                     .collect();
-                functions.push(lowerer.function(function, Some(&instance.specialized_name)));
+                let (function, requires_rewrite) =
+                    lowerer.function(function, Some(&instance.specialized_name));
+                functions.push(function);
+                requires_owned_rewrite.push(requires_rewrite);
             }
         }
     }
-    functions.append(&mut lowerer.synthetic_functions);
+    for (function, requires_rewrite) in lowerer.synthetic_functions.drain(..) {
+        functions.push(function);
+        requires_owned_rewrite.push(requires_rewrite);
+    }
     if lowerer.errors.is_empty() {
         let mut ir = Program {
             enums: lowerer.enums.clone(),
-            structs,
+            structs: std::mem::take(&mut lowerer.structs),
             functions,
         };
         super::ownership::insert_array_retains(&mut ir);
-        super::ownership::insert_owned_value_drops(&mut ir);
+        super::ownership::insert_owned_value_drops(&mut ir, &requires_owned_rewrite);
         Ok(ir)
     } else {
         Err(lowerer.errors)
@@ -144,14 +157,33 @@ struct Lowerer<'a> {
     analysis: &'a Analysis,
     errors: Vec<LoweringError>,
     enums: Vec<Enum>,
+    structs: Vec<Struct>,
     struct_names: Vec<String>,
     substitutions: std::collections::HashMap<String, Type>,
     current_specialized_name: String,
-    synthetic_functions: Vec<Function>,
+    synthetic_functions: Vec<(Function, bool)>,
+    requires_owned_rewrite: bool,
+    owned_storage_visiting: std::collections::HashSet<String>,
     used_function_names: std::collections::HashSet<String>,
 }
 
 impl Lowerer<'_> {
+    fn contains_owned_storage(&mut self, type_: &Type) -> bool {
+        self.owned_storage_visiting.clear();
+        crate::type_contains_owned_storage(
+            type_,
+            &self.enums,
+            &self.structs,
+            &mut self.owned_storage_visiting,
+        )
+    }
+
+    fn mark_owned_storage(&mut self, type_: &Type) {
+        if self.contains_owned_storage(type_) {
+            self.requires_owned_rewrite = true;
+        }
+    }
+
     fn statement(&mut self, statement: &AstStatement) -> Statement {
         match statement {
             AstStatement::Binding(binding) => {
@@ -170,6 +202,7 @@ impl Lowerer<'_> {
                         span: binding.initializer.span,
                     };
                 }
+                self.mark_owned_storage(&type_);
                 match &binding.pattern {
                     AstBindingPattern::Tuple { .. } => Statement::TupleBinding {
                         pattern: lower_binding_pattern(&binding.pattern),
@@ -246,23 +279,27 @@ impl Lowerer<'_> {
                 else_block,
                 span,
                 ..
-            } => Statement::IfLet {
-                name: name.clone(),
-                optional: self.expression(value),
-                then_body: then_block
-                    .statements
-                    .iter()
-                    .map(|statement| self.statement(statement))
-                    .collect(),
-                else_body: else_block.as_ref().map(|block| {
-                    block
+            } => {
+                let optional = self.expression(value);
+                self.mark_owned_storage(&optional.type_);
+                Statement::IfLet {
+                    name: name.clone(),
+                    optional,
+                    then_body: then_block
                         .statements
                         .iter()
                         .map(|statement| self.statement(statement))
-                        .collect()
-                }),
-                span: *span,
-            },
+                        .collect(),
+                    else_body: else_block.as_ref().map(|block| {
+                        block
+                            .statements
+                            .iter()
+                            .map(|statement| self.statement(statement))
+                            .collect()
+                    }),
+                    span: *span,
+                }
+            }
             AstStatement::While {
                 condition,
                 body,
@@ -313,17 +350,21 @@ impl Lowerer<'_> {
                 collection,
                 body,
                 span,
-            } => Statement::ForInCollection {
-                name: name.clone(),
-                collection: self.expression(collection),
-                snapshot_binding: format!("\0ashe.for.array.{}", span.start),
-                body: body
-                    .statements
-                    .iter()
-                    .map(|statement| self.statement(statement))
-                    .collect(),
-                span: *span,
-            },
+            } => {
+                let collection = self.expression(collection);
+                self.mark_owned_storage(&collection.type_);
+                Statement::ForInCollection {
+                    name: name.clone(),
+                    collection,
+                    snapshot_binding: format!("\0ashe.for.array.{}", span.start),
+                    body: body
+                        .statements
+                        .iter()
+                        .map(|statement| self.statement(statement))
+                        .collect(),
+                    span: *span,
+                }
+            }
             AstStatement::Break { span } => Statement::Break { span: *span },
             AstStatement::Continue { span } => Statement::Continue { span: *span },
             AstStatement::DoCatch {
@@ -331,20 +372,23 @@ impl Lowerer<'_> {
                 error_name,
                 catch_body,
                 span,
-            } => Statement::DoCatch {
-                body: body
-                    .statements
-                    .iter()
-                    .map(|statement| self.statement(statement))
-                    .collect(),
-                error_name: error_name.clone(),
-                catch_body: catch_body
-                    .statements
-                    .iter()
-                    .map(|statement| self.statement(statement))
-                    .collect(),
-                span: *span,
-            },
+            } => {
+                self.mark_owned_storage(&Type::Error);
+                Statement::DoCatch {
+                    body: body
+                        .statements
+                        .iter()
+                        .map(|statement| self.statement(statement))
+                        .collect(),
+                    error_name: error_name.clone(),
+                    catch_body: catch_body
+                        .statements
+                        .iter()
+                        .map(|statement| self.statement(statement))
+                        .collect(),
+                    span: *span,
+                }
+            }
             AstStatement::TaskGroup { body, span, .. } => Statement::TaskGroup {
                 body: body
                     .statements
@@ -415,11 +459,23 @@ impl Lowerer<'_> {
                         }
                     })
                     .collect();
+                let parent_requires_rewrite =
+                    std::mem::replace(&mut self.requires_owned_rewrite, false);
                 let task_body = body
                     .statements
                     .iter()
                     .map(|statement| self.statement(statement))
                     .collect();
+                let task_body_requires_rewrite = self.requires_owned_rewrite;
+                self.requires_owned_rewrite = parent_requires_rewrite;
+                let task_parameters_require_rewrite = parameters.iter().any(|parameter| {
+                    matches!(
+                        parameter.ownership,
+                        ParameterOwnership::Own
+                            | ParameterOwnership::Copy
+                            | ParameterOwnership::BorrowMutable
+                    ) && self.contains_owned_storage(&parameter.type_)
+                });
                 let failure_type = self
                     .analysis
                     .task_error_types
@@ -428,14 +484,18 @@ impl Lowerer<'_> {
                     .map(from_semantic_type);
                 let future_type =
                     Type::Future(Box::new(Type::Unit), failure_type.clone().map(Box::new));
-                self.synthetic_functions.push(Function {
-                    name: function_name.clone(),
-                    parameters,
-                    return_type: future_type.clone(),
-                    throws_type: failure_type,
-                    body: task_body,
-                    span: *span,
-                });
+                self.synthetic_functions.push((
+                    Function {
+                        name: function_name.clone(),
+                        parameters,
+                        return_type: future_type.clone(),
+                        throws_type: failure_type,
+                        body: task_body,
+                        span: *span,
+                    },
+                    task_body_requires_rewrite || task_parameters_require_rewrite,
+                ));
+                self.mark_owned_storage(&future_type);
                 let child_name = format!("\0ashe.task.child.{}", span.start);
                 Statement::Binding {
                     name: child_name,
@@ -459,8 +519,10 @@ impl Lowerer<'_> {
                     Some(SemanticType::Enum(name)) => name,
                     _ => String::new(),
                 };
+                let value = self.expression(value);
+                self.mark_owned_storage(&value.type_);
                 Statement::Switch {
-                    value: self.expression(value),
+                    value,
                     cases: cases
                         .iter()
                         .map(|case| SwitchCase {
