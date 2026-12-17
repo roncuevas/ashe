@@ -1,11 +1,11 @@
 {
-  "benchmark": "Interleaved generic specialization lookup comparison",
+  "benchmark": "Interleaved ownership drop-rewrite fast path comparison",
   "captured_at_utc": "2026-12-17T21:42:15.430984+00:00",
   "clang_version": "Homebrew clang version 22.1.8",
   "limitations": [
-    "CLI latency includes process startup; per-stage timings are emitted within the compiler.",
+    "CLI wall time includes process startup; per-stage timings are emitted within the compiler.",
     "Peak RSS is a process high-water measurement, not an allocation count.",
-    "Fixtures isolate specialization count/reuse patterns but do not model every application."
+    "Fixtures are generic unique no-managed-storage workloads and do not model every application."
   ],
   "machine": "arm64",
   "measured_runs_per_variant_fixture": 30,
