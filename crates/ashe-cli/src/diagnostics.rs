@@ -104,8 +104,9 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::AsyncConstRequiresAsyncCall(_) => {
                     "semantic.async_const_requires_async_call"
                 }
-                SemanticErrorKind::StructuredTasksNotImplemented => {
-                    "semantic.structured_tasks_not_implemented"
+                SemanticErrorKind::TaskOutsideTaskGroup => "semantic.task_outside_taskgroup",
+                SemanticErrorKind::TaskCaptureNotSupported(_) => {
+                    "semantic.task_capture_not_supported"
                 }
                 SemanticErrorKind::UnknownType(_) => "semantic.unknown_type",
                 SemanticErrorKind::DuplicateTypeAlias(_) => "semantic.duplicate_type_alias",

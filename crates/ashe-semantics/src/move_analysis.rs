@@ -428,9 +428,13 @@ impl MoveAnalyzer<'_> {
                 }
                 return false;
             }
-            Statement::TaskGroup { body, .. } | Statement::Task { body, .. } => {
+            Statement::TaskGroup { body, .. } => {
                 let mut child_locals = locals.clone();
                 self.block(body, &mut child_locals);
+            }
+            Statement::Task { body, .. } => {
+                let mut task_locals = HashMap::new();
+                self.block(body, &mut task_locals);
             }
             Statement::Continue { .. } => {
                 if let Some(flow) = self.loop_flows.last_mut() {

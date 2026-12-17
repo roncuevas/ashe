@@ -67,6 +67,18 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
             .collect(),
         substitutions: std::collections::HashMap::new(),
         current_specialized_name: String::new(),
+        synthetic_functions: Vec::new(),
+        used_function_names: program
+            .functions
+            .iter()
+            .map(|function| function.name.clone())
+            .chain(
+                analysis
+                    .generic_instances
+                    .iter()
+                    .map(|instance| instance.specialized_name.clone()),
+            )
+            .collect(),
     };
     let structs = program
         .structs
@@ -113,6 +125,7 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
             }
         }
     }
+    functions.append(&mut lowerer.synthetic_functions);
     if lowerer.errors.is_empty() {
         let mut ir = Program {
             enums: lowerer.enums.clone(),
@@ -134,6 +147,8 @@ struct Lowerer<'a> {
     struct_names: Vec<String>,
     substitutions: std::collections::HashMap<String, Type>,
     current_specialized_name: String,
+    synthetic_functions: Vec<Function>,
+    used_function_names: std::collections::HashSet<String>,
 }
 
 impl Lowerer<'_> {
@@ -338,17 +353,49 @@ impl Lowerer<'_> {
                     .collect(),
                 span: *span,
             },
-            AstStatement::Task { span, .. } => {
-                self.errors.push(LoweringError {
-                    kind: LoweringErrorKind::UnsupportedAsyncSyntax,
+            AstStatement::Task { body, span } => {
+                let mut suffix = 0usize;
+                let function_name = loop {
+                    let candidate = if suffix == 0 {
+                        format!("__ashe_task_{}", span.start)
+                    } else {
+                        format!("__ashe_task_{}_{}", span.start, suffix)
+                    };
+                    if self.used_function_names.insert(candidate.clone()) {
+                        break candidate;
+                    }
+                    suffix += 1;
+                };
+                let task_body = body
+                    .statements
+                    .iter()
+                    .map(|statement| self.statement(statement))
+                    .collect();
+                self.synthetic_functions.push(Function {
+                    name: function_name.clone(),
+                    parameters: Vec::new(),
+                    return_type: Type::Future(Box::new(Type::Unit), None),
+                    throws_type: None,
+                    body: task_body,
                     span: *span,
                 });
-                Statement::Expression(Expression {
-                    kind: ExpressionKind::IntegerLiteral("0".to_owned()),
-                    type_: Type::Int,
-                    ownership: ValueOwnership::Owned,
+                let child_name = format!("\0ashe.task.child.{}", span.start);
+                Statement::Binding {
+                    name: child_name,
+                    mutable: false,
+                    type_: Type::Future(Box::new(Type::Unit), None),
+                    async_child: true,
+                    value: Expression {
+                        kind: ExpressionKind::Call {
+                            function: function_name,
+                            arguments: Vec::new(),
+                        },
+                        type_: Type::Future(Box::new(Type::Unit), None),
+                        ownership: ValueOwnership::Owned,
+                        span: *span,
+                    },
                     span: *span,
-                })
+                }
             }
             AstStatement::Switch { value, cases, span } => {
                 let enum_name = match self.analysis.type_of(value) {

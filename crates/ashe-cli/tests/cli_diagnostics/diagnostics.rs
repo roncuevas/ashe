@@ -247,6 +247,45 @@ fn reports_async_const_scope_and_initializer_diagnostics() {
 }
 
 #[test]
+fn reports_task_group_scope_and_capture_restrictions() {
+    for (source_text, expected_code, expected_range_text) in [
+        (
+            "fn main() { task {} }",
+            "semantic.task_outside_taskgroup",
+            "task {}",
+        ),
+        (
+            "fn main() { const value = 3 taskgroup { task { print(value) } } }",
+            "semantic.task_capture_not_supported",
+            "value",
+        ),
+    ] {
+        let source = SourceFile::new(source_text);
+        let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+            .arg("check")
+            .arg(source.path())
+            .arg("--diagnostics")
+            .arg("json")
+            .output()
+            .expect("run check with JSON diagnostics");
+
+        assert_eq!(output.status.code(), Some(1));
+        let diagnostic = String::from_utf8_lossy(&output.stderr);
+        assert!(diagnostic.contains(&format!("\"code\":\"{expected_code}\"")));
+        let start = source_text
+            .rfind(expected_range_text)
+            .expect("diagnostic source text exists");
+        assert!(
+            diagnostic.contains(&format!(
+                "\"range\":{{\"start\":{start},\"end\":{}}}",
+                start + expected_range_text.len()
+            )),
+            "{diagnostic}"
+        );
+    }
+}
+
+#[test]
 fn accepts_async_const_and_await_in_concurrent_alias() {
     let source_text = "async fn load() -> Int { return 42 } fn main() { concurrent { async const result = load() const value = await result print(value) } }";
     let source = SourceFile::new(source_text);

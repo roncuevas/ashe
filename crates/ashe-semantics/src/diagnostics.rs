@@ -22,7 +22,8 @@ pub enum SemanticErrorKind {
     AsyncFunctionRequiresOwnedParameters,
     AsyncConstOutsideTaskGroup,
     AsyncConstRequiresAsyncCall(Type),
-    StructuredTasksNotImplemented,
+    TaskOutsideTaskGroup,
+    TaskCaptureNotSupported(String),
     UnknownType(String),
     DuplicateTypeAlias(String),
     RecursiveTypeAlias(String),
@@ -160,9 +161,12 @@ impl SemanticError {
             SemanticErrorKind::AsyncConstRequiresAsyncCall(type_) => {
                 format!("`async const` requires an async call, found `{type_}`")
             }
-            SemanticErrorKind::StructuredTasksNotImplemented => {
-                "structured task syntax is recognized but task lowering and runtime support are not implemented".to_owned()
+            SemanticErrorKind::TaskOutsideTaskGroup => {
+                "`task` is only valid inside `taskgroup` or `concurrent`".to_owned()
             }
+            SemanticErrorKind::TaskCaptureNotSupported(name) => format!(
+                "task block captures are not supported yet (`{name}`); use `async const` with an async call to transfer a value"
+            ),
             SemanticErrorKind::UnknownType(name) => format!("unknown type `{name}`"),
             SemanticErrorKind::DuplicateTypeAlias(name) => {
                 format!("type alias `{name}` conflicts with an existing type or alias")

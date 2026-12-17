@@ -174,6 +174,45 @@ fn concurrent_is_an_executable_taskgroup_alias() {
 }
 
 #[test]
+fn task_block_runs_as_a_group_child_and_joins_after_suspension() {
+    let source = r#"
+async fn work() -> String {
+    print("child started")
+    return "value \(1)"
+}
+fn main() {
+    taskgroup {
+        task {
+            const message = await work()
+            print("task child \(message)")
+        }
+        print("group body")
+    }
+    print("joined")
+}
+"#;
+    let ast = parse(source).expect("task block source parses");
+    let analysis = analyze(source, &ast).expect("task block source type-checks");
+    let ir = lower(&ast, &analysis).expect("task block lowers to an async child");
+    assert!(ir.functions.iter().any(|function| {
+        function.name.starts_with("__ashe_task_")
+            && function.return_type == Type::Future(Box::new(Type::Unit), None)
+    }));
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("task block uses the existing taskgroup executor");
+    assert_sanitized_execution(
+        &llvm_ir,
+        "child started\ntask child value 1\ngroup body\njoined\n",
+    );
+
+    let suspended_child = insert_test_suspension(&llvm_ir, "work");
+    assert_sanitized_execution(
+        &suspended_child,
+        "group body\nchild started\ntask child value 1\njoined\n",
+    );
+}
+
+#[test]
 fn taskgroup_drops_unawaited_owned_results_after_join() {
     let source = r#"
 async fn preserve(value: own String) -> String {

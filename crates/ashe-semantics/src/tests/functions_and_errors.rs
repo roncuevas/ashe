@@ -161,13 +161,40 @@ fn async_functions_reject_parameters_that_could_borrow_across_suspension() {
 }
 
 #[test]
-fn rejects_task_groups_and_async_child_bindings_until_runtime_support_exists() {
-    let errors = analyze_source("fn main() { taskgroup { task {} } }")
-        .expect_err("child tasks must not run synchronously");
+fn task_body_has_an_async_void_context_and_rejects_implicit_captures() {
+    let source = "async fn work() {} fn main() { taskgroup { task { await work() } } }";
+    analyze_source(source).expect("task body should type-check as an async child");
+
+    let source = "fn main() { const value = 42 taskgroup { task { print(value) } } }";
+    let errors = analyze_source(source).expect_err("task captures are not implemented yet");
+    assert!(errors.iter().any(|error| matches!(
+        &error.kind,
+        SemanticErrorKind::TaskCaptureNotSupported(name) if name == "value"
+    )));
+
+    let source = "fn main() { while true { taskgroup { task { break } } } }";
+    let errors = analyze_source(source).expect_err("a task cannot break its parent's loop");
     assert!(
         errors
             .iter()
-            .any(|error| matches!(error.kind, SemanticErrorKind::StructuredTasksNotImplemented))
+            .any(|error| matches!(error.kind, SemanticErrorKind::LoopControlOutsideLoop(_)))
+    );
+
+    let source = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } fn main() { do { taskgroup { task { const result = try await load() } } } catch error {} }";
+    let errors = analyze_source(source)
+        .expect_err("a parent catch must not handle an error inside a child task");
+    assert!(
+        errors
+            .iter()
+            .any(|error| matches!(error.kind, SemanticErrorKind::UnhandledError(_)))
+    );
+
+    let errors = analyze_source("fn main() { task {} }")
+        .expect_err("task must belong to a structured task group");
+    assert!(
+        errors
+            .iter()
+            .any(|error| matches!(error.kind, SemanticErrorKind::TaskOutsideTaskGroup))
     );
 }
 

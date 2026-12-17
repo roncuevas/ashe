@@ -41,10 +41,21 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             ExpressionKind::Identifier(name) => match symbols.get(name) {
                 Some(binding) => binding.type_.clone(),
                 None => {
-                    self.error(
-                        SemanticErrorKind::UnknownName(name.clone()),
-                        expression.span,
-                    );
+                    let captured = self
+                        .task_capture_names
+                        .last()
+                        .is_some_and(|names| names.contains(name));
+                    if captured {
+                        self.error(
+                            SemanticErrorKind::TaskCaptureNotSupported(name.clone()),
+                            expression.span,
+                        );
+                    } else {
+                        self.error(
+                            SemanticErrorKind::UnknownName(name.clone()),
+                            expression.span,
+                        );
+                    }
                     None
                 }
             },
