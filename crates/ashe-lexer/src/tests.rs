@@ -56,6 +56,23 @@ fn recognizes_keywords_and_operator_pair() {
 }
 
 #[test]
+fn recognizes_async_keyword() {
+    assert_eq!(
+        kinds("async fn load() {}"),
+        [
+            TokenKind::Async,
+            TokenKind::Fn,
+            TokenKind::Identifier,
+            TokenKind::LeftParen,
+            TokenKind::RightParen,
+            TokenKind::LeftBrace,
+            TokenKind::RightBrace,
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
 fn recognizes_symbolic_and_word_operator_spellings() {
     assert_eq!(
         kinds("value ?? fallback value otherwise fallback !ready && left || right or third"),

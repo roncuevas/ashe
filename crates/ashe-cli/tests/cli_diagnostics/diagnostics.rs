@@ -95,6 +95,33 @@ fn reports_machine_readable_copyable_constraint_error() {
 }
 
 #[test]
+fn reports_async_function_not_implemented_with_modifier_range() {
+    let source_text = "async fn load() {} fn main() {}";
+    let source = SourceFile::new(source_text);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run check with JSON diagnostics");
+
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    let async_start = source_text.find("async").expect("modifier is present");
+    assert!(diagnostic.contains(
+        "\"code\":\"semantic.async_function_not_implemented\",\"message\":\"`async fn load` is recognized but async lowering and runtime support are not implemented\""
+    ), "{diagnostic}");
+    assert!(
+        diagnostic.contains(&format!(
+            "\"range\":{{\"start\":{async_start},\"end\":{}}}",
+            async_start + "async".len()
+        )),
+        "{diagnostic}"
+    );
+}
+
+#[test]
 fn validates_representative_benchmark_fixtures() {
     for source in [
         include_str!("../../../../benchmarks/fixtures/ashe/core.ashe"),

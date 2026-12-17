@@ -81,6 +81,8 @@ pub struct SwitchCase {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FunctionDecl {
     pub name: String,
+    /// Source span of the `async` modifier; `None` for synchronous functions.
+    pub async_span: Option<Span>,
     pub type_parameters: Vec<TypeParameter>,
     pub parameters: Vec<Parameter>,
     pub return_type: Option<TypeName>,

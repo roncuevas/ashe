@@ -115,6 +115,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         self.collect_signatures();
         self.infer_expression_body_returns();
         self.validate_entry_point();
+        for function in &self.program.functions {
+            if let Some(span) = function.async_span {
+                self.error(
+                    SemanticErrorKind::AsyncFunctionNotImplemented(function.name.clone()),
+                    span,
+                );
+            }
+        }
         for (function, signature) in self
             .program
             .functions

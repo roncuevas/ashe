@@ -17,6 +17,7 @@ pub struct SemanticError {
 pub enum SemanticErrorKind {
     MissingEntryPoint,
     InvalidEntryPoint(&'static str),
+    AsyncFunctionNotImplemented(String),
     UnknownType(String),
     DuplicateTypeAlias(String),
     RecursiveTypeAlias(String),
@@ -139,6 +140,9 @@ impl SemanticError {
         match &self.kind {
             SemanticErrorKind::MissingEntryPoint => "program must define `fn main()`".to_owned(),
             SemanticErrorKind::InvalidEntryPoint(reason) => (*reason).to_owned(),
+            SemanticErrorKind::AsyncFunctionNotImplemented(name) => format!(
+                "`async fn {name}` is recognized but async lowering and runtime support are not implemented"
+            ),
             SemanticErrorKind::UnknownType(name) => format!("unknown type `{name}`"),
             SemanticErrorKind::DuplicateTypeAlias(name) => {
                 format!("type alias `{name}` conflicts with an existing type or alias")

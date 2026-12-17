@@ -190,8 +190,12 @@ impl Parser<'_, '_> {
         Ok(conformances)
     }
 
-    pub(super) fn function(&mut self) -> Result<FunctionDecl, ParseError> {
-        let start = self.expect(TokenKind::Fn, "`fn`")?.span.start;
+    pub(super) fn function(
+        &mut self,
+        async_span: Option<Span>,
+    ) -> Result<FunctionDecl, ParseError> {
+        let function_start = self.expect(TokenKind::Fn, "`fn`")?.span.start;
+        let start = async_span.map_or(function_start, |span| span.start);
         let name = self.expect_identifier("function name")?;
         let mut type_parameters = Vec::new();
         if self.take(TokenKind::Less) {
@@ -261,6 +265,7 @@ impl Parser<'_, '_> {
         };
         Ok(FunctionDecl {
             name,
+            async_span,
             type_parameters,
             parameters,
             return_type,

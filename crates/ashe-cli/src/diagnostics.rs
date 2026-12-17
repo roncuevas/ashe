@@ -90,6 +90,9 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
             let code = match &error.kind {
                 SemanticErrorKind::MissingEntryPoint => "semantic.missing_entry_point",
                 SemanticErrorKind::InvalidEntryPoint(_) => "semantic.invalid_entry_point",
+                SemanticErrorKind::AsyncFunctionNotImplemented(_) => {
+                    "semantic.async_function_not_implemented"
+                }
                 SemanticErrorKind::UnknownType(_) => "semantic.unknown_type",
                 SemanticErrorKind::DuplicateTypeAlias(_) => "semantic.duplicate_type_alias",
                 SemanticErrorKind::RecursiveTypeAlias(_) => "semantic.recursive_type_alias",

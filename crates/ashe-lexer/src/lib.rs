@@ -10,6 +10,7 @@ pub struct Span {
 /// Token categories recognized by the current lexer slice.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TokenKind {
+    Async,
     Fn,
     Enum,
     Struct,

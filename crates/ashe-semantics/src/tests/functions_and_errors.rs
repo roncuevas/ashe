@@ -1,6 +1,22 @@
 use super::*;
 
 #[test]
+fn rejects_async_functions_until_stackless_lowering_is_implemented() {
+    let source = "async fn load() {} fn main() {}";
+    let errors = analyze_source(source).expect_err("async must not be emitted as synchronous code");
+    let error = errors
+        .iter()
+        .find(|error| {
+            matches!(
+                error.kind,
+                SemanticErrorKind::AsyncFunctionNotImplemented(_)
+            )
+        })
+        .expect("unsupported async functions need a dedicated diagnostic");
+    assert_eq!(&source[error.span.start..error.span.end], "async");
+}
+
+#[test]
 fn requires_annotations_when_expression_return_type_cannot_be_inferred() {
     let errors = analyze_source("fn unresolved() = unresolved() fn main() {}")
         .expect_err("recursive inference must be diagnosed");
