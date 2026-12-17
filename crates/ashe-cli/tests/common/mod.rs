@@ -142,6 +142,44 @@ pub(crate) fn insert_test_suspension(llvm_ir: &str, function_name: &str) -> Stri
     suspended
 }
 
+pub(crate) fn resume_and_print_integer_result(
+    llvm_ir: &str,
+    function_name: &str,
+    resumes: usize,
+) -> String {
+    let main_start = llvm_ir
+        .find("define void @ashe_main()")
+        .expect("module contains Ashe main");
+    let main_body = &llvm_ir[main_start..];
+    let call_prefix = format!(" = call ptr @ashe_{function_name}(");
+    let call_offset = main_body
+        .find(&call_prefix)
+        .expect("Ashe main constructs the async frame");
+    let line_start = main_body[..call_offset]
+        .rfind('\n')
+        .map_or(0, |offset| offset + 1);
+    let line_end = main_body[call_offset..]
+        .find('\n')
+        .map(|offset| call_offset + offset)
+        .expect("async call ends at a newline");
+    let frame = main_body[line_start..call_offset].trim();
+    assert!(frame.starts_with('%'), "frame result is an SSA value");
+
+    let resumes = (0..resumes)
+        .map(|_| format!("  call void @llvm.coro.resume(ptr {frame})\n"))
+        .collect::<String>();
+    let read_result = format!(
+        "{resumes}  %test.async.promise = call ptr @llvm.coro.promise(ptr {frame}, i32 8, i1 false)\n  %test.async.result.slot = getelementptr %ashe.promise.i, ptr %test.async.promise, i32 0, i32 3\n  %test.async.result = load i64, ptr %test.async.result.slot\n  call i32 (ptr, ...) @printf(ptr @test.async.integer.format, i64 %test.async.result)\n"
+    );
+    let mut instrumented = llvm_ir.to_owned();
+    instrumented.insert_str(main_start + line_end + 1, &read_result);
+    instrumented.replacen(
+        "declare i32 @printf(ptr, ...)",
+        "@test.async.integer.format = private unnamed_addr constant [6 x i8] c\"%lld\\0A\\00\"\ndeclare i32 @printf(ptr, ...)",
+        1,
+    )
+}
+
 pub(crate) struct SourceFile(PathBuf);
 
 impl SourceFile {
