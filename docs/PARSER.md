@@ -1,6 +1,20 @@
-# Provisional parser slice
+# Parser and grammar coverage
 
-The v0.4 parser recognizes `async fn`, prefix `await`, `taskgroup`/`concurrent`, `task`, and `async const`, retaining source spans and normalizing both group spellings to one AST node. `async const` requires a call initializer. Semantic analysis type-checks async calls, awaits, and async child bindings; `task` remains rejected until task execution is implemented. LLVM emits cold coroutine frames for async functions and lowers `await` between non-throwing async functions. Tests manually resume and destroy these frames; generated Ashe programs have no scheduler to drive them. Task groups, async child bindings, and async error effects still fail closed in LLVM with specific diagnostics. See [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md#approved-grammar-shape-for-the-asynctask-slice). Executables retain the existing synchronous `main`; no `async main` syntax is defined.
+The v0.4 parser recognizes `async fn`, prefix `await`, `taskgroup`/`concurrent`, `task`, and `async const`, retaining source spans and normalizing both group spellings to one AST node. `async const` requires a function-call initializer. Semantic analysis enforces async context, group scope, and capture rules. The LLVM backend executes direct `async const` and `task` children in linear groups and lowers non-throwing `await`; async error effects, early-exit cancellation, and child declarations nested in branches or loops remain unsupported. Executables retain the synchronous `main`; there is no `async main` syntax. The approved first-slice semantics and runtime limits are recorded in [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md#approved-first-slice-semantics).
+
+## Async and task syntax
+
+```text
+async_function   := "async" function_declaration
+taskgroup_stmt   := ("taskgroup" | "concurrent") block
+task_stmt        := "task" block
+async_const_stmt := "async" "const" identifier "=" call_expression
+await_expr       := "await" prefix_operand
+```
+
+`taskgroup` and `concurrent` parse to the same AST statement. `await` is a prefix expression and binds to the following call/member/subscript expression before binary operators; for example, `await load() + 1` parses as `(await load()) + 1`. Calls and member/subscript access bind at the same tight postfix level. `async const` accepts a call expression, including a labeled call, and rejects other initializer shapes during parsing. `try` remains the existing expression prefix, so `try await operation()` uses the ordinary `try` propagation syntax. These grammar rules do not imply that async throwing is implemented by the current backend.
+
+For the current backend, `async fn` calls construct cold Future frames. A direct async function or `task` child starts when declared in a supported linear `taskgroup`/`concurrent`; group exit polls and joins children. A synchronous `main` may contain such a group and is wrapped by the generated executable entry point. Nested groups containing children, child declarations in branches/loops, early-exit cancellation, and async error propagation remain outside the implemented slice and produce source-located diagnostics where applicable.
 
 File-level type aliases use `typealias Name = Type`. The right-hand side accepts the existing composed type grammar, and aliases may refer forward or chain through other aliases. Generic alias parameters are not supported.
 
