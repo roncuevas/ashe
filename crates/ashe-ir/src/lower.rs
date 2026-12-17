@@ -420,11 +420,19 @@ impl Lowerer<'_> {
                     .iter()
                     .map(|statement| self.statement(statement))
                     .collect();
+                let failure_type = self
+                    .analysis
+                    .task_error_types
+                    .get(span)
+                    .cloned()
+                    .map(from_semantic_type);
+                let future_type =
+                    Type::Future(Box::new(Type::Unit), failure_type.clone().map(Box::new));
                 self.synthetic_functions.push(Function {
                     name: function_name.clone(),
                     parameters,
-                    return_type: Type::Future(Box::new(Type::Unit), None),
-                    throws_type: None,
+                    return_type: future_type.clone(),
+                    throws_type: failure_type,
                     body: task_body,
                     span: *span,
                 });
@@ -432,14 +440,14 @@ impl Lowerer<'_> {
                 Statement::Binding {
                     name: child_name,
                     mutable: false,
-                    type_: Type::Future(Box::new(Type::Unit), None),
+                    type_: future_type.clone(),
                     async_child: true,
                     value: Expression {
                         kind: ExpressionKind::Call {
                             function: function_name,
                             arguments,
                         },
-                        type_: Type::Future(Box::new(Type::Unit), None),
+                        type_: future_type,
                         ownership: ValueOwnership::Owned,
                         span: *span,
                     },

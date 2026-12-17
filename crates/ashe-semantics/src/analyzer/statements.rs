@@ -124,6 +124,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         );
                     } else if self.current_function_throws.as_ref() != Some(&error_type)
                         && !self.caught_errors.contains(&error_type)
+                        && !self.record_task_error_type(error_type.clone(), value.span)
                     {
                         self.error(SemanticErrorKind::UnhandledError(error_type), value.span);
                     }
@@ -343,29 +344,37 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 }
                 self.taskgroup_depth -= 1;
                 for statement in &body.statements {
-                    let Statement::Binding(binding) = statement else {
-                        continue;
+                    let (error_type, child_span, caught_locally) = match statement {
+                        Statement::Binding(binding) if binding.async_span.is_some() => {
+                            let Some(Type::Future(_, Some(error_type))) =
+                                self.expression_types.get(&binding.initializer.span)
+                            else {
+                                continue;
+                            };
+                            let ashe_ast::BindingPattern::Name { name, .. } = &binding.pattern
+                            else {
+                                continue;
+                            };
+                            (
+                                (**error_type).clone(),
+                                binding.span,
+                                directly_catches_async_child(&body.statements, name),
+                            )
+                        }
+                        Statement::Task { span, .. } => {
+                            let Some(error_type) = self.task_error_types.get(span).cloned() else {
+                                continue;
+                            };
+                            (error_type, *span, false)
+                        }
+                        _ => continue,
                     };
-                    if binding.async_span.is_none() {
-                        continue;
-                    }
-                    let Some(Type::Future(_, Some(error_type))) =
-                        self.expression_types.get(&binding.initializer.span)
-                    else {
-                        continue;
-                    };
-                    let ashe_ast::BindingPattern::Name { name, .. } = &binding.pattern else {
-                        continue;
-                    };
-                    let caught_locally = directly_catches_async_child(&body.statements, name);
-                    if self.current_function_throws.as_ref() != Some(error_type)
-                        && !self.caught_errors.contains(error_type)
+                    if self.current_function_throws.as_ref() != Some(&error_type)
+                        && !self.caught_errors.contains(&error_type)
                         && !caught_locally
+                        && !self.record_task_error_type(error_type.clone(), child_span)
                     {
-                        self.error(
-                            SemanticErrorKind::UnhandledError((**error_type).clone()),
-                            binding.span,
-                        );
+                        self.error(SemanticErrorKind::UnhandledError(error_type), child_span);
                     }
                 }
                 clear_mutable_constants(symbols);
@@ -402,6 +411,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 let previous_try_depth = std::mem::replace(&mut self.try_depth, 0);
                 let previous_caught_errors = std::mem::take(&mut self.caught_errors);
                 let previous_loop_depth = std::mem::replace(&mut self.loop_depth, 0);
+                self.task_error_contexts.push(TaskErrorContext::default());
                 let task_signature = Signature {
                     is_async: true,
                     type_parameters: Vec::new(),
@@ -424,6 +434,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 self.try_depth = previous_try_depth;
                 self.caught_errors = previous_caught_errors;
                 self.loop_depth = previous_loop_depth;
+                let task_errors = self
+                    .task_error_contexts
+                    .pop()
+                    .expect("task analysis must leave its error context");
+                if let Some(error_type) = task_errors.failure_types.first() {
+                    self.task_error_types.insert(*span, error_type.clone());
+                }
                 let captures = self
                     .task_capture_contexts
                     .pop()

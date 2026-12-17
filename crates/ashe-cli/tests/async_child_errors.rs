@@ -17,6 +17,82 @@ fn implicit_join_propagates_a_typed_child_failure() {
 }
 
 #[test]
+fn task_block_failure_uses_typed_join_and_cleans_cancelled_siblings() {
+    let source = r#"
+enum Failure { case failed }
+async fn fail(value: own String) throws Failure -> Int {
+    print(value)
+    throw Failure.failed()
+}
+async fn pause() { print("cancellation cleanup") }
+fn main() {
+    do {
+        taskgroup {
+            task { const value = try await fail("task-owned value") }
+            task { await pause() print("must not run") }
+        }
+    } catch error {
+        print(error)
+    }
+}
+"#;
+    let ast = parse(source).expect("task failure source parses");
+    let analysis = analyze(source, &ast).expect("task effect is inferred as Failure");
+    let ir = lower(&ast, &analysis).expect("typed task failure lowers");
+    let task = ir
+        .functions
+        .iter()
+        .find(|function| function.name.starts_with("__ashe_task_"))
+        .expect("generated task function exists");
+    assert_eq!(
+        task.return_type,
+        ashe_ir::Type::Future(
+            Box::new(ashe_ir::Type::Unit),
+            Some(Box::new(ashe_ir::Type::Enum("Failure".into())))
+        )
+    );
+    assert_eq!(
+        task.throws_type,
+        Some(ashe_ir::Type::Enum("Failure".into()))
+    );
+
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("task error uses the existing Future and join ABI");
+    let suspended_sibling = insert_test_suspension(&llvm_ir, "pause");
+    assert_sanitized_execution(
+        &suspended_sibling,
+        "task-owned value\ncancellation cleanup\nfailed\n",
+    );
+}
+
+#[test]
+fn task_local_catch_prevents_join_from_repropagating_failure() {
+    let source = r#"
+enum Failure { case failed }
+async fn fail() throws Failure -> Int {
+    print("body once")
+    throw Failure.failed()
+}
+fn main() {
+    taskgroup {
+        task {
+            do { const value = try await fail() }
+            catch error { print("caught in task") }
+        }
+    }
+    print("joined")
+}
+"#;
+    let ast = parse(source).expect("locally caught task source parses");
+    let analysis = analyze(source, &ast).expect("the task catches its own typed failure");
+    let ir = lower(&ast, &analysis).expect("caught task error lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("handled task failures use existing catch and join codegen");
+
+    assert_sanitized_execution(&llvm_ir, "body once\ncaught in task\njoined\n");
+}
+
+#[test]
 fn typed_join_failure_crosses_the_async_future_abi() {
     let source = r#"
 enum Failure { case failed }
@@ -149,6 +225,10 @@ fn main() {
     let ir = lower(&ast, &analysis).expect("repeat await source lowers");
     let llvm_ir =
         ashe_codegen_llvm::emit_with_allocation_tracking(&ir).expect("repeat await source emits");
+
+    assert!(llvm_ir.contains("%ashe.promise.s = type { i1, i1, i1, ptr, ptr, i1, i1 }"));
+    assert_eq!(llvm_ir.matches("call ptr @ashe_load()").count(), 1);
+    assert!(!llvm_ir.contains("atomicrmw") && !llvm_ir.contains("cmpxchg"));
 
     assert_sanitized_execution(&llvm_ir, "body once\nshared 40\nshared 40\n");
 }

@@ -192,6 +192,39 @@ fn reports_await_outside_async_with_expression_range() {
 }
 
 #[test]
+fn reports_task_blocks_with_multiple_unhandled_error_types() {
+    let source_text = r#"
+enum First { case failed }
+enum Second { case failed }
+async fn first() throws First -> Int { throw First.failed() }
+async fn second() throws Second -> Int { throw Second.failed() }
+fn main() {
+    taskgroup {
+        task {
+            const a = try await first()
+            const b = try await second()
+        }
+    }
+}
+"#;
+    let source = SourceFile::new(source_text);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run task error effect diagnostic check");
+
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        diagnostic.contains("\"code\":\"semantic.task_multiple_error_types\""),
+        "{diagnostic}"
+    );
+}
+
+#[test]
 fn accepts_empty_task_group_without_codegen_diagnostic() {
     let source_text = "fn main() { taskgroup {} }";
     let source = SourceFile::new(source_text);

@@ -279,10 +279,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         inner_type
                     }
                     Some(error_type) => {
-                        self.error(
-                            SemanticErrorKind::UnhandledError(error_type),
-                            expression.span,
-                        );
+                        if !self.record_task_error_type(error_type.clone(), expression.span) {
+                            self.error(
+                                SemanticErrorKind::UnhandledError(error_type),
+                                expression.span,
+                            );
+                        }
                         inner_type
                     }
                     None => {

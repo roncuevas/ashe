@@ -80,6 +80,10 @@ pub enum SemanticErrorKind {
     MissingTry,
     UnnecessaryTry,
     UnhandledError(Type),
+    TaskBlockMultipleErrorTypes {
+        first: Type,
+        second: Type,
+    },
     UnsupportedThrownType(Type),
     DuplicateEnum(String),
     DuplicateEnumCase(String),
@@ -305,6 +309,9 @@ impl SemanticError {
             SemanticErrorKind::UnhandledError(error) => {
                 format!("error `{error}` must be caught or declared with `throws`")
             }
+            SemanticErrorKind::TaskBlockMultipleErrorTypes { first, second } => format!(
+                "task block cannot propagate both `{first}` and `{second}` without a union error type; catch one inside the task"
+            ),
             SemanticErrorKind::UnsupportedThrownType(error) => {
                 format!("`throws {error}` is not supported in this compiler version")
             }

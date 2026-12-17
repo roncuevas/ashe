@@ -151,6 +151,9 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::MissingTry => "semantic.missing_try",
                 SemanticErrorKind::UnnecessaryTry => "semantic.unnecessary_try",
                 SemanticErrorKind::UnhandledError(_) => "semantic.unhandled_error",
+                SemanticErrorKind::TaskBlockMultipleErrorTypes { .. } => {
+                    "semantic.task_multiple_error_types"
+                }
                 SemanticErrorKind::UnsupportedThrownType(_) => "semantic.unsupported_thrown_type",
                 SemanticErrorKind::DuplicateEnum(_) => "semantic.duplicate_enum",
                 SemanticErrorKind::DuplicateEnumCase(_) => "semantic.duplicate_enum_case",

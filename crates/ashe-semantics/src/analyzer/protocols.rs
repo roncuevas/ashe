@@ -194,7 +194,7 @@ mod tests {
     fn future_replay_requires_copyable_output_and_failure() {
         let source = "fn main() {}";
         let program = ashe_parser::parse(source).expect("test program parses");
-        let analyzer = Analyzer::new(source, &program);
+        let mut analyzer = Analyzer::new(source, &program);
 
         assert!(analyzer.is_repeatable_future_type(&Type::Future(Box::new(Type::Int), None)));
         assert!(analyzer.is_repeatable_future_type(&Type::Future(
@@ -209,5 +209,14 @@ mod tests {
             Box::new(Type::Future(Box::new(Type::Int), None)),
             Some(Box::new(Type::Error))
         )));
+        let generic_future = Type::Future(
+            Box::new(Type::Int),
+            Some(Box::new(Type::TypeParameter("E".to_owned()))),
+        );
+        assert!(!analyzer.is_repeatable_future_type(&generic_future));
+        analyzer
+            .current_protocol_constraints
+            .insert("E".to_owned(), vec!["Copyable".to_owned()]);
+        assert!(analyzer.is_repeatable_future_type(&generic_future));
     }
 }

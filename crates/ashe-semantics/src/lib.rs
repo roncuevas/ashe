@@ -57,6 +57,8 @@ pub struct Analysis {
     pub ownership_transfers: HashSet<Span>,
     /// Captured values and copyability by task block, keyed by task span.
     pub task_captures: HashMap<Span, Vec<TaskCapture>>,
+    /// Single inferred failure effect of each task block, keyed by task span.
+    pub task_error_types: HashMap<Span, Type>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

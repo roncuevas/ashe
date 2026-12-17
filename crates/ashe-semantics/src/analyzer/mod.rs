@@ -16,7 +16,9 @@ pub(super) struct Analyzer<'source, 'program> {
     current_function_is_generic: bool,
     current_function_name: String,
     task_capture_contexts: Vec<TaskCaptureContext>,
+    task_error_contexts: Vec<TaskErrorContext>,
     task_captures: HashMap<Span, Vec<super::TaskCapture>>,
+    task_error_types: HashMap<Span, Type>,
     loop_depth: usize,
     caught_errors: Vec<Type>,
     try_depth: usize,
@@ -48,6 +50,12 @@ struct TaskCaptureContext {
     used: BTreeMap<String, super::TaskCapture>,
 }
 
+#[derive(Clone, Default)]
+struct TaskErrorContext {
+    failure_types: Vec<Type>,
+    conflict_reported: bool,
+}
+
 #[derive(Clone)]
 struct TaskCaptureBinding {
     type_: Option<Type>,
@@ -67,6 +75,32 @@ mod statements;
 mod types;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
+    fn record_task_error_type(&mut self, error_type: Type, span: Span) -> bool {
+        let Some(context) = self.task_error_contexts.last_mut() else {
+            return false;
+        };
+        if context.failure_types.contains(&error_type) {
+            return true;
+        }
+        if let Some(first) = context.failure_types.first().cloned() {
+            let should_report = !context.conflict_reported;
+            context.conflict_reported = true;
+            context.failure_types.push(error_type.clone());
+            if should_report {
+                self.error(
+                    super::SemanticErrorKind::TaskBlockMultipleErrorTypes {
+                        first,
+                        second: error_type,
+                    },
+                    span,
+                );
+            }
+            return true;
+        }
+        context.failure_types.push(error_type);
+        true
+    }
+
     pub(super) fn new(source: &'source str, program: &'program Program) -> Self {
         Self {
             source,
@@ -83,7 +117,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             current_function_is_generic: false,
             current_function_name: String::new(),
             task_capture_contexts: Vec::new(),
+            task_error_contexts: Vec::new(),
             task_captures: HashMap::new(),
+            task_error_types: HashMap::new(),
             loop_depth: 0,
             caught_errors: Vec::new(),
             try_depth: 0,
@@ -184,6 +220,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     .collect(),
                 ownership_transfers,
                 task_captures: self.task_captures,
+                task_error_types: self.task_error_types,
             })
         } else {
             Err(self.errors)

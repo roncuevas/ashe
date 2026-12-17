@@ -266,13 +266,7 @@ fn task_body_has_an_async_void_context_and_checks_capture_safety() {
     );
 
     let source = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } fn main() { do { taskgroup { task { const result = try await load() } } } catch error {} }";
-    let errors = analyze_source(source)
-        .expect_err("a parent catch must not handle an error inside a child task");
-    assert!(
-        errors
-            .iter()
-            .any(|error| matches!(error.kind, SemanticErrorKind::UnhandledError(_)))
-    );
+    analyze_source(source).expect("the enclosing do/catch handles a task failure at join");
 
     let errors = analyze_source("fn main() { task {} }")
         .expect_err("task must belong to a structured task group");
@@ -281,6 +275,113 @@ fn task_body_has_an_async_void_context_and_checks_capture_safety() {
             .iter()
             .any(|error| matches!(error.kind, SemanticErrorKind::TaskOutsideTaskGroup))
     );
+}
+
+#[test]
+fn task_blocks_infer_one_typed_failure_for_structured_join() {
+    let source = r#"
+enum Failure { case failed }
+async fn load() throws Failure -> Int { throw Failure.failed() }
+async fn parent() throws Failure {
+    taskgroup {
+        task { const result = try await load() }
+    }
+}
+fn main() {}
+"#;
+    let program = ashe_parser::parse(source).expect("task error source parses");
+    let analysis = super::analyze(source, &program).expect("task error matches parent effect");
+    let taskgroup = &program.functions[1].body.statements[0];
+    let ashe_ast::Statement::TaskGroup { body, .. } = taskgroup else {
+        panic!("expected parent taskgroup");
+    };
+    let ashe_ast::Statement::Task { span, .. } = &body.statements[0] else {
+        panic!("expected task child");
+    };
+    assert_eq!(
+        analysis.task_error_types.get(span),
+        Some(&Type::Enum("Failure".into()))
+    );
+
+    let source = r#"
+enum First { case failed }
+enum Second { case failed }
+async fn first() throws First -> Int { throw First.failed() }
+async fn second() throws Second -> Int { throw Second.failed() }
+fn main() {
+    do {
+        taskgroup {
+            task { const value = try await first() }
+            task { const value = try await second() }
+        }
+    } catch error {}
+}
+"#;
+    analyze_source(source).expect("a parent catch handles different child failure types");
+
+    let source = r#"
+enum First { case failed }
+enum Second { case failed }
+async fn first() throws First -> Int { throw First.failed() }
+async fn second() throws Second -> Int { throw Second.failed() }
+async fn parent() throws Second {
+    taskgroup {
+        task {
+            do { const value = try await first() }
+            catch error {}
+            const value = try await second()
+        }
+    }
+}
+fn main() {}
+"#;
+    analyze_source(source).expect("a task may catch one effect and propagate another");
+
+    let source = r#"
+enum First { case failed }
+enum Second { case failed }
+async fn first() throws First -> Int { throw First.failed() }
+async fn second() throws Second -> Int { throw Second.failed() }
+fn main() {
+    taskgroup {
+        task {
+            const a = try await first()
+            const b = try await second()
+        }
+    }
+}
+"#;
+    let errors = analyze_source(source).expect_err("one task has no union failure effect");
+    assert!(errors.iter().any(|error| matches!(
+        error.kind,
+        SemanticErrorKind::TaskBlockMultipleErrorTypes { .. }
+    )));
+}
+
+#[test]
+fn task_block_catch_consumes_its_error_effect() {
+    let source = r#"
+enum Failure { case failed }
+async fn load() throws Failure -> Int { throw Failure.failed() }
+fn main() {
+    taskgroup {
+        task {
+            do { const value = try await load() }
+            catch error { print("recovered") }
+        }
+    }
+}
+"#;
+    let program = ashe_parser::parse(source).expect("locally caught task source parses");
+    let analysis = super::analyze(source, &program).expect("local task catch handles failure");
+    let ashe_ast::Statement::TaskGroup { body, .. } = &program.functions[1].body.statements[0]
+    else {
+        panic!("expected taskgroup");
+    };
+    let ashe_ast::Statement::Task { span, .. } = &body.statements[0] else {
+        panic!("expected task child");
+    };
+    assert!(!analysis.task_error_types.contains_key(span));
 }
 
 #[test]
