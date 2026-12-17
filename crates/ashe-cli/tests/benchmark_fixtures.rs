@@ -116,6 +116,20 @@ fn benchmark_fixtures_produce_their_expected_output() {
                 "../../../benchmarks/fixtures/ashe/async_caught_error_sync_baseline.stdout"
             ),
         ),
+        (
+            "async_replay_failure",
+            include_str!("../../../benchmarks/fixtures/ashe/async_replay_failure.ashe"),
+            include_str!("../../../benchmarks/fixtures/ashe/async_replay_failure.stdout"),
+        ),
+        (
+            "async_replay_failure_sync_baseline",
+            include_str!(
+                "../../../benchmarks/fixtures/ashe/async_replay_failure_sync_baseline.ashe"
+            ),
+            include_str!(
+                "../../../benchmarks/fixtures/ashe/async_replay_failure_sync_baseline.stdout"
+            ),
+        ),
     ];
 
     for (name, source, expected_stdout) in fixtures {

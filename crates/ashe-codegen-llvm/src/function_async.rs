@@ -362,8 +362,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 "  {error_slot} = getelementptr {promise_type}, ptr {promise}, i32 0, i32 4"
             );
             let _ = writeln!(self.output, "  {error} = load ptr, ptr {error_slot}");
-            self.output
-                .push_str(&format!("  store ptr null, ptr {error_slot}\n"));
+            let _ = writeln!(self.output, "  call void @ashe_string_retain(ptr {error})");
             if let Some((name, span, type_)) = &temporary_owner {
                 self.emit_drop_binding(&DropBinding {
                     name: name.clone(),

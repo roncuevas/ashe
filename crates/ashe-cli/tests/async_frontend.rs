@@ -106,6 +106,41 @@ fn main() {
 }
 
 #[test]
+fn repeatedly_awaiting_failed_copyable_future_replays_owned_error() {
+    let source = r#"
+enum Failure { case failed }
+async fn fail() throws Failure -> Int {
+    throw Failure.failed()
+}
+fn main() {
+    taskgroup {
+        const pending = fail()
+        do {
+            const first = try await pending
+            print(first)
+        } catch error {
+            print("caught first")
+        }
+        do {
+            const second = try await pending
+            print(second)
+        } catch error {
+            print("caught second")
+        }
+        print("group continues")
+    }
+}
+"#;
+    let ast = parse(source).expect("repeated async failure source parses");
+    let analysis = analyze(source, &ast).expect("repeated async failure source type-checks");
+    let ir = lower(&ast, &analysis).expect("repeated async failure source lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("replaying an error from a Copyable Future emits LLVM");
+
+    assert_sanitized_execution(&llvm_ir, "caught first\ncaught second\ngroup continues\n");
+}
+
+#[test]
 fn unjoined_failing_async_children_remain_rejected() {
     let source = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } fn main() { taskgroup { async const pending = load() } }";
     let ast = parse(source).expect("async throwing source parses");
