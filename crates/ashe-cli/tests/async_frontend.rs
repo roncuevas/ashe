@@ -39,6 +39,20 @@ fn async_await_source_lowers_to_native_coroutine_ir() {
 }
 
 #[test]
+fn synchronous_programs_do_not_emit_async_runtime_support() {
+    let source = "fn helper() -> Int { return 40 } fn main() { print(helper() + 2) }";
+    let ast = parse(source).expect("synchronous source parses");
+    let analysis = analyze(source, &ast).expect("synchronous source type-checks");
+    let ir = lower(&ast, &analysis).expect("synchronous source lowers to typed IR");
+    let llvm_ir = emit(&ir).expect("synchronous source emits LLVM IR");
+
+    assert!(!llvm_ir.contains("@llvm.coro."));
+    assert!(!llvm_ir.contains("presplitcoroutine"));
+    assert!(!llvm_ir.contains("taskgroup.poll"));
+    assert!(llvm_ir.contains("call void @ashe_main()"));
+}
+
+#[test]
 fn borrowed_async_parameter_is_rejected_before_ir_or_codegen() {
     let source =
         "async fn inspect(value: borrow String) { await pause() } async fn pause() {} fn main() {}";
