@@ -16,25 +16,54 @@ ROOT = Path(__file__).resolve().parents[1]
 MEASURE_CLI = ROOT / "benchmarks" / "measure_cli.py"
 DEFAULT_BINARY = ROOT / "target" / "debug" / "ashe"
 DEFAULT_SIZES = (16, 64, 256, 1024)
+DEFAULT_WORKLOADS = (
+    "assignments",
+    "generic_unique",
+    "generic_reuse_one",
+    "generic_reuse_ten_percent",
+)
+
+
+def generic_fixture(size: int, workload: str) -> tuple[str, str]:
+    if workload == "generic_unique":
+        unique_types = size
+    elif workload == "generic_reuse_one":
+        unique_types = 1
+    elif workload == "generic_reuse_ten_percent":
+        unique_types = max(1, size // 10)
+    else:
+        raise ValueError(f"unknown generic workload: {workload}")
+
+    declarations = "\n".join(
+        f"struct Value_{index} {{ value: Int }}" for index in range(unique_types)
+    )
+    calls = "\n".join(
+        f"    const result_{index} = identity(Value_{index % unique_types}(value: {index}))"
+        for index in range(size)
+    )
+    source = (
+        f"{declarations}\n\n"
+        "fn identity<T>(value: T) -> T { return value }\n\n"
+        f"fn main() {{\n{calls}\n    print(\"{workload}={size}\")\n}}\n"
+    )
+    return source, f"{workload}={size}\n"
 
 
 def scaling_fixture(size: int, workload: str = "assignments") -> tuple[str, str]:
     if size < 1:
         raise ValueError("scaling fixture size must be positive")
-    if workload == "generic_specializations":
-        declarations = "\n".join(
-            f"struct Value_{index} {{ value: Int }}" for index in range(size)
-        )
-        calls = "\n".join(
-            f"    const result_{index} = identity(Value_{index}(value: {index}))"
-            for index in range(size)
-        )
-        source = (
-            f"{declarations}\n\n"
-            "fn identity<T>(value: T) -> T { return value }\n\n"
-            f"fn main() {{\n{calls}\n    print(\"generic={size}\")\n}}\n"
-        )
-        return source, f"generic={size}\n"
+    if workload in (
+        "generic_specializations",
+        "generic_unique",
+        "generic_reuse_one",
+        "generic_reuse_ten_percent",
+    ):
+        if workload == "generic_specializations":
+            source, expected = generic_fixture(size, "generic_unique")
+            return source.replace(
+                f'print("generic_unique={size}")', f'print("generic={size}")'
+            ), f"generic={size}\n"
+        return generic_fixture(size, workload)
     if workload != "assignments":
         raise ValueError(f"unknown scaling workload: {workload}")
     bindings = "\n".join(f"    const value_{index} = {index}" for index in range(size))
@@ -57,6 +86,17 @@ def parse_sizes(value: str) -> tuple[int, ...]:
     return sizes
 
 
+def parse_workloads(value: str) -> tuple[str, ...]:
+    workloads = tuple(value.split(","))
+    unknown = sorted(set(workloads) - set(DEFAULT_WORKLOADS))
+    if not workloads or len(set(workloads)) != len(workloads) or unknown:
+        raise argparse.ArgumentTypeError(
+            "workloads must be unique comma-separated names from: "
+            + ", ".join(DEFAULT_WORKLOADS)
+        )
+    return workloads
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=DEFAULT_BINARY)
@@ -64,6 +104,9 @@ def main() -> int:
     parser.add_argument("--compiler-source-commit")
     parser.add_argument("--compiler-source-sha256")
     parser.add_argument("--sizes", type=parse_sizes, default=DEFAULT_SIZES)
+    parser.add_argument(
+        "--workloads", type=parse_workloads, default=DEFAULT_WORKLOADS
+    )
     parser.add_argument("--warmup", type=int, default=2)
     parser.add_argument("--repeats", type=int, default=15)
     parser.add_argument("--output", type=Path)
@@ -77,9 +120,12 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="ashe-scaling-") as temporary:
         fixture_paths = []
         metadata = {}
-        for workload in ("assignments", "generic_specializations"):
+        for workload in args.workloads:
             for size in args.sizes:
-                source, expected = scaling_fixture(size, workload)
+                if workload == "assignments":
+                    source, expected = scaling_fixture(size)
+                else:
+                    source, expected = generic_fixture(size, workload)
                 fixture = Path(temporary) / f"{workload}-{size}.ashe"
                 fixture.write_text(source, encoding="utf-8")
                 fixture.with_suffix(".stdout").write_text(expected, encoding="utf-8")
@@ -88,9 +134,19 @@ def main() -> int:
                     "workload": workload,
                     "bindings": size,
                     "assignments": size if workload == "assignments" else 0,
-                    "generic_specializations": size
-                    if workload == "generic_specializations"
-                    else 0,
+                    "generic_specializations": (
+                        size
+                        if workload == "generic_unique"
+                        else 1
+                        if workload == "generic_reuse_one"
+                        else max(1, size // 10)
+                        if workload == "generic_reuse_ten_percent"
+                        else 0
+                    ),
+                    "generic_calls": size if workload != "assignments" else 0,
+                    "generic_reuse_pattern": None
+                    if workload == "assignments"
+                    else workload,
                     "expected_stdout": expected.rstrip("\n"),
                 }
 
