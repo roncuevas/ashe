@@ -152,6 +152,7 @@ pub(super) fn annotate_error_drops(
             }
         }
         ExpressionKind::Move(value)
+        | ExpressionKind::Await(value)
         | ExpressionKind::OptionalSome(value)
         | ExpressionKind::Retain(value)
         | ExpressionKind::Unary { operand: value, .. }

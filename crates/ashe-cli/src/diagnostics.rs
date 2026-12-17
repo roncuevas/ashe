@@ -91,10 +91,19 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
             let code = match &error.kind {
                 SemanticErrorKind::MissingEntryPoint => "semantic.missing_entry_point",
                 SemanticErrorKind::InvalidEntryPoint(_) => "semantic.invalid_entry_point",
-                SemanticErrorKind::AsyncFunctionNotImplemented(_) => {
-                    "semantic.async_function_not_implemented"
+                SemanticErrorKind::AwaitOutsideAsyncFunction => {
+                    "semantic.await_outside_async_function"
                 }
-                SemanticErrorKind::AwaitNotImplemented => "semantic.await_not_implemented",
+                SemanticErrorKind::AwaitRequiresFuture(_) => "semantic.await_requires_future",
+                SemanticErrorKind::AsyncFunctionRequiresOwnedParameters => {
+                    "semantic.async_borrowed_parameter"
+                }
+                SemanticErrorKind::AsyncConstOutsideTaskGroup => {
+                    "semantic.async_const_outside_taskgroup"
+                }
+                SemanticErrorKind::AsyncConstRequiresAsyncCall(_) => {
+                    "semantic.async_const_requires_async_call"
+                }
                 SemanticErrorKind::StructuredTasksNotImplemented => {
                     "semantic.structured_tasks_not_implemented"
                 }
@@ -237,6 +246,8 @@ pub fn codegen(path: &Path, source: &str, errors: &[CodegenError]) -> Vec<Diagno
             let code = match &error.kind {
                 CodegenErrorKind::UnsupportedType(_) => "codegen.unsupported_type",
                 CodegenErrorKind::TypeLayoutTooLarge(_) => "codegen.type_layout_too_large",
+                CodegenErrorKind::UnsupportedAsyncSyntax => "codegen.unsupported_async_syntax",
+                CodegenErrorKind::UnsupportedAsyncErrors => "codegen.unsupported_async_errors",
                 CodegenErrorKind::UnsupportedExpression(_) => "codegen.unsupported_expression",
                 CodegenErrorKind::UnsupportedStatement(_) => "codegen.unsupported_statement",
                 CodegenErrorKind::InvalidLiteral(_) => "codegen.invalid_literal",
@@ -248,6 +259,13 @@ pub fn codegen(path: &Path, source: &str, errors: &[CodegenError]) -> Vec<Diagno
                 ),
                 CodegenErrorKind::OwnershipInvariant(detail) => {
                     format!("internal ownership verification failed: {detail}")
+                }
+                CodegenErrorKind::UnsupportedAsyncSyntax => {
+                    "task groups and async child execution are not implemented in the native backend"
+                        .to_owned()
+                }
+                CodegenErrorKind::UnsupportedAsyncErrors => {
+                    "async error propagation is not implemented in the native backend".to_owned()
                 }
                 _ => format!("code generation error: {:?}", error.kind),
             };

@@ -1,47 +1,254 @@
 use super::*;
 
 #[test]
-fn rejects_async_functions_until_stackless_lowering_is_implemented() {
-    let source = "async fn load() {} fn main() {}";
-    let errors = analyze_source(source).expect_err("async must not be emitted as synchronous code");
-    let error = errors
-        .iter()
-        .find(|error| {
-            matches!(
-                error.kind,
-                SemanticErrorKind::AsyncFunctionNotImplemented(_)
-            )
-        })
-        .expect("unsupported async functions need a dedicated diagnostic");
-    assert_eq!(&source[error.span.start..error.span.end], "async");
+fn checks_async_calls_as_single_owner_futures_and_await_unwraps_them() {
+    let source = "async fn load() -> Int { return 42 } async fn consume() -> Int { const future = load() return await future } fn main() {}";
+    let program = ashe_parser::parse(source).expect("async source parses");
+    let analysis = super::analyze(source, &program).expect("async types check");
+    let consume = &program.functions[1];
+    let ashe_ast::Statement::Binding(binding) = &consume.body.statements[0] else {
+        panic!("expected future binding");
+    };
+    assert_eq!(
+        analysis.type_of(&binding.initializer),
+        Some(Type::Future(Box::new(Type::Int), None))
+    );
+    let ashe_ast::Statement::Return {
+        value: Some(await_expression),
+        ..
+    } = &consume.body.statements[1]
+    else {
+        panic!("expected awaited return");
+    };
+    assert_eq!(analysis.type_of(await_expression), Some(Type::Int));
 }
 
 #[test]
-fn rejects_await_until_suspension_lowering_is_implemented() {
-    let source = "fn main() { await read() }";
-    let errors = analyze_source(source).expect_err("await must not be emitted synchronously");
-    let error = errors
-        .iter()
-        .find(|error| matches!(error.kind, SemanticErrorKind::AwaitNotImplemented))
-        .expect("await needs a specific unsupported-feature diagnostic");
-    assert_eq!(&source[error.span.start..error.span.end], "await read()");
+fn future_results_are_copyable_or_single_use_by_output_type() {
+    let source = "async fn load() -> Int { return 42 } async fn consume() { const future = load() const first = await future const second = await future } fn main() {}";
+    analyze_source(source).expect("a Copyable result may be awaited more than once");
+
+    let source = "async fn load<T: Copyable>(value: own T) -> T { return value } async fn consume<T: Copyable>(value: own T) { const future = load(value) const first = await future const second = await future } fn main() {}";
+    analyze_source(source).expect("generic Copyable results may be awaited more than once");
+
+    let source = "async fn load<T>(value: own T) -> T { return value } async fn consume<T>(value: own T) { const future = load(value) const first = await future const second = await future } fn main() {}";
+    let errors = analyze_source(source).expect_err("unconstrained generic output is not Copyable");
+    assert!(errors.iter().any(|error| matches!(
+        &error.kind,
+        SemanticErrorKind::UseAfterMove(name) if name == "future"
+    )));
+
+    let source = "async fn load() -> Int { return 42 } async fn wrap<T>(value: own T) -> T { return value } async fn consume() { const inner = load() const outer = wrap(inner) const first = await outer const second = await outer } fn main() {}";
+    let errors = analyze_source(source).expect_err("a non-Copyable result transfers only once");
+    assert!(errors.iter().any(|error| matches!(
+        &error.kind,
+        SemanticErrorKind::UseAfterMove(name) if name == "outer"
+    )));
+
+    let source = "async fn load() -> Int { return 42 } fn main() { taskgroup { async const result = load() const first = await result const second = await result } }";
+    analyze_source(source).expect("a Copyable child result may be observed more than once");
+
+    let source = "async fn load() -> Int { return 42 } async fn wrap<T>(value: own T) -> T { return value } fn main() { taskgroup { async const inner = load() async const outer = wrap(inner) const first = await outer const second = await outer } }";
+    let errors = analyze_source(source).expect_err("a non-Copyable child result transfers once");
+    assert!(errors.iter().any(|error| matches!(
+        &error.kind,
+        SemanticErrorKind::UseAfterMove(name) if name == "outer"
+    )));
+
+    let errors = analyze_source("async fn load() -> Int { return 42 } fn main() { await load() }")
+        .expect_err("await outside async must be rejected");
+    assert!(
+        errors
+            .iter()
+            .any(|error| matches!(error.kind, SemanticErrorKind::AwaitOutsideAsyncFunction))
+    );
+}
+
+#[test]
+fn await_requires_an_async_call_and_async_main_is_rejected() {
+    let errors = analyze_source("async fn consume() -> Int { return await 1 } fn main() {}")
+        .expect_err("await must consume a future");
+    assert!(errors.iter().any(|error| matches!(
+        error.kind,
+        SemanticErrorKind::AwaitRequiresFuture(Type::Int)
+    )));
+
+    let errors =
+        analyze_source("async fn main() {}").expect_err("native entry point remains synchronous");
+    assert!(errors.iter().any(|error| matches!(
+        error.kind,
+        SemanticErrorKind::InvalidEntryPoint("`main` must remain synchronous")
+    )));
+}
+
+#[test]
+fn async_signatures_compose_with_generic_inference_and_typed_errors() {
+    let source = "enum Failure { case failed } async fn identity<T>(value: own T) -> T { return value } async fn load() throws Failure -> Int { throw Failure.failed() } async fn consume() throws Failure -> Int { return try await identity(await load()) } fn main() {}";
+    let program = ashe_parser::parse(source).expect("async generic source parses");
+    let analysis = super::analyze(source, &program).expect("async generic and error types check");
+    let consume = &program.functions[2];
+    let ashe_ast::Statement::Return {
+        value: Some(result),
+        ..
+    } = &consume.body.statements[0]
+    else {
+        panic!("expected awaited generic return");
+    };
+    assert_eq!(analysis.type_of(result), Some(Type::Int));
+    assert_eq!(
+        analysis.generic_instances.len(),
+        1,
+        "targets: {:?}",
+        analysis.generic_call_targets
+    );
+
+    let source = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } async fn consume() -> Int { const future = load() return await future } fn main() {}";
+    let errors = analyze_source(source).expect_err("unhandled async errors require try");
+    assert!(
+        errors
+            .iter()
+            .any(|error| matches!(error.kind, SemanticErrorKind::MissingTry))
+    );
+
+    let source = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } async fn consume() throws Failure -> Int { const future = load() return try await future } fn main() {}";
+    analyze_source(source).expect("try await handles a stored future's error");
+}
+
+#[test]
+fn future_handles_do_not_satisfy_copyable_generic_parameters() {
+    let source = "async fn load() -> Int { return 42 } fn duplicate<T: Copyable>(value: copy T) -> T { return value } fn main() { const future = duplicate(load()) }";
+    let errors = analyze_source(source).expect_err("Future handles are single-owner values");
+    assert!(errors.iter().any(|error| matches!(
+        &error.kind,
+        SemanticErrorKind::TypeDoesNotConform { protocol, .. } if protocol == "Copyable"
+    )));
+}
+
+#[test]
+fn async_functions_reject_parameters_that_could_borrow_across_suspension() {
+    for (source, expected_parameter) in [
+        (
+            "async fn pause() {} async fn read(value: borrow String) { await pause() } fn main() {}",
+            "value: borrow String",
+        ),
+        (
+            "async fn pause() {} async fn mutate(value: borrow mutable String) { await pause() } fn main() {}",
+            "value: borrow mutable String",
+        ),
+    ] {
+        let errors = analyze_source(source)
+            .expect_err("a returned future cannot capture an unchecked borrow");
+        let error = errors
+            .iter()
+            .find(|error| {
+                matches!(
+                    error.kind,
+                    SemanticErrorKind::AsyncFunctionRequiresOwnedParameters
+                )
+            })
+            .expect("the borrowed parameter has a dedicated diagnostic");
+        assert_eq!(
+            &source[error.span.start..error.span.end],
+            expected_parameter
+        );
+    }
+
+    let source = "async fn consume(value: own String) {} fn main() {}";
+    analyze_source(source).expect("owned parameters transfer into the future");
+
+    let source = "async fn consume(value: copy Int) -> Int { return value } fn main() {}";
+    analyze_source(source).expect("copyable parameters are copied into the future");
 }
 
 #[test]
 fn rejects_task_groups_and_async_child_bindings_until_runtime_support_exists() {
-    for source in [
-        "fn main() { taskgroup { task {} } }",
-        "fn main() { concurrent {} }",
-        "fn main() { taskgroup { async const result = work() } }",
-    ] {
-        let errors = analyze_source(source).expect_err("child tasks must not run synchronously");
-        assert!(
-            errors.iter().any(|error| matches!(
-                error.kind,
-                SemanticErrorKind::StructuredTasksNotImplemented
-            ))
+    let errors = analyze_source("fn main() { taskgroup { task {} } }")
+        .expect_err("child tasks must not run synchronously");
+    assert!(
+        errors
+            .iter()
+            .any(|error| matches!(error.kind, SemanticErrorKind::StructuredTasksNotImplemented))
+    );
+}
+
+#[test]
+fn async_const_is_typed_as_a_single_use_child_future_in_a_taskgroup() {
+    let source = "async fn load() -> Int { return 42 } fn main() { taskgroup { async const result = load() const value = await result print(value) } }";
+    let program = ashe_parser::parse(source).expect("async const source parses");
+    let analysis = super::analyze(source, &program).expect("async const is scoped and typed");
+    let ashe_ast::Statement::TaskGroup { body, .. } = &program.functions[1].body.statements[0]
+    else {
+        panic!("expected taskgroup body");
+    };
+    let ashe_ast::Statement::Binding(child) = &body.statements[0] else {
+        panic!("expected async const child declaration");
+    };
+    assert_eq!(
+        analysis.type_of(&child.initializer),
+        Some(Type::Future(Box::new(Type::Int), None))
+    );
+    let ashe_ast::Statement::Binding(result) = &body.statements[1] else {
+        panic!("expected awaited result binding");
+    };
+    assert_eq!(analysis.type_of(&result.initializer), Some(Type::Int));
+
+    let repeated = "async fn load() -> Int { return 42 } fn main() { taskgroup { async const result = load() const first = await result const second = await result } }";
+    analyze_source(repeated).expect("a Copyable child result may be read more than once");
+}
+
+#[test]
+fn async_const_requires_a_group_and_an_async_initializer() {
+    let outside = "async fn load() -> Int { return 42 } fn main() { async const result = load() }";
+    let errors = analyze_source(outside).expect_err("async const must belong to a taskgroup");
+    assert!(
+        errors
+            .iter()
+            .any(|error| matches!(error.kind, SemanticErrorKind::AsyncConstOutsideTaskGroup))
+    );
+
+    let synchronous =
+        "fn load() -> Int { return 42 } fn main() { taskgroup { async const result = load() } }";
+    let errors = analyze_source(synchronous)
+        .expect_err("async const cannot store the result of a synchronous call");
+    assert!(errors.iter().any(|error| matches!(
+        error.kind,
+        SemanticErrorKind::AsyncConstRequiresAsyncCall(Type::Int)
+    )));
+}
+
+#[test]
+fn taskgroup_provides_an_await_context_inside_synchronous_main() {
+    for group_keyword in ["taskgroup", "concurrent"] {
+        let source = format!(
+            "async fn load() -> Int {{ return 42 }} fn main() {{ {group_keyword} {{ const value = await load() print(value) }} }}"
         );
+        let program = ashe_parser::parse(&source).expect("taskgroup source parses");
+        let analysis = super::analyze(&source, &program)
+            .expect("await is valid in the taskgroup root context");
+        let main = &program.functions[1];
+        let ashe_ast::Statement::TaskGroup { body, .. } = &main.body.statements[0] else {
+            panic!("expected taskgroup body");
+        };
+        let ashe_ast::Statement::Binding(binding) = &body.statements[0] else {
+            panic!("expected awaited value binding");
+        };
+        assert_eq!(analysis.type_of(&binding.initializer), Some(Type::Int));
     }
+}
+
+#[test]
+fn taskgroup_await_preserves_recoverable_error_handling_rules() {
+    let handled = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } fn main() { taskgroup { do { const value = try await load() print(value) } catch error { print(0) } } }";
+    analyze_source(handled).expect("a locally caught try-await failure is handled in the group");
+
+    let unhandled = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } fn main() { taskgroup { const value = await load() } }";
+    let errors = analyze_source(unhandled)
+        .expect_err("an async failure escaping the synchronous group requires handling");
+    assert!(
+        errors
+            .iter()
+            .any(|error| matches!(error.kind, SemanticErrorKind::MissingTry))
+    );
 }
 
 #[test]

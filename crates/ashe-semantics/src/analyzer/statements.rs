@@ -9,10 +9,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     ) {
         match statement {
             Statement::Binding(binding) => {
-                if binding.async_span.is_some() {
+                let is_async_child = binding.async_span.is_some();
+                if is_async_child && self.taskgroup_depth == 0 {
                     self.error(
-                        SemanticErrorKind::StructuredTasksNotImplemented,
-                        binding.span,
+                        SemanticErrorKind::AsyncConstOutsideTaskGroup,
+                        binding.async_span.unwrap_or(binding.span),
                     );
                 }
                 let declared = binding
@@ -21,6 +22,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     .and_then(|type_name| self.resolve_type(type_name));
                 let inferred =
                     self.expression_type_expected(&binding.initializer, symbols, declared.as_ref());
+                if is_async_child
+                    && let Some(actual) = inferred.as_ref()
+                    && !matches!(actual, Type::Future(..))
+                {
+                    self.error(
+                        SemanticErrorKind::AsyncConstRequiresAsyncCall(actual.clone()),
+                        binding.initializer.span,
+                    );
+                }
                 self.check_constant_overflows(&binding.initializer, symbols);
                 let binding_type = match (declared, inferred) {
                     (Some(expected), Some(actual)) => {
@@ -325,7 +335,16 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 }
                 clear_mutable_constants(symbols);
             }
-            Statement::TaskGroup { span, .. } | Statement::Task { span, .. } => {
+            Statement::TaskGroup { body, .. } => {
+                let mut group_symbols = symbols.clone();
+                self.taskgroup_depth += 1;
+                for statement in &body.statements {
+                    self.check_statement(statement, &mut group_symbols, signature);
+                }
+                self.taskgroup_depth -= 1;
+                clear_mutable_constants(symbols);
+            }
+            Statement::Task { span, .. } => {
                 self.error(SemanticErrorKind::StructuredTasksNotImplemented, *span);
             }
             Statement::Switch { value, cases, .. } => {

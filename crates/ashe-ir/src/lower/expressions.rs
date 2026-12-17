@@ -95,12 +95,8 @@ impl Lowerer<'_> {
             ),
             AstExpressionKind::BooleanLiteral(value) => ExpressionKind::BooleanLiteral(*value),
             AstExpressionKind::NilLiteral => ExpressionKind::NilLiteral,
-            AstExpressionKind::Await(_) => {
-                self.errors.push(LoweringError {
-                    kind: LoweringErrorKind::UnsupportedAsyncSyntax,
-                    span,
-                });
-                ExpressionKind::NilLiteral
+            AstExpressionKind::Await(operation) => {
+                ExpressionKind::Await(Box::new(self.expression(operation)))
             }
             AstExpressionKind::NilCoalescing { optional, fallback } => {
                 ExpressionKind::NilCoalescing {

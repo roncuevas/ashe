@@ -22,6 +22,7 @@ pub(super) fn move_sources(body: &[Statement]) -> HashSet<String> {
             | ExpressionKind::Try {
                 expression: value, ..
             }
+            | ExpressionKind::Await(value)
             | ExpressionKind::MemberAccess { target: value, .. } => expression(value, names),
             ExpressionKind::NilCoalescing { optional, fallback }
             | ExpressionKind::Binary {
@@ -131,6 +132,7 @@ pub(super) fn move_sources(body: &[Statement]) -> HashSet<String> {
                     statements(body, names);
                     statements(catch_body, names);
                 }
+                Statement::TaskGroup { body, .. } => statements(body, names),
                 Statement::Switch { value, cases, .. } => {
                     expression(value, names);
                     for case in cases {

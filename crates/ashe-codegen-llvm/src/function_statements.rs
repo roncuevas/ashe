@@ -109,8 +109,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             Statement::Return { value, drops, span } => {
                 if let Some(value) = value {
                     let value = self.expression(value);
-                    let value = match self.coerce(value, &self.function.return_type.clone(), *span)
-                    {
+                    let return_type = self.source_return_type();
+                    let value = match self.coerce(value, &return_type, *span) {
                         Some(value) => value,
                         None => return,
                     };
@@ -226,6 +226,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 catch_body,
                 span,
             } => self.emit_do_catch(body, error_name, catch_body, *span),
+            Statement::TaskGroup { span, .. } => {
+                self.report(CodegenErrorKind::UnsupportedAsyncSyntax, *span);
+            }
             Statement::Switch { value, cases, span } => self.emit_switch(value, cases, *span),
         }
         if let Some(location_id) = debug_location {

@@ -34,6 +34,9 @@ pub enum Type {
     Enum(String),
     Struct(String),
     Optional(Box<Type>),
+    /// An inferred, single-owner handle returned by calling an `async fn`.
+    /// Source code cannot name this type directly.
+    Future(Box<Type>, Option<Box<Type>>),
     Unit,
 }
 
@@ -98,6 +101,7 @@ pub fn analyze(source: &str, program: &Program) -> Result<Analysis, Vec<Semantic
 
 #[derive(Clone)]
 struct Signature {
+    is_async: bool,
     type_parameters: Vec<String>,
     protocol_constraints: BTreeMap<String, Vec<String>>,
     parameter_types: Vec<Option<Type>>,
@@ -352,6 +356,8 @@ fn inline_value_types(type_: &Type) -> Vec<String> {
         Type::Struct(name) | Type::Enum(name) => vec![name.clone()],
         Type::Tuple(elements) => elements.iter().flat_map(inline_value_types).collect(),
         Type::Optional(inner) => inline_value_types(inner),
+        // Coroutine frames are stored out of line.
+        Type::Future(..) => Vec::new(),
         // Array storage is indirect, so it breaks inline layout cycles.
         Type::Array(_) => Vec::new(),
         _ => Vec::new(),

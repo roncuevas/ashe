@@ -14,6 +14,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             Type::Optional(inner) | Type::Array(inner) => {
                 self.is_copyable_type_with_seen(inner, seen)
             }
+            Type::Future(..) => false,
             Type::Tuple(elements) => elements
                 .iter()
                 .all(|element| self.is_copyable_type_with_seen(element, seen)),
@@ -73,6 +74,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         match type_ {
             Type::TypeParameter(name) => self.current_equatable_parameters.contains(name),
             Type::Optional(inner) => self.is_comparable_type_with_seen(inner, seen),
+            Type::Future(..) => false,
             Type::Enum(name) => {
                 if !seen.insert(name.clone()) {
                     return false;

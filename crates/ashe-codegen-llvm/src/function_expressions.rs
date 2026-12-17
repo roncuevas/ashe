@@ -154,6 +154,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 self.current_error_drops = previous_drops;
                 value
             }
+            ExpressionKind::Await(_) => {
+                let ExpressionKind::Await(future) = &expression.kind else {
+                    unreachable!()
+                };
+                self.emit_await(expression, future)
+            }
             ExpressionKind::ArrayLiteral(elements) => self.array_literal(expression, elements),
             ExpressionKind::TupleLiteral(elements) => self.tuple_literal(expression, elements),
             ExpressionKind::EnumCase { tag, payloads } => {

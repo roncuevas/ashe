@@ -2,7 +2,7 @@
 
 ## Approved syntax and status
 
-The first async/task slice has approved surface forms and semantics, but is not implemented yet. Actors, parallel execution, timeouts, and channels are approved future spellings whose semantics and release placement remain open. See [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md) for exact rules and finite stages.
+The first async/task slice has approved surface forms and semantics. The compiler now type-checks async signatures, non-copyable Future handles, and result transfer rules; it preserves `await` in typed IR, but native code generation still rejects async programs. Suspension, resumption, task execution, and runtime cleanup are not implemented. Actors, parallel execution, timeouts, and channels are approved future spellings whose semantics and release placement remain open. See [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md) for exact rules and finite stages.
 
 | Abstraction | Intended purpose |
 |---|---|
@@ -35,7 +35,9 @@ async fn loadPair() {
 }
 ```
 
-Executables retain the existing synchronous `main`; `async main()` is not part of the design. A synchronous `main` may enter a `taskgroup`, whose structured children execute async functions. The runtime and task-group behavior are not implemented yet. A `task { ... }` child has no result binding; use `async const` when the parent needs the operation's result. Group normal exit joins children without cancellation. Early exits, external cancellation, and unhandled errors cancel cooperatively and join; the full error timing rule is in the v0.4 design.
+Executables retain the existing synchronous `main`; `async main()` is not part of the design. A synchronous `main` may enter a `taskgroup`; its block provides an async execution context, so the parent may `await` there. The analyzer accepts this and type-checks the awaited output, but IR lowering still rejects task groups until runtime support is implemented. A `task { ... }` child has no result binding; use `async const` when the parent needs the operation's result. Group normal exit joins children without cancellation. Early exits, external cancellation, and unhandled errors cancel cooperatively and join; the full error timing rule is in the v0.4 design.
+
+For memory safety, the current semantic implementation rejects `borrow` and `borrow mutable` parameters on async functions until lifetimes can be proven across suspension. Use `own` to transfer a value into a future, or `copy` for a `Copyable` value. This is an implementation restriction pending async lifetime analysis.
 
 `concurrent { ... }` has exactly the same semantics as `taskgroup { ... }`:
 

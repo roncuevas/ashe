@@ -158,6 +158,9 @@ fn collect_statement_locations(
                 locations,
             );
         }
+        Statement::TaskGroup { body, .. } => {
+            collect_nested_locations(body, function_name, scope_id, positions, nodes, locations);
+        }
         Statement::Switch { cases, .. } => {
             for case in cases {
                 collect_nested_locations(
@@ -219,6 +222,7 @@ pub(super) fn statement_span(statement: &Statement) -> Span {
         | Statement::Continue { span }
         | Statement::Drop { span, .. }
         | Statement::DoCatch { span, .. }
+        | Statement::TaskGroup { span, .. }
         | Statement::Switch { span, .. } => *span,
         Statement::Expression(expression) => expression.span,
     }
@@ -296,6 +300,7 @@ fn collect_statement_offsets(statement: &Statement, offsets: &mut Vec<usize>) {
             collect_nested_offsets(body, offsets);
             collect_nested_offsets(catch_body, offsets);
         }
+        Statement::TaskGroup { body, .. } => collect_nested_offsets(body, offsets),
         Statement::Switch { cases, .. } => {
             for case in cases {
                 collect_nested_offsets(&case.body, offsets);

@@ -15,6 +15,7 @@ fn emits_function_and_statement_source_locations() {
             body: vec![Statement::Binding {
                 name: "value".to_owned(),
                 mutable: false,
+                async_child: false,
                 type_: Type::Int,
                 value: Expression {
                     kind: ExpressionKind::IntegerLiteral("1".to_owned()),
@@ -65,6 +66,7 @@ fn hoists_loop_body_slots_into_the_function_entry_block() {
                 body: vec![Statement::Binding {
                     name: "iterationValue".to_owned(),
                     mutable: false,
+                    async_child: false,
                     type_: Type::Int,
                     value: Expression {
                         kind: ExpressionKind::IntegerLiteral("1".to_owned()),

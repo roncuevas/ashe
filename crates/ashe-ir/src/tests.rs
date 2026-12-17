@@ -7,6 +7,88 @@ use super::{
 };
 
 #[test]
+fn preserves_async_function_and_await_in_typed_ir_without_emitting_sync_body() {
+    let source = "async fn load() -> Int { return 42 } async fn consume() -> Int { const future = load() return await future } fn main() {}";
+    let ast = parse(source).expect("async source parses");
+    let analysis = analyze(source, &ast).expect("async source type checks");
+    let ir = lower(&ast, &analysis).expect("async source lowers to typed IR");
+    assert_eq!(
+        ir.functions[1].return_type,
+        Type::Future(Box::new(Type::Int), None)
+    );
+    let Statement::Return {
+        value: Some(value), ..
+    } = &ir.functions[1].body[1]
+    else {
+        panic!("expected awaited IR return");
+    };
+    let ExpressionKind::Await(future) = &value.kind else {
+        panic!("await must survive typed lowering");
+    };
+    assert!(matches!(
+        future.kind,
+        ExpressionKind::Identifier(ref name) if name == "future"
+    ));
+}
+
+#[test]
+fn moves_future_handle_when_await_transfers_noncopyable_output() {
+    let source = "async fn load() -> Int { return 42 } async fn wrap<T>(value: own T) -> T { return value } async fn consume() { const inner = load() const outer = wrap(inner) const result = await outer } fn main() {}";
+    let ast = parse(source).expect("async source parses");
+    let analysis = analyze(source, &ast).expect("async source type checks");
+    let ir = lower(&ast, &analysis).expect("async source lowers to typed IR");
+    let consume = ir
+        .functions
+        .iter()
+        .find(|function| function.name == "consume")
+        .expect("consume function is present");
+    let Statement::Binding { value, .. } = &consume.body[2] else {
+        panic!("expected awaited result binding");
+    };
+    let ExpressionKind::Await(future) = &value.kind else {
+        panic!("await must survive typed lowering");
+    };
+    assert!(matches!(
+        future.kind,
+        ExpressionKind::Move(ref moved)
+            if matches!(moved.kind, ExpressionKind::Identifier(ref name) if name == "outer")
+    ));
+}
+
+#[test]
+fn lowers_taskgroup_and_async_child_markers_and_drops_the_future_handle() {
+    let source = "async fn load() -> Int { return 42 } fn main() { taskgroup { async const result = load() const value = await result print(value) } }";
+    let ast = parse(source).expect("async source parses");
+    let analysis = analyze(source, &ast).expect("async source type checks");
+    let ir = lower(&ast, &analysis).expect("structured task syntax lowers to typed IR");
+    let main = ir
+        .functions
+        .iter()
+        .find(|function| function.name == "main")
+        .expect("main function is present");
+    let [Statement::TaskGroup { body, .. }] = main.body.as_slice() else {
+        panic!("taskgroup must survive lowering as a structured IR node");
+    };
+    assert!(matches!(
+        body.first(),
+        Some(Statement::Binding {
+            name,
+            async_child: true,
+            type_: Type::Future(..),
+            ..
+        }) if name == "result"
+    ));
+    assert!(body.iter().any(|statement| matches!(
+        statement,
+        Statement::Drop {
+            name,
+            type_: Type::Future(..),
+            ..
+        } if name == "result"
+    )));
+}
+
+#[test]
 fn lowers_typed_program_with_control_flow_and_calls() {
     let source = "fn main() { const maybe: String? = nil const label = maybe ?? \"guest\" if const name = maybe { print(name) } else { while false { print(label) } } }";
     let ast = parse(source).expect("source parses");

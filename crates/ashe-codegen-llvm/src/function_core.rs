@@ -18,6 +18,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             function_location_id,
             output: String::new(),
             allocas: Vec::new(),
+            entry_initializations: Vec::new(),
             locals: HashMap::new(),
             binding_locals: HashMap::new(),
             next_value: 0,
@@ -29,7 +30,15 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             current_error_drops: Vec::new(),
             temporary_cleanup_scopes: Vec::new(),
             owned_flags: HashMap::new(),
+            owned_binding_order: Vec::new(),
             requires_drop_flags: function_move_tracking::move_sources(&function.body),
+            is_async: matches!(&function.return_type, Type::Future(..)),
+            coroutine_id: None,
+            coroutine_handle: None,
+            coroutine_cleanup_label: None,
+            coroutine_end_label: None,
+            promise_type: None,
+            promise_alignment: None,
         }
     }
 
@@ -55,9 +64,14 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let debug_attachment = self
             .function_id
             .map_or_else(String::new, |id| format!(" !dbg !{id}"));
+        let coroutine_attribute = if self.is_async {
+            " presplitcoroutine"
+        } else {
+            ""
+        };
         let _ = writeln!(
             self.output,
-            "define {return_type} @ashe_{}({parameters}){debug_attachment} {{\nentry:",
+            "define {return_type} @ashe_{}({parameters}){coroutine_attribute}{debug_attachment} {{\nentry:",
             self.function.name,
         );
 
@@ -85,12 +99,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             }
         }
 
+        if self.is_async {
+            self.emit_async_entry();
+        }
+
         for statement in &self.function.body {
             self.statement(statement);
         }
 
         if !self.terminated {
-            if self.function.return_type == Type::Unit {
+            if self.source_return_type() == Type::Unit {
                 self.emit_success_return(None);
                 if let Some(location_id) = self.function_location_id {
                     self.attach_debug_locations(0, location_id);
@@ -103,6 +121,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     self.function.span,
                 );
             }
+        }
+        if self.is_async {
+            self.emit_async_epilogue();
         }
         self.emit_entry_allocas();
         self.output.push_str("}\n");
@@ -383,7 +404,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             | Type::OverflowError
             | Type::DivisionError
             | Type::ConversionError
-            | Type::TypeParameter(_) => {}
+            | Type::TypeParameter(_)
+            | Type::Future(..) => {}
         }
     }
 
@@ -412,6 +434,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         for (slot, type_) in &self.allocas {
             let _ = writeln!(declarations, "  {slot} = alloca {type_}");
         }
+        for initialization in &self.entry_initializations {
+            let _ = writeln!(declarations, "  {initialization}");
+        }
         self.output.insert_str(insertion, &declarations);
     }
 
@@ -433,10 +458,22 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
     pub(super) fn register_owned_binding(&mut self, name: &str, span: Span, type_: &Type) {
         let key = (name.to_owned(), span);
-        if self.requires_drop_flags.contains(name) && self.module.contains_owned_storage(type_) {
+        if (self.is_async || self.requires_drop_flags.contains(name))
+            && self.module.contains_owned_storage(type_)
+        {
             let flag = self.stack_slot("i1");
+            self.entry_initializations
+                .push(format!("store i1 false, ptr {flag}"));
             let _ = writeln!(self.output, "  store i1 true, ptr {flag}");
             self.owned_flags.insert(key, flag);
+            self.owned_binding_order.push((name.to_owned(), span));
+        }
+    }
+
+    pub(super) fn source_return_type(&self) -> Type {
+        match &self.function.return_type {
+            Type::Future(output, _) => output.as_ref().clone(),
+            type_ => type_.clone(),
         }
     }
 

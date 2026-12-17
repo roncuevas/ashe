@@ -41,6 +41,17 @@ impl Lowerer<'_> {
                     .map(|type_name| self.type_name(type_name))
             })
             .unwrap_or(Type::Unit);
+        let return_type = if function.async_span.is_some() {
+            Type::Future(
+                Box::new(return_type),
+                function
+                    .throws_type
+                    .as_ref()
+                    .map(|type_name| Box::new(self.type_name(type_name))),
+            )
+        } else {
+            return_type
+        };
         let throws_type = function
             .throws_type
             .as_ref()

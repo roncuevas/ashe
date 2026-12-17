@@ -30,13 +30,18 @@ struct LoopFlow {
 struct MoveAnalyzer<'source> {
     source: &'source str,
     signatures: HashMap<String, Vec<ParameterOwnership>>,
+    single_use_futures: HashSet<Span>,
     ownership_transfers: HashSet<Span>,
     error_states: Vec<Vec<HashMap<String, Local>>>,
     loop_flows: Vec<LoopFlow>,
     errors: Vec<SemanticError>,
 }
 
-pub(super) fn analyze(source: &str, program: &Program) -> (HashSet<Span>, Vec<SemanticError>) {
+pub(super) fn analyze(
+    source: &str,
+    program: &Program,
+    single_use_futures: HashSet<Span>,
+) -> (HashSet<Span>, Vec<SemanticError>) {
     let mut analyzer = MoveAnalyzer {
         source,
         signatures: program
@@ -53,6 +58,7 @@ pub(super) fn analyze(source: &str, program: &Program) -> (HashSet<Span>, Vec<Se
                 )
             })
             .collect(),
+        single_use_futures,
         ownership_transfers: HashSet::new(),
         error_states: Vec::new(),
         loop_flows: Vec::new(),
@@ -549,8 +555,18 @@ impl MoveAnalyzer<'_> {
                     self.expression(&field.value, locals);
                 }
             }
-            ExpressionKind::Try(value) | ExpressionKind::Await(value) => {
+            ExpressionKind::Try(value) => {
                 self.expression(value, locals);
+                if let Some(states) = self.error_states.last_mut() {
+                    states.push(locals.clone());
+                }
+            }
+            ExpressionKind::Await(value) => {
+                if self.single_use_futures.contains(&value.span) {
+                    self.move_argument(value, locals);
+                } else {
+                    self.expression(value, locals);
+                }
                 if let Some(states) = self.error_states.last_mut() {
                     states.push(locals.clone());
                 }

@@ -17,8 +17,11 @@ pub struct SemanticError {
 pub enum SemanticErrorKind {
     MissingEntryPoint,
     InvalidEntryPoint(&'static str),
-    AsyncFunctionNotImplemented(String),
-    AwaitNotImplemented,
+    AwaitOutsideAsyncFunction,
+    AwaitRequiresFuture(Type),
+    AsyncFunctionRequiresOwnedParameters,
+    AsyncConstOutsideTaskGroup,
+    AsyncConstRequiresAsyncCall(Type),
     StructuredTasksNotImplemented,
     UnknownType(String),
     DuplicateTypeAlias(String),
@@ -142,11 +145,20 @@ impl SemanticError {
         match &self.kind {
             SemanticErrorKind::MissingEntryPoint => "program must define `fn main()`".to_owned(),
             SemanticErrorKind::InvalidEntryPoint(reason) => (*reason).to_owned(),
-            SemanticErrorKind::AsyncFunctionNotImplemented(name) => format!(
-                "`async fn {name}` is recognized but async lowering and runtime support are not implemented"
-            ),
-            SemanticErrorKind::AwaitNotImplemented => {
-                "`await` is recognized but suspension lowering and runtime support are not implemented".to_owned()
+            SemanticErrorKind::AwaitOutsideAsyncFunction => {
+                "`await` is only valid inside an `async fn` or `taskgroup`".to_owned()
+            }
+            SemanticErrorKind::AwaitRequiresFuture(type_) => {
+                format!("`await` requires an async operation, found `{type_}`")
+            }
+            SemanticErrorKind::AsyncFunctionRequiresOwnedParameters => {
+                "async functions cannot accept borrowed parameters until borrow lifetimes across suspension are checked; use `own` or a valid `copy` parameter".to_owned()
+            }
+            SemanticErrorKind::AsyncConstOutsideTaskGroup => {
+                "`async const` is only valid inside `taskgroup` or `concurrent`".to_owned()
+            }
+            SemanticErrorKind::AsyncConstRequiresAsyncCall(type_) => {
+                format!("`async const` requires an async call, found `{type_}`")
             }
             SemanticErrorKind::StructuredTasksNotImplemented => {
                 "structured task syntax is recognized but task lowering and runtime support are not implemented".to_owned()
@@ -415,6 +427,8 @@ impl fmt::Display for Type {
             Type::BoundsError => formatter.write_str("BoundsError"),
             Type::Error => formatter.write_str("Error"),
             Type::Optional(inner) => write!(formatter, "{inner}?"),
+            Type::Future(output, None) => write!(formatter, "Future<{output}>"),
+            Type::Future(output, Some(error)) => write!(formatter, "Future<{output}, {error}>"),
             Type::Array(inner) => write!(formatter, "Array<{inner}>"),
             Type::Tuple(elements) => {
                 formatter.write_str("(")?;

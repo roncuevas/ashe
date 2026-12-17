@@ -90,6 +90,7 @@ impl ModuleEmitter {
                         .and_then(|payload| layout_struct(&[(4, 4), payload]))
                 })
             }
+            Type::Future(..) => Some((8, 8)),
             Type::Unit | Type::TypeParameter(_) => None,
         };
         cache.insert(type_.clone(), layout);
@@ -109,7 +110,9 @@ impl ModuleEmitter {
             return false;
         }
         let contains = match type_ {
-            Type::Array(_) | Type::String | Type::Error | Type::BoundsError => true,
+            Type::Array(_) | Type::String | Type::Error | Type::BoundsError | Type::Future(..) => {
+                true
+            }
             Type::Optional(inner) => self.contains_owned_storage_inner(inner, visiting),
             Type::Tuple(elements) => elements
                 .iter()
@@ -224,6 +227,11 @@ impl ModuleEmitter {
                     }
                 }
                 output.push_str("  ret void\n}");
+            }
+            Type::Future(..) => {
+                output.push_str(
+                    "  %frame = load ptr, ptr %value\n  call void @llvm.coro.destroy(ptr %frame)\n  ret void\n}",
+                );
             }
             Type::Enum(enum_name) => {
                 let enum_ = self

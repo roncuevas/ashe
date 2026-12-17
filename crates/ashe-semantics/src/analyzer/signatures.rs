@@ -11,6 +11,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         match entry_points.as_slice() {
             [] => self.error(SemanticErrorKind::MissingEntryPoint, self.program.span),
             [main] => {
+                if let Some(span) = main.async_span {
+                    self.error(
+                        SemanticErrorKind::InvalidEntryPoint("`main` must remain synchronous"),
+                        span,
+                    );
+                }
                 if !main.type_parameters.is_empty() {
                     self.error(
                         SemanticErrorKind::InvalidEntryPoint(
@@ -103,6 +109,18 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 .collect();
             self.current_protocol_constraints = protocol_constraints.clone();
             for (parameter, type_) in function.parameters.iter().zip(&parameter_types) {
+                if function.async_span.is_some()
+                    && matches!(
+                        parameter.ownership,
+                        ashe_ast::ParameterOwnership::Borrow
+                            | ashe_ast::ParameterOwnership::BorrowMutable
+                    )
+                {
+                    self.error(
+                        SemanticErrorKind::AsyncFunctionRequiresOwnedParameters,
+                        parameter.span,
+                    );
+                }
                 if parameter.ownership == ashe_ast::ParameterOwnership::Copy
                     && type_
                         .as_ref()
@@ -141,6 +159,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 None => None,
             };
             let signature = Signature {
+                is_async: function.async_span.is_some(),
                 type_parameters,
                 protocol_constraints,
                 parameter_types,

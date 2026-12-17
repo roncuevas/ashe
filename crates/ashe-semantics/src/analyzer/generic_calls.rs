@@ -134,14 +134,22 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             .return_type
             .as_ref()
             .map(|type_| substitute_type(type_, &substitutions));
-        if signature.throws_type.is_some() && self.try_depth == 0 {
+        if signature.throws_type.is_some() && !signature.is_async && self.try_depth == 0 {
             self.error(SemanticErrorKind::MissingTry, call_span);
         }
         if (signature.has_return_annotation || signature.infer_return_type) && return_type.is_none()
         {
             None
         } else {
-            Some(return_type.unwrap_or(Type::Unit))
+            let result = return_type.unwrap_or(Type::Unit);
+            Some(if signature.is_async {
+                Type::Future(
+                    Box::new(result),
+                    signature.throws_type.clone().map(Box::new),
+                )
+            } else {
+                result
+            })
         }
     }
 }

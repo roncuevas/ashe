@@ -1,0 +1,365 @@
+mod common;
+use ashe_codegen_llvm::{CodegenErrorKind, emit};
+use ashe_ir::{ExpressionKind, Statement, Type, lower};
+use ashe_parser::parse;
+use ashe_semantics::{SemanticErrorKind, analyze};
+use common::*;
+
+#[test]
+fn async_await_source_lowers_to_native_coroutine_ir() {
+    let source = "async fn fetch() -> Int { return 40 } async fn compute() -> Int { const future = fetch() return await future + 2 } fn main() {}";
+    let ast = parse(source).expect("async source parses");
+    let analysis = analyze(source, &ast).expect("async source type-checks");
+    let ir = lower(&ast, &analysis).expect("async source lowers to typed IR");
+
+    assert_eq!(
+        ir.functions[1].return_type,
+        Type::Future(Box::new(Type::Int), None)
+    );
+    let Statement::Binding { value, .. } = &ir.functions[1].body[0] else {
+        panic!("expected local Future binding");
+    };
+    assert_eq!(value.type_, Type::Future(Box::new(Type::Int), None));
+    let Statement::Return {
+        value: Some(value), ..
+    } = &ir.functions[1].body[1]
+    else {
+        panic!("expected async return expression");
+    };
+    let ExpressionKind::Binary { left, .. } = &value.kind else {
+        panic!("expected result expression after await");
+    };
+    assert!(matches!(left.kind, ExpressionKind::Await(_)));
+
+    let llvm_ir = emit(&ir).expect("non-throwing async function and await lower to LLVM");
+    assert!(llvm_ir.contains("define ptr @ashe_fetch() presplitcoroutine"));
+    assert!(llvm_ir.contains("define ptr @ashe_compute() presplitcoroutine"));
+    assert!(llvm_ir.contains("call void @llvm.coro.resume"));
+    assert!(llvm_ir.contains("call i8 @llvm.coro.suspend"));
+}
+
+#[test]
+fn borrowed_async_parameter_is_rejected_before_ir_or_codegen() {
+    let source =
+        "async fn inspect(value: borrow String) { await pause() } async fn pause() {} fn main() {}";
+    let ast = parse(source).expect("borrowed async source parses");
+    let errors = analyze(source, &ast).expect_err("async borrow lifetime is not proven");
+
+    assert!(errors.iter().any(|error| matches!(
+        error.kind,
+        SemanticErrorKind::AsyncFunctionRequiresOwnedParameters
+    )));
+}
+
+#[test]
+fn async_error_effects_fail_closed_until_the_error_abi_is_lowered() {
+    let source = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } fn main() {}";
+    let ast = parse(source).expect("async throwing source parses");
+    let analysis = analyze(source, &ast).expect("async throwing source type-checks");
+    let ir = lower(&ast, &analysis).expect("async throwing source lowers");
+
+    let errors = emit(&ir).expect_err("async error ABI is not implemented yet");
+    assert!(matches!(
+        errors[0].kind,
+        CodegenErrorKind::UnsupportedAsyncErrors
+    ));
+}
+
+#[test]
+fn async_own_arguments_transfer_into_a_droppable_future_handle() {
+    let source = "async fn preserve(value: own String) -> String { return value } fn main() { var message = \"owned\" const pending = preserve(message) }";
+    let ast = parse(source).expect("owned async source parses");
+    let analysis = analyze(source, &ast).expect("owned async source type-checks");
+    let ir = lower(&ast, &analysis).expect("owned async source lowers");
+    let main = ir
+        .functions
+        .iter()
+        .find(|function| function.name == "main")
+        .expect("entry point is present");
+
+    let Statement::Binding {
+        name, type_, value, ..
+    } = main
+        .body
+        .iter()
+        .find(|statement| matches!(statement, Statement::Binding { name, .. } if name == "pending"))
+        .expect("pending Future binding is present")
+    else {
+        unreachable!("the located statement is a binding");
+    };
+    assert_eq!(name, "pending");
+    assert_eq!(*type_, Type::Future(Box::new(Type::String), None));
+    assert!(ir.contains_owned_storage(type_));
+    let ExpressionKind::Call {
+        function,
+        arguments,
+    } = &value.kind
+    else {
+        panic!("expected async call constructing the Future");
+    };
+    assert_eq!(function, "preserve");
+    assert!(matches!(arguments[0].kind, ExpressionKind::Move(_)));
+    assert!(main.body.iter().any(|statement| matches!(
+        statement,
+        Statement::Drop { name, type_: Type::Future(..), .. } if name == "pending"
+    )));
+}
+
+#[test]
+fn taskgroup_and_async_const_survive_ir_lowering_but_cannot_emit_synchronously() {
+    let source = "async fn load() -> Int { return 42 } fn main() { taskgroup { async const result = load() const value = await result print(value) } }";
+    let ast = parse(source).expect("taskgroup source parses");
+    let analysis = analyze(source, &ast).expect("taskgroup source type-checks");
+    let ir = lower(&ast, &analysis).expect("taskgroup source lowers");
+    let main = ir
+        .functions
+        .iter()
+        .find(|function| function.name == "main")
+        .expect("main function is present");
+    let [Statement::TaskGroup { body, .. }] = main.body.as_slice() else {
+        panic!("taskgroup must be preserved in typed IR");
+    };
+    assert!(matches!(
+        body.first(),
+        Some(Statement::Binding {
+            name,
+            async_child: true,
+            type_: Type::Future(..),
+            ..
+        }) if name == "result"
+    ));
+    assert!(body.iter().any(|statement| matches!(
+        statement,
+        Statement::Drop {
+            name,
+            type_: Type::Future(..),
+            ..
+        } if name == "result"
+    )));
+
+    let errors = emit(&ir).expect_err("taskgroups cannot be emitted as synchronous code");
+    assert!(matches!(
+        errors[0].kind,
+        CodegenErrorKind::UnsupportedAsyncSyntax
+    ));
+}
+
+#[test]
+fn taskgroup_codegen_validation_scans_past_supported_statements() {
+    let source = r#"
+async fn load() -> Int { return 42 }
+fn main() {
+    taskgroup {
+        print("started")
+        if true {
+            async const child = load()
+        }
+    }
+}
+"#;
+    let ast = parse(source).expect("taskgroup source parses");
+    let analysis = analyze(source, &ast).expect("taskgroup source type-checks");
+    let ir = lower(&ast, &analysis).expect("taskgroup source lowers");
+
+    let errors = emit(&ir).expect_err("nested child declaration is not yet executable");
+    assert!(matches!(
+        errors[0].kind,
+        CodegenErrorKind::UnsupportedAsyncSyntax
+    ));
+    let child_start = source
+        .find("async const child")
+        .expect("child declaration exists");
+    assert_eq!(errors[0].span.start, child_start);
+}
+
+#[test]
+fn taskgroup_codegen_validation_finds_late_early_exits() {
+    let source = r#"
+fn main() {
+    taskgroup {
+        print("started")
+        return
+    }
+}
+"#;
+    let ast = parse(source).expect("taskgroup source parses");
+    let analysis = analyze(source, &ast).expect("taskgroup source type-checks");
+    let ir = lower(&ast, &analysis).expect("taskgroup source lowers");
+
+    let errors = emit(&ir).expect_err("early exit cleanup is not yet implemented");
+    assert!(matches!(
+        errors[0].kind,
+        CodegenErrorKind::UnsupportedAsyncSyntax
+    ));
+    let return_start = source.find("return").expect("return statement exists");
+    assert_eq!(errors[0].span.start, return_start);
+}
+
+#[test]
+fn synchronous_source_still_emits_llvm() {
+    let source = "fn main() { print(42) }";
+    let ast = parse(source).expect("synchronous source parses");
+    let analysis = analyze(source, &ast).expect("synchronous source type-checks");
+    let ir = lower(&ast, &analysis).expect("synchronous source lowers");
+
+    assert!(emit(&ir).is_ok());
+}
+
+#[test]
+fn cold_async_call_does_not_run_body_and_destroys_owned_frame() {
+    let source = r#"
+async fn preserve(value: own String) -> String {
+    print("async body ran")
+    return value
+}
+fn main() {
+    var payload = "owned payload"
+    const pending = preserve(payload)
+    print("sync body ran")
+}
+"#;
+    let ast = parse(source).expect("cold async source parses");
+    let analysis = analyze(source, &ast).expect("cold async source type-checks");
+    let ir = lower(&ast, &analysis).expect("cold async source lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("cold async call is supported without await or taskgroup");
+    assert!(llvm_ir.contains("presplitcoroutine"));
+    assert!(llvm_ir.contains("@llvm.coro.destroy"));
+    assert_sanitized_execution(&llvm_ir, "sync body ran\n");
+
+    let resumed_ir = resume_emitted_coroutine(&llvm_ir, "preserve");
+    assert_sanitized_execution(&resumed_ir, "async body ran\nsync body ran\n");
+
+    let suspended_ir = insert_test_suspension(&llvm_ir, "preserve");
+    let cancelled_ir = resume_emitted_coroutine(&suspended_ir, "preserve");
+    assert_sanitized_execution(&cancelled_ir, "sync body ran\n");
+}
+
+#[test]
+fn awaited_child_suspends_and_resumes_the_parent_coroutine() {
+    let source = r#"
+async fn load() -> Int {
+    print("child resumed")
+    return 40
+}
+async fn compute() -> Int {
+    const pending = load()
+    const value = await pending
+    return value + 2
+}
+fn main() {
+    const future = compute()
+    print("sync body ran")
+}
+"#;
+    let ast = parse(source).expect("await source parses");
+    let analysis = analyze(source, &ast).expect("await source type-checks");
+    let ir = lower(&ast, &analysis).expect("await source lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("awaiting async functions emit native coroutine IR");
+    let suspended_child = insert_test_suspension(&llvm_ir, "load");
+    let resumed_parent = resume_and_print_integer_result(&suspended_child, "compute", 2);
+
+    assert_sanitized_execution(&resumed_parent, "child resumed\n42\nsync body ran\n");
+
+    let cancelled_parent = resume_emitted_coroutine(&suspended_child, "compute");
+    assert_sanitized_execution(&cancelled_parent, "sync body ran\n");
+}
+
+fn resume_emitted_coroutine(llvm_ir: &str, function_name: &str) -> String {
+    let main_start = llvm_ir
+        .find("define void @ashe_main()")
+        .expect("module contains Ashe main");
+    let main_body = &llvm_ir[main_start..];
+    let call_prefix = format!(" = call ptr @ashe_{function_name}(");
+    let call_offset = main_body
+        .find(&call_prefix)
+        .expect("Ashe main constructs the requested async frame");
+    let line_start = main_body[..call_offset]
+        .rfind('\n')
+        .map_or(0, |offset| offset + 1);
+    let line_end = main_body[call_offset..]
+        .find('\n')
+        .map(|offset| call_offset + offset)
+        .expect("async call ends at a newline");
+    let result = main_body[line_start..call_offset].trim();
+    assert!(result.starts_with('%'), "frame result is an SSA value");
+
+    let insertion = main_start + line_end + 1;
+    let mut resumed = llvm_ir.to_owned();
+    resumed.insert_str(
+        insertion,
+        &format!("  call void @llvm.coro.resume(ptr {result})\n"),
+    );
+    resumed
+}
+
+fn resume_and_print_integer_result(llvm_ir: &str, function_name: &str, resumes: usize) -> String {
+    let main_start = llvm_ir
+        .find("define void @ashe_main()")
+        .expect("module contains Ashe main");
+    let main_body = &llvm_ir[main_start..];
+    let call_prefix = format!(" = call ptr @ashe_{function_name}(");
+    let call_offset = main_body
+        .find(&call_prefix)
+        .expect("Ashe main constructs the async frame");
+    let line_start = main_body[..call_offset]
+        .rfind('\n')
+        .map_or(0, |offset| offset + 1);
+    let line_end = main_body[call_offset..]
+        .find('\n')
+        .map(|offset| call_offset + offset)
+        .expect("async call ends at a newline");
+    let frame = main_body[line_start..call_offset].trim();
+    assert!(frame.starts_with('%'), "frame result is an SSA value");
+
+    let resumes = (0..resumes)
+        .map(|_| format!("  call void @llvm.coro.resume(ptr {frame})\n"))
+        .collect::<String>();
+    let read_result = format!(
+        "{resumes}  %test.async.promise = call ptr @llvm.coro.promise(ptr {frame}, i32 8, i1 false)\n  %test.async.result.slot = getelementptr %ashe.promise.i, ptr %test.async.promise, i32 0, i32 3\n  %test.async.result = load i64, ptr %test.async.result.slot\n  call i32 (ptr, ...) @printf(ptr @test.async.integer.format, i64 %test.async.result)\n"
+    );
+    let mut instrumented = llvm_ir.to_owned();
+    instrumented.insert_str(main_start + line_end + 1, &read_result);
+    instrumented.replacen(
+        "declare i32 @printf(ptr, ...)",
+        "@test.async.integer.format = private unnamed_addr constant [6 x i8] c\"%lld\\0A\\00\"\ndeclare i32 @printf(ptr, ...)",
+        1,
+    )
+}
+
+fn insert_test_suspension(llvm_ir: &str, function_name: &str) -> String {
+    let function_start = llvm_ir
+        .find(&format!("define ptr @ashe_{function_name}("))
+        .expect("module contains the requested async function");
+    let function = &llvm_ir[function_start..];
+    let label = |prefix: &str| {
+        function
+            .lines()
+            .find_map(|line| {
+                let name = line.strip_suffix(':')?;
+                name.starts_with(prefix).then(|| name.to_owned())
+            })
+            .expect("coroutine block label is present")
+    };
+    let initial_resume = label("async.initial.resume.");
+    let destroy_label = label("async.destroy.");
+    let end_label = label("async.end.");
+    let body_call = function
+        .find("  call void @ashe_print_string(")
+        .expect("async body has a side effect after initial suspension");
+    let initial_resume_offset = function
+        .find(&format!("\n{initial_resume}:"))
+        .expect("initial resume label is present");
+    assert!(
+        initial_resume_offset < body_call,
+        "body follows initial suspension"
+    );
+    let instruction = format!(
+        "  %test.async.suspend = call i8 @llvm.coro.suspend(token none, i1 false)\n  switch i8 %test.async.suspend, label %{end_label} [ i8 0, label %test.async.continue i8 1, label %{destroy_label} ]\ntest.async.continue:\n"
+    );
+    let insertion = function_start + body_call;
+    let mut suspended = llvm_ir.to_owned();
+    suspended.insert_str(insertion, &instruction);
+    suspended
+}

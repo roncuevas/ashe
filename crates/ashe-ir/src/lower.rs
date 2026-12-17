@@ -88,13 +88,6 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
         .collect();
     let mut functions = Vec::new();
     for function in &program.functions {
-        if let Some(span) = function.async_span {
-            lowerer.errors.push(LoweringError {
-                kind: LoweringErrorKind::UnsupportedAsyncSyntax,
-                span,
-            });
-            continue;
-        }
         if function.type_parameters.is_empty() {
             lowerer.substitutions.clear();
             functions.push(lowerer.function(function, None));
@@ -147,12 +140,6 @@ impl Lowerer<'_> {
     fn statement(&mut self, statement: &AstStatement) -> Statement {
         match statement {
             AstStatement::Binding(binding) => {
-                if let Some(span) = binding.async_span {
-                    self.errors.push(LoweringError {
-                        kind: LoweringErrorKind::UnsupportedAsyncSyntax,
-                        span,
-                    });
-                }
                 let mut value = self.expression(&binding.initializer);
                 let type_ = binding.type_annotation.as_ref().map_or_else(
                     || value.type_.clone(),
@@ -179,6 +166,7 @@ impl Lowerer<'_> {
                         name: name.clone(),
                         mutable: binding.mutable,
                         type_,
+                        async_child: binding.async_span.is_some(),
                         value,
                         span: binding.span,
                     },
@@ -342,7 +330,15 @@ impl Lowerer<'_> {
                     .collect(),
                 span: *span,
             },
-            AstStatement::TaskGroup { span, .. } | AstStatement::Task { span, .. } => {
+            AstStatement::TaskGroup { body, span, .. } => Statement::TaskGroup {
+                body: body
+                    .statements
+                    .iter()
+                    .map(|statement| self.statement(statement))
+                    .collect(),
+                span: *span,
+            },
+            AstStatement::Task { span, .. } => {
                 self.errors.push(LoweringError {
                     kind: LoweringErrorKind::UnsupportedAsyncSyntax,
                     span: *span,
@@ -451,6 +447,10 @@ fn from_semantic_type(type_: SemanticType) -> Type {
         SemanticType::Enum(name) => Type::Enum(name),
         SemanticType::Struct(name) => Type::Struct(name),
         SemanticType::Optional(inner) => Type::Optional(Box::new(from_semantic_type(*inner))),
+        SemanticType::Future(output, error) => Type::Future(
+            Box::new(from_semantic_type(*output)),
+            error.map(|error| Box::new(from_semantic_type(*error))),
+        ),
         SemanticType::Unit => Type::Unit,
     }
 }
@@ -468,6 +468,10 @@ fn substitute_ir_type(
         Type::Optional(inner) => {
             Type::Optional(Box::new(substitute_ir_type(*inner, substitutions)))
         }
+        Type::Future(output, error) => Type::Future(
+            Box::new(substitute_ir_type(*output, substitutions)),
+            error.map(|error| Box::new(substitute_ir_type(*error, substitutions))),
+        ),
         Type::Tuple(elements) => Type::Tuple(
             elements
                 .into_iter()

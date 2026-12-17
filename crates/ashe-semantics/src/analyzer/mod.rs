@@ -8,8 +8,11 @@ pub(super) struct Analyzer<'source, 'program> {
     function_signatures: Vec<Signature>,
     errors: Vec<SemanticError>,
     expression_types: HashMap<Span, Type>,
+    single_use_future_expressions: HashSet<Span>,
     constant_integers: HashMap<Span, i64>,
     current_function_throws: Option<Type>,
+    current_function_is_async: bool,
+    taskgroup_depth: usize,
     current_function_is_generic: bool,
     current_function_name: String,
     loop_depth: usize,
@@ -57,8 +60,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             function_signatures: Vec::new(),
             errors: Vec::new(),
             expression_types: HashMap::new(),
+            single_use_future_expressions: HashSet::new(),
             constant_integers: HashMap::new(),
             current_function_throws: None,
+            current_function_is_async: false,
+            taskgroup_depth: 0,
             current_function_is_generic: false,
             current_function_name: String::new(),
             loop_depth: 0,
@@ -115,14 +121,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         self.collect_signatures();
         self.infer_expression_body_returns();
         self.validate_entry_point();
-        for function in &self.program.functions {
-            if let Some(span) = function.async_span {
-                self.error(
-                    SemanticErrorKind::AsyncFunctionNotImplemented(function.name.clone()),
-                    span,
-                );
-            }
-        }
         for (function, signature) in self
             .program
             .functions
@@ -132,8 +130,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             self.check_function(function, &signature);
         }
 
-        let (ownership_transfers, move_errors) =
-            super::move_analysis::analyze(self.source, self.program);
+        let (ownership_transfers, move_errors) = super::move_analysis::analyze(
+            self.source,
+            self.program,
+            std::mem::take(&mut self.single_use_future_expressions),
+        );
         self.errors.extend(move_errors);
 
         if self.errors.is_empty() {

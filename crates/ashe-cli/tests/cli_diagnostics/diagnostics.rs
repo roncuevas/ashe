@@ -66,6 +66,26 @@ fn reports_machine_readable_mutable_borrow_errors() {
 }
 
 #[test]
+fn reports_borrowed_async_parameters_with_the_parameter_range() {
+    let text =
+        "async fn pause() {} async fn inspect(value: borrow String) { await pause() } fn main() {}";
+    let source = SourceFile::new(text);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run check with JSON diagnostics");
+
+    assert!(!output.status.success());
+    let diagnostics = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostics.contains("\"code\":\"semantic.async_borrowed_parameter\""));
+    assert!(diagnostics.contains("\"message\":\"async functions cannot accept borrowed parameters until borrow lifetimes across suspension are checked; use `own` or a valid `copy` parameter\""));
+    assert!(diagnostics.contains("\"range\":{\"start\":"));
+}
+
+#[test]
 fn reports_machine_readable_copyable_constraint_error() {
     let source_text = "fn duplicate<T>(value: copy T) -> T { return value } fn main() {}";
     let source = SourceFile::new(source_text);
@@ -95,8 +115,8 @@ fn reports_machine_readable_copyable_constraint_error() {
 }
 
 #[test]
-fn reports_async_function_not_implemented_with_modifier_range() {
-    let source_text = "async fn load() {} fn main() {}";
+fn accepts_awaiting_async_function_for_native_codegen() {
+    let source_text = "async fn load() -> Int { return 40 } async fn compute() -> Int { const value = await load() return value + 2 } fn main() {}";
     let source = SourceFile::new(source_text);
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
         .arg("check")
@@ -106,23 +126,42 @@ fn reports_async_function_not_implemented_with_modifier_range() {
         .output()
         .expect("run check with JSON diagnostics");
 
-    assert_eq!(output.status.code(), Some(1));
-    let diagnostic = String::from_utf8_lossy(&output.stderr);
-    let async_start = source_text.find("async").expect("modifier is present");
-    assert!(diagnostic.contains(
-        "\"code\":\"semantic.async_function_not_implemented\",\"message\":\"`async fn load` is recognized but async lowering and runtime support are not implemented\""
-    ), "{diagnostic}");
     assert!(
-        diagnostic.contains(&format!(
-            "\"range\":{{\"start\":{async_start},\"end\":{}}}",
-            async_start + "async".len()
-        )),
-        "{diagnostic}"
+        output.status.success(),
+        "await in async functions should lower to a coroutine: {}",
+        String::from_utf8_lossy(&output.stderr)
     );
+    assert!(output.stderr.is_empty());
 }
 
 #[test]
-fn reports_await_not_implemented_with_expression_range() {
+fn reports_unimplemented_async_error_abi_with_function_range() {
+    let source_text = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } fn main() {}";
+    let source = SourceFile::new(source_text);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run async error ABI diagnostic check");
+
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    let function_start = source_text
+        .find("async fn load")
+        .expect("async function present");
+    assert!(diagnostic.contains(
+        "\"code\":\"codegen.unsupported_async_errors\",\"message\":\"async error propagation is not implemented in the native backend\""
+    ), "{diagnostic}");
+    assert!(diagnostic.contains(&format!(
+        "\"range\":{{\"start\":{function_start},\"end\":{}}}",
+        source_text.find(" fn main").expect("main follows async function")
+    )));
+}
+
+#[test]
+fn reports_await_outside_async_with_expression_range() {
     let source_text = "fn main() { await read() }";
     let source = SourceFile::new(source_text);
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
@@ -135,7 +174,7 @@ fn reports_await_not_implemented_with_expression_range() {
 
     assert_eq!(output.status.code(), Some(1));
     let diagnostic = String::from_utf8_lossy(&output.stderr);
-    assert!(diagnostic.contains("\"code\":\"semantic.await_not_implemented\""));
+    assert!(diagnostic.contains("\"code\":\"semantic.await_outside_async_function\""));
     let start = source_text
         .find("await read()")
         .expect("await expression is present");
@@ -146,7 +185,7 @@ fn reports_await_not_implemented_with_expression_range() {
 }
 
 #[test]
-fn reports_task_group_not_implemented_with_statement_range() {
+fn reports_task_group_codegen_boundary_with_statement_range() {
     let source_text = "fn main() { taskgroup {} }";
     let source = SourceFile::new(source_text);
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
@@ -160,7 +199,7 @@ fn reports_task_group_not_implemented_with_statement_range() {
     assert_eq!(output.status.code(), Some(1));
     let diagnostic = String::from_utf8_lossy(&output.stderr);
     assert!(diagnostic.contains(
-        "\"code\":\"semantic.structured_tasks_not_implemented\",\"message\":\"structured task syntax is recognized but task lowering and runtime support are not implemented\""
+        "\"code\":\"codegen.unsupported_async_syntax\",\"message\":\"task groups and async child execution are not implemented in the native backend\""
     ), "{diagnostic}");
     let start = source_text
         .find("taskgroup {}")
@@ -169,6 +208,69 @@ fn reports_task_group_not_implemented_with_statement_range() {
         "\"range\":{{\"start\":{start},\"end\":{}}}",
         start + "taskgroup {}".len()
     )));
+}
+
+#[test]
+fn accepts_await_in_taskgroup_and_fails_closed_at_codegen() {
+    let source_text = "async fn load() -> Int { return 42 } fn main() { taskgroup { const value = await load() print(value) } }";
+    let source = SourceFile::new(source_text);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run check with JSON diagnostics");
+
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostic.contains("\"code\":\"codegen.unsupported_async_syntax\""));
+    assert!(!diagnostic.contains("await_outside_async_function"));
+}
+
+#[test]
+fn reports_async_const_scope_and_initializer_diagnostics() {
+    for (source_text, expected_code) in [
+        (
+            "async fn load() -> Int { return 42 } fn main() { async const result = load() }",
+            "semantic.async_const_outside_taskgroup",
+        ),
+        (
+            "fn load() -> Int { return 42 } fn main() { taskgroup { async const result = load() } }",
+            "semantic.async_const_requires_async_call",
+        ),
+    ] {
+        let source = SourceFile::new(source_text);
+        let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+            .arg("check")
+            .arg(source.path())
+            .arg("--diagnostics")
+            .arg("json")
+            .output()
+            .expect("run check with JSON diagnostics");
+
+        assert_eq!(output.status.code(), Some(1));
+        let diagnostic = String::from_utf8_lossy(&output.stderr);
+        assert!(diagnostic.contains(&format!("\"code\":\"{expected_code}\"")));
+    }
+}
+
+#[test]
+fn accepts_async_const_and_await_then_fails_closed_at_codegen() {
+    let source_text = "async fn load() -> Int { return 42 } fn main() { concurrent { async const result = load() const value = await result print(value) } }";
+    let source = SourceFile::new(source_text);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run check with JSON diagnostics");
+
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostic.contains("\"code\":\"codegen.unsupported_async_syntax\""));
+    assert!(!diagnostic.contains("semantic.async_const_"));
 }
 
 #[test]

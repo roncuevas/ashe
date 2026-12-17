@@ -14,6 +14,7 @@ fn array_storage_header_tracks_references_and_capacity() {
             body: vec![Statement::Binding {
                 name: "values".to_owned(),
                 mutable: false,
+                async_child: false,
                 type_: array_type.clone(),
                 value: Expression {
                     kind: ExpressionKind::ArrayLiteral(vec![Expression {
@@ -166,6 +167,7 @@ fn emits_bounds_traps_and_drops_owned_values_after_return_evaluation() {
                     Statement::Binding {
                         name: "values".to_owned(),
                         mutable: false,
+                        async_child: false,
                         type_: array_type.clone(),
                         value: Expression {
                             kind: ExpressionKind::ArrayLiteral(vec![Expression {

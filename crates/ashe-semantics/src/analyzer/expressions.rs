@@ -190,9 +190,32 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     None
                 }
             },
-            ExpressionKind::Await(_) => {
-                self.error(SemanticErrorKind::AwaitNotImplemented, expression.span);
-                None
+            ExpressionKind::Await(operation) => {
+                let operation_type = self.expression_type(operation, symbols);
+                if !self.current_function_is_async && self.taskgroup_depth == 0 {
+                    self.error(
+                        SemanticErrorKind::AwaitOutsideAsyncFunction,
+                        expression.span,
+                    );
+                    None
+                } else {
+                    match operation_type {
+                        Some(Type::Future(result_type, failure_type)) => {
+                            if failure_type.is_some() && self.try_depth == 0 {
+                                self.error(SemanticErrorKind::MissingTry, expression.span);
+                            }
+                            Some(*result_type)
+                        }
+                        Some(actual) => {
+                            self.error(
+                                SemanticErrorKind::AwaitRequiresFuture(actual),
+                                operation.span,
+                            );
+                            None
+                        }
+                        None => None,
+                    }
+                }
             }
             ExpressionKind::Try(inner) => {
                 self.try_depth += 1;
@@ -490,6 +513,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
         if let Some(type_) = &result {
             self.expression_types.insert(expression.span, type_.clone());
+            if let Type::Future(output, _) = type_
+                && !self.is_copyable_type(output)
+            {
+                self.single_use_future_expressions.insert(expression.span);
+            }
         }
         result
     }
