@@ -37,7 +37,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             let (Some(expected), Some(actual)) = (expected, actual) else {
                 continue;
             };
-            if !infer_type_arguments(expected, &actual, &mut substitutions) {
+            let inference_started = self.profile.start();
+            let inferred = infer_type_arguments(expected, &actual, &mut substitutions);
+            self.profile
+                .record("generic_type_inference", inference_started);
+            if !inferred {
                 self.error(
                     SemanticErrorKind::TypeMismatch {
                         expected: substitute_type(expected, &substitutions),

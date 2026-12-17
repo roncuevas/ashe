@@ -6,17 +6,18 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         function_name: &str,
         type_arguments: Vec<Type>,
     ) -> String {
-        if let Some(instance) = self.generic_instances.iter().find(|instance| {
-            instance.function_name == function_name && instance.type_arguments == type_arguments
-        }) {
-            return instance.specialized_name.clone();
+        let key = (function_name.to_owned(), type_arguments);
+        if let Some(index) = self.generic_instance_indices.get(&key) {
+            return self.generic_instances[*index].specialized_name.clone();
         }
         let specialized_name = format!("{function_name}$ashe${}", self.generic_instances.len());
+        let index = self.generic_instances.len();
         self.generic_instances.push(GenericInstance {
-            function_name: function_name.to_owned(),
+            function_name: key.0.clone(),
             specialized_name: specialized_name.clone(),
-            type_arguments,
+            type_arguments: key.1.clone(),
         });
+        self.generic_instance_indices.insert(key, index);
         specialized_name
     }
 

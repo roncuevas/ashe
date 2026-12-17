@@ -5,6 +5,7 @@ mod analyzer;
 mod diagnostics;
 mod generic_inference;
 mod move_analysis;
+mod profile;
 
 use analyzer::Analyzer;
 pub use diagnostics::{SemanticError, SemanticErrorKind};

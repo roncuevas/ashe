@@ -81,10 +81,17 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 
     pub(super) fn resolve_type(&mut self, type_name: &TypeName) -> Option<Type> {
+        let started = self.profile.start();
+        let result = self.resolve_type_inner(type_name);
+        self.profile.record("type_resolution", started);
+        result
+    }
+
+    fn resolve_type_inner(&mut self, type_name: &TypeName) -> Option<Type> {
         let type_ = match &type_name.kind {
             TypeNameKind::Tuple(elements) => elements
                 .iter()
-                .map(|element| self.resolve_type(element))
+                .map(|element| self.resolve_type_inner(element))
                 .collect::<Option<Vec<_>>>()
                 .map(Type::Tuple),
             TypeNameKind::Named { name, arguments } => {
@@ -102,8 +109,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     "ConversionError" => Some(Type::ConversionError),
                     "BoundsError" => Some(Type::BoundsError),
                     "Result" if arguments.len() == 2 => {
-                        let success = self.resolve_type(&arguments[0]);
-                        let failure = self.resolve_type(&arguments[1]);
+                        let success = self.resolve_type_inner(&arguments[0]);
+                        let failure = self.resolve_type_inner(&arguments[1]);
                         match (success, failure) {
                             (Some(success), Some(failure)) => {
                                 Some(self.result_enum_type(success, failure))
@@ -112,7 +119,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         }
                     }
                     "Array" if arguments.len() == 1 => self
-                        .resolve_type(&arguments[0])
+                        .resolve_type_inner(&arguments[0])
                         .map(|inner| Type::Array(Box::new(inner))),
                     _ if arguments.is_empty() && self.enum_cases.contains_key(name) => {
                         Some(Type::Enum(name.clone()))
