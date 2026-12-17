@@ -31,6 +31,7 @@ struct MoveAnalyzer<'source> {
     source: &'source str,
     signatures: HashMap<String, Vec<ParameterOwnership>>,
     single_use_futures: HashSet<Span>,
+    task_captures: HashMap<Span, Vec<super::TaskCapture>>,
     ownership_transfers: HashSet<Span>,
     error_states: Vec<Vec<HashMap<String, Local>>>,
     loop_flows: Vec<LoopFlow>,
@@ -41,6 +42,7 @@ pub(super) fn analyze(
     source: &str,
     program: &Program,
     single_use_futures: HashSet<Span>,
+    task_captures: &HashMap<Span, Vec<super::TaskCapture>>,
 ) -> (HashSet<Span>, Vec<SemanticError>) {
     let mut analyzer = MoveAnalyzer {
         source,
@@ -59,6 +61,7 @@ pub(super) fn analyze(
             })
             .collect(),
         single_use_futures,
+        task_captures: task_captures.clone(),
         ownership_transfers: HashSet::new(),
         error_states: Vec::new(),
         loop_flows: Vec::new(),
@@ -432,8 +435,23 @@ impl MoveAnalyzer<'_> {
                 let mut child_locals = locals.clone();
                 self.block(body, &mut child_locals);
             }
-            Statement::Task { body, .. } => {
-                let mut task_locals = HashMap::new();
+            Statement::Task { body, span } => {
+                let mut task_locals = self
+                    .task_captures
+                    .get(span)
+                    .into_iter()
+                    .flatten()
+                    .map(|capture| {
+                        (
+                            capture.name.clone(),
+                            Local {
+                                mutable: false,
+                                can_move: true,
+                                availability: Availability::Available,
+                            },
+                        )
+                    })
+                    .collect();
                 self.block(body, &mut task_locals);
             }
             Statement::Continue { .. } => {

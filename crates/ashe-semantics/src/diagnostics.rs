@@ -23,7 +23,8 @@ pub enum SemanticErrorKind {
     AsyncConstOutsideTaskGroup,
     AsyncConstRequiresAsyncCall(Type),
     TaskOutsideTaskGroup,
-    TaskCaptureNotSupported(String),
+    TaskMutableCapture(String),
+    TaskCaptureMoveNotSupported(String),
     UnknownType(String),
     DuplicateTypeAlias(String),
     RecursiveTypeAlias(String),
@@ -164,8 +165,11 @@ impl SemanticError {
             SemanticErrorKind::TaskOutsideTaskGroup => {
                 "`task` is only valid inside `taskgroup` or `concurrent`".to_owned()
             }
-            SemanticErrorKind::TaskCaptureNotSupported(name) => format!(
-                "task block captures are not supported yet (`{name}`); use `async const` with an async call to transfer a value"
+            SemanticErrorKind::TaskMutableCapture(name) => format!(
+                "task blocks cannot capture mutable binding `{name}`; use an immutable value or pass an owned value to an async function"
+            ),
+            SemanticErrorKind::TaskCaptureMoveNotSupported(name) => format!(
+                "task capture `{name}` is not `Copyable`; inferred move captures are not implemented yet"
             ),
             SemanticErrorKind::UnknownType(name) => format!("unknown type `{name}`"),
             SemanticErrorKind::DuplicateTypeAlias(name) => {

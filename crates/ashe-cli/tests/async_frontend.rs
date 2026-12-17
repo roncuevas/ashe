@@ -213,6 +213,70 @@ fn main() {
 }
 
 #[test]
+fn task_block_copies_immutable_copyable_captures_into_its_frame() {
+    let source = r#"
+async fn work(value: own String) -> String {
+    print(value)
+    return value
+}
+fn main() {
+    const message = "captured"
+    const number = 42
+    taskgroup {
+        task {
+            const result = await work(message)
+            print(result)
+            print(number)
+        }
+    }
+}
+"#;
+    let ast = parse(source).expect("captured task source parses");
+    let analysis = analyze(source, &ast).expect("immutable Copyable captures type-check");
+    let ir = lower(&ast, &analysis).expect("capture arguments lower into the task frame");
+    let task = ir
+        .functions
+        .iter()
+        .find(|function| function.name.starts_with("__ashe_task_"))
+        .expect("task block is emitted as a synthetic async function");
+    assert!(matches!(
+        task.parameters.as_slice(),
+        [message, number]
+            if message.name == "message"
+                && message.ownership == ashe_ir::ParameterOwnership::Copy
+                && message.type_ == Type::String
+                && number.name == "number"
+                && number.ownership == ashe_ir::ParameterOwnership::Copy
+                && number.type_ == Type::Int
+    ));
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("captured task uses the existing async and ownership lowering");
+    assert_sanitized_execution(&llvm_ir, "captured\ncaptured\n42\n");
+}
+
+#[test]
+fn task_captures_propagate_through_nested_task_analysis_and_lowering() {
+    let source =
+        "fn main() { const value = 42 taskgroup { task { taskgroup { task { print(value) } } } } }";
+    let ast = parse(source).expect("nested task source parses");
+    let analysis = analyze(source, &ast).expect("nested capture is immutable and Copyable");
+    let ir = lower(&ast, &analysis).expect("nested captures lower through the parent task");
+    let tasks = ir
+        .functions
+        .iter()
+        .filter(|function| function.name.starts_with("__ashe_task_"))
+        .collect::<Vec<_>>();
+    assert_eq!(tasks.len(), 2);
+    assert!(tasks.iter().all(|task| matches!(
+        task.parameters.as_slice(),
+        [parameter]
+            if parameter.name == "value"
+                && parameter.ownership == ashe_ir::ParameterOwnership::Copy
+                && parameter.type_ == Type::Int
+    )));
+}
+
+#[test]
 fn taskgroup_drops_unawaited_owned_results_after_join() {
     let source = r#"
 async fn preserve(value: own String) -> String {

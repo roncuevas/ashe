@@ -15,7 +15,8 @@ pub(super) struct Analyzer<'source, 'program> {
     taskgroup_depth: usize,
     current_function_is_generic: bool,
     current_function_name: String,
-    task_capture_names: Vec<HashSet<String>>,
+    task_capture_contexts: Vec<TaskCaptureContext>,
+    task_captures: HashMap<Span, Vec<super::TaskCapture>>,
     loop_depth: usize,
     caught_errors: Vec<Type>,
     try_depth: usize,
@@ -39,6 +40,19 @@ pub(super) struct Analyzer<'source, 'program> {
     generic_call_targets: HashMap<Span, String>,
     generic_call_templates: HashMap<(String, Span), GenericCallTarget>,
     specialized_generic_call_targets: HashMap<(String, Span), String>,
+}
+
+#[derive(Clone, Default)]
+struct TaskCaptureContext {
+    available: HashMap<String, TaskCaptureBinding>,
+    used: BTreeMap<String, super::TaskCapture>,
+}
+
+#[derive(Clone)]
+struct TaskCaptureBinding {
+    type_: Option<Type>,
+    mutable: bool,
+    copyable: bool,
 }
 
 mod calls;
@@ -68,7 +82,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             taskgroup_depth: 0,
             current_function_is_generic: false,
             current_function_name: String::new(),
-            task_capture_names: Vec::new(),
+            task_capture_contexts: Vec::new(),
+            task_captures: HashMap::new(),
             loop_depth: 0,
             caught_errors: Vec::new(),
             try_depth: 0,
@@ -136,6 +151,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             self.source,
             self.program,
             std::mem::take(&mut self.single_use_future_expressions),
+            &self.task_captures,
         );
         self.errors.extend(move_errors);
 
@@ -167,6 +183,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     })
                     .collect(),
                 ownership_transfers,
+                task_captures: self.task_captures,
             })
         } else {
             Err(self.errors)

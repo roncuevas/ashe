@@ -41,22 +41,50 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             ExpressionKind::Identifier(name) => match symbols.get(name) {
                 Some(binding) => binding.type_.clone(),
                 None => {
-                    let captured = self
-                        .task_capture_names
+                    let capture = self
+                        .task_capture_contexts
                         .last()
-                        .is_some_and(|names| names.contains(name));
-                    if captured {
-                        self.error(
-                            SemanticErrorKind::TaskCaptureNotSupported(name.clone()),
-                            expression.span,
-                        );
-                    } else {
-                        self.error(
-                            SemanticErrorKind::UnknownName(name.clone()),
-                            expression.span,
-                        );
+                        .and_then(|context| context.available.get(name))
+                        .cloned();
+                    match capture {
+                        Some(binding) if binding.mutable => {
+                            self.error(
+                                SemanticErrorKind::TaskMutableCapture(name.clone()),
+                                expression.span,
+                            );
+                            None
+                        }
+                        Some(binding) if binding.copyable => {
+                            let type_ = binding
+                                .type_
+                                .expect("a proven Copyable capture has a resolved type");
+                            self.task_capture_contexts
+                                .last_mut()
+                                .expect("capture lookup requires an active task context")
+                                .used
+                                .entry(name.clone())
+                                .or_insert_with(|| super::super::TaskCapture {
+                                    name: name.clone(),
+                                    type_: type_.clone(),
+                                    span: expression.span,
+                                });
+                            Some(type_)
+                        }
+                        Some(_) => {
+                            self.error(
+                                SemanticErrorKind::TaskCaptureMoveNotSupported(name.clone()),
+                                expression.span,
+                            );
+                            None
+                        }
+                        None => {
+                            self.error(
+                                SemanticErrorKind::UnknownName(name.clone()),
+                                expression.span,
+                            );
+                            None
+                        }
                     }
-                    None
                 }
             },
             ExpressionKind::IntegerLiteral(_) => Some(Type::Int),

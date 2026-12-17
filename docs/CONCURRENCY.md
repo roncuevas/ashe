@@ -2,7 +2,7 @@
 
 ## Approved syntax and status
 
-The first async/task slice has approved surface forms and semantics. The compiler type-checks async signatures, non-copyable Future handles, and result transfer rules, then lowers non-throwing `await` to LLVM coroutines. Direct `async const` children and capture-free `task` blocks execute in linear `taskgroup`/`concurrent` blocks and are joined on normal exit. A task block is lowered as a generated async function and uses the same Future frame and taskgroup executor; outer-binding captures fail with a specific diagnostic. This bounded subset has no external wakeup source; async errors, early exits, cancellation, and branch/loop child declarations remain unsupported. Actors, parallel execution, timeouts, and channels are later slices. See [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md) for exact rules and finite stages.
+The first async/task slice has approved surface forms and semantics. The compiler type-checks async signatures, non-copyable Future handles, and result transfer rules, then lowers non-throwing `await` to LLVM coroutines. Direct `async const` children and `task` blocks with immutable `Copyable` captures execute in linear `taskgroup`/`concurrent` blocks and are joined on normal exit. Captures are copied into generated async-function parameters, using existing retain/drop handling for managed values. Mutable captures and non-`Copyable` captures are rejected; flow-proven moves are not implemented yet. This bounded subset has no external wakeup source; async errors, early exits, cancellation, and branch/loop child declarations remain unsupported. Actors, parallel execution, timeouts, and channels are later slices. See [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md) for exact rules and finite stages.
 
 | Abstraction | Intended purpose |
 |---|---|
@@ -35,7 +35,7 @@ async fn loadPair() {
 }
 ```
 
-Executables retain the existing synchronous `main`; `async main()` is not part of the design. A synchronous `main` may enter a `taskgroup`; its block provides an async execution context, so the parent may `await` there. The current backend executes direct `async const` children and capture-free `task { ... }` blocks, joining them at normal exit. Task blocks return no result binding; use `async const` when the parent needs an operation's result. Outer-binding captures, early exits, external cancellation, and unhandled async errors remain unimplemented; see the staged v0.4 gates.
+Executables retain the existing synchronous `main`; `async main()` is not part of the design. A synchronous `main` may enter a `taskgroup`; its block provides an async execution context, so the parent may `await` there. The current backend executes direct `async const` children and `task { ... }` blocks with immutable `Copyable` captures, joining them at normal exit. Task blocks return no result binding; use `async const` when the parent needs an operation's result. Mutable captures, non-`Copyable` capture moves, early exits, external cancellation, and unhandled async errors remain unimplemented; see the staged v0.4 gates.
 
 For memory safety, the current semantic implementation rejects `borrow` and `borrow mutable` parameters on async functions until lifetimes can be proven across suspension. Use `own` to transfer a value into a future, or `copy` for a `Copyable` value. This is an implementation restriction pending async lifetime analysis.
 

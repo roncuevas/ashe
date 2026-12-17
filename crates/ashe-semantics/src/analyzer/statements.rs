@@ -348,22 +348,34 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 if self.taskgroup_depth == 0 {
                     self.error(SemanticErrorKind::TaskOutsideTaskGroup, *span);
                 }
-                self.task_capture_names
-                    .push(symbols.keys().cloned().collect());
+                let mut available = self
+                    .task_capture_contexts
+                    .last()
+                    .map(|context| context.available.clone())
+                    .unwrap_or_default();
+                for (name, binding) in symbols.iter() {
+                    available.insert(
+                        name.clone(),
+                        TaskCaptureBinding {
+                            type_: binding.type_.clone(),
+                            mutable: binding.mutable,
+                            copyable: binding
+                                .type_
+                                .as_ref()
+                                .is_some_and(|type_| self.is_copyable_type(type_)),
+                        },
+                    );
+                }
+                self.task_capture_contexts.push(TaskCaptureContext {
+                    available,
+                    used: BTreeMap::new(),
+                });
                 let previous_async = std::mem::replace(&mut self.current_function_is_async, true);
                 let previous_group_depth = std::mem::replace(&mut self.taskgroup_depth, 0);
                 let previous_throws = self.current_function_throws.take();
                 let previous_try_depth = std::mem::replace(&mut self.try_depth, 0);
                 let previous_caught_errors = std::mem::take(&mut self.caught_errors);
                 let previous_loop_depth = std::mem::replace(&mut self.loop_depth, 0);
-                let previous_is_generic =
-                    std::mem::replace(&mut self.current_function_is_generic, false);
-                let previous_function_name = std::mem::take(&mut self.current_function_name);
-                let previous_type_parameters = std::mem::take(&mut self.current_type_parameters);
-                let previous_equatable_parameters =
-                    std::mem::take(&mut self.current_equatable_parameters);
-                let previous_protocol_constraints =
-                    std::mem::take(&mut self.current_protocol_constraints);
                 let task_signature = Signature {
                     is_async: true,
                     type_parameters: Vec::new(),
@@ -386,12 +398,24 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 self.try_depth = previous_try_depth;
                 self.caught_errors = previous_caught_errors;
                 self.loop_depth = previous_loop_depth;
-                self.current_function_is_generic = previous_is_generic;
-                self.current_function_name = previous_function_name;
-                self.current_type_parameters = previous_type_parameters;
-                self.current_equatable_parameters = previous_equatable_parameters;
-                self.current_protocol_constraints = previous_protocol_constraints;
-                self.task_capture_names.pop();
+                let captures = self
+                    .task_capture_contexts
+                    .pop()
+                    .expect("task analysis must leave its capture context")
+                    .used
+                    .into_values()
+                    .collect::<Vec<_>>();
+                if let Some(parent) = self.task_capture_contexts.last_mut() {
+                    for capture in &captures {
+                        if !symbols.contains_key(&capture.name) {
+                            parent
+                                .used
+                                .entry(capture.name.clone())
+                                .or_insert_with(|| capture.clone());
+                        }
+                    }
+                }
+                self.task_captures.insert(*span, captures);
             }
             Statement::Switch { value, cases, .. } => {
                 let value_type = self.expression_type(value, symbols);

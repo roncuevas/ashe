@@ -161,15 +161,22 @@ fn async_functions_reject_parameters_that_could_borrow_across_suspension() {
 }
 
 #[test]
-fn task_body_has_an_async_void_context_and_rejects_implicit_captures() {
+fn task_body_has_an_async_void_context_and_checks_capture_safety() {
     let source = "async fn work() {} fn main() { taskgroup { task { await work() } } }";
     analyze_source(source).expect("task body should type-check as an async child");
 
-    let source = "fn main() { const value = 42 taskgroup { task { print(value) } } }";
-    let errors = analyze_source(source).expect_err("task captures are not implemented yet");
+    let source = "fn main() { var value = 42 taskgroup { task { print(value) } } }";
+    let errors = analyze_source(source).expect_err("mutable shared captures are unsafe");
     assert!(errors.iter().any(|error| matches!(
         &error.kind,
-        SemanticErrorKind::TaskCaptureNotSupported(name) if name == "value"
+        SemanticErrorKind::TaskMutableCapture(name) if name == "value"
+    )));
+
+    let source = "async fn work() {} fn main() { const pending = work() taskgroup { task { await pending } } }";
+    let errors = analyze_source(source).expect_err("Future captures cannot be copied");
+    assert!(errors.iter().any(|error| matches!(
+        &error.kind,
+        SemanticErrorKind::TaskCaptureMoveNotSupported(name) if name == "pending"
     )));
 
     let source = "fn main() { while true { taskgroup { task { break } } } }";

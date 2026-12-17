@@ -366,6 +366,39 @@ impl Lowerer<'_> {
                     }
                     suffix += 1;
                 };
+                let captures = self
+                    .analysis
+                    .task_captures
+                    .get(span)
+                    .cloned()
+                    .unwrap_or_default();
+                let parameters = captures
+                    .iter()
+                    .map(|capture| Parameter {
+                        name: capture.name.clone(),
+                        ownership: ParameterOwnership::Copy,
+                        type_: substitute_ir_type(
+                            from_semantic_type(capture.type_.clone()),
+                            &self.substitutions,
+                        ),
+                        span: capture.span,
+                    })
+                    .collect::<Vec<_>>();
+                let arguments = captures
+                    .iter()
+                    .map(|capture| {
+                        let type_ = substitute_ir_type(
+                            from_semantic_type(capture.type_.clone()),
+                            &self.substitutions,
+                        );
+                        Expression {
+                            kind: ExpressionKind::Identifier(capture.name.clone()),
+                            type_,
+                            ownership: ValueOwnership::Borrowed,
+                            span: capture.span,
+                        }
+                    })
+                    .collect();
                 let task_body = body
                     .statements
                     .iter()
@@ -373,7 +406,7 @@ impl Lowerer<'_> {
                     .collect();
                 self.synthetic_functions.push(Function {
                     name: function_name.clone(),
-                    parameters: Vec::new(),
+                    parameters,
                     return_type: Type::Future(Box::new(Type::Unit), None),
                     throws_type: None,
                     body: task_body,
@@ -388,7 +421,7 @@ impl Lowerer<'_> {
                     value: Expression {
                         kind: ExpressionKind::Call {
                             function: function_name,
-                            arguments: Vec::new(),
+                            arguments,
                         },
                         type_: Type::Future(Box::new(Type::Unit), None),
                         ownership: ValueOwnership::Owned,

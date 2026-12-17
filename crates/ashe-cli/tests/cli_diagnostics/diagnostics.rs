@@ -255,9 +255,14 @@ fn reports_task_group_scope_and_capture_restrictions() {
             "task {}",
         ),
         (
-            "fn main() { const value = 3 taskgroup { task { print(value) } } }",
-            "semantic.task_capture_not_supported",
+            "fn main() { var value = 3 taskgroup { task { print(value) } } }",
+            "semantic.task_mutable_capture",
             "value",
+        ),
+        (
+            "async fn work() {} fn main() { const pending = work() taskgroup { task { await pending } } }",
+            "semantic.task_capture_move_not_supported",
+            "pending",
         ),
     ] {
         let source = SourceFile::new(source_text);
