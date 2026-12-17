@@ -130,6 +130,18 @@ fn benchmark_fixtures_produce_their_expected_output() {
                 "../../../benchmarks/fixtures/ashe/async_replay_failure_sync_baseline.stdout"
             ),
         ),
+        (
+            "async_group_throw",
+            include_str!("../../../benchmarks/fixtures/ashe/async_group_throw.ashe"),
+            include_str!("../../../benchmarks/fixtures/ashe/async_group_throw.stdout"),
+        ),
+        (
+            "async_group_throw_sync_baseline",
+            include_str!("../../../benchmarks/fixtures/ashe/async_group_throw_sync_baseline.ashe"),
+            include_str!(
+                "../../../benchmarks/fixtures/ashe/async_group_throw_sync_baseline.stdout"
+            ),
+        ),
     ];
 
     for (name, source, expected_stdout) in fixtures {

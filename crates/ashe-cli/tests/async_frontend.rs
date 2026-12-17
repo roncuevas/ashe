@@ -426,6 +426,83 @@ fn main() {
 }
 
 #[test]
+fn throwing_out_of_taskgroup_cancels_children_before_catching_error() {
+    let source = r#"
+enum Failure { case failed }
+async fn pause() {
+    print("checkpoint")
+}
+async fn hold(value: own String) {
+    await pause()
+    print("child after await")
+    print(value)
+}
+fn main() {
+    do {
+        taskgroup {
+            async const child = hold("owned by child")
+            throw Failure.failed()
+        }
+    } catch error {
+        print("caught")
+    }
+    print("done")
+}
+"#;
+    let ast = parse(source).expect("throwing taskgroup source parses");
+    let analysis = analyze(source, &ast).expect("throwing taskgroup source type-checks");
+    let ir = lower(&ast, &analysis).expect("throwing taskgroup source lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("throw exits should cancel children before propagating");
+    assert!(llvm_ir.contains("taskgroup.cancel"));
+    let suspended_child = insert_test_suspension(&llvm_ir, "pause");
+
+    assert_sanitized_execution(&suspended_child, "checkpoint\ncaught\ndone\n");
+}
+
+#[test]
+fn throwing_out_of_async_taskgroup_propagates_after_child_cleanup() {
+    let source = r#"
+enum Failure { case failed }
+async fn pause() {
+    print("checkpoint")
+}
+async fn hold(value: own String) {
+    await pause()
+    print("child after await")
+    print(value)
+}
+async fn work() throws Failure -> Int {
+    taskgroup {
+        async const child = hold("owned by child")
+        throw Failure.failed()
+    }
+    return 0
+}
+fn main() {
+    taskgroup {
+        do {
+            const result = try await work()
+            print(result)
+        } catch error {
+            print("caught")
+        }
+        print("group continues")
+    }
+}
+"#;
+    let ast = parse(source).expect("async throwing taskgroup source parses");
+    let analysis = analyze(source, &ast).expect("async throwing taskgroup source type-checks");
+    let ir = lower(&ast, &analysis).expect("async throwing taskgroup source lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("throw exits from async taskgroups should propagate failures");
+    assert!(llvm_ir.contains("taskgroup.cancel"));
+    let suspended_child = insert_test_suspension(&llvm_ir, "pause");
+
+    assert_sanitized_execution(&suspended_child, "checkpoint\ncaught\ngroup continues\n");
+}
+
+#[test]
 fn breaking_an_inner_loop_keeps_taskgroup_child_for_normal_join() {
     let source = r#"
 async fn work() {

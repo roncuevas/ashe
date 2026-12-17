@@ -331,13 +331,14 @@ fn emit_module(
 }
 
 fn unsupported_async_span(function: &Function) -> Option<Span> {
-    unsupported_async_statements(&function.body, function, false)
+    unsupported_async_statements(&function.body, function, false, false)
 }
 
 fn unsupported_async_statements(
     statements: &[Statement],
     function: &Function,
     in_taskgroup: bool,
+    error_handled: bool,
 ) -> Option<Span> {
     for statement in statements {
         match statement {
@@ -353,10 +354,15 @@ fn unsupported_async_statements(
                 {
                     return Some(*span);
                 }
-                if let Some(span) = unsupported_taskgroup_body(body, function) {
+                if let Some(span) = unsupported_taskgroup_body(
+                    body,
+                    error_handled || function.throws_type.is_some(),
+                ) {
                     return Some(span);
                 }
-                if let Some(span) = unsupported_async_statements(body, function, true) {
+                if let Some(span) =
+                    unsupported_async_statements(body, function, true, error_handled)
+                {
                     return Some(span);
                 }
             }
@@ -366,12 +372,18 @@ fn unsupported_async_statements(
                 else_body,
                 ..
             } => {
-                if let Some(span) = unsupported_async_statements(then_body, function, in_taskgroup)
-                    .or_else(|| {
-                        else_body.as_deref().and_then(|body| {
-                            unsupported_async_statements(body, function, in_taskgroup)
+                if let Some(span) =
+                    unsupported_async_statements(then_body, function, in_taskgroup, error_handled)
+                        .or_else(|| {
+                            else_body.as_deref().and_then(|body| {
+                                unsupported_async_statements(
+                                    body,
+                                    function,
+                                    in_taskgroup,
+                                    error_handled,
+                                )
+                            })
                         })
-                    })
                 {
                     return Some(span);
                 }
@@ -381,12 +393,18 @@ fn unsupported_async_statements(
                 else_body,
                 ..
             } => {
-                if let Some(span) = unsupported_async_statements(then_body, function, in_taskgroup)
-                    .or_else(|| {
-                        else_body.as_deref().and_then(|body| {
-                            unsupported_async_statements(body, function, in_taskgroup)
+                if let Some(span) =
+                    unsupported_async_statements(then_body, function, in_taskgroup, error_handled)
+                        .or_else(|| {
+                            else_body.as_deref().and_then(|body| {
+                                unsupported_async_statements(
+                                    body,
+                                    function,
+                                    in_taskgroup,
+                                    error_handled,
+                                )
+                            })
                         })
-                    })
                 {
                     return Some(span);
                 }
@@ -395,24 +413,36 @@ fn unsupported_async_statements(
             | Statement::DoWhile { body, .. }
             | Statement::ForInRange { body, .. }
             | Statement::ForInCollection { body, .. } => {
-                if let Some(span) = unsupported_async_statements(body, function, in_taskgroup) {
+                if let Some(span) =
+                    unsupported_async_statements(body, function, in_taskgroup, error_handled)
+                {
                     return Some(span);
                 }
             }
             Statement::DoCatch {
                 body, catch_body, ..
             } => {
-                if let Some(span) = unsupported_async_statements(body, function, in_taskgroup)
-                    .or_else(|| unsupported_async_statements(catch_body, function, in_taskgroup))
+                if let Some(span) = unsupported_async_statements(body, function, in_taskgroup, true)
+                    .or_else(|| {
+                        unsupported_async_statements(
+                            catch_body,
+                            function,
+                            in_taskgroup,
+                            error_handled,
+                        )
+                    })
                 {
                     return Some(span);
                 }
             }
             Statement::Switch { cases, .. } => {
                 for case in cases {
-                    if let Some(span) =
-                        unsupported_async_statements(&case.body, function, in_taskgroup)
-                    {
+                    if let Some(span) = unsupported_async_statements(
+                        &case.body,
+                        function,
+                        in_taskgroup,
+                        error_handled,
+                    ) {
                         return Some(span);
                     }
                 }
@@ -430,7 +460,7 @@ fn unsupported_async_statements(
     None
 }
 
-fn unsupported_taskgroup_body(body: &[Statement], function: &Function) -> Option<Span> {
+fn unsupported_taskgroup_body(body: &[Statement], error_handled: bool) -> Option<Span> {
     fn contains_unsafe_exit(statements: &[Statement], caught: bool) -> Option<Span> {
         for statement in statements {
             let unsupported = match statement {
@@ -536,8 +566,7 @@ fn unsupported_taskgroup_body(body: &[Statement], function: &Function) -> Option
         None
     }
 
-    let _ = function;
-    contains_unsafe_exit(body, false).or_else(|| async_child_span(body, true))
+    contains_unsafe_exit(body, error_handled).or_else(|| async_child_span(body, true))
 }
 
 fn unsupported_unjoined_async_error(function: &Function) -> Option<Span> {
