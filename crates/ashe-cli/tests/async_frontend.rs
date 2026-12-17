@@ -141,20 +141,6 @@ fn main() {
 }
 
 #[test]
-fn unjoined_failing_async_children_remain_rejected() {
-    let source = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } fn main() { taskgroup { async const pending = load() } }";
-    let ast = parse(source).expect("async throwing source parses");
-    let analysis = analyze(source, &ast).expect("async throwing source type-checks");
-    let ir = lower(&ast, &analysis).expect("async throwing source lowers");
-
-    let errors = emit(&ir).expect_err("group join error propagation is not implemented yet");
-    assert!(matches!(
-        errors[0].kind,
-        CodegenErrorKind::UnsupportedAsyncErrors
-    ));
-}
-
-#[test]
 fn async_own_arguments_transfer_into_a_droppable_future_handle() {
     let source = "async fn preserve(value: own String) -> String { return value } fn main() { var message = \"owned\" const pending = preserve(message) }";
     let ast = parse(source).expect("owned async source parses");
@@ -935,40 +921,4 @@ fn resume_and_print_integer_result(llvm_ir: &str, function_name: &str, resumes: 
         "@test.async.integer.format = private unnamed_addr constant [6 x i8] c\"%lld\\0A\\00\"\ndeclare i32 @printf(ptr, ...)",
         1,
     )
-}
-
-fn insert_test_suspension(llvm_ir: &str, function_name: &str) -> String {
-    let function_start = llvm_ir
-        .find(&format!("define ptr @ashe_{function_name}("))
-        .expect("module contains the requested async function");
-    let function = &llvm_ir[function_start..];
-    let label = |prefix: &str| {
-        function
-            .lines()
-            .find_map(|line| {
-                let name = line.strip_suffix(':')?;
-                name.starts_with(prefix).then(|| name.to_owned())
-            })
-            .expect("coroutine block label is present")
-    };
-    let initial_resume = label("async.initial.resume.");
-    let destroy_label = label("async.destroy.");
-    let end_label = label("async.end.");
-    let body_call = function
-        .find("  call void @ashe_print_string(")
-        .expect("async body has a side effect after initial suspension");
-    let initial_resume_offset = function
-        .find(&format!("\n{initial_resume}:"))
-        .expect("initial resume label is present");
-    assert!(
-        initial_resume_offset < body_call,
-        "body follows initial suspension"
-    );
-    let instruction = format!(
-        "  %test.async.suspend = call i8 @llvm.coro.suspend(token none, i1 false)\n  switch i8 %test.async.suspend, label %{end_label} [ i8 0, label %test.async.continue i8 1, label %{destroy_label} ]\ntest.async.continue:\n"
-    );
-    let insertion = function_start + body_call;
-    let mut suspended = llvm_ir.to_owned();
-    suspended.insert_str(insertion, &instruction);
-    suspended
 }

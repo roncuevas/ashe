@@ -10,6 +10,7 @@ use ashe_ir::{
     UnaryOperator, ValueOwnership,
 };
 
+mod async_validation;
 mod debug;
 mod function_aggregates;
 mod function_array_access;
@@ -108,7 +109,7 @@ fn emit_module(
     if let Some(span) = program
         .functions
         .iter()
-        .find_map(unsupported_unjoined_async_error)
+        .find_map(async_validation::unsupported_unjoined_async_error)
     {
         return Err(vec![CodegenError {
             kind: CodegenErrorKind::UnsupportedAsyncErrors,
@@ -567,41 +568,6 @@ fn unsupported_taskgroup_body(body: &[Statement], error_handled: bool) -> Option
     }
 
     contains_unsafe_exit(body, error_handled).or_else(|| async_child_span(body, true))
-}
-
-fn unsupported_unjoined_async_error(function: &Function) -> Option<Span> {
-    fn child_failure(statements: &[Statement]) -> Option<Span> {
-        statements.iter().find_map(|statement| match statement {
-            Statement::Binding {
-                type_: Type::Future(_, Some(_)),
-                async_child: true,
-                span,
-                ..
-            } => Some(*span),
-            Statement::TaskGroup { body, .. }
-            | Statement::While { body, .. }
-            | Statement::DoWhile { body, .. }
-            | Statement::ForInRange { body, .. }
-            | Statement::ForInCollection { body, .. }
-            | Statement::DoCatch { body, .. } => child_failure(body),
-            Statement::If {
-                then_body,
-                else_body,
-                ..
-            }
-            | Statement::IfLet {
-                then_body,
-                else_body,
-                ..
-            } => child_failure(then_body).or_else(|| else_body.as_deref().and_then(child_failure)),
-            Statement::Switch { cases, .. } => {
-                cases.iter().find_map(|case| child_failure(&case.body))
-            }
-            _ => None,
-        })
-    }
-
-    child_failure(&function.body)
 }
 
 fn contains_taskgroup(statements: &[Statement]) -> bool {

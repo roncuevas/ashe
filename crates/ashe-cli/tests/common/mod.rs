@@ -106,6 +106,42 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
     let _ = fs::remove_file(&llvm_path);
 }
 
+pub(crate) fn insert_test_suspension(llvm_ir: &str, function_name: &str) -> String {
+    let function_start = llvm_ir
+        .find(&format!("define ptr @ashe_{function_name}("))
+        .expect("module contains the requested async function");
+    let function = &llvm_ir[function_start..];
+    let label = |prefix: &str| {
+        function
+            .lines()
+            .find_map(|line| {
+                let name = line.strip_suffix(':')?;
+                name.starts_with(prefix).then(|| name.to_owned())
+            })
+            .expect("coroutine block label is present")
+    };
+    let initial_resume = label("async.initial.resume.");
+    let destroy_label = label("async.destroy.");
+    let end_label = label("async.end.");
+    let body_call = function
+        .find("  call void @ashe_print_string(")
+        .expect("async body has a side effect after initial suspension");
+    let initial_resume_offset = function
+        .find(&format!("\n{initial_resume}:"))
+        .expect("initial resume label is present");
+    assert!(
+        initial_resume_offset < body_call,
+        "body follows initial suspension"
+    );
+    let instruction = format!(
+        "  %test.async.suspend = call i8 @llvm.coro.suspend(token none, i1 false)\n  switch i8 %test.async.suspend, label %{end_label} [ i8 0, label %test.async.continue i8 1, label %{destroy_label} ]\ntest.async.continue:\n"
+    );
+    let insertion = function_start + body_call;
+    let mut suspended = llvm_ir.to_owned();
+    suspended.insert_str(insertion, &instruction);
+    suspended
+}
+
 pub(crate) struct SourceFile(PathBuf);
 
 impl SourceFile {
