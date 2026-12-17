@@ -42,8 +42,9 @@ async fn pause() {
 }
 async fn work() {
     const message = "must be released \(40)"
+    const values = [message]
     await pause()
-    print(message)
+    print(values[0])
 }
 fn main() {
     taskgroup {
@@ -68,6 +69,7 @@ fn owned_local_survives_suspension_in_branch_and_loop() {
 async fn pause() {
     print("checkpoint")
 }
+
 async fn compute() -> Int {
     const message = "kept \(40)"
     if true {
@@ -97,5 +99,36 @@ fn main() {
     assert_sanitized_execution(
         &resumed_parent,
         "checkpoint\ncheckpoint\nkept 40\n42\nsync body ran\n",
+    );
+}
+
+#[test]
+fn owned_array_survives_await_and_drops_after_normal_completion() {
+    let source = r#"
+async fn pause() {
+    print("checkpoint")
+}
+async fn compute() -> Int {
+    const values = ["first", "kept second"]
+    await pause()
+    print(values[1])
+    return 42
+}
+fn main() {
+    const future = compute()
+    print("sync body ran")
+}
+"#;
+    let ast = parse(source).expect("async aggregate source parses");
+    let analysis = analyze(source, &ast).expect("async aggregate source type-checks");
+    let ir = lower(&ast, &analysis).expect("async aggregate source lowers");
+    let llvm_ir =
+        emit_with_allocation_tracking(&ir).expect("owned array can remain live across await");
+    let suspended_child = insert_test_suspension(&llvm_ir, "pause");
+    let resumed_parent = resume_and_print_integer_result(&suspended_child, "compute", 2);
+
+    assert_sanitized_execution(
+        &resumed_parent,
+        "checkpoint\nkept second\n42\nsync body ran\n",
     );
 }
