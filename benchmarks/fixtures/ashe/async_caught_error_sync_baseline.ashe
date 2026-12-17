@@ -1,0 +1,6 @@
+fn main() {
+    print(1)
+    print("sibling completed")
+    print("caught")
+    print("group continues")
+}
