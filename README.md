@@ -1,6 +1,6 @@
 # Ashe — Project Context
 
-**Status:** early native compiler prototype; v0.1, v0.2, and v0.3 technical validation stages are GO. The v0.4 async/task design is approved; compiler/runtime implementation is pending. See `docs/STATUS.md` and the release reports for evidence and limits.
+**Status:** early native compiler prototype; v0.1, v0.2, and v0.3 technical validation stages are GO. The approved v0.4 async/task design has a bounded implementation for async functions, `await`, and linear structured task groups; broader runtime gates remain open. See `docs/STATUS.md` and `docs/V0.4_RUNTIME_DESIGN.md` for evidence and limits.
 **Current development stage:** Ashe v0.4 — Runtime (`feat/v0.4-async-core`)
 **Compiler implementation language:** Rust Edition 2024
 **Code generation backend:** textual LLVM IR compiled and linked with Clang 22.x
