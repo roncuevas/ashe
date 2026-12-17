@@ -1,0 +1,373 @@
+{
+  "benchmark": "ashe run process latency and peak RSS",
+  "binary": "target/debug/ashe",
+  "binary_sha256": "b136c579b5939a3fca2b3d485bc115b771222d912800c99c4bb506337910d1a5",
+  "captured_at_utc": "2026-12-17T15:54:47.854923+00:00",
+  "clang_version": "Homebrew clang version 22.1.8",
+  "commit": "b451155a91c8dbd013a43016224d113c7d9641d8",
+  "compiler_source_commit": "b451155a91c8dbd013a43016224d113c7d9641d8",
+  "compiler_source_label": "current worktree",
+  "compiler_source_sha256": "ec56568ca778dcc8437ec07a35fa49fae929150fd62aa988a32bbaf95792d54a",
+  "harness_repository_commit": "b451155a91c8dbd013a43016224d113c7d9641d8",
+  "host_label": null,
+  "limitations": [
+    "Includes target process startup; build also includes LLVM IR emission, Clang, and linking.",
+    "Peak RSS is the maximum reported for the process/children, not summed simultaneous tree RSS.",
+    "Run mode measures native executable startup and fixture runtime after one separately recorded build.",
+    "Fixtures are small smoke workloads; compare only matching source hashes, profiles, and toolchains.",
+    "Does not measure incremental builds, allocations, LLM tokens, or cross-language equivalents."
+  ],
+  "machine": "arm64",
+  "measured_runs": 30,
+  "mode": "run",
+  "peak_rss_method": "POSIX RUSAGE_CHILDREN; bytes on macOS, KiB converted to bytes elsewhere",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "profile": "debug",
+  "profile_stages": true,
+  "python_version": "3.14.7",
+  "records": [
+    {
+      "build_setup": {
+        "binary_size_bytes": 35160,
+        "peak_rss_bytes": 47251456,
+        "seconds": 0.18577720783650875
+      },
+      "compiler_stages": {
+        "artifact_promote": {
+          "p50_ns": 258208,
+          "p95_ns": 258208,
+          "sample_count": 1,
+          "samples_ns": [
+            258208
+          ]
+        },
+        "clang_compile_link": {
+          "p50_ns": 178655500,
+          "p95_ns": 178655500,
+          "sample_count": 1,
+          "samples_ns": [
+            178655500
+          ]
+        },
+        "frontend_total": {
+          "p50_ns": 61042,
+          "p95_ns": 61042,
+          "sample_count": 1,
+          "samples_ns": [
+            61042
+          ]
+        },
+        "ir_lowering": {
+          "p50_ns": 62041,
+          "p95_ns": 62041,
+          "sample_count": 1,
+          "samples_ns": [
+            62041
+          ]
+        },
+        "lex": {
+          "p50_ns": 29334,
+          "p95_ns": 29334,
+          "sample_count": 1,
+          "samples_ns": [
+            29334
+          ]
+        },
+        "llvm_emission": {
+          "p50_ns": 746250,
+          "p95_ns": 746250,
+          "sample_count": 1,
+          "samples_ns": [
+            746250
+          ]
+        },
+        "llvm_file_write": {
+          "p50_ns": 218667,
+          "p95_ns": 218667,
+          "sample_count": 1,
+          "samples_ns": [
+            218667
+          ]
+        },
+        "output_staging": {
+          "p50_ns": 69709,
+          "p95_ns": 69709,
+          "sample_count": 1,
+          "samples_ns": [
+            69709
+          ]
+        },
+        "parse": {
+          "p50_ns": 25625,
+          "p95_ns": 25625,
+          "sample_count": 1,
+          "samples_ns": [
+            25625
+          ]
+        },
+        "semantic": {
+          "p50_ns": 137708,
+          "p95_ns": 137708,
+          "sample_count": 1,
+          "samples_ns": [
+            137708
+          ]
+        },
+        "source_read": {
+          "p50_ns": 29000,
+          "p95_ns": 29000,
+          "sample_count": 1,
+          "samples_ns": [
+            29000
+          ]
+        }
+      },
+      "expected_stdout_sha256": "65968943a426fad3cd56b9100d8c84d25c15763d9d11012b37dca895f6ff804e",
+      "fixture": "benchmarks/fixtures/ashe/async_taskgroup_8.ashe",
+      "observed_stdout_sha256": "65968943a426fad3cd56b9100d8c84d25c15763d9d11012b37dca895f6ff804e",
+      "p50_peak_rss_bytes": 1703936,
+      "p50_seconds": 0.0031426454661414027,
+      "p95_peak_rss_bytes": 1703936,
+      "p95_seconds": 0.004873292054980993,
+      "peak_rss_samples_bytes": [
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1687552,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1687552,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1687552,
+        1703936
+      ],
+      "samples_seconds": [
+        0.004873292054980993,
+        0.0033069169148802757,
+        0.003191000083461404,
+        0.0030896251555532217,
+        0.0030284998938441277,
+        0.0030406659934669733,
+        0.0035478330682963133,
+        0.0030738329514861107,
+        0.0031217080540955067,
+        0.0034746669698506594,
+        0.003384958952665329,
+        0.0034600000362843275,
+        0.0031193329486995935,
+        0.003806415945291519,
+        0.0035812498535960913,
+        0.003139666048809886,
+        0.003004874801263213,
+        0.0030269171111285686,
+        0.0031456248834729195,
+        0.003132167039439082,
+        0.003552583046257496,
+        0.003366749966517091,
+        0.0031126660760492086,
+        0.002962541999295354,
+        0.0030635001603513956,
+        0.0030428331810981035,
+        0.0031490831170231104,
+        0.0105124581605196,
+        0.0029419579077512026,
+        0.0034855420235544443
+      ],
+      "sha256": "e0cc49a555822d0e48f22cc86f7d88f3252bf22dd8affe512e456fbdfdec96de",
+      "source_bytes": 364
+    },
+    {
+      "build_setup": {
+        "binary_size_bytes": 35512,
+        "peak_rss_bytes": 47480832,
+        "seconds": 0.1826670418959111
+      },
+      "compiler_stages": {
+        "artifact_promote": {
+          "p50_ns": 348750,
+          "p95_ns": 348750,
+          "sample_count": 1,
+          "samples_ns": [
+            348750
+          ]
+        },
+        "clang_compile_link": {
+          "p50_ns": 176673333,
+          "p95_ns": 176673333,
+          "sample_count": 1,
+          "samples_ns": [
+            176673333
+          ]
+        },
+        "frontend_total": {
+          "p50_ns": 69708,
+          "p95_ns": 69708,
+          "sample_count": 1,
+          "samples_ns": [
+            69708
+          ]
+        },
+        "ir_lowering": {
+          "p50_ns": 48459,
+          "p95_ns": 48459,
+          "sample_count": 1,
+          "samples_ns": [
+            48459
+          ]
+        },
+        "lex": {
+          "p50_ns": 35250,
+          "p95_ns": 35250,
+          "sample_count": 1,
+          "samples_ns": [
+            35250
+          ]
+        },
+        "llvm_emission": {
+          "p50_ns": 192167,
+          "p95_ns": 192167,
+          "sample_count": 1,
+          "samples_ns": [
+            192167
+          ]
+        },
+        "llvm_file_write": {
+          "p50_ns": 223500,
+          "p95_ns": 223500,
+          "sample_count": 1,
+          "samples_ns": [
+            223500
+          ]
+        },
+        "output_staging": {
+          "p50_ns": 77583,
+          "p95_ns": 77583,
+          "sample_count": 1,
+          "samples_ns": [
+            77583
+          ]
+        },
+        "parse": {
+          "p50_ns": 23125,
+          "p95_ns": 23125,
+          "sample_count": 1,
+          "samples_ns": [
+            23125
+          ]
+        },
+        "semantic": {
+          "p50_ns": 127125,
+          "p95_ns": 127125,
+          "sample_count": 1,
+          "samples_ns": [
+            127125
+          ]
+        },
+        "source_read": {
+          "p50_ns": 38666,
+          "p95_ns": 38666,
+          "sample_count": 1,
+          "samples_ns": [
+            38666
+          ]
+        }
+      },
+      "expected_stdout_sha256": "65968943a426fad3cd56b9100d8c84d25c15763d9d11012b37dca895f6ff804e",
+      "fixture": "benchmarks/fixtures/ashe/async_taskgroup_8_sync_baseline.ashe",
+      "observed_stdout_sha256": "65968943a426fad3cd56b9100d8c84d25c15763d9d11012b37dca895f6ff804e",
+      "p50_peak_rss_bytes": 1703936,
+      "p50_seconds": 0.003194207907654345,
+      "p95_peak_rss_bytes": 1703936,
+      "p95_seconds": 0.003657874884083867,
+      "peak_rss_samples_bytes": [
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936,
+        1703936
+      ],
+      "samples_seconds": [
+        0.003181291976943612,
+        0.0032795830629765987,
+        0.0031987919937819242,
+        0.0030443330761045218,
+        0.0034790001809597015,
+        0.0033682091161608696,
+        0.003613915992900729,
+        0.003388708923012018,
+        0.0032694588880985975,
+        0.0031897500157356262,
+        0.003212457988411188,
+        0.0031338748522102833,
+        0.0034241247922182083,
+        0.0032362081110477448,
+        0.003377333050593734,
+        0.0031221250537782907,
+        0.0032762920018285513,
+        0.002957416931167245,
+        0.0029930828604847193,
+        0.002950875088572502,
+        0.0031001660972833633,
+        0.0030055828392505646,
+        0.003040208015590906,
+        0.0038614580407738686,
+        0.003657874884083867,
+        0.003198665799573064,
+        0.0030451249331235886,
+        0.003149875206872821,
+        0.0030839170794934034,
+        0.0030757919885218143
+      ],
+      "sha256": "652755ce081ab48d2f092ef404670556fa5c3088858f2ada2915b8928f7eec34",
+      "source_bytes": 94
+    }
+  ],
+  "rustc_version": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "schema_version": 2,
+  "warmup_runs": 5
+}
