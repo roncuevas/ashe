@@ -234,6 +234,50 @@ fn main() {
 }
 
 #[test]
+fn repeated_await_adds_no_future_frame_allocation_call_site() {
+    let single_await = r#"
+async fn load() -> Int { return 1 }
+async fn caller() -> Int {
+    const future = load()
+    const value = await future
+    return value
+}
+fn main() { taskgroup { async const pending = caller() } }
+"#;
+    let repeated_await = r#"
+async fn load() -> Int { return 1 }
+async fn caller() -> Int {
+    const future = load()
+    const first = await future
+    print(first)
+    const second = await future
+    return first + second
+}
+fn main() { taskgroup { async const pending = caller() } }
+"#;
+    let emit_source = |source: &str| {
+        let ast = parse(source).expect("await allocation source parses");
+        let analysis = analyze(source, &ast).expect("await allocation source type-checks");
+        let ir = lower(&ast, &analysis).expect("await allocation source lowers");
+        emit(&ir).expect("await allocation source emits")
+    };
+
+    let single_await_ir = emit_source(single_await);
+    let repeated_await_ir = emit_source(repeated_await);
+    let allocation_sites = |llvm_ir: &str| llvm_ir.matches("call ptr @malloc(i64 ").count();
+
+    assert_eq!(
+        allocation_sites(&repeated_await_ir),
+        allocation_sites(&single_await_ir),
+        "await replay must not add a per-await heap allocation site"
+    );
+    assert_eq!(
+        repeated_await_ir.matches("call ptr @ashe_load()").count(),
+        1
+    );
+}
+
+#[test]
 fn repeated_await_of_copyable_typed_result_reuses_completed_future() {
     let source = r#"
 enum Failure { case failed }
