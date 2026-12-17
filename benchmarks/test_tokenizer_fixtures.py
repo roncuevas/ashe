@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from count_tokens import read_fixtures
+from count_tokens import read_fixtures, source_metrics
 from tokenizer_fixtures import (
     LANGUAGE_EXTENSIONS,
     TASKS,
@@ -93,6 +93,15 @@ class TokenizerFixtureDiscoveryTests(unittest.TestCase):
         self.assertEqual(
             len(fixtures), len(LANGUAGE_EXTENSIONS) * len(TASKS) * len(VARIANTS)
         )
+
+    def test_source_metrics_count_characters_physical_and_code_lines(self):
+        metrics = source_metrics("ashe", 'fn main() {\n    print("á")\n    // note\n}\n')
+
+        self.assertEqual(metrics, {
+            "source_characters": 37,
+            "source_lines": 4,
+            "source_code_lines": 3,
+        })
 
 
 if __name__ == "__main__":
