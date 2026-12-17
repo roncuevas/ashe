@@ -1,0 +1,13 @@
+async fn child() {
+    print("child")
+}
+
+fn main() {
+    taskgroup {
+        task {
+            await child()
+        }
+        print("returning")
+        return
+    }
+}
