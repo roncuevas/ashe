@@ -1,7 +1,7 @@
 # Ashe — Project Context
 
-**Status:** early native compiler prototype; v0.1 validation is closed GO, v0.2 technical validation is GO, and v0.3 memory-safety work is in progress. See `docs/STATUS.md` and the release reports for evidence and gaps.
-**Current development stage:** Ashe v0.3 — Memory Safety (`feat/v0.3-memory-safety`)
+**Status:** early native compiler prototype; v0.1, v0.2, and v0.3 technical validation stages are GO. The v0.4 async/task design is approved; compiler/runtime implementation is pending. See `docs/STATUS.md` and the release reports for evidence and limits.
+**Current development stage:** Ashe v0.4 — Runtime (`feat/v0.4-async-core`)
 **Compiler implementation language:** Rust Edition 2024
 **Code generation backend:** textual LLVM IR compiled and linked with Clang 22.x
 **Primary development platforms:** macOS Apple Silicon and Fedora Linux
