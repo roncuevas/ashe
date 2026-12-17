@@ -208,6 +208,37 @@ fn main() {
 }
 
 #[test]
+fn returning_from_taskgroup_cancels_suspended_child_and_cleans_owned_frames() {
+    let source = r#"
+async fn hold(value: own String) -> String {
+    print("child resumed")
+    return value
+}
+fn main() {
+    const message = "owned by child"
+    taskgroup {
+        task {
+            const result = await hold(message)
+            print(result)
+        }
+        if true {
+            print("parent returning")
+            return
+        }
+    }
+}
+"#;
+    let ast = parse(source).expect("early-return taskgroup parses");
+    let analysis = analyze(source, &ast).expect("early-return taskgroup type-checks");
+    let ir = lower(&ast, &analysis).expect("early-return taskgroup lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("early return drops pending task frames");
+    let suspended_child = insert_test_suspension(&llvm_ir, "hold");
+
+    assert_sanitized_execution(&suspended_child, "parent returning\n");
+}
+
+#[test]
 fn concurrent_is_an_executable_taskgroup_alias() {
     let source = "async fn child() { print(\"child\") } fn main() { concurrent { async const result = child() print(\"body\") } print(\"done\") }";
     let ast = parse(source).expect("concurrent source parses");
@@ -461,12 +492,14 @@ fn main() {
 }
 
 #[test]
-fn taskgroup_codegen_validation_finds_late_early_exits() {
+fn taskgroup_codegen_validation_keeps_break_exits_unsupported() {
     let source = r#"
 fn main() {
-    taskgroup {
-        print("started")
-        return
+    while true {
+        taskgroup {
+            print("started")
+            break
+        }
     }
 }
 "#;
@@ -474,13 +507,13 @@ fn main() {
     let analysis = analyze(source, &ast).expect("taskgroup source type-checks");
     let ir = lower(&ast, &analysis).expect("taskgroup source lowers");
 
-    let errors = emit(&ir).expect_err("early exit cleanup is not yet implemented");
+    let errors = emit(&ir).expect_err("break exits from taskgroups remain out of this slice");
     assert!(matches!(
         errors[0].kind,
         CodegenErrorKind::UnsupportedAsyncSyntax
     ));
-    let return_start = source.find("return").expect("return statement exists");
-    assert_eq!(errors[0].span.start, return_start);
+    let break_start = source.find("break").expect("break statement exists");
+    assert_eq!(errors[0].span.start, break_start);
 }
 
 #[test]

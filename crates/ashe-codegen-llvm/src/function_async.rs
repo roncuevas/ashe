@@ -27,6 +27,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.statement(statement);
         }
 
+        if self.terminated {
+            return;
+        }
+
         self.emit_taskgroup_join(&children);
 
         for statement in body {
