@@ -66,13 +66,53 @@ fn borrowed_async_parameter_is_rejected_before_ir_or_codegen() {
 }
 
 #[test]
-fn async_error_effects_fail_closed_until_the_error_abi_is_lowered() {
-    let source = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } fn main() {}";
+fn async_errors_propagate_through_await_and_local_catch() {
+    let source = r#"
+enum Failure { case failed }
+async fn fail() throws Failure -> Int {
+    throw Failure.failed()
+}
+async fn relay() throws Failure -> Int {
+    return try await fail()
+}
+async fn sibling(value: own String) {
+    print(1)
+    print(value)
+}
+fn main() {
+    taskgroup {
+        async const pending = sibling("sibling completed")
+        do {
+            const result = try await relay()
+            print(result)
+        } catch error {
+            print("caught")
+        }
+        print("group continues")
+    }
+}
+"#;
+    let ast = parse(source).expect("async throwing source parses");
+    let analysis = analyze(source, &ast).expect("async throwing source type-checks");
+    let ir = lower(&ast, &analysis).expect("async throwing source lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("handled async errors use the existing error descriptor ABI");
+    let suspended_sibling = insert_test_suspension(&llvm_ir, "sibling");
+
+    assert_sanitized_execution(
+        &suspended_sibling,
+        "1\ncaught\ngroup continues\nsibling completed\n",
+    );
+}
+
+#[test]
+fn unjoined_failing_async_children_remain_rejected() {
+    let source = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } fn main() { taskgroup { async const pending = load() } }";
     let ast = parse(source).expect("async throwing source parses");
     let analysis = analyze(source, &ast).expect("async throwing source type-checks");
     let ir = lower(&ast, &analysis).expect("async throwing source lowers");
 
-    let errors = emit(&ir).expect_err("async error ABI is not implemented yet");
+    let errors = emit(&ir).expect_err("group join error propagation is not implemented yet");
     assert!(matches!(
         errors[0].kind,
         CodegenErrorKind::UnsupportedAsyncErrors

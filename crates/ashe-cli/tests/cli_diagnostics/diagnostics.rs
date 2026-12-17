@@ -135,8 +135,8 @@ fn accepts_awaiting_async_function_for_native_codegen() {
 }
 
 #[test]
-fn reports_unimplemented_async_error_abi_with_function_range() {
-    let source_text = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } fn main() {}";
+fn reports_unjoined_async_child_errors_at_the_binding() {
+    let source_text = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } fn main() { taskgroup { async const pending = load() } }";
     let source = SourceFile::new(source_text);
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
         .arg("check")
@@ -144,20 +144,27 @@ fn reports_unimplemented_async_error_abi_with_function_range() {
         .arg("--diagnostics")
         .arg("json")
         .output()
-        .expect("run async error ABI diagnostic check");
+        .expect("run unjoined async child diagnostic check");
 
     assert_eq!(output.status.code(), Some(1));
     let diagnostic = String::from_utf8_lossy(&output.stderr);
-    let function_start = source_text
-        .find("async fn load")
-        .expect("async function present");
+    let binding_start = source_text
+        .find("async const pending")
+        .expect("failing async child is present");
+    let binding_end = source_text
+        .get(binding_start..)
+        .and_then(|after_binding| after_binding.find(" } }"))
+        .map(|offset| binding_start + offset)
+        .expect("child binding ends before the taskgroup braces");
     assert!(diagnostic.contains(
-        "\"code\":\"codegen.unsupported_async_errors\",\"message\":\"async error propagation is not implemented in the native backend\""
+        "\"code\":\"codegen.unsupported_async_errors\",\"message\":\"failing async children require structured group-join error handling\""
     ), "{diagnostic}");
-    assert!(diagnostic.contains(&format!(
-        "\"range\":{{\"start\":{function_start},\"end\":{}}}",
-        source_text.find(" fn main").expect("main follows async function")
-    )));
+    assert!(
+        diagnostic.contains(&format!(
+            "\"range\":{{\"start\":{binding_start},\"end\":{binding_end}}}"
+        )),
+        "{diagnostic}"
+    );
 }
 
 #[test]

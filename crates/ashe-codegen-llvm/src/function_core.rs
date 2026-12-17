@@ -35,6 +35,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             is_async: matches!(&function.return_type, Type::Future(..)),
             coroutine_id: None,
             coroutine_handle: None,
+            coroutine_final_label: None,
             coroutine_cleanup_label: None,
             coroutine_end_label: None,
             promise_type: None,

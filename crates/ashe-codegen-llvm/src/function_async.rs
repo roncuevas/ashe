@@ -364,6 +364,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         );
         let initial_suspend = self.temp();
         let resume_label = self.label("async.initial.resume");
+        let final_label = self.label("async.final");
         let cleanup_label = self.label("async.destroy");
         let end_label = self.label("async.end");
         let _ = writeln!(
@@ -377,6 +378,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
         self.coroutine_id = Some(coroutine_id);
         self.coroutine_handle = Some(coroutine_handle);
+        self.coroutine_final_label = Some(final_label);
         self.coroutine_cleanup_label = Some(cleanup_label);
         self.coroutine_end_label = Some(end_label);
         self.promise_type = Some(promise_type);
@@ -385,14 +387,22 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     pub(super) fn emit_async_final_suspend(&mut self) {
-        let (Some(cleanup_label), Some(end_label)) = (
-            self.coroutine_cleanup_label.clone(),
-            self.coroutine_end_label.clone(),
-        ) else {
+        let Some(final_label) = self.coroutine_final_label.clone() else {
             self.output.push_str("  unreachable\n");
             self.terminated = true;
             return;
         };
+        let _ = writeln!(self.output, "  br label %{final_label}");
+        self.terminated = true;
+    }
+
+    fn emit_async_final_suspend_block(
+        &mut self,
+        final_label: &str,
+        cleanup_label: &str,
+        end_label: &str,
+    ) {
+        self.start_block(final_label);
         let final_suspend = self.temp();
         let invalid_resume = self.label("async.final.resume.invalid");
         let _ = writeln!(
@@ -410,14 +420,23 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     pub(super) fn emit_async_epilogue(&mut self) {
-        let (Some(coroutine_id), Some(coroutine_handle), Some(cleanup_label), Some(end_label)) = (
+        let (
+            Some(coroutine_id),
+            Some(coroutine_handle),
+            Some(final_label),
+            Some(cleanup_label),
+            Some(end_label),
+        ) = (
             self.coroutine_id.clone(),
             self.coroutine_handle.clone(),
+            self.coroutine_final_label.clone(),
             self.coroutine_cleanup_label.clone(),
             self.coroutine_end_label.clone(),
-        ) else {
+        )
+        else {
             return;
         };
+        self.emit_async_final_suspend_block(&final_label, &cleanup_label, &end_label);
         self.start_block(&cleanup_label);
         self.emit_async_owned_cleanup();
         self.emit_async_promise_cleanup(&coroutine_handle);

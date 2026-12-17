@@ -99,19 +99,19 @@ fn emit_module(
     debug_info: Option<&DebugMetadata>,
     track_allocations: bool,
 ) -> Result<String, Vec<CodegenError>> {
-    if let Some(function) = program
-        .functions
-        .iter()
-        .find(|function| matches!(&function.return_type, Type::Future(_, Some(_))))
-    {
-        return Err(vec![CodegenError {
-            kind: CodegenErrorKind::UnsupportedAsyncErrors,
-            span: function.span,
-        }]);
-    }
     if let Some(span) = program.functions.iter().find_map(unsupported_async_span) {
         return Err(vec![CodegenError {
             kind: CodegenErrorKind::UnsupportedAsyncSyntax,
+            span,
+        }]);
+    }
+    if let Some(span) = program
+        .functions
+        .iter()
+        .find_map(unsupported_unjoined_async_error)
+    {
+        return Err(vec![CodegenError {
+            kind: CodegenErrorKind::UnsupportedAsyncErrors,
             span,
         }]);
     }
@@ -431,34 +431,48 @@ fn unsupported_async_statements(
 }
 
 fn unsupported_taskgroup_body(body: &[Statement], function: &Function) -> Option<Span> {
-    fn contains_unsafe_exit(statements: &[Statement]) -> Option<Span> {
+    fn contains_unsafe_exit(statements: &[Statement], caught: bool) -> Option<Span> {
         for statement in statements {
             let unsupported = match statement {
                 Statement::Return { .. } => None,
-                Statement::Throw { span, .. } | Statement::DoCatch { span, .. } => {
-                    return Some(*span);
+                Statement::Throw { span, .. } => {
+                    if caught {
+                        None
+                    } else {
+                        return Some(*span);
+                    }
                 }
                 Statement::Break { .. } | Statement::Continue { .. } => None,
                 Statement::If {
                     then_body,
                     else_body,
                     ..
-                } => contains_unsafe_exit(then_body)
-                    .or_else(|| else_body.as_deref().and_then(contains_unsafe_exit)),
+                } => contains_unsafe_exit(then_body, caught).or_else(|| {
+                    else_body
+                        .as_deref()
+                        .and_then(|body| contains_unsafe_exit(body, caught))
+                }),
                 Statement::IfLet {
                     then_body,
                     else_body,
                     ..
-                } => contains_unsafe_exit(then_body)
-                    .or_else(|| else_body.as_deref().and_then(contains_unsafe_exit)),
+                } => contains_unsafe_exit(then_body, caught).or_else(|| {
+                    else_body
+                        .as_deref()
+                        .and_then(|body| contains_unsafe_exit(body, caught))
+                }),
                 Statement::While { body, .. }
                 | Statement::DoWhile { body, .. }
                 | Statement::ForInRange { body, .. }
                 | Statement::ForInCollection { body, .. }
-                | Statement::TaskGroup { body, .. } => contains_unsafe_exit(body),
+                | Statement::TaskGroup { body, .. } => contains_unsafe_exit(body, caught),
+                Statement::DoCatch {
+                    body, catch_body, ..
+                } => contains_unsafe_exit(body, true)
+                    .or_else(|| contains_unsafe_exit(catch_body, caught)),
                 Statement::Switch { cases, .. } => {
                     for case in cases {
-                        if let Some(span) = contains_unsafe_exit(&case.body) {
+                        if let Some(span) = contains_unsafe_exit(&case.body, caught) {
                             return Some(span);
                         }
                     }
@@ -523,7 +537,42 @@ fn unsupported_taskgroup_body(body: &[Statement], function: &Function) -> Option
     }
 
     let _ = function;
-    contains_unsafe_exit(body).or_else(|| async_child_span(body, true))
+    contains_unsafe_exit(body, false).or_else(|| async_child_span(body, true))
+}
+
+fn unsupported_unjoined_async_error(function: &Function) -> Option<Span> {
+    fn child_failure(statements: &[Statement]) -> Option<Span> {
+        statements.iter().find_map(|statement| match statement {
+            Statement::Binding {
+                type_: Type::Future(_, Some(_)),
+                async_child: true,
+                span,
+                ..
+            } => Some(*span),
+            Statement::TaskGroup { body, .. }
+            | Statement::While { body, .. }
+            | Statement::DoWhile { body, .. }
+            | Statement::ForInRange { body, .. }
+            | Statement::ForInCollection { body, .. }
+            | Statement::DoCatch { body, .. } => child_failure(body),
+            Statement::If {
+                then_body,
+                else_body,
+                ..
+            }
+            | Statement::IfLet {
+                then_body,
+                else_body,
+                ..
+            } => child_failure(then_body).or_else(|| else_body.as_deref().and_then(child_failure)),
+            Statement::Switch { cases, .. } => {
+                cases.iter().find_map(|case| child_failure(&case.body))
+            }
+            _ => None,
+        })
+    }
+
+    child_failure(&function.body)
 }
 
 fn contains_taskgroup(statements: &[Statement]) -> bool {
@@ -687,6 +736,7 @@ struct FunctionEmitter<'function, 'module, 'debug> {
     is_async: bool,
     coroutine_id: Option<String>,
     coroutine_handle: Option<String>,
+    coroutine_final_label: Option<String>,
     coroutine_cleanup_label: Option<String>,
     coroutine_end_label: Option<String>,
     promise_type: Option<String>,

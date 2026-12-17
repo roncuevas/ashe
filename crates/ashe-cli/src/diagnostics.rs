@@ -264,7 +264,8 @@ pub fn codegen(path: &Path, source: &str, errors: &[CodegenError]) -> Vec<Diagno
                         .to_owned()
                 }
                 CodegenErrorKind::UnsupportedAsyncErrors => {
-                    "async error propagation is not implemented in the native backend".to_owned()
+                    "failing async children require structured group-join error handling"
+                        .to_owned()
                 }
                 _ => format!("code generation error: {:?}", error.kind),
             };
