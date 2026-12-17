@@ -240,7 +240,7 @@ fn emit_module(
         let value_type = async_promise_value_type(output_type);
         let _ = writeln!(
             output,
-            "{promise_type} = type {{ i1, i1, i1, {value_type}, ptr }}"
+            "{promise_type} = type {{ i1, i1, i1, {value_type}, ptr, i1 }}"
         );
     }
     if !program.enums.is_empty() || !program.structs.is_empty() || !async_output_types.is_empty() {
@@ -709,6 +709,7 @@ struct CatchTarget {
 struct LoopTarget {
     break_label: String,
     continue_label: String,
+    taskgroup_depth: usize,
 }
 
 struct FunctionEmitter<'function, 'module, 'debug> {
@@ -730,9 +731,11 @@ struct FunctionEmitter<'function, 'module, 'debug> {
     loop_targets: Vec<LoopTarget>,
     current_error_drops: Vec<DropBinding>,
     temporary_cleanup_scopes: Vec<TemporaryCleanupScope>,
+    active_taskgroups: Vec<Vec<(String, Span)>>,
     owned_flags: HashMap<(String, Span), String>,
     owned_binding_order: Vec<(String, Span)>,
     requires_drop_flags: HashSet<String>,
+    async_group_children: HashSet<(String, Span)>,
     is_async: bool,
     coroutine_id: Option<String>,
     coroutine_handle: Option<String>,

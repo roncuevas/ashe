@@ -29,9 +29,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             loop_targets: Vec::new(),
             current_error_drops: Vec::new(),
             temporary_cleanup_scopes: Vec::new(),
+            active_taskgroups: Vec::new(),
             owned_flags: HashMap::new(),
             owned_binding_order: Vec::new(),
             requires_drop_flags: function_move_tracking::move_sources(&function.body),
+            async_group_children: HashSet::new(),
             is_async: matches!(&function.return_type, Type::Future(..)),
             coroutine_id: None,
             coroutine_handle: None,
@@ -173,6 +175,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let Some(dropper) = self.module.drop_glue_for(&drop.type_) else {
             return;
         };
+        let cancel_async_child = drop.path.is_empty()
+            && self
+                .async_group_children
+                .contains(&(drop.name.clone(), drop.span));
         if let Some(flag) = self
             .owned_flags
             .get(&(drop.name.clone(), drop.span))
@@ -189,11 +195,21 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.terminated = true;
             self.start_block(&drop_label);
             let _ = writeln!(self.output, "  store i1 false, ptr {flag}");
+            if cancel_async_child {
+                let frame = self.temp();
+                let _ = writeln!(self.output, "  {frame} = load ptr, ptr {pointer}");
+                self.emit_cancel_future_frame(&frame, &drop.type_, drop.span);
+            }
             let _ = writeln!(self.output, "  call void {dropper}(ptr {pointer})");
             let _ = writeln!(self.output, "  br label %{end_label}");
             self.terminated = true;
             self.start_block(&end_label);
         } else {
+            if cancel_async_child {
+                let frame = self.temp();
+                let _ = writeln!(self.output, "  {frame} = load ptr, ptr {pointer}");
+                self.emit_cancel_future_frame(&frame, &drop.type_, drop.span);
+            }
             let _ = writeln!(self.output, "  call void {dropper}(ptr {pointer})");
         }
     }

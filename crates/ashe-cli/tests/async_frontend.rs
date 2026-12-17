@@ -216,6 +216,30 @@ fn main() {
 }
 
 #[test]
+fn awaiting_non_copyable_child_result_skips_its_dropped_frame_during_join() {
+    let source = r#"
+async fn load() -> String {
+    return "child result"
+}
+fn main() {
+    taskgroup {
+        async const pending = load()
+        const value = await pending
+        print(value)
+    }
+    print("joined")
+}
+"#;
+    let ast = parse(source).expect("taskgroup await source parses");
+    let analysis = analyze(source, &ast).expect("taskgroup await source type-checks");
+    let ir = lower(&ast, &analysis).expect("taskgroup await source lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("awaiting an owned child result lowers through the group join");
+
+    assert_sanitized_execution(&llvm_ir, "child result\njoined\n");
+}
+
+#[test]
 fn taskgroup_round_robin_polls_multiple_suspended_children_before_joining() {
     let source = r#"
 async fn first() -> Int {
@@ -250,7 +274,11 @@ fn main() {
 #[test]
 fn returning_from_taskgroup_cancels_suspended_child_and_cleans_owned_frames() {
     let source = r#"
+async fn pause() {
+    print("checkpoint")
+}
 async fn hold(value: own String) -> String {
+    await pause()
     print("child resumed")
     return value
 }
@@ -273,15 +301,21 @@ fn main() {
     let ir = lower(&ast, &analysis).expect("early-return taskgroup lowers");
     let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
         .expect("early return drops pending task frames");
-    let suspended_child = insert_test_suspension(&llvm_ir, "hold");
+    assert!(llvm_ir.contains("await.cancel"));
+    assert!(llvm_ir.contains("taskgroup.cancel"));
+    let suspended_child = insert_test_suspension(&llvm_ir, "pause");
 
-    assert_sanitized_execution(&suspended_child, "parent returning\n");
+    assert_sanitized_execution(&suspended_child, "parent returning\ncheckpoint\n");
 }
 
 #[test]
 fn breaking_out_of_taskgroup_cancels_child_and_cleans_owned_frames() {
     let source = r#"
+async fn pause() {
+    print("checkpoint")
+}
 async fn hold(value: own String) -> String {
+    await pause()
     print("child resumed")
     return value
 }
@@ -305,15 +339,24 @@ fn main() {
     let ir = lower(&ast, &analysis).expect("break taskgroup lowers");
     let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
         .expect("break drops children before leaving the group");
-    let suspended_child = insert_test_suspension(&llvm_ir, "hold");
+    assert!(llvm_ir.contains("await.cancel"));
+    assert!(llvm_ir.contains("taskgroup.cancel"));
+    let suspended_child = insert_test_suspension(&llvm_ir, "pause");
 
-    assert_sanitized_execution(&suspended_child, "parent breaking\nloop exited\n");
+    assert_sanitized_execution(
+        &suspended_child,
+        "parent breaking\ncheckpoint\nloop exited\n",
+    );
 }
 
 #[test]
 fn continuing_out_of_taskgroup_cancels_child_and_cleans_owned_frames() {
     let source = r#"
+async fn pause() {
+    print("checkpoint")
+}
 async fn hold(value: own String) -> String {
+    await pause()
     print("child resumed")
     return value
 }
@@ -337,9 +380,14 @@ fn main() {
     let ir = lower(&ast, &analysis).expect("continue taskgroup lowers");
     let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
         .expect("continue drops children before leaving the group");
-    let suspended_child = insert_test_suspension(&llvm_ir, "hold");
+    assert!(llvm_ir.contains("await.cancel"));
+    assert!(llvm_ir.contains("taskgroup.cancel"));
+    let suspended_child = insert_test_suspension(&llvm_ir, "pause");
 
-    assert_sanitized_execution(&suspended_child, "parent continuing\nloop exited\n");
+    assert_sanitized_execution(
+        &suspended_child,
+        "parent continuing\ncheckpoint\nloop exited\n",
+    );
 }
 
 #[test]

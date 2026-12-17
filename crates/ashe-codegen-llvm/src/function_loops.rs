@@ -20,6 +20,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.loop_targets.push(LoopTarget {
             break_label: end_label.clone(),
             continue_label: condition_label.clone(),
+            taskgroup_depth: self.active_taskgroups.len(),
         });
         for statement in body {
             self.statement(statement);
@@ -50,6 +51,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.loop_targets.push(LoopTarget {
             break_label: end_label.clone(),
             continue_label: condition_label.clone(),
+            taskgroup_depth: self.active_taskgroups.len(),
         });
         for statement in body {
             self.statement(statement);
@@ -126,6 +128,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.loop_targets.push(LoopTarget {
             break_label: end_label.clone(),
             continue_label: next_label.clone(),
+            taskgroup_depth: self.active_taskgroups.len(),
         });
         self.locals.insert(
             name.to_owned(),
@@ -279,6 +282,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.loop_targets.push(LoopTarget {
             break_label: end_label.clone(),
             continue_label: next_label.clone(),
+            taskgroup_depth: self.active_taskgroups.len(),
         });
         for statement in body {
             self.statement(statement);
@@ -391,6 +395,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.loop_targets.push(LoopTarget {
             break_label: end_label.clone(),
             continue_label: next_label.clone(),
+            taskgroup_depth: self.active_taskgroups.len(),
         });
         for statement in body {
             self.statement(statement);

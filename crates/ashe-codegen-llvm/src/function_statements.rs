@@ -207,7 +207,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 span,
             } => self.emit_for_in_collection(name, collection, snapshot_binding, body, *span),
             Statement::Break { span } => {
-                if let Some(target) = self.loop_targets.last() {
+                if let Some(target) = self.loop_targets.last().cloned() {
+                    self.emit_taskgroup_exit_cleanup(target.taskgroup_depth);
                     let _ = writeln!(self.output, "  br label %{}", target.break_label);
                     self.terminated = true;
                 } else {
@@ -218,7 +219,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 }
             }
             Statement::Continue { span } => {
-                if let Some(target) = self.loop_targets.last() {
+                if let Some(target) = self.loop_targets.last().cloned() {
+                    self.emit_taskgroup_exit_cleanup(target.taskgroup_depth);
                     let _ = writeln!(self.output, "  br label %{}", target.continue_label);
                     self.terminated = true;
                 } else {

@@ -14,6 +14,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 _ => None,
             })
             .collect::<Vec<_>>();
+        self.async_group_children.extend(children.iter().cloned());
+        self.active_taskgroups.push(children.clone());
         let child_names = children
             .iter()
             .map(|(name, _)| name.as_str())
@@ -28,10 +30,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
 
         if self.terminated {
+            self.active_taskgroups.pop();
             return;
         }
 
         self.emit_taskgroup_join(&children);
+        self.active_taskgroups.pop();
 
         for statement in body {
             if matches!(statement, Statement::Drop { name, .. } if child_names.contains(name.as_str()))
@@ -98,6 +102,87 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.start_block(&joined_label);
     }
 
+    pub(super) fn emit_cancel_future_frame(&mut self, frame: &str, future_type: &Type, span: Span) {
+        let Type::Future(output_type, _) = future_type else {
+            return;
+        };
+        let Some(alignment) = async_promise_alignment(output_type, self.module) else {
+            self.report(CodegenErrorKind::UnsupportedType(future_type.clone()), span);
+            return;
+        };
+        let promise_type = future_promise_type(output_type);
+        let done = self.temp();
+        let request_label = self.label("taskgroup.cancel.request");
+        let poll_label = self.label("taskgroup.cancel.poll");
+        let resume_label = self.label("taskgroup.cancel.resume");
+        let done_label = self.label("taskgroup.cancel.done");
+        let _ = writeln!(
+            self.output,
+            "  {done} = call i1 @llvm.coro.done(ptr {frame})"
+        );
+        let _ = writeln!(
+            self.output,
+            "  br i1 {done}, label %{done_label}, label %{request_label}"
+        );
+        self.terminated = true;
+
+        self.start_block(&request_label);
+        let promise = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {promise} = call ptr @llvm.coro.promise(ptr {frame}, i32 {alignment}, i1 false)"
+        );
+        let cancellation_slot = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {cancellation_slot} = getelementptr {promise_type}, ptr {promise}, i32 0, i32 5"
+        );
+        let _ = writeln!(self.output, "  store i1 true, ptr {cancellation_slot}");
+        let _ = writeln!(self.output, "  br label %{poll_label}");
+        self.terminated = true;
+
+        self.start_block(&poll_label);
+        let done = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {done} = call i1 @llvm.coro.done(ptr {frame})"
+        );
+        let _ = writeln!(
+            self.output,
+            "  br i1 {done}, label %{done_label}, label %{resume_label}"
+        );
+        self.terminated = true;
+
+        self.start_block(&resume_label);
+        let _ = writeln!(self.output, "  call void @llvm.coro.resume(ptr {frame})");
+        let _ = writeln!(self.output, "  br label %{poll_label}");
+        self.terminated = true;
+
+        self.start_block(&done_label);
+    }
+
+    pub(super) fn emit_taskgroup_exit_cleanup(&mut self, target_depth: usize) {
+        let children = self
+            .active_taskgroups
+            .iter()
+            .skip(target_depth)
+            .rev()
+            .flat_map(|group| group.iter().rev())
+            .cloned()
+            .collect::<Vec<_>>();
+        for (name, span) in children {
+            let Some(local) = self.binding_locals.get(&(name.clone(), span)).cloned() else {
+                continue;
+            };
+            self.emit_drop_binding(&DropBinding {
+                name,
+                type_: local.type_,
+                span,
+                path: Vec::new(),
+            });
+        }
+    }
+
     pub(super) fn emit_await(
         &mut self,
         expression: &Expression,
@@ -150,7 +235,20 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 operand: "undef".to_owned(),
             };
         };
+        let (Some(coroutine_handle), Some(promise_type), Some(promise_alignment)) = (
+            self.coroutine_handle.clone(),
+            self.promise_type.clone(),
+            self.promise_alignment,
+        ) else {
+            self.report(CodegenErrorKind::UnsupportedAsyncSyntax, expression.span);
+            return Value {
+                type_: expression.type_.clone(),
+                operand: "undef".to_owned(),
+            };
+        };
+        let cancellation_label = self.label("await.cancel");
         let poll_label = self.label("await.poll");
+        let future_poll_label = self.label("await.future.poll");
         let resume_label = self.label("await.resume");
         let suspend_label = self.label("await.suspend");
         let complete_label = self.label("await.complete");
@@ -158,6 +256,33 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
 
         self.start_block(&poll_label);
+        let promise = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {promise} = call ptr @llvm.coro.promise(ptr {coroutine_handle}, i32 {promise_alignment}, i1 false)"
+        );
+        let cancellation_slot = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {cancellation_slot} = getelementptr {promise_type}, ptr {promise}, i32 0, i32 5"
+        );
+        let cancellation_requested = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {cancellation_requested} = load i1, ptr {cancellation_slot}"
+        );
+        let _ = writeln!(
+            self.output,
+            "  br i1 {cancellation_requested}, label %{cancellation_label}, label %{future_poll_label}"
+        );
+        self.terminated = true;
+
+        self.start_block(&cancellation_label);
+        self.emit_cancel_future_frame(&future.operand, &future.type_, expression.span);
+        self.emit_async_owned_cleanup();
+        self.emit_async_final_suspend();
+
+        self.start_block(&future_poll_label);
         let done = self.temp();
         let _ = writeln!(
             self.output,
