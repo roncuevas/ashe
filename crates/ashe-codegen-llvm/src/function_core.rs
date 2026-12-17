@@ -6,6 +6,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         module: &'module mut ModuleEmitter,
         debug_info: Option<&'debug DebugMetadata>,
     ) -> Self {
+        let output_capacity = 96usize
+            .saturating_add(function.name.len())
+            .saturating_add(function.parameters.len().saturating_mul(32))
+            .saturating_add(function.body.len().saturating_mul(128));
         let function_id =
             debug_info.and_then(|debug| debug.function_ids.get(&function.name).copied());
         let function_location_id =
@@ -16,7 +20,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             debug_info,
             function_id,
             function_location_id,
-            output: String::new(),
+            output: String::with_capacity(output_capacity),
             allocas: Vec::new(),
             entry_initializations: Vec::new(),
             locals: HashMap::new(),
