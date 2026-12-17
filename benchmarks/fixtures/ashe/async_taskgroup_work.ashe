@@ -1,0 +1,26 @@
+async fn adjustment() -> Int {
+    return 1
+}
+
+async fn work(value: copy Int) {
+    var total = 0
+    for index in 0..<50000 {
+        total = total + index + value
+    }
+    const extra = await adjustment()
+    print(total + extra)
+}
+
+fn main() {
+    taskgroup {
+        async const task0 = work(1)
+        async const task1 = work(2)
+        async const task2 = work(3)
+        async const task3 = work(4)
+        async const task4 = work(5)
+        async const task5 = work(6)
+        async const task6 = work(7)
+        async const task7 = work(8)
+    }
+    print("joined")
+}
