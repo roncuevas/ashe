@@ -153,8 +153,13 @@ fn async_coroutines_preserve_source_lines_in_dwarf_tables() {
         String::from_utf8_lossy(&dump.stderr)
     );
     let dump = String::from_utf8_lossy(&dump.stdout);
+    let source_name = source
+        .path()
+        .file_name()
+        .expect("async source path has a filename")
+        .to_string_lossy();
     assert!(
-        dump.contains("async-debug"),
+        dump.contains(source_name.as_ref()),
         "source file is present: {dump}"
     );
     for line_number in ["5", "6"] {
