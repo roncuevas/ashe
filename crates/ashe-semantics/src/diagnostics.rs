@@ -24,7 +24,6 @@ pub enum SemanticErrorKind {
     AsyncConstRequiresAsyncCall(Type),
     TaskOutsideTaskGroup,
     TaskMutableCapture(String),
-    TaskCaptureMoveNotSupported(String),
     UnknownType(String),
     DuplicateTypeAlias(String),
     RecursiveTypeAlias(String),
@@ -167,9 +166,6 @@ impl SemanticError {
             }
             SemanticErrorKind::TaskMutableCapture(name) => format!(
                 "task blocks cannot capture mutable binding `{name}`; use an immutable value or pass an owned value to an async function"
-            ),
-            SemanticErrorKind::TaskCaptureMoveNotSupported(name) => format!(
-                "task capture `{name}` is not `Copyable`; inferred move captures are not implemented yet"
             ),
             SemanticErrorKind::UnknownType(name) => format!("unknown type `{name}`"),
             SemanticErrorKind::DuplicateTypeAlias(name) => {

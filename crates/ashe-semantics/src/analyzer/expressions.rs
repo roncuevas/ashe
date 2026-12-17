@@ -66,16 +66,27 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                                 .or_insert_with(|| super::super::TaskCapture {
                                     name: name.clone(),
                                     type_: type_.clone(),
+                                    copyable: true,
                                     span: expression.span,
                                 });
                             Some(type_)
                         }
-                        Some(_) => {
-                            self.error(
-                                SemanticErrorKind::TaskCaptureMoveNotSupported(name.clone()),
-                                expression.span,
-                            );
-                            None
+                        Some(binding) => {
+                            let type_ = binding
+                                .type_
+                                .expect("a capture has a resolved type after name lookup");
+                            self.task_capture_contexts
+                                .last_mut()
+                                .expect("capture lookup requires an active task context")
+                                .used
+                                .entry(name.clone())
+                                .or_insert_with(|| super::super::TaskCapture {
+                                    name: name.clone(),
+                                    type_: type_.clone(),
+                                    copyable: false,
+                                    span: expression.span,
+                                });
+                            Some(type_)
                         }
                         None => {
                             self.error(

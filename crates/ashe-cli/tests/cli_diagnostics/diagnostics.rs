@@ -260,8 +260,8 @@ fn reports_task_group_scope_and_capture_restrictions() {
             "value",
         ),
         (
-            "async fn work() {} fn main() { const pending = work() taskgroup { task { await pending } } }",
-            "semantic.task_capture_move_not_supported",
+            "async fn work() {} fn main() { const pending = work() taskgroup { task { await pending } const result = await pending } }",
+            "semantic.use_after_move",
             "pending",
         ),
     ] {

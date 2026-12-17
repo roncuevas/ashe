@@ -376,7 +376,11 @@ impl Lowerer<'_> {
                     .iter()
                     .map(|capture| Parameter {
                         name: capture.name.clone(),
-                        ownership: ParameterOwnership::Copy,
+                        ownership: if capture.copyable {
+                            ParameterOwnership::Copy
+                        } else {
+                            ParameterOwnership::Own
+                        },
                         type_: substitute_ir_type(
                             from_semantic_type(capture.type_.clone()),
                             &self.substitutions,
@@ -391,11 +395,23 @@ impl Lowerer<'_> {
                             from_semantic_type(capture.type_.clone()),
                             &self.substitutions,
                         );
-                        Expression {
+                        let identifier = Expression {
                             kind: ExpressionKind::Identifier(capture.name.clone()),
                             type_,
                             ownership: ValueOwnership::Borrowed,
                             span: capture.span,
+                        };
+                        if !capture.copyable
+                            && self.analysis.ownership_transfers.contains(&capture.span)
+                        {
+                            Expression {
+                                kind: ExpressionKind::Move(Box::new(identifier.clone())),
+                                type_: identifier.type_.clone(),
+                                ownership: ValueOwnership::Owned,
+                                span: identifier.span,
+                            }
+                        } else {
+                            identifier
                         }
                     })
                     .collect();

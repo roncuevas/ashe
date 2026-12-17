@@ -277,6 +277,90 @@ fn task_captures_propagate_through_nested_task_analysis_and_lowering() {
 }
 
 #[test]
+fn copyable_generic_captures_use_the_parent_specialization() {
+    let source = "fn spawn<T: Copyable>(value: T) { taskgroup { task { const local = value } } } fn main() { spawn(42) }";
+    let ast = parse(source).expect("generic task source parses");
+    let analysis = analyze(source, &ast).expect("Copyable generic capture type-checks");
+    let ir = lower(&ast, &analysis).expect("capture type resolves in each generic instance");
+    let task = ir
+        .functions
+        .iter()
+        .find(|function| function.name.starts_with("__ashe_task_"))
+        .expect("generic task block is emitted");
+    assert!(matches!(
+        task.parameters.as_slice(),
+        [parameter]
+            if parameter.name == "value"
+                && parameter.ownership == ashe_ir::ParameterOwnership::Copy
+                && parameter.type_ == Type::Int
+    ));
+}
+
+#[test]
+fn task_block_moves_a_non_copyable_future_capture_once() {
+    let source = r#"
+async fn work() -> String {
+    print("child")
+    return "result"
+}
+fn main() {
+    const pending = work()
+    taskgroup {
+        task {
+            const result = await pending
+            print(result)
+        }
+    }
+}
+"#;
+    let ast = parse(source).expect("moved task source parses");
+    let analysis = analyze(source, &ast).expect("last-use Future capture is transferable");
+    let ir = lower(&ast, &analysis).expect("Future capture lowers as an ownership transfer");
+    let task = ir
+        .functions
+        .iter()
+        .find(|function| function.name.starts_with("__ashe_task_"))
+        .expect("task block is emitted as a synthetic async function");
+    assert!(matches!(
+        task.parameters.as_slice(),
+        [parameter]
+            if parameter.name == "pending"
+                && parameter.ownership == ashe_ir::ParameterOwnership::Own
+                && parameter.type_ == Type::Future(Box::new(Type::String), None)
+    ));
+    let main = ir
+        .functions
+        .iter()
+        .find(|function| function.name == "main")
+        .expect("main function is present");
+    let task_call = main
+        .body
+        .iter()
+        .find_map(|statement| match statement {
+            Statement::TaskGroup { body, .. } => {
+                body.iter().find_map(|statement| match statement {
+                    Statement::Binding {
+                        async_child: true,
+                        value,
+                        ..
+                    } => Some(value),
+                    _ => None,
+                })
+            }
+            _ => None,
+        })
+        .expect("task child binding is present");
+    assert!(matches!(
+        task_call.kind,
+        ExpressionKind::Call { ref arguments, .. }
+            if matches!(arguments.as_slice(), [ashe_ir::Expression { kind: ExpressionKind::Move(_), .. }])
+    ));
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("moved Future capture emits through existing async ownership code");
+    assert_sanitized_execution(&llvm_ir, "child\nresult\n");
+}
+
+#[test]
 fn taskgroup_drops_unawaited_owned_results_after_join() {
     let source = r#"
 async fn preserve(value: own String) -> String {

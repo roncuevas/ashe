@@ -55,7 +55,7 @@ pub struct Analysis {
     pub inferred_function_returns: HashMap<String, Type>,
     /// Spans of whole local values transferred into owned contexts.
     pub ownership_transfers: HashSet<Span>,
-    /// Immutable `Copyable` values captured by each task block, keyed by task span.
+    /// Captured values and copyability by task block, keyed by task span.
     pub task_captures: HashMap<Span, Vec<TaskCapture>>,
 }
 
@@ -63,6 +63,7 @@ pub struct Analysis {
 pub struct TaskCapture {
     pub name: String,
     pub type_: Type,
+    pub copyable: bool,
     pub span: Span,
 }
 

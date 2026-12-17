@@ -434,13 +434,21 @@ impl MoveAnalyzer<'_> {
             Statement::TaskGroup { body, .. } => {
                 let mut child_locals = locals.clone();
                 self.block(body, &mut child_locals);
+                *locals = child_locals;
             }
             Statement::Task { body, span } => {
-                let mut task_locals = self
-                    .task_captures
-                    .get(span)
-                    .into_iter()
-                    .flatten()
+                let captures = self.task_captures.get(span).cloned().unwrap_or_default();
+                for capture in captures.iter().filter(|capture| !capture.copyable) {
+                    self.move_argument(
+                        &Expression {
+                            kind: ExpressionKind::Identifier(capture.name.clone()),
+                            span: capture.span,
+                        },
+                        locals,
+                    );
+                }
+                let mut task_locals = captures
+                    .iter()
                     .map(|capture| {
                         (
                             capture.name.clone(),
