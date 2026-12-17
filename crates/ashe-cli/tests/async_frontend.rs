@@ -176,6 +176,38 @@ fn main() {
 }
 
 #[test]
+fn taskgroup_round_robin_polls_multiple_suspended_children_before_joining() {
+    let source = r#"
+async fn first() -> Int {
+    print("first")
+    return 1
+}
+async fn second() -> Int {
+    print("second")
+    return 2
+}
+fn main() {
+    taskgroup {
+        async const firstResult = first()
+        async const secondResult = second()
+        print("body")
+    }
+    print("joined")
+}
+"#;
+    let ast = parse(source).expect("two-child taskgroup source parses");
+    let analysis = analyze(source, &ast).expect("two-child taskgroup type-checks");
+    let ir = lower(&ast, &analysis).expect("two-child taskgroup lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("two direct async children emit through the shared executor");
+
+    let suspended_children = insert_test_suspension(&llvm_ir, "first");
+    let suspended_children = insert_test_suspension(&suspended_children, "second");
+    // The child-to-child order checks this round-robin implementation, not a public order guarantee.
+    assert_sanitized_execution(&suspended_children, "body\nfirst\nsecond\njoined\n");
+}
+
+#[test]
 fn concurrent_is_an_executable_taskgroup_alias() {
     let source = "async fn child() { print(\"child\") } fn main() { concurrent { async const result = child() print(\"body\") } print(\"done\") }";
     let ast = parse(source).expect("concurrent source parses");
