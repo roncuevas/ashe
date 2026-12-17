@@ -61,3 +61,41 @@ fn main() {
 
     assert_sanitized_execution(&suspended_child, "checkpoint\n");
 }
+
+#[test]
+fn owned_local_survives_suspension_in_branch_and_loop() {
+    let source = r#"
+async fn pause() {
+    print("checkpoint")
+}
+async fn compute() -> Int {
+    const message = "kept \(40)"
+    if true {
+        await pause()
+    }
+    var index = 0
+    while index < 1 {
+        await pause()
+        index = index + 1
+    }
+    print(message)
+    return 42
+}
+fn main() {
+    const future = compute()
+    print("sync body ran")
+}
+"#;
+    let ast = parse(source).expect("async branch and loop source parses");
+    let analysis = analyze(source, &ast).expect("async branch and loop source type-checks");
+    let ir = lower(&ast, &analysis).expect("async branch and loop source lowers");
+    let llvm_ir = emit_with_allocation_tracking(&ir)
+        .expect("async local remains live across branch and loop awaits");
+    let suspended_child = insert_test_suspension(&llvm_ir, "pause");
+    let resumed_parent = resume_and_print_integer_result(&suspended_child, "compute", 3);
+
+    assert_sanitized_execution(
+        &resumed_parent,
+        "checkpoint\ncheckpoint\nkept 40\n42\nsync body ran\n",
+    );
+}
