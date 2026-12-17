@@ -1,0 +1,14 @@
+async fn work(value: copy Int) {
+    print(value)
+}
+
+fn main() {
+    while true {
+        taskgroup {
+            async const child = work(7)
+            print("leaving")
+            break
+        }
+    }
+    print("done")
+}

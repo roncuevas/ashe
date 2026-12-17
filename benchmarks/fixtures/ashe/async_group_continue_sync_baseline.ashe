@@ -1,0 +1,7 @@
+fn main() {
+    for index in 0..<12 {
+        print(index)
+        continue
+    }
+    print("done")
+}

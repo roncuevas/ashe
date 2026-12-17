@@ -1,0 +1,13 @@
+async fn work(value: copy Int) {
+    print(value)
+}
+
+fn main() {
+    for index in 0..<12 {
+        taskgroup {
+            async const child = work(index)
+            continue
+        }
+    }
+    print("done")
+}

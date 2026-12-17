@@ -78,6 +78,32 @@ fn benchmark_fixtures_produce_their_expected_output() {
                 "../../../benchmarks/fixtures/ashe/async_group_return_sync_baseline.stdout"
             ),
         ),
+        (
+            "async_group_break",
+            include_str!("../../../benchmarks/fixtures/ashe/async_group_break.ashe"),
+            include_str!("../../../benchmarks/fixtures/ashe/async_group_break.stdout"),
+        ),
+        (
+            "async_group_break_sync_baseline",
+            include_str!("../../../benchmarks/fixtures/ashe/async_group_break_sync_baseline.ashe"),
+            include_str!(
+                "../../../benchmarks/fixtures/ashe/async_group_break_sync_baseline.stdout"
+            ),
+        ),
+        (
+            "async_group_continue",
+            include_str!("../../../benchmarks/fixtures/ashe/async_group_continue.ashe"),
+            include_str!("../../../benchmarks/fixtures/ashe/async_group_continue.stdout"),
+        ),
+        (
+            "async_group_continue_sync_baseline",
+            include_str!(
+                "../../../benchmarks/fixtures/ashe/async_group_continue_sync_baseline.ashe"
+            ),
+            include_str!(
+                "../../../benchmarks/fixtures/ashe/async_group_continue_sync_baseline.stdout"
+            ),
+        ),
     ];
 
     for (name, source, expected_stdout) in fixtures {
