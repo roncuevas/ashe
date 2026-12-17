@@ -143,3 +143,43 @@ For AI, reuse tiktoken and Hugging Face Tokenizers; compare Ruby, Julia, Lua, Py
 The approved single-thread async slice now has a suspended-child benchmark for fanout 1/8/32 across 1,000 taskgroups, with Debug/Release p50/p95 latency, process RSS, executable size, exact-output checks, and separate frontend/LLVM, Clang/link, and native-run measurements. It uses a test-only LLVM suspension to exercise the scheduler's resume path; throughput includes process startup and is not a pure scheduler rate. See the raw [`macOS ARM64 samples`](../benchmarks/results/macos-arm64-v0.4-suspended-polling-20261217.json), the [`reproduction harness`](../benchmarks/measure_async_polling.py), and the [v0.4 interpretation and values](V0.4_RUNTIME_DESIGN.md#suspended-taskgroup-polling-baseline--2026-12-17). These samples establish a bounded baseline, not a performance budget or an external-wakeup/multicore claim.
 
 The v0.4 AI-source baseline uses five exact-output fixture tasks across Ashe, Julia, Kotlin, Lua, Python, Ruby, Rust, and Swift with pinned tokenizer identities. Per-file JSON/CSV records include token count, Unicode characters, physical lines, non-comment code lines, and source hashes: [`JSON`](../benchmarks/results/token-counts-v0.4-reference-baseline-20261217.json) and [`CSV`](../benchmarks/results/token-counts-v0.4-reference-baseline-20261217.csv). The async-only Ashe report is separate. Keep these as descriptive comparison data; the small corpus does not measure model generation quality, repair cycles, total development cost, or equivalent safety guarantees. Interpretation and reproduction steps are in the [v0.4 design record](V0.4_RUNTIME_DESIGN.md#async-source-token-counts--2026-12-17).
+
+## Post-v0.4 specialization index comparison (2026-12-17)
+
+The macOS ARM64 comparison used Rust/Cargo 1.99.1, Clang 22.1.8, Python 3.14.7, 15 exact-output fixtures, three warmups, and 30 randomized interleaved rounds per variant and fixture. It compared linear lookup, a permanent `HashMap`, adaptive promotion after 64 unique instances, and adaptive promotion after 128. A separate 20-round exploration also tested thresholds 32 and 256. The fixtures recorded source bytes/lines and represented unique specializations, one repeatedly reused specialization, and 10% unique specializations. Paired deltas are computed within the same round; process startup remains included in CLI wall time.
+
+| Workload | Variant | `check` p50 | Semantic p50 | Peak RSS p50 |
+| --- | --- | ---: | ---: | ---: |
+| 16 calls, 16 unique | Vector | 6.329 ms | 0.574 ms | 4.52 MiB |
+|  | Permanent hash | 6.546 ms | 0.608 ms | 4.45 MiB |
+|  | Adaptive 64 | 6.520 ms | 0.577 ms | 4.44 MiB |
+| 1,024 calls, 1,024 unique | Vector | 107.455 ms | 38.777 ms | 12.16 MiB |
+|  | Permanent hash | 94.543 ms | 26.140 ms | 12.20 MiB |
+|  | Adaptive 64 | 94.247 ms | 25.970 ms | 12.15 MiB |
+| 1,024 calls, 1 unique | Vector | 43.010 ms | 14.387 ms | 7.98 MiB |
+|  | Permanent hash | 43.611 ms | 14.977 ms | 7.99 MiB |
+|  | Adaptive 64 | 43.158 ms | 14.244 ms | 7.89 MiB |
+| 1,024 calls, 102 unique | Vector | 48.384 ms | 16.561 ms | 8.59 MiB |
+|  | Permanent hash | 47.741 ms | 15.739 ms | 8.58 MiB |
+|  | Adaptive 64 | 47.845 ms | 15.549 ms | 8.44 MiB |
+|  | Adaptive 128 | 48.461 ms | 16.572 ms | 8.56 MiB |
+
+At 1,024 unique instances, adaptive64's paired whole-check delta versus vector was −12.681 ms (95% CI −13.927 to −11.515); semantic p50 fell 33.0%. At 16 unique instances, adaptive64 was statistically indistinguishable from vector. With 102 unique instances, adaptive64 beat adaptive128 by a paired median 1.086 ms (95% CI 0.315 to 1.443). Threshold32 did not show a reliable benefit over64; threshold256 delayed the index. These results select promotion on the 65th distinct specialization. The source-ordered vector continues to determine output order.
+
+Peak RSS differed by at most about 0.15 MiB between adaptive64 and the comparison variants on the large fixtures. This is process high-water memory, not an allocation counter. External Valgrind DHAT profiling of the 1,024-unique fixture in a Fedora 45 aarch64 Docker guest on macOS ARM64 recorded 19.78 MB allocated across 229,606 blocks and 5.96 MB maximum live heap. It attributed about 219 KB cumulative bucket growth to generic-index insertion; lexer, AST, and IR vector growth also appeared prominently. The result locates costs for future profiling, but a single synthetic fixture does not justify general token preallocation or interning. See the [DHAT summary](../benchmarks/results/fedora45-aarch64-container-dhat-ashe-check-generic-unique-1024-20261217.json) and [raw profile](../benchmarks/results/fedora45-aarch64-container-dhat-ashe-check-generic-unique-1024-20261217.raw.json).
+
+Raw timing records: [30-round comparison](../benchmarks/results/macos-arm64-post-v0.4-generic-index-threshold-final-20261217.json) and [threshold exploration](../benchmarks/results/macos-arm64-post-v0.4-generic-index-threshold-interleaved-20261217.json). The profiles include compiler-stage p50/p95, source and binary hashes, sample RSS, and exact expected-output hashes. The memory profile is virtualized Fedora and is not native Fedora latency data.
+
+## Ownership rewrite fast path and predicate reuse (2026-12-17)
+
+Lowering now accumulates a conservative per-function `requires_owned_rewrite` bit while it already lowers parameters, bindings, control flow, task captures, errors, and Futures. It calls the existing recursive `type_contains_owned_storage` predicate; it does not infer destruction from `Copyable` and does not add a whole-function scan. When false, the owned-drop rewrite is skipped. Ownership analysis, retain insertion, temporary disposition checks, and LLVM cleanup remain active. The visitation `HashSet` is cleared and reused across predicate calls.
+
+The macOS ARM64 test compared the previous fast path with fresh per-query visitation sets against the reused set. It ran three warmups and 30 randomized paired rounds on unique nominal types that have no owned storage; both binaries built and ran each fixture to its exact expected output, and every timed `check` output matched. Negative paired deltas favor the reused set.
+
+| Unique specializations | `check` p50, fresh → reused | Paired `check` delta (95% CI) | Lowering p50, fresh → reused | Peak RSS p50, fresh → reused |
+| --- | ---: | ---: | ---: | ---: |
+| 64 | 9.626 → 9.498 ms | −0.056 ms (−0.211 to +0.082) | 0.640 → 0.628 ms | 4.94 → 5.03 MiB |
+| 256 | 22.648 → 22.481 ms | −0.116 ms (−0.257 to −0.012) | 2.728 → 2.647 ms | 6.44 → 6.58 MiB |
+| 1,024 | 92.768 → 91.598 ms | −1.257 ms (−1.635 to −0.362) | 18.077 → 17.549 ms | 11.88 → 11.89 MiB |
+
+The paired stage delta for lowering was −17.8 µs at 64, −81.8 µs at 256, and −432.8 µs at 1,024. Fedora 45 x86_64 Docker on a macOS ARM64 host, Rust/Cargo 1.100.1 and Valgrind 3.28.1, isolated scratch reuse on the same 88,840-byte fixture: total allocation fell 19,274,590 → 19,155,922 bytes (−118,668; −0.62%), blocks fell 228,590 → 227,567 (−1,023; −0.45%), and maximum live heap stayed 5,956,586 bytes. The process RSS p50 rose by about 96/160 KiB at 64/256 and was statistically unchanged at 1,024; DHAT showed no peak-live increase, so this is not a peak-memory reduction claim. Keep the change for the measured lowering and allocation improvements, while retaining the reported small-workload RSS cost. See the [paired raw timing report](../benchmarks/results/macos-arm64-ownership-visit-set-interleaved-20261217.json), [DHAT comparison summary](../benchmarks/results/fedora45-x86_64-container-dhat-owned-storage-visiting-set-20261217.json), and both [DHAT profiles](../benchmarks/results/fedora45-x86_64-container-dhat-owned-storage-per-query-20261217.raw.json) and [reused-set profile](../benchmarks/results/fedora45-x86_64-container-dhat-owned-storage-reused-20261217.raw.json).
