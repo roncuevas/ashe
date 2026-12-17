@@ -1,6 +1,7 @@
 enum Failure { case failed }
 
 async fn fail() throws Failure -> Int {
+    print("body once")
     throw Failure.failed()
 }
 

@@ -563,9 +563,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
         if let Some(type_) = &result {
             self.expression_types.insert(expression.span, type_.clone());
-            if let Type::Future(output, _) = type_
-                && !self.is_copyable_type(output)
-            {
+            if matches!(type_, Type::Future(..)) && !self.is_repeatable_future_type(type_) {
                 self.single_use_future_expressions.insert(expression.span);
             }
         }

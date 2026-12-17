@@ -132,7 +132,7 @@ fn repeated_await_of_copyable_string_reuses_one_future_execution() {
     let source = r#"
 async fn load() -> String {
     print("body once")
-    return "shared result"
+    return "shared \(40)"
 }
 fn main() {
     taskgroup {
@@ -150,7 +150,81 @@ fn main() {
     let llvm_ir =
         ashe_codegen_llvm::emit_with_allocation_tracking(&ir).expect("repeat await source emits");
 
-    assert_sanitized_execution(&llvm_ir, "body once\nshared result\nshared result\n");
+    assert_sanitized_execution(&llvm_ir, "body once\nshared 40\nshared 40\n");
+}
+
+#[test]
+fn repeated_await_of_copyable_typed_result_reuses_completed_future() {
+    let source = r#"
+enum Failure { case failed }
+async fn load() throws Failure -> String {
+    print("body once")
+    return "shared \(40)"
+}
+fn main() {
+    taskgroup {
+        async const future = load()
+        do {
+            const first = try await future
+            print(first)
+        } catch error {
+            print("unexpected failure")
+        }
+        do {
+            const second = try await future
+            print(second)
+        } catch error {
+            print("unexpected failure")
+        }
+    }
+}
+"#;
+    let ast = parse(source).expect("typed repeat-await source parses");
+    let analysis = analyze(source, &ast).expect("result and failure are Copyable");
+    let ir = lower(&ast, &analysis).expect("typed repeat-await source lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("typed repeat-await source emits");
+
+    assert_sanitized_execution(&llvm_ir, "body once\nshared 40\nshared 40\n");
+}
+
+#[test]
+fn repeated_await_of_handled_copyable_failure_is_not_rethrown_by_join() {
+    let source = r#"
+enum Failure { case failed }
+async fn fail() throws Failure -> Int {
+    print("body once")
+    throw Failure.failed()
+}
+fn main() {
+    taskgroup {
+        async const future = fail()
+        do {
+            const first = try await future
+            print(first)
+        } catch error {
+            print("caught first")
+        }
+        do {
+            const second = try await future
+            print(second)
+        } catch error {
+            print("caught second")
+        }
+        print("group continues")
+    }
+}
+"#;
+    let ast = parse(source).expect("handled replay source parses");
+    let analysis = analyze(source, &ast).expect("each await handles the typed failure");
+    let ir = lower(&ast, &analysis).expect("handled replay source lowers");
+    let llvm_ir =
+        ashe_codegen_llvm::emit_with_allocation_tracking(&ir).expect("handled replay source emits");
+
+    assert_sanitized_execution(
+        &llvm_ir,
+        "body once\ncaught first\ncaught second\ngroup continues\n",
+    );
 }
 
 #[test]

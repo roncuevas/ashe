@@ -45,6 +45,9 @@ fn future_results_are_copyable_or_single_use_by_output_type() {
         SemanticErrorKind::UseAfterMove(name) if name == "outer"
     )));
 
+    let source = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } async fn consume() throws Failure { const future = load() const first = try await future const second = try await future } fn main() {}";
+    analyze_source(source).expect("repeat awaits allow Copyable results and failure types");
+
     let source = "async fn load() -> Int { return 42 } fn main() { taskgroup { async const result = load() const first = await result const second = await result } }";
     analyze_source(source).expect("a Copyable child result may be observed more than once");
 
