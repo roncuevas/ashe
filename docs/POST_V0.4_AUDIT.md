@@ -1,0 +1,48 @@
+# Post-v0.4 Audit and Optimization Report
+
+## Scope and baseline
+
+This consolidation audited Ashe after the v0.4 technical close. The reference was `ae0ec307`; the effective `main` HEAD was also `ae0ec307` when the independent branch `audit/post-v0.4-optimization` was created. The audit baseline commit is `6df0fd3`, and the specialization optimization is `203f6a2`. The work is limited to the approved v0.1–v0.4 implementation; it does not start v0.5, add language syntax, or alter a public ABI.
+
+The host was macOS 27.2 ARM64 with Rust/Cargo 1.99.1, Clang/LLVM 22.1.8, and Python 3.14.7. Existing scaling and CLI harnesses were reused. Fixtures validate output before collecting timings. Compiler stages, CLI startup, Clang/link, native execution, and Cargo builds are recorded separately where the harness supports it. Benchmark JSON retains source hashes, tool versions, raw samples, p50/p95, RSS, and executable sizes. These measurements are smoke/scaling workloads, not general compiler or language rankings.
+
+## Findings and disposition
+
+| Priority | Finding | Classification and evidence | Disposition |
+| --- | --- | --- | --- |
+| P1 | Generic-instance reuse linearly scanned every prior specialization. | Reproduced at 1,024 distinct instances; source and output hashes matched before/after. The 64-instance case showed a small regression. | Added a standard-library `HashMap` index while preserving the source-ordered vector for stable specialization order. At 1,024, semantic p50 fell 32.3% (37.515→25.411 ms) and `check` fell 9.6% (124.356→112.379 ms). Keep the small-input tradeoff visible. |
+| P1 | `ashe check` generated DWARF metadata for LLVM IR that it immediately discarded. | Reproduced in `commands/emit.rs`; the existing codegen crate already exposes metadata-free `emit`. The same benchmark source and exact stdout hash were used on both paths. | `check` uses `emit`; `build` and `run` retain `emit_with_debug_info`. LLVM-emission p50 fell 27.1% (0.273→0.199 ms). Total process latency was noisy (controls 5.19–6.28 ms; latest after 5.92 ms), so no CLI speedup is claimed. |
+| P2 | Profiling did not identify a second demonstrated hot path worth complicating. | At 1,024 generic specializations, semantic analysis was the largest Ashe phase. Type resolution, generic inference, ownership, monomorphization, lowering, and LLVM emission are separately sampled; no allocation count was available. | Keep the narrow profiler opt-in through `ASHE_PROFILE_TIMINGS`; no incremental engine, interning system, SIMD, internal parallelism, or unsafe optimization was justified. |
+| P2 | Debug and Release backend behavior needs explicit preservation. | Backend emits textual LLVM IR and uses Clang; checked arithmetic and array bounds are emitted with safe trap paths. Search found no `nsw`, `nuw`, or `inbounds` flags. Existing tests validate source lines in Debug artifacts. | Use LLVM/Clang optimizations already selected by the CLI. Do not add custom optimization passes or weaken checks without a new measured proof. |
+| P3 | v0.4 async implementation is a CPU-only stackless coroutine/taskgroup core, not a general scheduler/runtime. | Existing tests cover suspension/resumption, frame cleanup, ownership, cancellation and typed errors for the implemented subset. Benchmarks do not establish external wakeups or a production scheduler. | Keep the frame-size, early-release, redundant-poll, and storage-elimination opportunities recorded for a later measured slice. Actors, channels, timeouts, external wakeups and advanced parallelism remain future work. |
+| P3 | Ashe does not yet expose a stable foreign ABI. | `docs/C_RUNTIME_BOUNDARY.md` describes the internal generated-code boundary; it is not an export ABI. LLVM backend choice does not imply C/Swift/JNI compatibility. | v0.6 must define layout, calling convention, symbol/version policy, error and ownership mapping, string/array representation, and wrapper generation before promising bindings. No ABI implementation was added here. |
+
+No reproducible correctness or memory-safety defect was found during this bounded audit. That statement is limited to the code paths and gates listed below; it is not a proof of absence of defects.
+
+## Architecture and reuse review
+
+The workspace separates `ashe-lexer`, `ashe-parser`, `ashe-ast`, `ashe-semantics`, `ashe-ir`, `ashe-codegen-llvm`, and `ashe-cli`. The frontend does not depend on LLVM-specific Rust bindings. The backend owns textual LLVM emission, and the CLI invokes the platform Clang toolchain for native compilation. The workspace has no third-party Cargo dependencies; `cargo tree` shows only internal Ashe crates. Cargo lockfile/toolchain versions are recorded in benchmark artifacts. The tokenizer harness pins tiktoken, Hugging Face Tokenizers, tokenizer revisions, and vocabulary hashes.
+
+The existing Rust collections and LLVM/Clang facilities fit the measured work. `HashMap` is appropriate for lookup; the vector preserves deterministic order. `emit` already removes the need for a new codegen abstraction. No upstream implementation was copied, and no new dependency was selected. Existing reuse evaluations for Rust/Swift ownership and coroutine lowering, LLVM coroutine support, Tokio/Rayon/libuv, parser candidates, fuzzing, and tokenizers are recorded in [`reuse-decisions.md`](reuse-decisions.md). The runtime candidates remain research references, not adopted dependencies.
+
+No Rust source file in `crates/` exceeded 1,000 lines at audit time. The largest implementation file was `ashe-codegen-llvm/src/lib.rs` at 956 lines; it coordinates module emission and shared types, so this audit did not split it mechanically. Several test files are large but grouped by behavior. No demonstrated maintenance defect justified structural refactoring in this pass.
+
+## Performance and AI-token baseline
+
+The specialization fixture suite scales through 16, 64, 256, and 1,024 distinct generic instances. The 1,024-instance before/after comparison used the same macOS ARM64 host, Rust 1.99.1, fixture, and 30 samples; the matching raw reports are [`before`](../benchmarks/results/macos-arm64-post-v0.4-profile-recheck-baseline-20261217.json) and [`after`](../benchmarks/results/macos-arm64-post-v0.4-profile-indexed-20261217.json). The 64-instance regression shows that indexing has a workload-dependent crossover; no universal percentage budget is inferred from one family.
+
+The 480-row tokenizer snapshot covers five tasks, four source variants, eight languages, and three pinned tokenizer assets. For un-commented canonical examples, mean `cl100k_base` tokens per task were Ashe 94, Julia 58, Kotlin 75, Lua 82, Python 67, Ruby 55, Rust 83, and Swift 69. Their mean source lengths and line counts differed, and executable-output validation was available only for Ashe, Python, Ruby, Rust, and Swift. These results form a baseline, not a language ranking or a measure of correction cycles/productivity. Do not change approved syntax based on character or token counts alone. Current harnesses do not measure model reasoning tokens, tool calls, failed attempts, or total task cycles.
+
+## Validation and platform limits
+
+Validation on this branch: macOS ARM64 passed `cargo fmt --all -- --check`, `cargo test --workspace --locked` (368 tests across 28 suites), `cargo clippy --workspace --all-targets --locked -- -D warnings`, 27 Python benchmark-harness tests, and `git diff --check`. Exact stdout hashes matched for the measured before/after fixture. `cargo test --locked -p ashe-cli --test build_and_execution` passed all 15 tests, including DWARF source-line tables in Debug artifacts. Fedora 45 aarch64 container validation passed `scripts/test-fedora.sh` with Rust/Cargo 1.100.1 and Clang 23.1.6: workspace tests, Clippy, formatting, seven crate archive/license checks, 27 benchmark-harness tests, ASan/UBSan ownership test, native sample, and fresh CLI install/check/run all passed.
+
+The user previously reported native Fedora 45 Workstation x86_64 checks as passing, but that evidence predates this audit branch. The audit branch passed the full Fedora 45 aarch64 container checks; these validate portability but are not native Fedora performance measurements. macOS Instruments `xctrace` was blocked by host policy, so allocation counts and allocation profiles remain unmeasured. RSS is process-level high-water data and is not an allocation counter.
+
+The recurring Codex PostCompact hook issue could not be attributed to repository code: searches of `.codex`, `.agents`, and `.github` found no hook configuration. This audit did not change the external Codex installation or claim a root cause; treat it as an environment issue until its host-side hook configuration/log is available. It did not interrupt the repository audit.
+
+## Closure criteria and next work
+
+This audit's code and platform gates pass on macOS ARM64 and the available Fedora 45 aarch64 container. The final raw benchmark artifacts, source changes, and report are committed and pushed on the audit branch. Native Fedora performance remains a separate host-only measurement; no main integration, tag, release, or v0.5 work is part of this branch.
+
+For v0.5, preserve the compiler stage baseline and measure representative collection/runtime workloads before optimizing. For v0.6, prioritize a written C ABI and boundary type/ownership mapping before Swift XCFramework or Kotlin/JNI generation. Keep coroutine-frame trimming, early drops, polling elimination, and reduced frame storage as experiments gated by ownership tests, sanitizers, frame-size measurements, and paired performance data.

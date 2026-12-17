@@ -19,6 +19,7 @@ For compiler reuse, performance, tokenizer, or AI-facing tooling work, also read
 - Runtime and boundaries: [`docs/MEMORY_MODEL.md`](docs/MEMORY_MODEL.md), [`docs/CONCURRENCY.md`](docs/CONCURRENCY.md), [`docs/V0.4_RUNTIME_DESIGN.md`](docs/V0.4_RUNTIME_DESIGN.md), [`docs/PLATFORMS.md`](docs/PLATFORMS.md), [`docs/INTEROPERABILITY.md`](docs/INTEROPERABILITY.md), and [`docs/PACKAGES_AND_MODULES.md`](docs/PACKAGES_AND_MODULES.md).
 - Scope and status: [`docs/STATUS.md`](docs/STATUS.md), [`docs/V0.1_SCOPE.md`](docs/V0.1_SCOPE.md), and [`docs/OPEN_QUESTIONS.md`](docs/OPEN_QUESTIONS.md).
 - Release governance: [`docs/release-gates.md`](docs/release-gates.md), [`docs/definition-of-done.md`](docs/definition-of-done.md), [`docs/acceptance-tests.md`](docs/acceptance-tests.md), [`docs/performance.md`](docs/performance.md), and [`docs/release-report-template.md`](docs/release-report-template.md).
+- Post-v0.4 audit baseline and bounded optimization findings: [`docs/POST_V0.4_AUDIT.md`](docs/POST_V0.4_AUDIT.md). Preserve its distinction between measured stage improvements and user-visible latency claims; reuse its fixtures and toolchain metadata for future comparisons.
 - v0.1 finite ownership audit and closure matrix: [`docs/OWNERSHIP_AUDIT.md`](docs/OWNERSHIP_AUDIT.md).
 - Preventive engineering policy and implementation audit: [`docs/ENGINEERING_GUIDELINES.md`](docs/ENGINEERING_GUIDELINES.md) and [`docs/ENGINEERING_GUIDELINES_AUDIT.md`](docs/ENGINEERING_GUIDELINES_AUDIT.md).
 
