@@ -3,6 +3,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
+mod async_runtime;
+use async_runtime::*;
+
 use ashe_ir::Span;
 use ashe_ir::{
     AssignmentTarget, BinaryOperator, BindingPattern, DropBinding, Enum, Expression,
@@ -247,6 +250,7 @@ fn emit_module(
     if !async_output_types.is_empty() {
         output.push_str(COROUTINE_INTRINSICS);
         output.push('\n');
+        async_runtime::emit_interface(&mut output);
     }
     output.push_str("declare { i64, i1 } @llvm.uadd.with.overflow.i64(i64, i64)\n");
     output.push_str("declare { i64, i1 } @llvm.umul.with.overflow.i64(i64, i64)\n");
@@ -304,7 +308,10 @@ fn emit_module(
     };
     let _ = writeln!(output, "@{stdout_global} = external global ptr");
     if async_main {
-        output.push_str("define i32 @main() {\nentry:\n  %ashe.main.frame = call ptr @ashe_main()\n  br label %ashe.main.poll\nashe.main.poll:\n  %ashe.main.done = call i1 @llvm.coro.done(ptr %ashe.main.frame)\n  br i1 %ashe.main.done, label %ashe.main.cleanup, label %ashe.main.resume\nashe.main.resume:\n  call void @llvm.coro.resume(ptr %ashe.main.frame)\n  br label %ashe.main.poll\nashe.main.cleanup:\n  call void @llvm.coro.destroy(ptr %ashe.main.frame)\n");
+        let _ = writeln!(
+            output,
+            "define i32 @main() {{\nentry:\n  %ashe.main.frame = call ptr @ashe_main()\n  br label %ashe.main.poll\nashe.main.poll:\n  %ashe.main.done = call i1 {FUTURE_IS_COMPLETE}(ptr %ashe.main.frame)\n  br i1 %ashe.main.done, label %ashe.main.cleanup, label %ashe.main.resume\nashe.main.resume:\n  call void {FUTURE_RESUME}(ptr %ashe.main.frame)\n  br label %ashe.main.poll\nashe.main.cleanup:\n  call void {FUTURE_DESTROY}(ptr %ashe.main.frame)"
+        );
     } else {
         output.push_str("define i32 @main() {\nentry:\n  call void @ashe_main()\n");
     }

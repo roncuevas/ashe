@@ -229,8 +229,9 @@ impl ModuleEmitter {
                 output.push_str("  ret void\n}");
             }
             Type::Future(..) => {
-                output.push_str(
-                    "  %frame = load ptr, ptr %value\n  call void @llvm.coro.destroy(ptr %frame)\n  ret void\n}",
+                let _ = writeln!(
+                    output,
+                    "  %frame = load ptr, ptr %value\n  call void {FUTURE_DESTROY}(ptr %frame)\n  ret void\n}}"
                 );
             }
             Type::Enum(enum_name) => {

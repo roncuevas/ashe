@@ -39,7 +39,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 if *async_child {
                     let _ = writeln!(
                         self.output,
-                        "  call void @llvm.coro.resume(ptr {})",
+                        "  call void {FUTURE_RESUME}(ptr {})",
                         value.operand
                     );
                 }

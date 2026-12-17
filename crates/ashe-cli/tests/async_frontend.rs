@@ -34,8 +34,41 @@ fn async_await_source_lowers_to_native_coroutine_ir() {
     let llvm_ir = emit(&ir).expect("non-throwing async function and await lower to LLVM");
     assert!(llvm_ir.contains("define ptr @ashe_fetch() presplitcoroutine"));
     assert!(llvm_ir.contains("define ptr @ashe_compute() presplitcoroutine"));
+    assert!(
+        llvm_ir.contains(
+            "define internal i1 @ashe_runtime_future_is_complete(ptr %future) alwaysinline"
+        )
+    );
+    assert!(
+        llvm_ir.contains(
+            "define internal void @ashe_runtime_future_poll_once(ptr %future, ptr %group_pending) alwaysinline"
+        )
+    );
+    assert!(llvm_ir.contains("call i1 @ashe_runtime_future_is_complete(ptr"));
+    assert!(llvm_ir.contains("call void @ashe_runtime_future_resume(ptr"));
     assert!(llvm_ir.contains("call void @llvm.coro.resume"));
     assert!(llvm_ir.contains("call i8 @llvm.coro.suspend"));
+    assert_eq!(
+        llvm_ir
+            .matches("call i1 @llvm.coro.done(ptr %future)")
+            .count(),
+        1,
+        "scheduler clients use the internal runtime operation boundary"
+    );
+    assert_eq!(
+        llvm_ir
+            .matches("call void @llvm.coro.resume(ptr %future)")
+            .count(),
+        1,
+        "resume intrinsic stays inside the LLVM runtime adapter"
+    );
+    assert_eq!(
+        llvm_ir
+            .matches("call void @llvm.coro.destroy(ptr %future)")
+            .count(),
+        1,
+        "destroy intrinsic stays inside the LLVM runtime adapter"
+    );
 }
 
 #[test]
@@ -49,6 +82,7 @@ fn synchronous_programs_do_not_emit_async_runtime_support() {
     assert!(!llvm_ir.contains("@llvm.coro."));
     assert!(!llvm_ir.contains("presplitcoroutine"));
     assert!(!llvm_ir.contains("taskgroup.poll"));
+    assert!(!llvm_ir.contains("ashe_runtime_future_"));
     assert!(llvm_ir.contains("call void @ashe_main()"));
 }
 
@@ -285,6 +319,7 @@ fn main() {
     let ir = lower(&ast, &analysis).expect("two-child taskgroup lowers");
     let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
         .expect("two direct async children emit through the shared executor");
+    assert!(llvm_ir.contains("call void @ashe_runtime_future_poll_once(ptr"));
 
     let suspended_children = insert_test_suspension(&llvm_ir, "first");
     let suspended_children = insert_test_suspension(&suspended_children, "second");

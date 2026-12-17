@@ -129,7 +129,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
             let _ = writeln!(
                 self.output,
-                "  {done} = call i1 @llvm.coro.done(ptr {frame})"
+                "  {done} = call i1 {FUTURE_IS_COMPLETE}(ptr {frame})"
             );
             let _ = writeln!(
                 self.output,
@@ -211,23 +211,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 continue;
             };
             let frame = self.temp();
-            let done = self.temp();
-            let resume_label = self.label("taskgroup.resume");
             let next_label = self.label("taskgroup.next");
             let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
             let _ = writeln!(
                 self.output,
-                "  {done} = call i1 @llvm.coro.done(ptr {frame})"
+                "  call void {FUTURE_POLL_ONCE}(ptr {frame}, ptr {pending_slot})"
             );
-            let _ = writeln!(
-                self.output,
-                "  br i1 {done}, label %{next_label}, label %{resume_label}"
-            );
-            self.terminated = true;
-
-            self.start_block(&resume_label);
-            let _ = writeln!(self.output, "  call void @llvm.coro.resume(ptr {frame})");
-            let _ = writeln!(self.output, "  store i1 true, ptr {pending_slot}");
             let _ = writeln!(self.output, "  br label %{next_label}");
             self.terminated = true;
 
@@ -280,22 +269,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 continue;
             };
             let frame = self.temp();
-            let done = self.temp();
-            let resume_label = self.label("taskgroup.resume");
             let next_label = self.label("taskgroup.next");
             let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
             let _ = writeln!(
                 self.output,
-                "  {done} = call i1 @llvm.coro.done(ptr {frame})"
+                "  call void {FUTURE_POLL_ONCE}(ptr {frame}, ptr {pending_slot})"
             );
-            let _ = writeln!(
-                self.output,
-                "  br i1 {done}, label %{next_label}, label %{resume_label}"
-            );
-            self.terminated = true;
-            self.start_block(&resume_label);
-            let _ = writeln!(self.output, "  call void @llvm.coro.resume(ptr {frame})");
-            let _ = writeln!(self.output, "  store i1 true, ptr {pending_slot}");
             let _ = writeln!(self.output, "  br label %{next_label}");
             self.terminated = true;
             self.start_block(&next_label);

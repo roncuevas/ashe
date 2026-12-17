@@ -17,7 +17,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let done_label = self.label("taskgroup.cancel.done");
         let _ = writeln!(
             self.output,
-            "  {done} = call i1 @llvm.coro.done(ptr {frame})"
+            "  {done} = call i1 {FUTURE_IS_COMPLETE}(ptr {frame})"
         );
         let _ = writeln!(
             self.output,
@@ -44,7 +44,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let done = self.temp();
         let _ = writeln!(
             self.output,
-            "  {done} = call i1 @llvm.coro.done(ptr {frame})"
+            "  {done} = call i1 {FUTURE_IS_COMPLETE}(ptr {frame})"
         );
         let _ = writeln!(
             self.output,
@@ -53,7 +53,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
 
         self.start_block(&resume_label);
-        let _ = writeln!(self.output, "  call void @llvm.coro.resume(ptr {frame})");
+        let _ = writeln!(self.output, "  call void {FUTURE_RESUME}(ptr {frame})");
         let _ = writeln!(self.output, "  br label %{poll_label}");
         self.terminated = true;
 
@@ -185,7 +185,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let done = self.temp();
         let _ = writeln!(
             self.output,
-            "  {done} = call i1 @llvm.coro.done(ptr {})",
+            "  {done} = call i1 {FUTURE_IS_COMPLETE}(ptr {})",
             future.operand
         );
         let _ = writeln!(
@@ -197,13 +197,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.start_block(&resume_label);
         let _ = writeln!(
             self.output,
-            "  call void @llvm.coro.resume(ptr {})",
+            "  call void {FUTURE_RESUME}(ptr {})",
             future.operand
         );
         let completed = self.temp();
         let _ = writeln!(
             self.output,
-            "  {completed} = call i1 @llvm.coro.done(ptr {})",
+            "  {completed} = call i1 {FUTURE_IS_COMPLETE}(ptr {})",
             future.operand
         );
         let _ = writeln!(
