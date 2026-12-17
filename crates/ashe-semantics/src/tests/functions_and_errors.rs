@@ -238,6 +238,14 @@ fn task_body_has_an_async_void_context_and_checks_capture_safety() {
         SemanticErrorKind::TaskMutableCapture(name) if name == "value"
     )));
 
+    let source =
+        "fn main() { var nested = [[\"value\"]] taskgroup { task { print(nested[0][0]) } } }";
+    let errors = analyze_source(source).expect_err("a task cannot share a mutable nested CoW root");
+    assert!(errors.iter().any(|error| matches!(
+        &error.kind,
+        SemanticErrorKind::TaskMutableCapture(name) if name == "nested"
+    )));
+
     let source = "async fn work() {} fn main() { const pending = work() taskgroup { task { await pending } } }";
     analyze_source(source).expect("a non-Copyable Future moves into its last-use task");
 
