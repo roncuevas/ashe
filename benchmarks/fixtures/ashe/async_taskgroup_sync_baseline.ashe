@@ -1,0 +1,9 @@
+fn child() {
+    print("child")
+}
+
+fn main() {
+    child()
+    print("body")
+    print("done")
+}

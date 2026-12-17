@@ -2,7 +2,7 @@
 
 ## Approved syntax and status
 
-The first async/task slice has approved surface forms and semantics. The compiler now type-checks async signatures, non-copyable Future handles, and result transfer rules; it preserves `await` in typed IR, but native code generation still rejects async programs. Suspension, resumption, task execution, and runtime cleanup are not implemented. Actors, parallel execution, timeouts, and channels are approved future spellings whose semantics and release placement remain open. See [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md) for exact rules and finite stages.
+The first async/task slice has approved surface forms and semantics. The compiler type-checks async signatures, non-copyable Future handles, and result transfer rules, then lowers non-throwing `await` to LLVM coroutines. Direct `async const` children execute in linear `taskgroup`/`concurrent` blocks and are joined on normal exit. This bounded subset has no external wakeup source; task blocks, async errors, early exits, cancellation, and branch/loop child declarations remain unsupported. Actors, parallel execution, timeouts, and channels are later slices. See [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md) for exact rules and finite stages.
 
 | Abstraction | Intended purpose |
 |---|---|
@@ -35,7 +35,7 @@ async fn loadPair() {
 }
 ```
 
-Executables retain the existing synchronous `main`; `async main()` is not part of the design. A synchronous `main` may enter a `taskgroup`; its block provides an async execution context, so the parent may `await` there. The analyzer accepts this and type-checks the awaited output, but IR lowering still rejects task groups until runtime support is implemented. A `task { ... }` child has no result binding; use `async const` when the parent needs the operation's result. Group normal exit joins children without cancellation. Early exits, external cancellation, and unhandled errors cancel cooperatively and join; the full error timing rule is in the v0.4 design.
+Executables retain the existing synchronous `main`; `async main()` is not part of the design. A synchronous `main` may enter a `taskgroup`; its block provides an async execution context, so the parent may `await` there. The current backend executes direct `async const` children and joins them at normal exit. `task { ... }` has no result binding and is not yet lowered; use `async const` when the parent needs an operation's result. Early exits, external cancellation, and unhandled errors are approved semantics but remain unimplemented; see the staged v0.4 gates.
 
 For memory safety, the current semantic implementation rejects `borrow` and `borrow mutable` parameters on async functions until lifetimes can be proven across suspension. Use `own` to transfer a value into a future, or `copy` for a `Copyable` value. This is an implementation restriction pending async lifetime analysis.
 
@@ -106,4 +106,4 @@ worker.join()
 ## Deferred work
 Concurrency is not part of the first compiler vertical slice. Do not create runtime abstractions before the basic compiler pipeline is operational.
 
-The approved async/task semantics and staged implementation gates are tracked in [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md). The compiler and runtime do not yet implement concurrency. Resolve the remaining public semantics for actors, parallel work, timeouts, and channels before implementing those later slices.
+The approved async/task semantics and staged implementation gates are tracked in [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md). Beyond the bounded CPU-only taskgroup slice, general async scheduling and concurrent execution are not complete. Actor, parallel, timeout, and channel semantics must be resolved before those later slices.

@@ -46,6 +46,16 @@ fn benchmark_fixtures_produce_their_expected_output() {
             include_str!("../../../benchmarks/fixtures/ashe/async_await_sync_baseline.ashe"),
             include_str!("../../../benchmarks/fixtures/ashe/async_await_sync_baseline.stdout"),
         ),
+        (
+            "async_taskgroup",
+            include_str!("../../../benchmarks/fixtures/ashe/async_taskgroup.ashe"),
+            include_str!("../../../benchmarks/fixtures/ashe/async_taskgroup.stdout"),
+        ),
+        (
+            "async_taskgroup_sync_baseline",
+            include_str!("../../../benchmarks/fixtures/ashe/async_taskgroup_sync_baseline.ashe"),
+            include_str!("../../../benchmarks/fixtures/ashe/async_taskgroup_sync_baseline.stdout"),
+        ),
     ];
 
     for (name, source, expected_stdout) in fixtures {

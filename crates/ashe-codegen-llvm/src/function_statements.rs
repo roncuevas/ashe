@@ -18,6 +18,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 type_,
                 value,
                 span,
+                async_child,
                 ..
             } => {
                 let Some(ty) = llvm_type(type_) else {
@@ -35,6 +36,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     .insert((name.clone(), *span), local.clone());
                 self.locals.insert(name.clone(), local);
                 self.register_owned_binding(name, *span, type_);
+                if *async_child {
+                    let _ = writeln!(
+                        self.output,
+                        "  call void @llvm.coro.resume(ptr {})",
+                        value.operand
+                    );
+                }
             }
             Statement::TupleBinding {
                 pattern,
@@ -226,9 +234,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 catch_body,
                 span,
             } => self.emit_do_catch(body, error_name, catch_body, *span),
-            Statement::TaskGroup { span, .. } => {
-                self.report(CodegenErrorKind::UnsupportedAsyncSyntax, *span);
-            }
+            Statement::TaskGroup { body, .. } => self.emit_taskgroup(body),
             Statement::Switch { value, cases, span } => self.emit_switch(value, cases, *span),
         }
         if let Some(location_id) = debug_location {

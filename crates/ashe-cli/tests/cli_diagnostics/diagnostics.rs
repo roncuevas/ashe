@@ -185,7 +185,7 @@ fn reports_await_outside_async_with_expression_range() {
 }
 
 #[test]
-fn reports_task_group_codegen_boundary_with_statement_range() {
+fn accepts_empty_task_group_without_codegen_diagnostic() {
     let source_text = "fn main() { taskgroup {} }";
     let source = SourceFile::new(source_text);
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
@@ -196,22 +196,13 @@ fn reports_task_group_codegen_boundary_with_statement_range() {
         .output()
         .expect("run check with JSON diagnostics");
 
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(0));
     let diagnostic = String::from_utf8_lossy(&output.stderr);
-    assert!(diagnostic.contains(
-        "\"code\":\"codegen.unsupported_async_syntax\",\"message\":\"task groups and async child execution are not implemented in the native backend\""
-    ), "{diagnostic}");
-    let start = source_text
-        .find("taskgroup {}")
-        .expect("task group is present");
-    assert!(diagnostic.contains(&format!(
-        "\"range\":{{\"start\":{start},\"end\":{}}}",
-        start + "taskgroup {}".len()
-    )));
+    assert!(diagnostic.is_empty(), "{diagnostic}");
 }
 
 #[test]
-fn accepts_await_in_taskgroup_and_fails_closed_at_codegen() {
+fn accepts_and_emits_await_in_taskgroup() {
     let source_text = "async fn load() -> Int { return 42 } fn main() { taskgroup { const value = await load() print(value) } }";
     let source = SourceFile::new(source_text);
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
@@ -222,9 +213,9 @@ fn accepts_await_in_taskgroup_and_fails_closed_at_codegen() {
         .output()
         .expect("run check with JSON diagnostics");
 
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(0));
     let diagnostic = String::from_utf8_lossy(&output.stderr);
-    assert!(diagnostic.contains("\"code\":\"codegen.unsupported_async_syntax\""));
+    assert!(diagnostic.is_empty(), "{diagnostic}");
     assert!(!diagnostic.contains("await_outside_async_function"));
 }
 
@@ -256,7 +247,7 @@ fn reports_async_const_scope_and_initializer_diagnostics() {
 }
 
 #[test]
-fn accepts_async_const_and_await_then_fails_closed_at_codegen() {
+fn accepts_async_const_and_await_in_concurrent_alias() {
     let source_text = "async fn load() -> Int { return 42 } fn main() { concurrent { async const result = load() const value = await result print(value) } }";
     let source = SourceFile::new(source_text);
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
@@ -267,9 +258,9 @@ fn accepts_async_const_and_await_then_fails_closed_at_codegen() {
         .output()
         .expect("run check with JSON diagnostics");
 
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(0));
     let diagnostic = String::from_utf8_lossy(&output.stderr);
-    assert!(diagnostic.contains("\"code\":\"codegen.unsupported_async_syntax\""));
+    assert!(diagnostic.is_empty(), "{diagnostic}");
     assert!(!diagnostic.contains("semantic.async_const_"));
 }
 

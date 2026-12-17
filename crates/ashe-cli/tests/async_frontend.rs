@@ -106,8 +106,20 @@ fn async_own_arguments_transfer_into_a_droppable_future_handle() {
 }
 
 #[test]
-fn taskgroup_and_async_const_survive_ir_lowering_but_cannot_emit_synchronously() {
-    let source = "async fn load() -> Int { return 42 } fn main() { taskgroup { async const result = load() const value = await result print(value) } }";
+fn taskgroup_starts_children_and_joins_them_before_exiting() {
+    let source = r#"
+async fn load() -> Int {
+    print("child")
+    return 42
+}
+fn main() {
+    taskgroup {
+        async const result = load()
+        print("body")
+    }
+    print("done")
+}
+"#;
     let ast = parse(source).expect("taskgroup source parses");
     let analysis = analyze(source, &ast).expect("taskgroup source type-checks");
     let ir = lower(&ast, &analysis).expect("taskgroup source lowers");
@@ -116,7 +128,11 @@ fn taskgroup_and_async_const_survive_ir_lowering_but_cannot_emit_synchronously()
         .iter()
         .find(|function| function.name == "main")
         .expect("main function is present");
-    let [Statement::TaskGroup { body, .. }] = main.body.as_slice() else {
+    let Some(Statement::TaskGroup { body, .. }) = main
+        .body
+        .iter()
+        .find(|statement| matches!(statement, Statement::TaskGroup { .. }))
+    else {
         panic!("taskgroup must be preserved in typed IR");
     };
     assert!(matches!(
@@ -137,11 +153,50 @@ fn taskgroup_and_async_const_survive_ir_lowering_but_cannot_emit_synchronously()
         } if name == "result"
     )));
 
-    let errors = emit(&ir).expect_err("taskgroups cannot be emitted as synchronous code");
-    assert!(matches!(
-        errors[0].kind,
-        CodegenErrorKind::UnsupportedAsyncSyntax
-    ));
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("linear non-throwing taskgroup emits LLVM");
+    assert_sanitized_execution(&llvm_ir, "child\nbody\ndone\n");
+
+    let suspended_child = insert_test_suspension(&llvm_ir, "load");
+    assert_sanitized_execution(&suspended_child, "body\nchild\ndone\n");
+}
+
+#[test]
+fn concurrent_is_an_executable_taskgroup_alias() {
+    let source = "async fn child() { print(\"child\") } fn main() { concurrent { async const result = child() print(\"body\") } print(\"done\") }";
+    let ast = parse(source).expect("concurrent source parses");
+    let analysis = analyze(source, &ast).expect("concurrent source type-checks");
+    let ir = lower(&ast, &analysis).expect("concurrent source lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("concurrent alias emits through the taskgroup implementation");
+
+    assert_sanitized_execution(&llvm_ir, "child\nbody\ndone\n");
+}
+
+#[test]
+fn taskgroup_drops_unawaited_owned_results_after_join() {
+    let source = r#"
+async fn preserve(value: own String) -> String {
+    print(value)
+    return value
+}
+fn main() {
+    var message = "owned child result"
+    taskgroup {
+        async const result = preserve(message)
+    }
+    print("joined")
+}
+"#;
+    let ast = parse(source).expect("owned taskgroup source parses");
+    let analysis = analyze(source, &ast).expect("owned taskgroup source type-checks");
+    let ir = lower(&ast, &analysis).expect("owned taskgroup source lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("owned taskgroup source emits LLVM");
+
+    assert_sanitized_execution(&llvm_ir, "owned child result\njoined\n");
+    let suspended_child = insert_test_suspension(&llvm_ir, "preserve");
+    assert_sanitized_execution(&suspended_child, "owned child result\njoined\n");
 }
 
 #[test]

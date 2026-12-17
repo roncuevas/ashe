@@ -1,6 +1,99 @@
 use super::*;
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+    pub(super) fn emit_taskgroup(&mut self, body: &[Statement]) {
+        let children = body
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::Binding {
+                    name,
+                    span,
+                    async_child: true,
+                    ..
+                } => Some((name.clone(), *span)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let child_names = children
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<std::collections::HashSet<_>>();
+
+        for statement in body {
+            if matches!(statement, Statement::Drop { name, .. } if child_names.contains(name.as_str()))
+            {
+                continue;
+            }
+            self.statement(statement);
+        }
+
+        self.emit_taskgroup_join(&children);
+
+        for statement in body {
+            if matches!(statement, Statement::Drop { name, .. } if child_names.contains(name.as_str()))
+            {
+                self.statement(statement);
+            }
+        }
+    }
+
+    fn emit_taskgroup_join(&mut self, children: &[(String, Span)]) {
+        if children.is_empty() {
+            return;
+        }
+
+        let pending_slot = self.stack_slot("i1");
+        let poll_label = self.label("taskgroup.poll");
+        let joined_label = self.label("taskgroup.joined");
+        let _ = writeln!(self.output, "  br label %{poll_label}");
+        self.terminated = true;
+        self.start_block(&poll_label);
+        let _ = writeln!(self.output, "  store i1 false, ptr {pending_slot}");
+
+        for (name, span) in children {
+            let Some(local) = self.binding_locals.get(&(name.clone(), *span)).cloned() else {
+                self.report(
+                    CodegenErrorKind::OwnershipInvariant(
+                        "taskgroup child has no registered Future storage",
+                    ),
+                    *span,
+                );
+                continue;
+            };
+            let frame = self.temp();
+            let done = self.temp();
+            let resume_label = self.label("taskgroup.resume");
+            let next_label = self.label("taskgroup.next");
+            let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
+            let _ = writeln!(
+                self.output,
+                "  {done} = call i1 @llvm.coro.done(ptr {frame})"
+            );
+            let _ = writeln!(
+                self.output,
+                "  br i1 {done}, label %{next_label}, label %{resume_label}"
+            );
+            self.terminated = true;
+
+            self.start_block(&resume_label);
+            let _ = writeln!(self.output, "  call void @llvm.coro.resume(ptr {frame})");
+            let _ = writeln!(self.output, "  store i1 true, ptr {pending_slot}");
+            let _ = writeln!(self.output, "  br label %{next_label}");
+            self.terminated = true;
+
+            self.start_block(&next_label);
+        }
+
+        let pending = self.temp();
+        let _ = writeln!(self.output, "  {pending} = load i1, ptr {pending_slot}");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {pending}, label %{poll_label}, label %{joined_label}"
+        );
+        self.terminated = true;
+        self.start_block(&joined_label);
+    }
+
     pub(super) fn emit_await(
         &mut self,
         expression: &Expression,
