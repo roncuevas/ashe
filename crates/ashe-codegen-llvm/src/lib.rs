@@ -16,6 +16,7 @@ mod function_array_access;
 mod function_array_append;
 mod function_arrays;
 mod function_async;
+mod function_async_taskgroup;
 mod function_calls;
 mod function_checked_arithmetic;
 mod function_comparisons;
