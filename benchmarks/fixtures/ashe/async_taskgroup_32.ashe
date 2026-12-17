@@ -1,77 +1,39 @@
-async fn pause() {}
-
-async fn addOne(value: copy Int) -> Int {
-    await pause()
-    return value + 1
-}
+async fn work() {}
 
 fn main() {
     taskgroup {
-        async const child0 = addOne(0)
-        async const child1 = addOne(1)
-        async const child2 = addOne(2)
-        async const child3 = addOne(3)
-        async const child4 = addOne(4)
-        async const child5 = addOne(5)
-        async const child6 = addOne(6)
-        async const child7 = addOne(7)
-        async const child8 = addOne(8)
-        async const child9 = addOne(9)
-        async const child10 = addOne(10)
-        async const child11 = addOne(11)
-        async const child12 = addOne(12)
-        async const child13 = addOne(13)
-        async const child14 = addOne(14)
-        async const child15 = addOne(15)
-        async const child16 = addOne(16)
-        async const child17 = addOne(17)
-        async const child18 = addOne(18)
-        async const child19 = addOne(19)
-        async const child20 = addOne(20)
-        async const child21 = addOne(21)
-        async const child22 = addOne(22)
-        async const child23 = addOne(23)
-        async const child24 = addOne(24)
-        async const child25 = addOne(25)
-        async const child26 = addOne(26)
-        async const child27 = addOne(27)
-        async const child28 = addOne(28)
-        async const child29 = addOne(29)
-        async const child30 = addOne(30)
-        async const child31 = addOne(31)
-
-        const value0 = await child0
-        const value1 = await child1
-        const value2 = await child2
-        const value3 = await child3
-        const value4 = await child4
-        const value5 = await child5
-        const value6 = await child6
-        const value7 = await child7
-        const value8 = await child8
-        const value9 = await child9
-        const value10 = await child10
-        const value11 = await child11
-        const value12 = await child12
-        const value13 = await child13
-        const value14 = await child14
-        const value15 = await child15
-        const value16 = await child16
-        const value17 = await child17
-        const value18 = await child18
-        const value19 = await child19
-        const value20 = await child20
-        const value21 = await child21
-        const value22 = await child22
-        const value23 = await child23
-        const value24 = await child24
-        const value25 = await child25
-        const value26 = await child26
-        const value27 = await child27
-        const value28 = await child28
-        const value29 = await child29
-        const value30 = await child30
-        const value31 = await child31
-        print(value0 + value1 + value2 + value3 + value4 + value5 + value6 + value7 + value8 + value9 + value10 + value11 + value12 + value13 + value14 + value15 + value16 + value17 + value18 + value19 + value20 + value21 + value22 + value23 + value24 + value25 + value26 + value27 + value28 + value29 + value30 + value31)
+        async const child0 = work()
+        async const child1 = work()
+        async const child2 = work()
+        async const child3 = work()
+        async const child4 = work()
+        async const child5 = work()
+        async const child6 = work()
+        async const child7 = work()
+        async const child8 = work()
+        async const child9 = work()
+        async const child10 = work()
+        async const child11 = work()
+        async const child12 = work()
+        async const child13 = work()
+        async const child14 = work()
+        async const child15 = work()
+        async const child16 = work()
+        async const child17 = work()
+        async const child18 = work()
+        async const child19 = work()
+        async const child20 = work()
+        async const child21 = work()
+        async const child22 = work()
+        async const child23 = work()
+        async const child24 = work()
+        async const child25 = work()
+        async const child26 = work()
+        async const child27 = work()
+        async const child28 = work()
+        async const child29 = work()
+        async const child30 = work()
+        async const child31 = work()
     }
+    print("joined")
 }
