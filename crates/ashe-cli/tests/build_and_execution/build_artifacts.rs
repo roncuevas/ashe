@@ -109,6 +109,67 @@ fn builds_with_dwarf_source_line_tables() {
     assert!(dump.contains("2") && dump.contains("3"), "{dump}");
     drop(output_file);
 }
+
+#[test]
+fn async_coroutines_preserve_source_lines_in_dwarf_tables() {
+    let source = SourceFile::new(
+        "async fn pause() {\n    print(\"paused\")\n}\nasync fn compute() -> Int {\n    await pause()\n    return 42\n}\nfn main() {\n    const pending = compute()\n}",
+    );
+    let output_path = source.path().with_extension("async-debug-native");
+    let output_file = BuiltFile(output_path.clone());
+    let build = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("build")
+        .arg(source.path())
+        .arg("-o")
+        .arg(&output_path)
+        .output()
+        .expect("build async source with debug line tables");
+    assert!(
+        build.status.success(),
+        "status: {}; stdout: {}; stderr: {}",
+        build.status,
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let dump = if cfg!(target_os = "macos") {
+        let mut debug_bundle = output_path.as_os_str().to_os_string();
+        debug_bundle.push(".dSYM");
+        Command::new("dwarfdump")
+            .arg("--debug-line")
+            .arg(PathBuf::from(debug_bundle))
+            .output()
+            .expect("inspect Mach-O async DWARF line table")
+    } else {
+        Command::new("readelf")
+            .arg("--debug-dump=decodedline")
+            .arg(&output_path)
+            .output()
+            .expect("inspect ELF async DWARF line table")
+    };
+    assert!(
+        dump.status.success(),
+        "{}",
+        String::from_utf8_lossy(&dump.stderr)
+    );
+    let dump = String::from_utf8_lossy(&dump.stdout);
+    assert!(
+        dump.contains("async-debug"),
+        "source file is present: {dump}"
+    );
+    for line_number in ["5", "6"] {
+        assert!(
+            dump.lines()
+                .any(|line| line.split_whitespace().any(|field| field == line_number)),
+            "source line {line_number} is present: {dump}"
+        );
+    }
+    let run = Command::new(&output_file.0)
+        .output()
+        .expect("run async debug-info executable");
+    assert!(run.status.success());
+    assert!(run.stdout.is_empty());
+}
 #[test]
 fn produces_identical_artifacts_when_rebuilding_the_same_source() {
     let source = SourceFile::new("fn main() {\n    print(42)\n}");
