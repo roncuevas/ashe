@@ -67,6 +67,18 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
             .collect(),
         substitutions: std::collections::HashMap::new(),
         current_specialized_name: String::new(),
+        synthetic_functions: Vec::new(),
+        used_function_names: program
+            .functions
+            .iter()
+            .map(|function| function.name.clone())
+            .chain(
+                analysis
+                    .generic_instances
+                    .iter()
+                    .map(|instance| instance.specialized_name.clone()),
+            )
+            .collect(),
     };
     let structs = program
         .structs
@@ -113,6 +125,7 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
             }
         }
     }
+    functions.append(&mut lowerer.synthetic_functions);
     if lowerer.errors.is_empty() {
         let mut ir = Program {
             enums: lowerer.enums.clone(),
@@ -134,6 +147,8 @@ struct Lowerer<'a> {
     struct_names: Vec<String>,
     substitutions: std::collections::HashMap<String, Type>,
     current_specialized_name: String,
+    synthetic_functions: Vec<Function>,
+    used_function_names: std::collections::HashSet<String>,
 }
 
 impl Lowerer<'_> {
@@ -166,6 +181,7 @@ impl Lowerer<'_> {
                         name: name.clone(),
                         mutable: binding.mutable,
                         type_,
+                        async_child: binding.async_span.is_some(),
                         value,
                         span: binding.span,
                     },
@@ -329,6 +345,115 @@ impl Lowerer<'_> {
                     .collect(),
                 span: *span,
             },
+            AstStatement::TaskGroup { body, span, .. } => Statement::TaskGroup {
+                body: body
+                    .statements
+                    .iter()
+                    .map(|statement| self.statement(statement))
+                    .collect(),
+                span: *span,
+            },
+            AstStatement::Task { body, span } => {
+                let mut suffix = 0usize;
+                let function_name = loop {
+                    let candidate = if suffix == 0 {
+                        format!("__ashe_task_{}", span.start)
+                    } else {
+                        format!("__ashe_task_{}_{}", span.start, suffix)
+                    };
+                    if self.used_function_names.insert(candidate.clone()) {
+                        break candidate;
+                    }
+                    suffix += 1;
+                };
+                let captures = self
+                    .analysis
+                    .task_captures
+                    .get(span)
+                    .cloned()
+                    .unwrap_or_default();
+                let parameters = captures
+                    .iter()
+                    .map(|capture| Parameter {
+                        name: capture.name.clone(),
+                        ownership: if capture.copyable {
+                            ParameterOwnership::Copy
+                        } else {
+                            ParameterOwnership::Own
+                        },
+                        type_: substitute_ir_type(
+                            from_semantic_type(capture.type_.clone()),
+                            &self.substitutions,
+                        ),
+                        span: capture.span,
+                    })
+                    .collect::<Vec<_>>();
+                let arguments = captures
+                    .iter()
+                    .map(|capture| {
+                        let type_ = substitute_ir_type(
+                            from_semantic_type(capture.type_.clone()),
+                            &self.substitutions,
+                        );
+                        let identifier = Expression {
+                            kind: ExpressionKind::Identifier(capture.name.clone()),
+                            type_,
+                            ownership: ValueOwnership::Borrowed,
+                            span: capture.span,
+                        };
+                        if !capture.copyable
+                            && self.analysis.ownership_transfers.contains(&capture.span)
+                        {
+                            Expression {
+                                kind: ExpressionKind::Move(Box::new(identifier.clone())),
+                                type_: identifier.type_.clone(),
+                                ownership: ValueOwnership::Owned,
+                                span: identifier.span,
+                            }
+                        } else {
+                            identifier
+                        }
+                    })
+                    .collect();
+                let task_body = body
+                    .statements
+                    .iter()
+                    .map(|statement| self.statement(statement))
+                    .collect();
+                let failure_type = self
+                    .analysis
+                    .task_error_types
+                    .get(span)
+                    .cloned()
+                    .map(from_semantic_type);
+                let future_type =
+                    Type::Future(Box::new(Type::Unit), failure_type.clone().map(Box::new));
+                self.synthetic_functions.push(Function {
+                    name: function_name.clone(),
+                    parameters,
+                    return_type: future_type.clone(),
+                    throws_type: failure_type,
+                    body: task_body,
+                    span: *span,
+                });
+                let child_name = format!("\0ashe.task.child.{}", span.start);
+                Statement::Binding {
+                    name: child_name,
+                    mutable: false,
+                    type_: future_type.clone(),
+                    async_child: true,
+                    value: Expression {
+                        kind: ExpressionKind::Call {
+                            function: function_name,
+                            arguments,
+                        },
+                        type_: future_type,
+                        ownership: ValueOwnership::Owned,
+                        span: *span,
+                    },
+                    span: *span,
+                }
+            }
             AstStatement::Switch { value, cases, span } => {
                 let enum_name = match self.analysis.type_of(value) {
                     Some(SemanticType::Enum(name)) => name,
@@ -426,6 +551,10 @@ fn from_semantic_type(type_: SemanticType) -> Type {
         SemanticType::Enum(name) => Type::Enum(name),
         SemanticType::Struct(name) => Type::Struct(name),
         SemanticType::Optional(inner) => Type::Optional(Box::new(from_semantic_type(*inner))),
+        SemanticType::Future(output, error) => Type::Future(
+            Box::new(from_semantic_type(*output)),
+            error.map(|error| Box::new(from_semantic_type(*error))),
+        ),
         SemanticType::Unit => Type::Unit,
     }
 }
@@ -443,6 +572,10 @@ fn substitute_ir_type(
         Type::Optional(inner) => {
             Type::Optional(Box::new(substitute_ir_type(*inner, substitutions)))
         }
+        Type::Future(output, error) => Type::Future(
+            Box::new(substitute_ir_type(*output, substitutions)),
+            error.map(|error| Box::new(substitute_ir_type(*error, substitutions))),
+        ),
         Type::Tuple(elements) => Type::Tuple(
             elements
                 .into_iter()

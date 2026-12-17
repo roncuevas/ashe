@@ -1,0 +1,23 @@
+enum Failure { case failed }
+
+async fn pause() {
+    print("checkpoint")
+}
+
+async fn hold(value: own String) {
+    await pause()
+    print("child after await")
+    print(value)
+}
+
+fn main() {
+    do {
+        taskgroup {
+            async const child = hold("owned by child")
+            throw Failure.failed()
+        }
+    } catch error {
+        print("caught")
+    }
+    print("done")
+}

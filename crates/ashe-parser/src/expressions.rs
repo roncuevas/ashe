@@ -128,6 +128,17 @@ impl Parser<'_, '_> {
                     kind: ExpressionKind::Try(Box::new(expression)),
                 })
             }
+            TokenKind::Await => {
+                self.advance();
+                let operation = self.expression(14)?;
+                Ok(Expression {
+                    span: Span {
+                        start: token.span.start,
+                        end: operation.span.end,
+                    },
+                    kind: ExpressionKind::Await(Box::new(operation)),
+                })
+            }
             TokenKind::True | TokenKind::False => {
                 self.advance();
                 Ok(Expression {

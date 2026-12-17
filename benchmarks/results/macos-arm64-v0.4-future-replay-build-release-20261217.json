@@ -1,0 +1,99 @@
+{
+  "benchmark": "ashe build process latency and peak RSS",
+  "binary": "target/debug/ashe",
+  "binary_sha256": "bef3e118035d9b0cc3473c9e73bd647efcfb51f9a64be0122689a96d765fe1c4",
+  "captured_at_utc": "2026-12-17T16:25:57.253366+00:00",
+  "clang_version": "Homebrew clang version 22.1.8",
+  "commit": "cf8ce4673369d6fac77376cb3e81150124a1041b",
+  "compiler_source_commit": "cf8ce4673369d6fac77376cb3e81150124a1041b",
+  "compiler_source_label": "current worktree",
+  "compiler_source_sha256": "5413d15e640369061fa83e1731db6e1c4ba75f30a528889803fff2ac9e69ea22",
+  "harness_repository_commit": "cf8ce4673369d6fac77376cb3e81150124a1041b",
+  "host_label": "macOS ARM64 local",
+  "limitations": [
+    "Includes target process startup; build also includes LLVM IR emission, Clang, and linking.",
+    "Peak RSS is the maximum reported for the process/children, not summed simultaneous tree RSS.",
+    "Run mode measures native executable startup and fixture runtime after one separately recorded build.",
+    "Fixtures are small smoke workloads; compare only matching source hashes, profiles, and toolchains.",
+    "Does not measure incremental builds, allocations, LLM tokens, or cross-language equivalents."
+  ],
+  "machine": "arm64",
+  "measured_runs": 5,
+  "mode": "build",
+  "peak_rss_method": "POSIX RUSAGE_CHILDREN; bytes on macOS, KiB converted to bytes elsewhere",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "profile": "release",
+  "profile_stages": false,
+  "python_version": "3.14.7",
+  "records": [
+    {
+      "binary_size_bytes": 34616,
+      "binary_size_samples_bytes": [
+        34616,
+        34616,
+        34616,
+        34616,
+        34616
+      ],
+      "expected_stdout_sha256": "5c056427c8bef52649a41d1b7b29e09e4b7f0215242c0b604648077eafbedbaa",
+      "fixture": "benchmarks/fixtures/ashe/async_replay_failure.ashe",
+      "observed_stdout_sha256": "5c056427c8bef52649a41d1b7b29e09e4b7f0215242c0b604648077eafbedbaa",
+      "p50_peak_rss_bytes": 48660480,
+      "p50_seconds": 0.20002000010572374,
+      "p95_peak_rss_bytes": 48939008,
+      "p95_seconds": 0.20190537511371076,
+      "peak_rss_samples_bytes": [
+        48939008,
+        48660480,
+        48463872,
+        48742400,
+        48513024
+      ],
+      "samples_seconds": [
+        0.20002000010572374,
+        0.20176095818169415,
+        0.20190537511371076,
+        0.19338683388195932,
+        0.19313020794652402
+      ],
+      "sha256": "4eb399b67eb6ddb5dd6402b9d92ca33ac4f4b651cd2f16a19b927d132fa82229",
+      "source_bytes": 526
+    },
+    {
+      "binary_size_bytes": 33928,
+      "binary_size_samples_bytes": [
+        33928,
+        33928,
+        33928,
+        33928,
+        33928
+      ],
+      "expected_stdout_sha256": "5c056427c8bef52649a41d1b7b29e09e4b7f0215242c0b604648077eafbedbaa",
+      "fixture": "benchmarks/fixtures/ashe/async_replay_failure_sync_baseline.ashe",
+      "observed_stdout_sha256": "5c056427c8bef52649a41d1b7b29e09e4b7f0215242c0b604648077eafbedbaa",
+      "p50_peak_rss_bytes": 47087616,
+      "p50_seconds": 0.18467179196886718,
+      "p95_peak_rss_bytes": 47480832,
+      "p95_seconds": 0.18744604219682515,
+      "peak_rss_samples_bytes": [
+        47087616,
+        46743552,
+        47087616,
+        47480832,
+        46841856
+      ],
+      "samples_seconds": [
+        0.1811131660360843,
+        0.18403566698543727,
+        0.18744604219682515,
+        0.1864713339600712,
+        0.18467179196886718
+      ],
+      "sha256": "a81d9531a8ca68e7cfe325708997b29f2e92532b7586c0035735f84773a7986e",
+      "source_bytes": 119
+    }
+  ],
+  "rustc_version": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "schema_version": 2,
+  "warmup_runs": 1
+}

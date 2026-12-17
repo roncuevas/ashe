@@ -1,0 +1,14 @@
+async fn fetch() -> Int {
+    return 40
+}
+
+async fn compute() -> Int {
+    const pending = fetch()
+    const value = await pending
+    return value + 2
+}
+
+fn main() {
+    const pending = compute()
+    print("sync body ran")
+}

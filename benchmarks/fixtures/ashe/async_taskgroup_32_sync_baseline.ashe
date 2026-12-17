@@ -1,0 +1,8 @@
+fn work() {}
+
+fn main() {
+    for index in 0..<32 {
+        work()
+    }
+    print("joined")
+}

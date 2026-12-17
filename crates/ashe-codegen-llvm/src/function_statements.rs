@@ -18,6 +18,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 type_,
                 value,
                 span,
+                async_child,
                 ..
             } => {
                 let Some(ty) = llvm_type(type_) else {
@@ -35,6 +36,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     .insert((name.clone(), *span), local.clone());
                 self.locals.insert(name.clone(), local);
                 self.register_owned_binding(name, *span, type_);
+                if *async_child {
+                    let _ = writeln!(
+                        self.output,
+                        "  call void {FUTURE_RESUME}(ptr {})",
+                        value.operand
+                    );
+                }
             }
             Statement::TupleBinding {
                 pattern,
@@ -109,8 +117,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             Statement::Return { value, drops, span } => {
                 if let Some(value) = value {
                     let value = self.expression(value);
-                    let value = match self.coerce(value, &self.function.return_type.clone(), *span)
-                    {
+                    let return_type = self.source_return_type();
+                    let value = match self.coerce(value, &return_type, *span) {
                         Some(value) => value,
                         None => return,
                     };
@@ -199,7 +207,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 span,
             } => self.emit_for_in_collection(name, collection, snapshot_binding, body, *span),
             Statement::Break { span } => {
-                if let Some(target) = self.loop_targets.last() {
+                if let Some(target) = self.loop_targets.last().cloned() {
+                    self.emit_taskgroup_exit_cleanup(target.taskgroup_depth);
                     let _ = writeln!(self.output, "  br label %{}", target.break_label);
                     self.terminated = true;
                 } else {
@@ -210,7 +219,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 }
             }
             Statement::Continue { span } => {
-                if let Some(target) = self.loop_targets.last() {
+                if let Some(target) = self.loop_targets.last().cloned() {
+                    self.emit_taskgroup_exit_cleanup(target.taskgroup_depth);
                     let _ = writeln!(self.output, "  br label %{}", target.continue_label);
                     self.terminated = true;
                 } else {
@@ -226,6 +236,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 catch_body,
                 span,
             } => self.emit_do_catch(body, error_name, catch_body, *span),
+            Statement::TaskGroup { body, .. } => self.emit_taskgroup(body),
             Statement::Switch { value, cases, span } => self.emit_switch(value, cases, *span),
         }
         if let Some(location_id) = debug_location {

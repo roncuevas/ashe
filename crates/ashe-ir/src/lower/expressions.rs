@@ -50,6 +50,7 @@ impl Lowerer<'_> {
             }
             AstExpressionKind::Subscript { .. } => ValueOwnership::Borrowed,
             AstExpressionKind::Try(value) => self.expression_ownership(value),
+            AstExpressionKind::Await(_) => ValueOwnership::Owned,
             AstExpressionKind::MemberAccess { target, member }
                 if matches!(&target.kind, AstExpressionKind::Identifier(enum_name)
                     if self.enums.iter().any(|enum_| enum_.name == *enum_name
@@ -94,6 +95,9 @@ impl Lowerer<'_> {
             ),
             AstExpressionKind::BooleanLiteral(value) => ExpressionKind::BooleanLiteral(*value),
             AstExpressionKind::NilLiteral => ExpressionKind::NilLiteral,
+            AstExpressionKind::Await(operation) => {
+                ExpressionKind::Await(Box::new(self.expression(operation)))
+            }
             AstExpressionKind::NilCoalescing { optional, fallback } => {
                 ExpressionKind::NilCoalescing {
                     optional: Box::new(self.expression(optional)),

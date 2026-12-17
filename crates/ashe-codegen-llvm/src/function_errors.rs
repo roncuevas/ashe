@@ -73,6 +73,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     pub(super) fn emit_success_return(&mut self, value: Option<&Value>) {
+        if self.is_async {
+            self.emit_async_success_return(value);
+            return;
+        }
         if self.function.throws_type.is_none() {
             if let Some(value) = value {
                 let ty = llvm_type(&value.type_).expect("return type was semantically checked");
@@ -105,6 +109,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     pub(super) fn emit_failure_return(&mut self, error: &str) {
+        if self.is_async {
+            self.emit_async_failure_return(error);
+            self.terminated = true;
+            return;
+        }
         let result_type = function_return_type(self.function);
         let value_type = abi_value_type(&self.function.return_type);
         let first = self.temp();

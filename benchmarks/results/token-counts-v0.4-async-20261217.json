@@ -1,0 +1,181 @@
+{
+  "benchmark": "per-file token counts for v0.4 async syntax",
+  "captured_at_utc": "2026-12-17T18:40:30.594933+00:00",
+  "commit": "8811b68ea6fe9e59773fb9eb0de6ec85d13b6397",
+  "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "limitations": [
+    "Counts each checked-in source file separately; token counts are not additive across files.",
+    "The synchronous baseline matches output/work but is not semantically identical to the async fixture.",
+    "Counts do not measure generation correctness, repair cycles, reasoning, billed cost, runtime, or memory."
+  ],
+  "machine": "arm64",
+  "records": [
+    {
+      "fixture": "benchmarks/fixtures/ashe/async_await.ashe",
+      "source_bytes": 226,
+      "source_characters": 212,
+      "source_code_lines": 12,
+      "source_lines": 14,
+      "source_sha256": "62cca7d4e93eeb2fd46bc7339486a8f6e0e91d30e4f1b33da4d198062dd953e6",
+      "token_count": 59,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee"
+    },
+    {
+      "fixture": "benchmarks/fixtures/ashe/async_await.ashe",
+      "source_bytes": 226,
+      "source_characters": 212,
+      "source_code_lines": 12,
+      "source_lines": 14,
+      "source_sha256": "62cca7d4e93eeb2fd46bc7339486a8f6e0e91d30e4f1b33da4d198062dd953e6",
+      "token_count": 59,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2"
+    },
+    {
+      "fixture": "benchmarks/fixtures/ashe/async_await.ashe",
+      "source_bytes": 226,
+      "source_characters": 212,
+      "source_code_lines": 12,
+      "source_lines": 14,
+      "source_sha256": "62cca7d4e93eeb2fd46bc7339486a8f6e0e91d30e4f1b33da4d198062dd953e6",
+      "token_count": 60,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539"
+    },
+    {
+      "fixture": "benchmarks/fixtures/ashe/async_task.ashe",
+      "source_bytes": 166,
+      "source_characters": 153,
+      "source_code_lines": 12,
+      "source_lines": 13,
+      "source_sha256": "857df0644564d7a33284719d2e61a19f3dbbbdf738d9c475edd02d589c20b1aa",
+      "token_count": 41,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee"
+    },
+    {
+      "fixture": "benchmarks/fixtures/ashe/async_task.ashe",
+      "source_bytes": 166,
+      "source_characters": 153,
+      "source_code_lines": 12,
+      "source_lines": 13,
+      "source_sha256": "857df0644564d7a33284719d2e61a19f3dbbbdf738d9c475edd02d589c20b1aa",
+      "token_count": 41,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2"
+    },
+    {
+      "fixture": "benchmarks/fixtures/ashe/async_task.ashe",
+      "source_bytes": 166,
+      "source_characters": 153,
+      "source_code_lines": 12,
+      "source_lines": 13,
+      "source_sha256": "857df0644564d7a33284719d2e61a19f3dbbbdf738d9c475edd02d589c20b1aa",
+      "token_count": 41,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539"
+    },
+    {
+      "fixture": "benchmarks/fixtures/ashe/async_taskgroup.ashe",
+      "source_bytes": 155,
+      "source_characters": 144,
+      "source_code_lines": 10,
+      "source_lines": 11,
+      "source_sha256": "697ccea24538f76489046b8216cd1567c06135a7a12f267076b268a175ed71f6",
+      "token_count": 39,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee"
+    },
+    {
+      "fixture": "benchmarks/fixtures/ashe/async_taskgroup.ashe",
+      "source_bytes": 155,
+      "source_characters": 144,
+      "source_code_lines": 10,
+      "source_lines": 11,
+      "source_sha256": "697ccea24538f76489046b8216cd1567c06135a7a12f267076b268a175ed71f6",
+      "token_count": 39,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2"
+    },
+    {
+      "fixture": "benchmarks/fixtures/ashe/async_taskgroup.ashe",
+      "source_bytes": 155,
+      "source_characters": 144,
+      "source_code_lines": 10,
+      "source_lines": 11,
+      "source_sha256": "697ccea24538f76489046b8216cd1567c06135a7a12f267076b268a175ed71f6",
+      "token_count": 39,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539"
+    },
+    {
+      "fixture": "benchmarks/fixtures/ashe/async_taskgroup_work.ashe",
+      "source_bytes": 580,
+      "source_characters": 554,
+      "source_code_lines": 24,
+      "source_lines": 26,
+      "source_sha256": "bb6623456b6d90ef80fb1539c2333de47c9b7a3c6e7d2a75e8adb78e4b37066f",
+      "token_count": 160,
+      "tokenizer_id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "tokenizer_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee"
+    },
+    {
+      "fixture": "benchmarks/fixtures/ashe/async_taskgroup_work.ashe",
+      "source_bytes": 580,
+      "source_characters": 554,
+      "source_code_lines": 24,
+      "source_lines": 26,
+      "source_sha256": "bb6623456b6d90ef80fb1539c2333de47c9b7a3c6e7d2a75e8adb78e4b37066f",
+      "token_count": 160,
+      "tokenizer_id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "tokenizer_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2"
+    },
+    {
+      "fixture": "benchmarks/fixtures/ashe/async_taskgroup_work.ashe",
+      "source_bytes": 580,
+      "source_characters": 554,
+      "source_code_lines": 24,
+      "source_lines": 26,
+      "source_sha256": "bb6623456b6d90ef80fb1539c2333de47c9b7a3c6e7d2a75e8adb78e4b37066f",
+      "token_count": 163,
+      "tokenizer_id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539"
+    }
+  ],
+  "schema_version": 1,
+  "tokenizers": [
+    {
+      "encoding": "cl100k_base",
+      "id": "tiktoken:0.14.0:cl100k_base:8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee",
+      "library": "tiktoken",
+      "library_version": "0.14.0",
+      "license": "MIT",
+      "special_tokens": false,
+      "upstream": "https://github.com/openai/tiktoken/tree/0.14.0",
+      "vocabulary_sha256": "8ece7ba00dfb8576f4f70b31206b58cce276e6f849b7e0d0bc7c65bdeb1824ee"
+    },
+    {
+      "encoding": "o200k_base",
+      "id": "tiktoken:0.14.0:o200k_base:559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2",
+      "library": "tiktoken",
+      "library_version": "0.14.0",
+      "license": "MIT",
+      "special_tokens": false,
+      "upstream": "https://github.com/openai/tiktoken/tree/0.14.0",
+      "vocabulary_sha256": "559dc2fbef768854726779f830702c5fc1d402b2799fb9b61fae99e148eb7ef2"
+    },
+    {
+      "id": "huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+      "library": "tokenizers",
+      "library_version": "0.23.3",
+      "license": "Apache-2.0",
+      "model": "Qwen/Qwen2.5-Coder-7B-Instruct",
+      "revision": "c03e6d358207e414f1eca0bb1891e29f1db0e242",
+      "special_tokens": false,
+      "tokenizer_path": "tokenizer.json",
+      "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "upstream": "https://github.com/huggingface/tokenizers/tree/v0.23.3"
+    }
+  ]
+}

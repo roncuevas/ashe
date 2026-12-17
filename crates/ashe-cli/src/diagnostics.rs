@@ -71,6 +71,7 @@ pub fn frontend(path: &Path, error: &FrontendError) -> Vec<Diagnostic> {
                 ParseErrorKind::InvalidCharacterLiteral => "parser.invalid_character_literal",
                 ParseErrorKind::InvalidInterpolation => "parser.invalid_interpolation",
                 ParseErrorKind::NestedInterpolation => "parser.nested_interpolation",
+                ParseErrorKind::ExpectedAsyncCall => "parser.expected_async_call",
             };
             vec![diagnostic(
                 code,
@@ -90,6 +91,21 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
             let code = match &error.kind {
                 SemanticErrorKind::MissingEntryPoint => "semantic.missing_entry_point",
                 SemanticErrorKind::InvalidEntryPoint(_) => "semantic.invalid_entry_point",
+                SemanticErrorKind::AwaitOutsideAsyncFunction => {
+                    "semantic.await_outside_async_function"
+                }
+                SemanticErrorKind::AwaitRequiresFuture(_) => "semantic.await_requires_future",
+                SemanticErrorKind::AsyncFunctionRequiresOwnedParameters => {
+                    "semantic.async_borrowed_parameter"
+                }
+                SemanticErrorKind::AsyncConstOutsideTaskGroup => {
+                    "semantic.async_const_outside_taskgroup"
+                }
+                SemanticErrorKind::AsyncConstRequiresAsyncCall(_) => {
+                    "semantic.async_const_requires_async_call"
+                }
+                SemanticErrorKind::TaskOutsideTaskGroup => "semantic.task_outside_taskgroup",
+                SemanticErrorKind::TaskMutableCapture(_) => "semantic.task_mutable_capture",
                 SemanticErrorKind::UnknownType(_) => "semantic.unknown_type",
                 SemanticErrorKind::DuplicateTypeAlias(_) => "semantic.duplicate_type_alias",
                 SemanticErrorKind::RecursiveTypeAlias(_) => "semantic.recursive_type_alias",
@@ -135,6 +151,9 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::MissingTry => "semantic.missing_try",
                 SemanticErrorKind::UnnecessaryTry => "semantic.unnecessary_try",
                 SemanticErrorKind::UnhandledError(_) => "semantic.unhandled_error",
+                SemanticErrorKind::TaskBlockMultipleErrorTypes { .. } => {
+                    "semantic.task_multiple_error_types"
+                }
                 SemanticErrorKind::UnsupportedThrownType(_) => "semantic.unsupported_thrown_type",
                 SemanticErrorKind::DuplicateEnum(_) => "semantic.duplicate_enum",
                 SemanticErrorKind::DuplicateEnumCase(_) => "semantic.duplicate_enum_case",
@@ -209,6 +228,7 @@ pub fn lowering(path: &Path, source: &str, errors: &[LoweringError]) -> Vec<Diag
                 LoweringErrorKind::MissingExpressionType => "ir.missing_expression_type",
                 LoweringErrorKind::UnsupportedType(_) => "ir.unsupported_type",
                 LoweringErrorKind::UnsupportedCallee => "ir.unsupported_callee",
+                LoweringErrorKind::UnsupportedAsyncSyntax => "ir.unsupported_async_syntax",
             };
             diagnostic(
                 code,
@@ -228,6 +248,7 @@ pub fn codegen(path: &Path, source: &str, errors: &[CodegenError]) -> Vec<Diagno
             let code = match &error.kind {
                 CodegenErrorKind::UnsupportedType(_) => "codegen.unsupported_type",
                 CodegenErrorKind::TypeLayoutTooLarge(_) => "codegen.type_layout_too_large",
+                CodegenErrorKind::UnsupportedAsyncSyntax => "codegen.unsupported_async_syntax",
                 CodegenErrorKind::UnsupportedExpression(_) => "codegen.unsupported_expression",
                 CodegenErrorKind::UnsupportedStatement(_) => "codegen.unsupported_statement",
                 CodegenErrorKind::InvalidLiteral(_) => "codegen.invalid_literal",
@@ -239,6 +260,10 @@ pub fn codegen(path: &Path, source: &str, errors: &[CodegenError]) -> Vec<Diagno
                 ),
                 CodegenErrorKind::OwnershipInvariant(detail) => {
                     format!("internal ownership verification failed: {detail}")
+                }
+                CodegenErrorKind::UnsupportedAsyncSyntax => {
+                    "task groups and async child execution are not implemented in the native backend"
+                        .to_owned()
                 }
                 _ => format!("code generation error: {:?}", error.kind),
             };

@@ -8,10 +8,17 @@ pub(super) struct Analyzer<'source, 'program> {
     function_signatures: Vec<Signature>,
     errors: Vec<SemanticError>,
     expression_types: HashMap<Span, Type>,
+    single_use_future_expressions: HashSet<Span>,
     constant_integers: HashMap<Span, i64>,
     current_function_throws: Option<Type>,
+    current_function_is_async: bool,
+    taskgroup_depth: usize,
     current_function_is_generic: bool,
     current_function_name: String,
+    task_capture_contexts: Vec<TaskCaptureContext>,
+    task_error_contexts: Vec<TaskErrorContext>,
+    task_captures: HashMap<Span, Vec<super::TaskCapture>>,
+    task_error_types: HashMap<Span, Type>,
     loop_depth: usize,
     caught_errors: Vec<Type>,
     try_depth: usize,
@@ -37,6 +44,25 @@ pub(super) struct Analyzer<'source, 'program> {
     specialized_generic_call_targets: HashMap<(String, Span), String>,
 }
 
+#[derive(Clone, Default)]
+struct TaskCaptureContext {
+    available: HashMap<String, TaskCaptureBinding>,
+    used: BTreeMap<String, super::TaskCapture>,
+}
+
+#[derive(Clone, Default)]
+struct TaskErrorContext {
+    failure_types: Vec<Type>,
+    conflict_reported: bool,
+}
+
+#[derive(Clone)]
+struct TaskCaptureBinding {
+    type_: Option<Type>,
+    mutable: bool,
+    copyable: bool,
+}
+
 mod calls;
 mod declarations;
 mod expressions;
@@ -49,6 +75,32 @@ mod statements;
 mod types;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
+    fn record_task_error_type(&mut self, error_type: Type, span: Span) -> bool {
+        let Some(context) = self.task_error_contexts.last_mut() else {
+            return false;
+        };
+        if context.failure_types.contains(&error_type) {
+            return true;
+        }
+        if let Some(first) = context.failure_types.first().cloned() {
+            let should_report = !context.conflict_reported;
+            context.conflict_reported = true;
+            context.failure_types.push(error_type.clone());
+            if should_report {
+                self.error(
+                    super::SemanticErrorKind::TaskBlockMultipleErrorTypes {
+                        first,
+                        second: error_type,
+                    },
+                    span,
+                );
+            }
+            return true;
+        }
+        context.failure_types.push(error_type);
+        true
+    }
+
     pub(super) fn new(source: &'source str, program: &'program Program) -> Self {
         Self {
             source,
@@ -57,10 +109,17 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             function_signatures: Vec::new(),
             errors: Vec::new(),
             expression_types: HashMap::new(),
+            single_use_future_expressions: HashSet::new(),
             constant_integers: HashMap::new(),
             current_function_throws: None,
+            current_function_is_async: false,
+            taskgroup_depth: 0,
             current_function_is_generic: false,
             current_function_name: String::new(),
+            task_capture_contexts: Vec::new(),
+            task_error_contexts: Vec::new(),
+            task_captures: HashMap::new(),
+            task_error_types: HashMap::new(),
             loop_depth: 0,
             caught_errors: Vec::new(),
             try_depth: 0,
@@ -124,8 +183,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             self.check_function(function, &signature);
         }
 
-        let (ownership_transfers, move_errors) =
-            super::move_analysis::analyze(self.source, self.program);
+        let (ownership_transfers, move_errors) = super::move_analysis::analyze(
+            self.source,
+            self.program,
+            std::mem::take(&mut self.single_use_future_expressions),
+            &self.task_captures,
+        );
         self.errors.extend(move_errors);
 
         if self.errors.is_empty() {
@@ -156,6 +219,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     })
                     .collect(),
                 ownership_transfers,
+                task_captures: self.task_captures,
+                task_error_types: self.task_error_types,
             })
         } else {
             Err(self.errors)

@@ -81,6 +81,8 @@ pub struct SwitchCase {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FunctionDecl {
     pub name: String,
+    /// Source span of the `async` modifier; `None` for synchronous functions.
+    pub async_span: Option<Span>,
     pub type_parameters: Vec<TypeParameter>,
     pub parameters: Vec<Parameter>,
     pub return_type: Option<TypeName>,
@@ -206,6 +208,15 @@ pub enum Statement {
         catch_body: Block,
         span: Span,
     },
+    /// `taskgroup` and `concurrent` share this AST node and semantics.
+    TaskGroup {
+        body: Block,
+        span: Span,
+    },
+    Task {
+        body: Block,
+        span: Span,
+    },
     Switch {
         value: Expression,
         cases: Vec<SwitchCase>,
@@ -226,6 +237,8 @@ pub struct Assignment {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BindingDecl {
     pub mutable: bool,
+    /// Source span of `async` in an `async const` child declaration.
+    pub async_span: Option<Span>,
     pub pattern: BindingPattern,
     pub type_annotation: Option<TypeName>,
     pub initializer: Expression,
@@ -267,6 +280,7 @@ pub enum ExpressionKind {
         optional: Box<Expression>,
         fallback: Box<Expression>,
     },
+    Await(Box<Expression>),
     StructLiteral {
         name: String,
         fields: Vec<StructFieldValue>,

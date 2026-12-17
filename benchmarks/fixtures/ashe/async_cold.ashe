@@ -1,0 +1,10 @@
+async fn preserve(value: own String) -> String {
+    print("async body ran")
+    return value
+}
+
+fn main() {
+    var payload = "owned payload"
+    const pending = preserve(payload)
+    print("sync body ran")
+}

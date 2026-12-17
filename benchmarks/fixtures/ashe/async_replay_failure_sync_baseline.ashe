@@ -1,0 +1,6 @@
+fn main() {
+    print("body once")
+    print("caught first")
+    print("caught second")
+    print("group continues")
+}

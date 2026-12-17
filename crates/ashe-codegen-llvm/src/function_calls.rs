@@ -151,7 +151,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 _ => {}
             }
         }
-        if signature.throws_type.is_some() {
+        if signature.throws_type.is_some() && !matches!(signature.return_type, Type::Future(..)) {
             let result = self.temp();
             let _ = writeln!(
                 self.output,

@@ -1,0 +1,27 @@
+enum Failure { case failed }
+
+async fn fail() throws Failure -> Int {
+    throw Failure.failed()
+}
+
+async fn relay() throws Failure -> Int {
+    return try await fail()
+}
+
+async fn sibling(value: own String) {
+    print(1)
+    print(value)
+}
+
+fn main() {
+    taskgroup {
+        async const pending = sibling("sibling completed")
+        do {
+            const result = try await relay()
+            print(result)
+        } catch error {
+            print("caught")
+        }
+        print("group continues")
+    }
+}

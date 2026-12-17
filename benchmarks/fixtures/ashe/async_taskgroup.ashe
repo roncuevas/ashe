@@ -1,0 +1,11 @@
+async fn child() {
+    print("child")
+}
+
+fn main() {
+    taskgroup {
+        async const pending = child()
+        print("body")
+    }
+    print("done")
+}

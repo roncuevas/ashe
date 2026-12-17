@@ -30,13 +30,20 @@ struct LoopFlow {
 struct MoveAnalyzer<'source> {
     source: &'source str,
     signatures: HashMap<String, Vec<ParameterOwnership>>,
+    single_use_futures: HashSet<Span>,
+    task_captures: HashMap<Span, Vec<super::TaskCapture>>,
     ownership_transfers: HashSet<Span>,
     error_states: Vec<Vec<HashMap<String, Local>>>,
     loop_flows: Vec<LoopFlow>,
     errors: Vec<SemanticError>,
 }
 
-pub(super) fn analyze(source: &str, program: &Program) -> (HashSet<Span>, Vec<SemanticError>) {
+pub(super) fn analyze(
+    source: &str,
+    program: &Program,
+    single_use_futures: HashSet<Span>,
+    task_captures: &HashMap<Span, Vec<super::TaskCapture>>,
+) -> (HashSet<Span>, Vec<SemanticError>) {
     let mut analyzer = MoveAnalyzer {
         source,
         signatures: program
@@ -53,6 +60,8 @@ pub(super) fn analyze(source: &str, program: &Program) -> (HashSet<Span>, Vec<Se
                 )
             })
             .collect(),
+        single_use_futures,
+        task_captures: task_captures.clone(),
         ownership_transfers: HashSet::new(),
         error_states: Vec::new(),
         loop_flows: Vec::new(),
@@ -422,6 +431,37 @@ impl MoveAnalyzer<'_> {
                 }
                 return false;
             }
+            Statement::TaskGroup { body, .. } => {
+                let mut child_locals = locals.clone();
+                self.block(body, &mut child_locals);
+                *locals = child_locals;
+            }
+            Statement::Task { body, span } => {
+                let captures = self.task_captures.get(span).cloned().unwrap_or_default();
+                for capture in captures.iter().filter(|capture| !capture.copyable) {
+                    self.move_argument(
+                        &Expression {
+                            kind: ExpressionKind::Identifier(capture.name.clone()),
+                            span: capture.span,
+                        },
+                        locals,
+                    );
+                }
+                let mut task_locals = captures
+                    .iter()
+                    .map(|capture| {
+                        (
+                            capture.name.clone(),
+                            Local {
+                                mutable: false,
+                                can_move: true,
+                                availability: Availability::Available,
+                            },
+                        )
+                    })
+                    .collect();
+                self.block(body, &mut task_locals);
+            }
             Statement::Continue { .. } => {
                 if let Some(flow) = self.loop_flows.last_mut() {
                     flow.continues.push(locals.clone());
@@ -547,6 +587,16 @@ impl MoveAnalyzer<'_> {
             }
             ExpressionKind::Try(value) => {
                 self.expression(value, locals);
+                if let Some(states) = self.error_states.last_mut() {
+                    states.push(locals.clone());
+                }
+            }
+            ExpressionKind::Await(value) => {
+                if self.single_use_futures.contains(&value.span) {
+                    self.move_argument(value, locals);
+                } else {
+                    self.expression(value, locals);
+                }
                 if let Some(states) = self.error_states.last_mut() {
                     states.push(locals.clone());
                 }

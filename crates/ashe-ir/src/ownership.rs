@@ -95,6 +95,7 @@ fn rewrite_owned_scope(
                 name,
                 mutable,
                 type_,
+                async_child,
                 mut value,
                 span,
             } => {
@@ -115,6 +116,7 @@ fn rewrite_owned_scope(
                     name,
                     mutable,
                     type_,
+                    async_child,
                     value,
                     span,
                 });
@@ -405,6 +407,17 @@ fn rewrite_owned_scope(
                     catch_body,
                     span,
                 });
+            }
+            Statement::TaskGroup { body, span } => {
+                let body = rewrite_owned_scope(
+                    body,
+                    active.clone(),
+                    active.len(),
+                    context,
+                    enums,
+                    structs,
+                );
+                rewritten.push(Statement::TaskGroup { body, span });
             }
             Statement::Expression(mut expression) => {
                 annotate_error_drops(&mut expression, &active, error_cleanup_depth);

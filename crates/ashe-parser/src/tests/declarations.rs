@@ -92,6 +92,22 @@ fn parses_expression_bodied_functions() {
     };
     assert!(matches!(expression.kind, ExpressionKind::Binary { .. }));
 }
+
+#[test]
+fn parses_async_function_modifier_with_source_span() {
+    let program = parse("async fn load() {} fn main() {}").expect("async declaration parses");
+    let async_function = &program.functions[0];
+    assert_eq!(async_function.name, "load");
+    let modifier = async_function
+        .async_span
+        .expect("async modifier span should be preserved");
+    assert_eq!(
+        &"async fn load() {} fn main() {}"[modifier.start..modifier.end],
+        "async"
+    );
+    assert_eq!(async_function.span.start, modifier.start);
+    assert_eq!(program.functions[1].async_span, None);
+}
 #[test]
 fn parses_unconstrained_generic_function_parameters() {
     let program = parse(

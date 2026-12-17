@@ -330,7 +330,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
         }
 
-        if signature.throws_type.is_some() && self.try_depth == 0 {
+        if signature.throws_type.is_some() && !signature.is_async && self.try_depth == 0 {
             self.error(SemanticErrorKind::MissingTry, call_span);
         }
 
@@ -339,7 +339,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         {
             None
         } else {
-            Some(signature.return_type.unwrap_or(Type::Unit))
+            let result = signature.return_type.unwrap_or(Type::Unit);
+            Some(if signature.is_async {
+                Type::Future(
+                    Box::new(result),
+                    signature.throws_type.clone().map(Box::new),
+                )
+            } else {
+                result
+            })
         }
     }
 

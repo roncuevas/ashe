@@ -34,6 +34,9 @@ pub enum Type {
     Enum(String),
     Struct(String),
     Optional(Box<Type>),
+    /// An inferred, single-owner handle returned by calling an `async fn`.
+    /// Source code cannot name this type directly.
+    Future(Box<Type>, Option<Box<Type>>),
     Unit,
 }
 
@@ -52,6 +55,18 @@ pub struct Analysis {
     pub inferred_function_returns: HashMap<String, Type>,
     /// Spans of whole local values transferred into owned contexts.
     pub ownership_transfers: HashSet<Span>,
+    /// Captured values and copyability by task block, keyed by task span.
+    pub task_captures: HashMap<Span, Vec<TaskCapture>>,
+    /// Single inferred failure effect of each task block, keyed by task span.
+    pub task_error_types: HashMap<Span, Type>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TaskCapture {
+    pub name: String,
+    pub type_: Type,
+    pub copyable: bool,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -98,6 +113,7 @@ pub fn analyze(source: &str, program: &Program) -> Result<Analysis, Vec<Semantic
 
 #[derive(Clone)]
 struct Signature {
+    is_async: bool,
     type_parameters: Vec<String>,
     protocol_constraints: BTreeMap<String, Vec<String>>,
     parameter_types: Vec<Option<Type>>,
@@ -128,6 +144,7 @@ fn const_integer_value(
 ) -> Result<Option<i128>, ConstIntError> {
     match &expression.kind {
         ExpressionKind::Try(expression) => const_integer_value(expression, symbols),
+        ExpressionKind::Await(_) => Ok(None),
         ExpressionKind::IntegerLiteral(value) => {
             let value = value
                 .parse::<i128>()
@@ -228,6 +245,7 @@ fn expression_children(expression: &Expression) -> Vec<&Expression> {
             .collect(),
         ExpressionKind::NilCoalescing { optional, fallback } => vec![optional, fallback],
         ExpressionKind::Try(expression) => vec![expression],
+        ExpressionKind::Await(expression) => vec![expression],
         ExpressionKind::Unary {
             operator: UnaryOperator::Negative,
             operand,
@@ -335,6 +353,8 @@ fn statement_definitely_returns(statement: &Statement) -> bool {
         | Statement::ForInCollection { .. }
         | Statement::Break { .. }
         | Statement::Continue { .. }
+        | Statement::TaskGroup { .. }
+        | Statement::Task { .. }
         | Statement::Expression(_) => false,
     }
 }
@@ -348,6 +368,8 @@ fn inline_value_types(type_: &Type) -> Vec<String> {
         Type::Struct(name) | Type::Enum(name) => vec![name.clone()],
         Type::Tuple(elements) => elements.iter().flat_map(inline_value_types).collect(),
         Type::Optional(inner) => inline_value_types(inner),
+        // Coroutine frames are stored out of line.
+        Type::Future(..) => Vec::new(),
         // Array storage is indirect, so it breaks inline layout cycles.
         Type::Array(_) => Vec::new(),
         _ => Vec::new(),

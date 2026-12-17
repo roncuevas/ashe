@@ -2,6 +2,53 @@ use crate::{FrontendError, ParseErrorKind, parse};
 use ashe_ast::*;
 
 #[test]
+fn parses_structured_tasks_and_normalizes_concurrent_alias() {
+    let taskgroup = parse("fn main() { taskgroup { task { await work() } } }")
+        .expect("taskgroup and task syntax should parse");
+    let concurrent = parse("fn main() { concurrent { task { await work() } } }")
+        .expect("concurrent alias should parse");
+    let Statement::TaskGroup { body, .. } = &taskgroup.functions[0].body.statements[0] else {
+        panic!("expected taskgroup node");
+    };
+    let Statement::TaskGroup {
+        body: concurrent_body,
+        ..
+    } = &concurrent.functions[0].body.statements[0]
+    else {
+        panic!("expected concurrent to use the taskgroup node");
+    };
+    assert!(matches!(body.statements[0], Statement::Task { .. }));
+    assert!(matches!(
+        concurrent_body.statements[0],
+        Statement::Task { .. }
+    ));
+}
+
+#[test]
+fn parses_async_const_only_with_a_call_initializer() {
+    let program = parse("fn main() { taskgroup { async const result = work() } }")
+        .expect("async const call should parse");
+    let Statement::TaskGroup { body, .. } = &program.functions[0].body.statements[0] else {
+        panic!("expected taskgroup");
+    };
+    let Statement::Binding(binding) = &body.statements[0] else {
+        panic!("expected async child binding");
+    };
+    assert!(binding.async_span.is_some());
+    assert!(matches!(
+        binding.initializer.kind,
+        ExpressionKind::Call { .. }
+    ));
+
+    let error = parse("fn main() { taskgroup { async const result = 42 } }")
+        .expect_err("async const needs a call initializer");
+    let FrontendError::Syntax(error) = error else {
+        panic!("expected a syntax error");
+    };
+    assert_eq!(error.kind, ParseErrorKind::ExpectedAsyncCall);
+}
+
+#[test]
 fn parses_throw_statements_with_enum_values() {
     let program = parse(
             "enum Failure { case invalid(Int) } fn work() throws Failure { throw Failure.invalid(4) } fn main() {}",

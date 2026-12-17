@@ -5,6 +5,31 @@ use super::{ParseError, ParseErrorKind, Parser, ast_span};
 
 impl Parser<'_, '_> {
     pub(super) fn statement(&mut self) -> Result<Statement, ParseError> {
+        if self.check(TokenKind::Async) && self.check_next(TokenKind::Const) {
+            return self.async_const_binding().map(Statement::Binding);
+        }
+        if self.check(TokenKind::TaskGroup) || self.check(TokenKind::Concurrent) {
+            let start = self.advance().span.start;
+            let body = self.block()?;
+            return Ok(Statement::TaskGroup {
+                span: Span {
+                    start,
+                    end: body.span.end,
+                },
+                body,
+            });
+        }
+        if self.check(TokenKind::Task) {
+            let start = self.advance().span.start;
+            let body = self.block()?;
+            return Ok(Statement::Task {
+                span: Span {
+                    start,
+                    end: body.span.end,
+                },
+                body,
+            });
+        }
         if self.check(TokenKind::Const) || self.check(TokenKind::Var) {
             return self.binding().map(Statement::Binding);
         }
@@ -60,6 +85,10 @@ impl Parser<'_, '_> {
                 || self.check(TokenKind::Continue)
                 || self.check(TokenKind::Do)
                 || self.check(TokenKind::Switch)
+                || self.check(TokenKind::Async)
+                || self.check(TokenKind::TaskGroup)
+                || self.check(TokenKind::Concurrent)
+                || self.check(TokenKind::Task)
             {
                 None
             } else {
@@ -318,10 +347,42 @@ impl Parser<'_, '_> {
         let initializer = self.expression(0)?;
         Ok(BindingDecl {
             mutable,
+            async_span: None,
             pattern,
             type_annotation,
             span: Span {
                 start,
+                end: initializer.span.end,
+            },
+            initializer,
+        })
+    }
+
+    fn async_const_binding(&mut self) -> Result<BindingDecl, ParseError> {
+        let async_token = self.expect(TokenKind::Async, "`async`")?;
+        self.expect(TokenKind::Const, "`const` after `async`")?;
+        let (name, start, end) = self.identifier("async child binding name")?;
+        self.expect(TokenKind::Equal, "`=` in async child binding")?;
+        let initializer = self.expression(0)?;
+        if !matches!(
+            &initializer.kind,
+            ExpressionKind::Call { .. } | ExpressionKind::LabeledCall { .. }
+        ) {
+            return Err(self.error(ParseErrorKind::ExpectedAsyncCall));
+        }
+        Ok(BindingDecl {
+            mutable: false,
+            async_span: Some(Span {
+                start: async_token.span.start,
+                end: async_token.span.end,
+            }),
+            pattern: BindingPattern::Name {
+                name,
+                span: Span { start, end },
+            },
+            type_annotation: None,
+            span: Span {
+                start: async_token.span.start,
                 end: initializer.span.end,
             },
             initializer,

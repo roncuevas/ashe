@@ -28,6 +28,22 @@ fn parses_precedence_and_calls() {
         }
     ));
 }
+
+#[test]
+fn await_binds_to_the_async_call_before_binary_operators() {
+    let program = parse("async fn load() { await read() + 1 } fn main() {}")
+        .expect("await prefix expression should parse");
+    let Statement::Expression(expression) = &program.functions[0].body.statements[0] else {
+        panic!("expected expression statement");
+    };
+    let ExpressionKind::Binary { left, .. } = &expression.kind else {
+        panic!("expected binary expression");
+    };
+    let ExpressionKind::Await(operation) = &left.kind else {
+        panic!("await should bind to the left operand");
+    };
+    assert!(matches!(operation.kind, ExpressionKind::Call { .. }));
+}
 #[test]
 fn comparisons_bind_below_arithmetic() {
     let program = parse("fn main() { const result = 1 + 2 * 3 >= 7 }")

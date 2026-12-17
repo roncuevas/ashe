@@ -92,6 +92,7 @@ fn insert_statement_retains(statements: &mut [Statement], enums: &[Enum], struct
                 insert_statement_retains(body, enums, structs);
                 insert_statement_retains(catch_body, enums, structs);
             }
+            Statement::TaskGroup { body, .. } => insert_statement_retains(body, enums, structs),
             Statement::Expression(expression) => {
                 insert_expression_retains(expression, enums, structs)
             }
@@ -140,7 +141,8 @@ fn insert_expression_retains(expression: &mut Expression, enums: &[Enum], struct
         | ExpressionKind::Try {
             expression: operand,
             ..
-        } => insert_expression_retains(operand, enums, structs),
+        }
+        | ExpressionKind::Await(operand) => insert_expression_retains(operand, enums, structs),
         ExpressionKind::Binary { left, right, .. } => {
             insert_expression_retains(left, enums, structs);
             insert_expression_retains(right, enums, structs);

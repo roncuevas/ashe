@@ -9,12 +9,28 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     ) {
         match statement {
             Statement::Binding(binding) => {
+                let is_async_child = binding.async_span.is_some();
+                if is_async_child && self.taskgroup_depth == 0 {
+                    self.error(
+                        SemanticErrorKind::AsyncConstOutsideTaskGroup,
+                        binding.async_span.unwrap_or(binding.span),
+                    );
+                }
                 let declared = binding
                     .type_annotation
                     .as_ref()
                     .and_then(|type_name| self.resolve_type(type_name));
                 let inferred =
                     self.expression_type_expected(&binding.initializer, symbols, declared.as_ref());
+                if is_async_child
+                    && let Some(actual) = inferred.as_ref()
+                    && !matches!(actual, Type::Future(..))
+                {
+                    self.error(
+                        SemanticErrorKind::AsyncConstRequiresAsyncCall(actual.clone()),
+                        binding.initializer.span,
+                    );
+                }
                 self.check_constant_overflows(&binding.initializer, symbols);
                 let binding_type = match (declared, inferred) {
                     (Some(expected), Some(actual)) => {
@@ -108,6 +124,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         );
                     } else if self.current_function_throws.as_ref() != Some(&error_type)
                         && !self.caught_errors.contains(&error_type)
+                        && !self.record_task_error_type(error_type.clone(), value.span)
                     {
                         self.error(SemanticErrorKind::UnhandledError(error_type), value.span);
                     }
@@ -319,6 +336,130 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 }
                 clear_mutable_constants(symbols);
             }
+            Statement::TaskGroup { body, .. } => {
+                let mut group_symbols = symbols.clone();
+                self.taskgroup_depth += 1;
+                for statement in &body.statements {
+                    self.check_statement(statement, &mut group_symbols, signature);
+                }
+                self.taskgroup_depth -= 1;
+                for statement in &body.statements {
+                    let (error_type, child_span, caught_locally) = match statement {
+                        Statement::Binding(binding) if binding.async_span.is_some() => {
+                            let Some(Type::Future(_, Some(error_type))) =
+                                self.expression_types.get(&binding.initializer.span)
+                            else {
+                                continue;
+                            };
+                            let ashe_ast::BindingPattern::Name { name, .. } = &binding.pattern
+                            else {
+                                continue;
+                            };
+                            (
+                                (**error_type).clone(),
+                                binding.span,
+                                directly_catches_async_child(&body.statements, name),
+                            )
+                        }
+                        Statement::Task { span, .. } => {
+                            let Some(error_type) = self.task_error_types.get(span).cloned() else {
+                                continue;
+                            };
+                            (error_type, *span, false)
+                        }
+                        _ => continue,
+                    };
+                    if self.current_function_throws.as_ref() != Some(&error_type)
+                        && !self.caught_errors.contains(&error_type)
+                        && !caught_locally
+                        && !self.record_task_error_type(error_type.clone(), child_span)
+                    {
+                        self.error(SemanticErrorKind::UnhandledError(error_type), child_span);
+                    }
+                }
+                clear_mutable_constants(symbols);
+            }
+            Statement::Task { body, span } => {
+                if self.taskgroup_depth == 0 {
+                    self.error(SemanticErrorKind::TaskOutsideTaskGroup, *span);
+                }
+                let mut available = self
+                    .task_capture_contexts
+                    .last()
+                    .map(|context| context.available.clone())
+                    .unwrap_or_default();
+                for (name, binding) in symbols.iter() {
+                    available.insert(
+                        name.clone(),
+                        TaskCaptureBinding {
+                            type_: binding.type_.clone(),
+                            mutable: binding.mutable,
+                            copyable: binding
+                                .type_
+                                .as_ref()
+                                .is_some_and(|type_| self.is_copyable_type(type_)),
+                        },
+                    );
+                }
+                self.task_capture_contexts.push(TaskCaptureContext {
+                    available,
+                    used: BTreeMap::new(),
+                });
+                let previous_async = std::mem::replace(&mut self.current_function_is_async, true);
+                let previous_group_depth = std::mem::replace(&mut self.taskgroup_depth, 0);
+                let previous_throws = self.current_function_throws.take();
+                let previous_try_depth = std::mem::replace(&mut self.try_depth, 0);
+                let previous_caught_errors = std::mem::take(&mut self.caught_errors);
+                let previous_loop_depth = std::mem::replace(&mut self.loop_depth, 0);
+                self.task_error_contexts.push(TaskErrorContext::default());
+                let task_signature = Signature {
+                    is_async: true,
+                    type_parameters: Vec::new(),
+                    protocol_constraints: BTreeMap::new(),
+                    parameter_types: Vec::new(),
+                    parameter_ownership: Vec::new(),
+                    argument_labels: Vec::new(),
+                    has_return_annotation: true,
+                    infer_return_type: false,
+                    return_type: Some(Type::Unit),
+                    throws_type: None,
+                };
+                let mut task_symbols = HashMap::new();
+                for statement in &body.statements {
+                    self.check_statement(statement, &mut task_symbols, &task_signature);
+                }
+                self.current_function_throws = previous_throws;
+                self.taskgroup_depth = previous_group_depth;
+                self.current_function_is_async = previous_async;
+                self.try_depth = previous_try_depth;
+                self.caught_errors = previous_caught_errors;
+                self.loop_depth = previous_loop_depth;
+                let task_errors = self
+                    .task_error_contexts
+                    .pop()
+                    .expect("task analysis must leave its error context");
+                if let Some(error_type) = task_errors.failure_types.first() {
+                    self.task_error_types.insert(*span, error_type.clone());
+                }
+                let captures = self
+                    .task_capture_contexts
+                    .pop()
+                    .expect("task analysis must leave its capture context")
+                    .used
+                    .into_values()
+                    .collect::<Vec<_>>();
+                if let Some(parent) = self.task_capture_contexts.last_mut() {
+                    for capture in &captures {
+                        if !symbols.contains_key(&capture.name) {
+                            parent
+                                .used
+                                .entry(capture.name.clone())
+                                .or_insert_with(|| capture.clone());
+                        }
+                    }
+                }
+                self.task_captures.insert(*span, captures);
+            }
             Statement::Switch { value, cases, .. } => {
                 let value_type = self.expression_type(value, symbols);
                 let Some(Type::Enum(enum_name)) = value_type else {
@@ -423,4 +564,31 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             );
         }
     }
+}
+
+fn directly_catches_async_child(statements: &[ashe_ast::Statement], child_name: &str) -> bool {
+    fn catches(statement: &ashe_ast::Statement, child_name: &str) -> bool {
+        let ashe_ast::Statement::DoCatch { body, .. } = statement else {
+            return false;
+        };
+        let Some(first) = body.statements.first() else {
+            return false;
+        };
+        let value = match first {
+            ashe_ast::Statement::Binding(binding) => &binding.initializer,
+            ashe_ast::Statement::Expression(value) => value,
+            _ => return false,
+        };
+        let ashe_ast::ExpressionKind::Try(awaited) = &value.kind else {
+            return false;
+        };
+        let ashe_ast::ExpressionKind::Await(future) = &awaited.kind else {
+            return false;
+        };
+        matches!(&future.kind, ashe_ast::ExpressionKind::Identifier(name) if name == child_name)
+    }
+
+    statements
+        .iter()
+        .any(|statement| catches(statement, child_name))
 }

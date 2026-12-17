@@ -41,11 +41,61 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             ExpressionKind::Identifier(name) => match symbols.get(name) {
                 Some(binding) => binding.type_.clone(),
                 None => {
-                    self.error(
-                        SemanticErrorKind::UnknownName(name.clone()),
-                        expression.span,
-                    );
-                    None
+                    let capture = self
+                        .task_capture_contexts
+                        .last()
+                        .and_then(|context| context.available.get(name))
+                        .cloned();
+                    match capture {
+                        Some(binding) if binding.mutable => {
+                            self.error(
+                                SemanticErrorKind::TaskMutableCapture(name.clone()),
+                                expression.span,
+                            );
+                            None
+                        }
+                        Some(binding) if binding.copyable => {
+                            let type_ = binding
+                                .type_
+                                .expect("a proven Copyable capture has a resolved type");
+                            self.task_capture_contexts
+                                .last_mut()
+                                .expect("capture lookup requires an active task context")
+                                .used
+                                .entry(name.clone())
+                                .or_insert_with(|| super::super::TaskCapture {
+                                    name: name.clone(),
+                                    type_: type_.clone(),
+                                    copyable: true,
+                                    span: expression.span,
+                                });
+                            Some(type_)
+                        }
+                        Some(binding) => {
+                            let type_ = binding
+                                .type_
+                                .expect("a capture has a resolved type after name lookup");
+                            self.task_capture_contexts
+                                .last_mut()
+                                .expect("capture lookup requires an active task context")
+                                .used
+                                .entry(name.clone())
+                                .or_insert_with(|| super::super::TaskCapture {
+                                    name: name.clone(),
+                                    type_: type_.clone(),
+                                    copyable: false,
+                                    span: expression.span,
+                                });
+                            Some(type_)
+                        }
+                        None => {
+                            self.error(
+                                SemanticErrorKind::UnknownName(name.clone()),
+                                expression.span,
+                            );
+                            None
+                        }
+                    }
                 }
             },
             ExpressionKind::IntegerLiteral(_) => Some(Type::Int),
@@ -190,6 +240,33 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     None
                 }
             },
+            ExpressionKind::Await(operation) => {
+                let operation_type = self.expression_type(operation, symbols);
+                if !self.current_function_is_async && self.taskgroup_depth == 0 {
+                    self.error(
+                        SemanticErrorKind::AwaitOutsideAsyncFunction,
+                        expression.span,
+                    );
+                    None
+                } else {
+                    match operation_type {
+                        Some(Type::Future(result_type, failure_type)) => {
+                            if failure_type.is_some() && self.try_depth == 0 {
+                                self.error(SemanticErrorKind::MissingTry, expression.span);
+                            }
+                            Some(*result_type)
+                        }
+                        Some(actual) => {
+                            self.error(
+                                SemanticErrorKind::AwaitRequiresFuture(actual),
+                                operation.span,
+                            );
+                            None
+                        }
+                        None => None,
+                    }
+                }
+            }
             ExpressionKind::Try(inner) => {
                 self.try_depth += 1;
                 let inner_type = self.expression_type(inner, symbols);
@@ -202,10 +279,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         inner_type
                     }
                     Some(error_type) => {
-                        self.error(
-                            SemanticErrorKind::UnhandledError(error_type),
-                            expression.span,
-                        );
+                        if !self.record_task_error_type(error_type.clone(), expression.span) {
+                            self.error(
+                                SemanticErrorKind::UnhandledError(error_type),
+                                expression.span,
+                            );
+                        }
                         inner_type
                     }
                     None => {
@@ -486,6 +565,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
         if let Some(type_) = &result {
             self.expression_types.insert(expression.span, type_.clone());
+            if matches!(type_, Type::Future(..)) && !self.is_repeatable_future_type(type_) {
+                self.single_use_future_expressions.insert(expression.span);
+            }
         }
         result
     }

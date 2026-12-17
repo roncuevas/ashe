@@ -1,0 +1,7 @@
+fn main() {
+    print("checkpoint")
+    print("child after await")
+    print("owned by child")
+    print("caught")
+    print("done")
+}

@@ -4,6 +4,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     pub(super) fn error_type_of_expression(&self, expression: &Expression) -> Option<Type> {
         match &expression.kind {
             ExpressionKind::Try(inner) => self.error_type_of_expression(inner),
+            ExpressionKind::Await(inner) => match self.expression_types.get(&inner.span) {
+                Some(Type::Future(_, Some(error_type))) => Some((**error_type).clone()),
+                _ => self.error_type_of_expression(inner),
+            },
             ExpressionKind::Call { callee, arguments } => {
                 if let ExpressionKind::Identifier(name) = &callee.kind
                     && name == "Int"

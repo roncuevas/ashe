@@ -1,0 +1,25 @@
+enum Failure { case failed }
+
+async fn fail() throws Failure -> Int {
+    print("body once")
+    throw Failure.failed()
+}
+
+fn main() {
+    taskgroup {
+        const pending = fail()
+        do {
+            const first = try await pending
+            print(first)
+        } catch error {
+            print("caught first")
+        }
+        do {
+            const second = try await pending
+            print(second)
+        } catch error {
+            print("caught second")
+        }
+        print("group continues")
+    }
+}

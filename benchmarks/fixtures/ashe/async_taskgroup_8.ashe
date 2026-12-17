@@ -1,0 +1,15 @@
+async fn work() {}
+
+fn main() {
+    taskgroup {
+        async const child0 = work()
+        async const child1 = work()
+        async const child2 = work()
+        async const child3 = work()
+        async const child4 = work()
+        async const child5 = work()
+        async const child6 = work()
+        async const child7 = work()
+    }
+    print("joined")
+}

@@ -31,6 +31,7 @@ fn type_contains_owned_storage(
     match type_ {
         Type::Array(_) | Type::String | Type::Error | Type::BoundsError => true,
         Type::Optional(inner) => type_contains_owned_storage(inner, enums, structs, visiting),
+        Type::Future(..) => true,
         Type::Tuple(elements) => elements
             .iter()
             .any(|element| type_contains_owned_storage(element, enums, structs, visiting)),
@@ -129,6 +130,7 @@ pub enum Type {
     Char,
     String,
     Optional(Box<Type>),
+    Future(Box<Type>, Option<Box<Type>>),
     Unit,
     OverflowError,
     DivisionError,
@@ -148,6 +150,7 @@ pub enum Statement {
         name: String,
         mutable: bool,
         type_: Type,
+        async_child: bool,
         value: Expression,
         span: Span,
     },
@@ -228,6 +231,10 @@ pub enum Statement {
         body: Vec<Statement>,
         error_name: String,
         catch_body: Vec<Statement>,
+        span: Span,
+    },
+    TaskGroup {
+        body: Vec<Statement>,
         span: Span,
     },
     Expression(Expression),
@@ -330,6 +337,7 @@ pub enum ExpressionKind {
         expression: Box<Expression>,
         error_drops: Vec<DropBinding>,
     },
+    Await(Box<Expression>),
     ArrayLiteral(Vec<Expression>),
     TupleLiteral(Vec<Expression>),
     EnumCase {
@@ -386,6 +394,7 @@ pub enum LoweringErrorKind {
     MissingExpressionType,
     UnsupportedType(String),
     UnsupportedCallee,
+    UnsupportedAsyncSyntax,
 }
 
 impl fmt::Display for LoweringError {

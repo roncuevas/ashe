@@ -1,0 +1,13 @@
+fn fetch() -> Int {
+    return 40
+}
+
+fn compute() -> Int {
+    const value = fetch()
+    return value + 2
+}
+
+fn main() {
+    const result = compute()
+    print("sync body ran")
+}

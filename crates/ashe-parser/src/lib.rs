@@ -82,6 +82,7 @@ pub enum ParseErrorKind {
     InvalidCharacterLiteral,
     InvalidInterpolation,
     NestedInterpolation,
+    ExpectedAsyncCall,
 }
 
 impl fmt::Display for ParseError {
@@ -115,6 +116,11 @@ impl fmt::Display for ParseError {
             ParseErrorKind::NestedInterpolation => write!(
                 formatter,
                 "{}:{}: nested string interpolation is not supported",
+                self.line, self.column
+            ),
+            ParseErrorKind::ExpectedAsyncCall => write!(
+                formatter,
+                "{}:{}: `async const` requires an async function call",
                 self.line, self.column
             ),
         }
@@ -165,7 +171,14 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             } else if self.check(TokenKind::Struct) {
                 structs.push(self.struct_declaration()?);
             } else {
-                functions.push(self.function()?);
+                let async_span = self.take(TokenKind::Async).then(|| {
+                    let token = self.tokens[self.current - 1];
+                    Span {
+                        start: token.span.start,
+                        end: token.span.end,
+                    }
+                });
+                functions.push(self.function(async_span)?);
             }
         }
         let end = self.current_token().span.end;

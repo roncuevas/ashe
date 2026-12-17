@@ -3,6 +3,7 @@ use super::*;
 impl<'source, 'program> Analyzer<'source, 'program> {
     pub(super) fn check_function(&mut self, function: &FunctionDecl, signature: &Signature) {
         self.current_function_throws = signature.throws_type.clone();
+        self.current_function_is_async = signature.is_async;
         self.current_function_is_generic = !signature.type_parameters.is_empty();
         self.current_function_name.clone_from(&function.name);
         self.current_type_parameters = signature.type_parameters.iter().cloned().collect();
@@ -56,6 +57,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         self.current_equatable_parameters.clear();
         self.current_protocol_constraints.clear();
         self.current_function_is_generic = false;
+        self.current_function_is_async = false;
         self.current_function_name.clear();
     }
 

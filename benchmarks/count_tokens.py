@@ -170,6 +170,31 @@ def read_fixtures() -> list[tuple[str, str, str, Path, bytes, str]]:
     return fixtures
 
 
+def source_metrics(language: str, source: str) -> dict[str, int]:
+    """Count Unicode characters, physical lines, and non-comment code lines."""
+    comment_prefix = {
+        "julia": "#",
+        "kotlin": "//",
+        "lua": "--",
+        "python": "#",
+        "ruby": "#",
+        "rust": "//",
+        "swift": "//",
+        "ashe": "//",
+    }[language]
+    lines = source.splitlines()
+    code_lines = sum(
+        1
+        for line in lines
+        if line.strip() and not line.lstrip().startswith(comment_prefix)
+    )
+    return {
+        "source_characters": len(source.replace("\r", "").replace("\n", "")),
+        "source_lines": len(lines),
+        "source_code_lines": code_lines,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--asset-cache", type=Path, default=DEFAULT_CACHE_ROOT)
@@ -232,6 +257,7 @@ def main() -> int:
                         "source": path.relative_to(ROOT).as_posix(),
                         "source_sha256": source_hash,
                         "source_bytes": len(raw),
+                        **source_metrics(language, source),
                         "tokenizer_id": tokenizer_id,
                         "tokenizer_sha256": asset.get("vocabulary_sha256", asset.get("tokenizer_sha256")),
                         "token_count": token_count,
@@ -243,7 +269,7 @@ def main() -> int:
             connection.close()
 
     report = {
-        "schema_version": 2,
+        "schema_version": 3,
         "benchmark": "per-file source token counts",
         "captured_at_utc": datetime.now(timezone.utc).isoformat(),
         "platform": platform.platform(),
@@ -258,6 +284,7 @@ def main() -> int:
         "records": rows,
         "limitations": [
             "Counts source files independently; totals across files are not included because token counts are not additive across concatenation boundaries.",
+            "Characters are Unicode code points including whitespace but excluding line terminators; source_lines counts physical lines and source_code_lines excludes blank lines and lines beginning with the language's single-line comment marker.",
             "The fixtures cover scalar arithmetic, collection fallback and checked access, generic identity over integer and string arrays, and scalar-array copy independence; they do not measure general ownership safety, nested ownership, HTTP, JSON, async, modules, or multi-file projects.",
             "Token counts do not measure correctness, reasoning, retries, cost, runtime, or memory.",
         ],

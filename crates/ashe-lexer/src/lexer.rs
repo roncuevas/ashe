@@ -158,6 +158,11 @@ impl<'source> Lexer<'source> {
 
         let text = &self.source[start..self.offset];
         let kind = match text {
+            "async" => TokenKind::Async,
+            "await" => TokenKind::Await,
+            "taskgroup" => TokenKind::TaskGroup,
+            "concurrent" => TokenKind::Concurrent,
+            "task" => TokenKind::Task,
             "fn" => TokenKind::Fn,
             "enum" => TokenKind::Enum,
             "struct" => TokenKind::Struct,

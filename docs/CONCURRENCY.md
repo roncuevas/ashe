@@ -2,7 +2,7 @@
 
 ## Approved syntax and status
 
-The first async/task slice has approved surface forms and semantics, but is not implemented yet. Actors, parallel execution, timeouts, and channels are approved future spellings whose semantics and release placement remain open. See [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md) for exact rules and finite stages.
+The first async/task slice has approved surface forms and semantics. The compiler type-checks async signatures, non-copyable Future handles, and result transfer rules, then lowers `await` to LLVM coroutines. Direct `async const` children and `task` blocks execute in linear `taskgroup`/`concurrent` blocks and are joined on normal exit. A Future can be awaited repeatedly only when both its output and declared failure type (if any) are `Copyable`; otherwise its result or failure transfers once and the handle is consumed. Repeated await reads the stored completion and does not rerun the async body. A task block infers one escaping error type into its Future; local catches consume their error effect, and one task cannot escape with multiple distinct error types. The group applies the same exact `throws E` or catch rule to both child forms. Immutable `Copyable` captures are copied into generated async-function parameters using existing retain/drop handling; non-`Copyable` captures move only when the existing flow analysis finds the source available, and later uses are rejected. Mutable captures are rejected. A `return`, `throw`, `break`, or `continue` leaving a group cancels pending child frames and runs their owned-value cleanup at suspension boundaries; explicit throws can reach an enclosing catch or a throwing async function. A loop-control statement targeting a loop inside the group remains inside it and does not cancel children. Handled `try await` failures are not reported again by implicit join. External cancellation and branch/loop child declarations remain unsupported. This bounded subset has no external wakeup source. Actors, parallel execution, timeouts, and channels are later slices. See [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md) for exact rules and finite stages.
 
 | Abstraction | Intended purpose |
 |---|---|
@@ -35,7 +35,9 @@ async fn loadPair() {
 }
 ```
 
-`async fn main()` is not yet selected as the executable entry point. The snippet illustrates declarations and task use only; async entry and how the runtime drives it remain design work. A `task { ... }` child has no result binding; use `async const` when the parent needs the operation's result. Group normal exit joins children without cancellation. Early exits, external cancellation, and unhandled errors cancel cooperatively and join; the full error timing rule is in the v0.4 design.
+Executables retain the existing synchronous `main`; `async main()` is not part of the design. A synchronous `main` may enter a `taskgroup`; its block provides an async execution context, so the parent may `await` there. The current backend executes direct `async const` children and `task { ... }` blocks with copied or flow-proven moved captures, joining them at normal exit. Task blocks return no result binding; use `async const` when the parent needs an operation's result. `return`, `throw`, `break`, and `continue` that leave a group cancel and clean up pending children; loop-control targeting a loop within the group preserves normal joining. A throwing async call can be propagated through `try await` and handled with a local `do/catch` without cancelling sibling tasks. An explicit throw may leave a linear taskgroup when caught by the enclosing `do/catch` or propagated by a throwing async function. Unawaited fallible direct children are checked at join: an escaping failure must match the enclosing `throws E`, while incompatible effects must be handled locally. External cancellation remains unsupported. See the staged v0.4 gates.
+
+For memory safety, the current semantic implementation rejects `borrow` and `borrow mutable` parameters on async functions until lifetimes can be proven across suspension. Use `own` to transfer a value into a future, or `copy` for a `Copyable` value. This is an implementation restriction pending async lifetime analysis.
 
 `concurrent { ... }` has exactly the same semantics as `taskgroup { ... }`:
 
@@ -104,4 +106,4 @@ worker.join()
 ## Deferred work
 Concurrency is not part of the first compiler vertical slice. Do not create runtime abstractions before the basic compiler pipeline is operational.
 
-The approved async/task semantics and staged implementation gates are tracked in [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md). The compiler and runtime do not yet implement concurrency. Resolve the remaining public semantics for actors, parallel work, timeouts, and channels before implementing those later slices.
+The approved async/task semantics and staged implementation gates are tracked in [`V0.4_RUNTIME_DESIGN.md`](V0.4_RUNTIME_DESIGN.md). Beyond the bounded CPU-only taskgroup slice, general async scheduling and concurrent execution are not complete. Actor, parallel, timeout, and channel semantics must be resolved before those later slices.

@@ -5,6 +5,17 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         self.is_copyable_type_with_seen(type_, &mut HashSet::new())
     }
 
+    pub(super) fn is_repeatable_future_type(&self, type_: &Type) -> bool {
+        let Type::Future(output, failure) = type_ else {
+            return false;
+        };
+
+        self.is_copyable_type(output)
+            && failure
+                .as_deref()
+                .is_none_or(|failure| self.is_copyable_type(failure))
+    }
+
     fn is_copyable_type_with_seen(&self, type_: &Type, seen: &mut HashSet<String>) -> bool {
         match type_ {
             Type::TypeParameter(name) => self
@@ -14,6 +25,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             Type::Optional(inner) | Type::Array(inner) => {
                 self.is_copyable_type_with_seen(inner, seen)
             }
+            Type::Future(..) => false,
             Type::Tuple(elements) => elements
                 .iter()
                 .all(|element| self.is_copyable_type_with_seen(element, seen)),
@@ -73,6 +85,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         match type_ {
             Type::TypeParameter(name) => self.current_equatable_parameters.contains(name),
             Type::Optional(inner) => self.is_comparable_type_with_seen(inner, seen),
+            Type::Future(..) => false,
             Type::Enum(name) => {
                 if !seen.insert(name.clone()) {
                     return false;
@@ -170,5 +183,40 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             return None;
         }
         Some(type_)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn future_replay_requires_copyable_output_and_failure() {
+        let source = "fn main() {}";
+        let program = ashe_parser::parse(source).expect("test program parses");
+        let mut analyzer = Analyzer::new(source, &program);
+
+        assert!(analyzer.is_repeatable_future_type(&Type::Future(Box::new(Type::Int), None)));
+        assert!(analyzer.is_repeatable_future_type(&Type::Future(
+            Box::new(Type::Int),
+            Some(Box::new(Type::Error))
+        )));
+        assert!(!analyzer.is_repeatable_future_type(&Type::Future(
+            Box::new(Type::Int),
+            Some(Box::new(Type::Future(Box::new(Type::Int), None)))
+        )));
+        assert!(!analyzer.is_repeatable_future_type(&Type::Future(
+            Box::new(Type::Future(Box::new(Type::Int), None)),
+            Some(Box::new(Type::Error))
+        )));
+        let generic_future = Type::Future(
+            Box::new(Type::Int),
+            Some(Box::new(Type::TypeParameter("E".to_owned()))),
+        );
+        assert!(!analyzer.is_repeatable_future_type(&generic_future));
+        analyzer
+            .current_protocol_constraints
+            .insert("E".to_owned(), vec!["Copyable".to_owned()]);
+        assert!(analyzer.is_repeatable_future_type(&generic_future));
     }
 }

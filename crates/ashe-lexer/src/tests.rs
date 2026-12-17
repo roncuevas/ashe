@@ -56,6 +56,36 @@ fn recognizes_keywords_and_operator_pair() {
 }
 
 #[test]
+fn recognizes_async_keyword() {
+    assert_eq!(
+        kinds("async fn load() { await read() taskgroup {} concurrent {} task {} }"),
+        [
+            TokenKind::Async,
+            TokenKind::Fn,
+            TokenKind::Identifier,
+            TokenKind::LeftParen,
+            TokenKind::RightParen,
+            TokenKind::LeftBrace,
+            TokenKind::Await,
+            TokenKind::Identifier,
+            TokenKind::LeftParen,
+            TokenKind::RightParen,
+            TokenKind::TaskGroup,
+            TokenKind::LeftBrace,
+            TokenKind::RightBrace,
+            TokenKind::Concurrent,
+            TokenKind::LeftBrace,
+            TokenKind::RightBrace,
+            TokenKind::Task,
+            TokenKind::LeftBrace,
+            TokenKind::RightBrace,
+            TokenKind::RightBrace,
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
 fn recognizes_symbolic_and_word_operator_spellings() {
     assert_eq!(
         kinds("value ?? fallback value otherwise fallback !ready && left || right or third"),

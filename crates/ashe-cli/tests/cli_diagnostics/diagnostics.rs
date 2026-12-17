@@ -66,6 +66,26 @@ fn reports_machine_readable_mutable_borrow_errors() {
 }
 
 #[test]
+fn reports_borrowed_async_parameters_with_the_parameter_range() {
+    let text =
+        "async fn pause() {} async fn inspect(value: borrow String) { await pause() } fn main() {}";
+    let source = SourceFile::new(text);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run check with JSON diagnostics");
+
+    assert!(!output.status.success());
+    let diagnostics = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostics.contains("\"code\":\"semantic.async_borrowed_parameter\""));
+    assert!(diagnostics.contains("\"message\":\"async functions cannot accept borrowed parameters until borrow lifetimes across suspension are checked; use `own` or a valid `copy` parameter\""));
+    assert!(diagnostics.contains("\"range\":{\"start\":"));
+}
+
+#[test]
 fn reports_machine_readable_copyable_constraint_error() {
     let source_text = "fn duplicate<T>(value: copy T) -> T { return value } fn main() {}";
     let source = SourceFile::new(source_text);
@@ -92,6 +112,240 @@ fn reports_machine_readable_copyable_constraint_error() {
         )),
         "{diagnostic}"
     );
+}
+
+#[test]
+fn accepts_awaiting_async_function_for_native_codegen() {
+    let source_text = "async fn load() -> Int { return 40 } async fn compute() -> Int { const value = await load() return value + 2 } fn main() {}";
+    let source = SourceFile::new(source_text);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run check with JSON diagnostics");
+
+    assert!(
+        output.status.success(),
+        "await in async functions should lower to a coroutine: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn reports_unhandled_taskgroup_join_errors_at_the_binding() {
+    let source_text = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } fn main() { taskgroup { async const pending = load() } }";
+    let source = SourceFile::new(source_text);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run unjoined async child diagnostic check");
+
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    let binding_start = source_text
+        .find("async const pending")
+        .expect("failing async child is present");
+    let binding_end = source_text
+        .get(binding_start..)
+        .and_then(|after_binding| after_binding.find(" } }"))
+        .map(|offset| binding_start + offset)
+        .expect("child binding ends before the taskgroup braces");
+    assert!(diagnostic.contains(
+        "\"code\":\"semantic.unhandled_error\",\"message\":\"error `Failure` must be caught or declared with `throws`\""
+    ), "{diagnostic}");
+    assert!(
+        diagnostic.contains(&format!(
+            "\"range\":{{\"start\":{binding_start},\"end\":{binding_end}}}"
+        )),
+        "{diagnostic}"
+    );
+}
+
+#[test]
+fn reports_await_outside_async_with_expression_range() {
+    let source_text = "fn main() { await read() }";
+    let source = SourceFile::new(source_text);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run check with JSON diagnostics");
+
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostic.contains("\"code\":\"semantic.await_outside_async_function\""));
+    let start = source_text
+        .find("await read()")
+        .expect("await expression is present");
+    assert!(diagnostic.contains(&format!(
+        "\"range\":{{\"start\":{start},\"end\":{}}}",
+        start + "await read()".len()
+    )));
+}
+
+#[test]
+fn reports_task_blocks_with_multiple_unhandled_error_types() {
+    let source_text = r#"
+enum First { case failed }
+enum Second { case failed }
+async fn first() throws First -> Int { throw First.failed() }
+async fn second() throws Second -> Int { throw Second.failed() }
+fn main() {
+    taskgroup {
+        task {
+            const a = try await first()
+            const b = try await second()
+        }
+    }
+}
+"#;
+    let source = SourceFile::new(source_text);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run task error effect diagnostic check");
+
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        diagnostic.contains("\"code\":\"semantic.task_multiple_error_types\""),
+        "{diagnostic}"
+    );
+}
+
+#[test]
+fn accepts_empty_task_group_without_codegen_diagnostic() {
+    let source_text = "fn main() { taskgroup {} }";
+    let source = SourceFile::new(source_text);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run check with JSON diagnostics");
+
+    assert_eq!(output.status.code(), Some(0));
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostic.is_empty(), "{diagnostic}");
+}
+
+#[test]
+fn accepts_and_emits_await_in_taskgroup() {
+    let source_text = "async fn load() -> Int { return 42 } fn main() { taskgroup { const value = await load() print(value) } }";
+    let source = SourceFile::new(source_text);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run check with JSON diagnostics");
+
+    assert_eq!(output.status.code(), Some(0));
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostic.is_empty(), "{diagnostic}");
+    assert!(!diagnostic.contains("await_outside_async_function"));
+}
+
+#[test]
+fn reports_async_const_scope_and_initializer_diagnostics() {
+    for (source_text, expected_code) in [
+        (
+            "async fn load() -> Int { return 42 } fn main() { async const result = load() }",
+            "semantic.async_const_outside_taskgroup",
+        ),
+        (
+            "fn load() -> Int { return 42 } fn main() { taskgroup { async const result = load() } }",
+            "semantic.async_const_requires_async_call",
+        ),
+    ] {
+        let source = SourceFile::new(source_text);
+        let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+            .arg("check")
+            .arg(source.path())
+            .arg("--diagnostics")
+            .arg("json")
+            .output()
+            .expect("run check with JSON diagnostics");
+
+        assert_eq!(output.status.code(), Some(1));
+        let diagnostic = String::from_utf8_lossy(&output.stderr);
+        assert!(diagnostic.contains(&format!("\"code\":\"{expected_code}\"")));
+    }
+}
+
+#[test]
+fn reports_task_group_scope_and_capture_restrictions() {
+    for (source_text, expected_code, expected_range_text) in [
+        (
+            "fn main() { task {} }",
+            "semantic.task_outside_taskgroup",
+            "task {}",
+        ),
+        (
+            "fn main() { var value = 3 taskgroup { task { print(value) } } }",
+            "semantic.task_mutable_capture",
+            "value",
+        ),
+        (
+            "async fn work() {} fn main() { const pending = work() taskgroup { task { await pending } const result = await pending } }",
+            "semantic.use_after_move",
+            "pending",
+        ),
+    ] {
+        let source = SourceFile::new(source_text);
+        let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+            .arg("check")
+            .arg(source.path())
+            .arg("--diagnostics")
+            .arg("json")
+            .output()
+            .expect("run check with JSON diagnostics");
+
+        assert_eq!(output.status.code(), Some(1));
+        let diagnostic = String::from_utf8_lossy(&output.stderr);
+        assert!(diagnostic.contains(&format!("\"code\":\"{expected_code}\"")));
+        let start = source_text
+            .rfind(expected_range_text)
+            .expect("diagnostic source text exists");
+        assert!(
+            diagnostic.contains(&format!(
+                "\"range\":{{\"start\":{start},\"end\":{}}}",
+                start + expected_range_text.len()
+            )),
+            "{diagnostic}"
+        );
+    }
+}
+
+#[test]
+fn accepts_async_const_and_await_in_concurrent_alias() {
+    let source_text = "async fn load() -> Int { return 42 } fn main() { concurrent { async const result = load() const value = await result print(value) } }";
+    let source = SourceFile::new(source_text);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run check with JSON diagnostics");
+
+    assert_eq!(output.status.code(), Some(0));
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostic.is_empty(), "{diagnostic}");
+    assert!(!diagnostic.contains("semantic.async_const_"));
 }
 
 #[test]

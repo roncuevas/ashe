@@ -17,6 +17,13 @@ pub struct SemanticError {
 pub enum SemanticErrorKind {
     MissingEntryPoint,
     InvalidEntryPoint(&'static str),
+    AwaitOutsideAsyncFunction,
+    AwaitRequiresFuture(Type),
+    AsyncFunctionRequiresOwnedParameters,
+    AsyncConstOutsideTaskGroup,
+    AsyncConstRequiresAsyncCall(Type),
+    TaskOutsideTaskGroup,
+    TaskMutableCapture(String),
     UnknownType(String),
     DuplicateTypeAlias(String),
     RecursiveTypeAlias(String),
@@ -73,6 +80,10 @@ pub enum SemanticErrorKind {
     MissingTry,
     UnnecessaryTry,
     UnhandledError(Type),
+    TaskBlockMultipleErrorTypes {
+        first: Type,
+        second: Type,
+    },
     UnsupportedThrownType(Type),
     DuplicateEnum(String),
     DuplicateEnumCase(String),
@@ -139,6 +150,27 @@ impl SemanticError {
         match &self.kind {
             SemanticErrorKind::MissingEntryPoint => "program must define `fn main()`".to_owned(),
             SemanticErrorKind::InvalidEntryPoint(reason) => (*reason).to_owned(),
+            SemanticErrorKind::AwaitOutsideAsyncFunction => {
+                "`await` is only valid inside an `async fn` or `taskgroup`".to_owned()
+            }
+            SemanticErrorKind::AwaitRequiresFuture(type_) => {
+                format!("`await` requires an async operation, found `{type_}`")
+            }
+            SemanticErrorKind::AsyncFunctionRequiresOwnedParameters => {
+                "async functions cannot accept borrowed parameters until borrow lifetimes across suspension are checked; use `own` or a valid `copy` parameter".to_owned()
+            }
+            SemanticErrorKind::AsyncConstOutsideTaskGroup => {
+                "`async const` is only valid inside `taskgroup` or `concurrent`".to_owned()
+            }
+            SemanticErrorKind::AsyncConstRequiresAsyncCall(type_) => {
+                format!("`async const` requires an async call, found `{type_}`")
+            }
+            SemanticErrorKind::TaskOutsideTaskGroup => {
+                "`task` is only valid inside `taskgroup` or `concurrent`".to_owned()
+            }
+            SemanticErrorKind::TaskMutableCapture(name) => format!(
+                "task blocks cannot capture mutable binding `{name}`; use an immutable value or pass an owned value to an async function"
+            ),
             SemanticErrorKind::UnknownType(name) => format!("unknown type `{name}`"),
             SemanticErrorKind::DuplicateTypeAlias(name) => {
                 format!("type alias `{name}` conflicts with an existing type or alias")
@@ -277,6 +309,9 @@ impl SemanticError {
             SemanticErrorKind::UnhandledError(error) => {
                 format!("error `{error}` must be caught or declared with `throws`")
             }
+            SemanticErrorKind::TaskBlockMultipleErrorTypes { first, second } => format!(
+                "task block cannot propagate both `{first}` and `{second}` without a union error type; catch one inside the task"
+            ),
             SemanticErrorKind::UnsupportedThrownType(error) => {
                 format!("`throws {error}` is not supported in this compiler version")
             }
@@ -403,6 +438,8 @@ impl fmt::Display for Type {
             Type::BoundsError => formatter.write_str("BoundsError"),
             Type::Error => formatter.write_str("Error"),
             Type::Optional(inner) => write!(formatter, "{inner}?"),
+            Type::Future(output, None) => write!(formatter, "Future<{output}>"),
+            Type::Future(output, Some(error)) => write!(formatter, "Future<{output}, {error}>"),
             Type::Array(inner) => write!(formatter, "Array<{inner}>"),
             Type::Tuple(elements) => {
                 formatter.write_str("(")?;
