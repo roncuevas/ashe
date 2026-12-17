@@ -1,23 +1,51 @@
 mod common;
 
-use ashe_codegen_llvm::{CodegenErrorKind, emit};
+use ashe_codegen_llvm::emit;
 use ashe_ir::lower;
 use ashe_parser::parse;
 use ashe_semantics::analyze;
 use common::*;
 
 #[test]
-fn unjoined_failing_async_children_remain_rejected() {
-    let source = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } fn main() { taskgroup { async const pending = load() } }";
+fn implicit_join_propagates_a_typed_child_failure() {
+    let source = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } async fn parent() throws Failure { taskgroup { async const pending = load() } } fn main() {}";
     let ast = parse(source).expect("async throwing source parses");
     let analysis = analyze(source, &ast).expect("async throwing source type-checks");
     let ir = lower(&ast, &analysis).expect("async throwing source lowers");
 
-    let errors = emit(&ir).expect_err("group join error propagation is not implemented yet");
-    assert!(matches!(
-        errors[0].kind,
-        CodegenErrorKind::UnsupportedAsyncErrors
-    ));
+    emit(&ir).expect("matching typed error escapes after the implicit join");
+}
+
+#[test]
+fn typed_join_failure_crosses_the_async_future_abi() {
+    let source = r#"
+enum Failure { case failed }
+async fn fail() throws Failure -> Int { throw Failure.failed() }
+async fn parent() throws Failure -> Int {
+    taskgroup {
+        async const child = fail()
+    }
+    return 1
+}
+fn main() {
+    taskgroup {
+        async const parentFuture = parent()
+        do {
+            const value = try await parentFuture
+            print(value)
+        } catch error {
+            print(error)
+        }
+    }
+}
+"#;
+    let ast = parse(source).expect("typed async join source parses");
+    let analysis = analyze(source, &ast).expect("typed join effects match");
+    let ir = lower(&ast, &analysis).expect("typed async join source lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("typed join error uses the existing Future ABI");
+
+    assert_sanitized_execution(&llvm_ir, "failed\n");
 }
 
 #[test]
@@ -63,7 +91,101 @@ fn main() {
 }
 
 #[test]
-fn conditionally_awaited_async_child_error_remains_rejected() {
+fn implicit_join_cancels_siblings_and_catches_after_cleanup() {
+    let source = r#"
+enum Failure { case failed }
+async fn fail(value: own String) throws Failure -> Int {
+    print(value)
+    throw Failure.failed()
+}
+async fn pause() { print("cancellation cleanup") }
+async fn sibling() {
+    await pause()
+    print("must not run")
+}
+fn main() {
+    do {
+        taskgroup {
+            async const failing = fail("primary")
+            async const pending = sibling()
+        }
+    } catch error {
+        print("caught join")
+    }
+}
+"#;
+    let ast = parse(source).expect("join failure source parses");
+    let analysis = analyze(source, &ast).expect("outer catch handles the join failure");
+    let ir = lower(&ast, &analysis).expect("join failure source lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("typed join propagation lowers with cleanup");
+    let suspended_sibling = insert_test_suspension(&llvm_ir, "pause");
+
+    assert_sanitized_execution(
+        &suspended_sibling,
+        "primary\ncancellation cleanup\ncaught join\n",
+    );
+}
+
+#[test]
+fn repeated_await_of_copyable_string_reuses_one_future_execution() {
+    let source = r#"
+async fn load() -> String {
+    print("body once")
+    return "shared result"
+}
+fn main() {
+    taskgroup {
+        async const future = load()
+        const first = await future
+        const second = await future
+        print(first)
+        print(second)
+    }
+}
+"#;
+    let ast = parse(source).expect("repeat await source parses");
+    let analysis = analyze(source, &ast).expect("Copyable Future results may be awaited twice");
+    let ir = lower(&ast, &analysis).expect("repeat await source lowers");
+    let llvm_ir =
+        ashe_codegen_llvm::emit_with_allocation_tracking(&ir).expect("repeat await source emits");
+
+    assert_sanitized_execution(&llvm_ir, "body once\nshared result\nshared result\n");
+}
+
+#[test]
+fn implicit_join_prefers_the_earliest_created_failure_already_produced() {
+    let source = r#"
+enum FirstFailure {
+    case first
+}
+enum SecondFailure {
+    case second
+}
+async fn failFirst() throws FirstFailure -> Int { throw FirstFailure.first() }
+async fn failSecond() throws SecondFailure -> Int { throw SecondFailure.second() }
+fn main() {
+    do {
+        taskgroup {
+            async const first = failFirst()
+            async const second = failSecond()
+        }
+    } catch error {
+        print(error)
+    }
+}
+"#;
+    let ast = parse(source).expect("multiple failure source parses");
+    let analysis = analyze(source, &ast).expect("outer catch handles different child error types");
+    let ir = lower(&ast, &analysis).expect("multiple failure source lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("multiple typed failures lower");
+
+    assert_sanitized_execution(&llvm_ir, "first\n");
+}
+
+#[test]
+fn conditionally_awaited_child_requires_a_join_handler() {
     let source = r#"
 enum Failure { case failed }
 async fn fail() throws Failure -> Int { throw Failure.failed() }
@@ -80,12 +202,10 @@ fn main() {
 }
 "#;
     let ast = parse(source).expect("conditionally awaited child source parses");
-    let analysis = analyze(source, &ast).expect("conditionally awaited child type-checks");
-    let ir = lower(&ast, &analysis).expect("conditionally awaited child lowers");
-
-    let errors = emit(&ir).expect_err("a child may reach implicit join without being awaited");
-    assert!(matches!(
-        errors[0].kind,
-        CodegenErrorKind::UnsupportedAsyncErrors
-    ));
+    let errors = analyze(source, &ast)
+        .expect_err("conditional local await does not cover the implicit join");
+    assert!(errors.iter().any(|error| matches!(
+        error.kind,
+        ashe_semantics::SemanticErrorKind::UnhandledError(_)
+    )));
 }

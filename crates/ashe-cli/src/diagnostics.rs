@@ -246,7 +246,6 @@ pub fn codegen(path: &Path, source: &str, errors: &[CodegenError]) -> Vec<Diagno
                 CodegenErrorKind::UnsupportedType(_) => "codegen.unsupported_type",
                 CodegenErrorKind::TypeLayoutTooLarge(_) => "codegen.type_layout_too_large",
                 CodegenErrorKind::UnsupportedAsyncSyntax => "codegen.unsupported_async_syntax",
-                CodegenErrorKind::UnsupportedAsyncErrors => "codegen.unsupported_async_errors",
                 CodegenErrorKind::UnsupportedExpression(_) => "codegen.unsupported_expression",
                 CodegenErrorKind::UnsupportedStatement(_) => "codegen.unsupported_statement",
                 CodegenErrorKind::InvalidLiteral(_) => "codegen.invalid_literal",
@@ -261,10 +260,6 @@ pub fn codegen(path: &Path, source: &str, errors: &[CodegenError]) -> Vec<Diagno
                 }
                 CodegenErrorKind::UnsupportedAsyncSyntax => {
                     "task groups and async child execution are not implemented in the native backend"
-                        .to_owned()
-                }
-                CodegenErrorKind::UnsupportedAsyncErrors => {
-                    "failing async children require structured group-join error handling"
                         .to_owned()
                 }
                 _ => format!("code generation error: {:?}", error.kind),

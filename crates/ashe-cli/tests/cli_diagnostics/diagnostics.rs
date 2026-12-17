@@ -135,7 +135,7 @@ fn accepts_awaiting_async_function_for_native_codegen() {
 }
 
 #[test]
-fn reports_unjoined_async_child_errors_at_the_binding() {
+fn reports_unhandled_taskgroup_join_errors_at_the_binding() {
     let source_text = "enum Failure { case failed } async fn load() throws Failure -> Int { throw Failure.failed() } fn main() { taskgroup { async const pending = load() } }";
     let source = SourceFile::new(source_text);
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
@@ -157,7 +157,7 @@ fn reports_unjoined_async_child_errors_at_the_binding() {
         .map(|offset| binding_start + offset)
         .expect("child binding ends before the taskgroup braces");
     assert!(diagnostic.contains(
-        "\"code\":\"codegen.unsupported_async_errors\",\"message\":\"failing async children require structured group-join error handling\""
+        "\"code\":\"semantic.unhandled_error\",\"message\":\"error `Failure` must be caught or declared with `throws`\""
     ), "{diagnostic}");
     assert!(
         diagnostic.contains(&format!(

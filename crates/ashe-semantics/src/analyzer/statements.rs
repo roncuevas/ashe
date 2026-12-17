@@ -342,6 +342,32 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     self.check_statement(statement, &mut group_symbols, signature);
                 }
                 self.taskgroup_depth -= 1;
+                for statement in &body.statements {
+                    let Statement::Binding(binding) = statement else {
+                        continue;
+                    };
+                    if binding.async_span.is_none() {
+                        continue;
+                    }
+                    let Some(Type::Future(_, Some(error_type))) =
+                        self.expression_types.get(&binding.initializer.span)
+                    else {
+                        continue;
+                    };
+                    let ashe_ast::BindingPattern::Name { name, .. } = &binding.pattern else {
+                        continue;
+                    };
+                    let caught_locally = directly_catches_async_child(&body.statements, name);
+                    if self.current_function_throws.as_ref() != Some(error_type)
+                        && !self.caught_errors.contains(error_type)
+                        && !caught_locally
+                    {
+                        self.error(
+                            SemanticErrorKind::UnhandledError((**error_type).clone()),
+                            binding.span,
+                        );
+                    }
+                }
                 clear_mutable_constants(symbols);
             }
             Statement::Task { body, span } => {
@@ -521,4 +547,31 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             );
         }
     }
+}
+
+fn directly_catches_async_child(statements: &[ashe_ast::Statement], child_name: &str) -> bool {
+    fn catches(statement: &ashe_ast::Statement, child_name: &str) -> bool {
+        let ashe_ast::Statement::DoCatch { body, .. } = statement else {
+            return false;
+        };
+        let Some(first) = body.statements.first() else {
+            return false;
+        };
+        let value = match first {
+            ashe_ast::Statement::Binding(binding) => &binding.initializer,
+            ashe_ast::Statement::Expression(value) => value,
+            _ => return false,
+        };
+        let ashe_ast::ExpressionKind::Try(awaited) = &value.kind else {
+            return false;
+        };
+        let ashe_ast::ExpressionKind::Await(future) = &awaited.kind else {
+            return false;
+        };
+        matches!(&future.kind, ashe_ast::ExpressionKind::Identifier(name) if name == child_name)
+    }
+
+    statements
+        .iter()
+        .any(|statement| catches(statement, child_name))
 }

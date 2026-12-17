@@ -1,0 +1,17 @@
+enum Failure { case failed }
+
+async fn fail(value: own String) throws Failure -> Int {
+    print(value)
+    throw Failure.failed()
+}
+
+fn main() {
+    do {
+        taskgroup {
+            async const child = fail("child failed")
+        }
+    } catch error {
+        print("caught")
+    }
+    print("done")
+}

@@ -115,6 +115,69 @@ fn async_signatures_compose_with_generic_inference_and_typed_errors() {
 }
 
 #[test]
+fn taskgroup_join_error_effects_match_the_enclosing_typed_error() {
+    let matching = r#"
+enum FirstFailure { case failed }
+enum SecondFailure { case failed }
+async fn first() throws FirstFailure -> Int { throw FirstFailure.failed() }
+async fn second() throws SecondFailure -> Int { throw SecondFailure.failed() }
+async fn parent() throws FirstFailure {
+    taskgroup {
+        async const child = first()
+    }
+}
+fn main() {}
+"#;
+    analyze_source(matching).expect("an implicit join may propagate its matching throws type");
+
+    let mismatch = matching.replace(
+        "throws FirstFailure {\n    taskgroup",
+        "throws SecondFailure {\n    taskgroup",
+    );
+    let errors = analyze_source(&mismatch).expect_err("a mismatched join effect must be rejected");
+    assert!(errors.iter().any(|error| {
+        error.kind == SemanticErrorKind::UnhandledError(Type::Enum("FirstFailure".into()))
+    }));
+
+    let locally_caught = r#"
+enum FirstFailure { case failed }
+enum SecondFailure { case failed }
+async fn first() throws FirstFailure -> Int { throw FirstFailure.failed() }
+async fn second() throws SecondFailure -> Int { throw SecondFailure.failed() }
+async fn parent() throws FirstFailure {
+    taskgroup {
+        async const child = first()
+        async const locallyHandled = second()
+        do {
+            const value = try await locallyHandled
+            print(value)
+        } catch error {}
+    }
+}
+fn main() {}
+"#;
+    analyze_source(locally_caught)
+        .expect("a child with a different error type can be handled locally");
+
+    let mixed_errors_caught_by_group = r#"
+enum FirstFailure { case failed }
+enum SecondFailure { case failed }
+async fn first() throws FirstFailure -> Int { throw FirstFailure.failed() }
+async fn second() throws SecondFailure -> Int { throw SecondFailure.failed() }
+fn main() {
+    do {
+        taskgroup {
+            async const firstChild = first()
+            async const secondChild = second()
+        }
+    } catch error {}
+}
+"#;
+    analyze_source(mixed_errors_caught_by_group)
+        .expect("a surrounding catch may handle multiple child failure types");
+}
+
+#[test]
 fn future_handles_do_not_satisfy_copyable_generic_parameters() {
     let source = "async fn load() -> Int { return 42 } fn duplicate<T: Copyable>(value: copy T) -> T { return value } fn main() { const future = duplicate(load()) }";
     let errors = analyze_source(source).expect_err("Future handles are single-owner values");

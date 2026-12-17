@@ -10,7 +10,6 @@ use ashe_ir::{
     UnaryOperator, ValueOwnership,
 };
 
-mod async_validation;
 mod debug;
 mod function_aggregates;
 mod function_array_access;
@@ -66,7 +65,6 @@ pub enum CodegenErrorKind {
     InvalidLiteral(&'static str),
     OwnershipInvariant(&'static str),
     UnsupportedAsyncSyntax,
-    UnsupportedAsyncErrors,
 }
 
 /// Emits an LLVM module for the currently supported native subset.
@@ -106,17 +104,6 @@ fn emit_module(
             span,
         }]);
     }
-    if let Some(span) = program
-        .functions
-        .iter()
-        .find_map(async_validation::unsupported_unjoined_async_error)
-    {
-        return Err(vec![CodegenError {
-            kind: CodegenErrorKind::UnsupportedAsyncErrors,
-            span,
-        }]);
-    }
-
     let mut module = ModuleEmitter {
         functions: program
             .functions
@@ -241,7 +228,7 @@ fn emit_module(
         let value_type = async_promise_value_type(output_type);
         let _ = writeln!(
             output,
-            "{promise_type} = type {{ i1, i1, i1, {value_type}, ptr, i1 }}"
+            "{promise_type} = type {{ i1, i1, i1, {value_type}, ptr, i1, i1 }}"
         );
     }
     if !program.enums.is_empty() || !program.structs.is_empty() || !async_output_types.is_empty() {
