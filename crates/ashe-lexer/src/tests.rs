@@ -58,7 +58,7 @@ fn recognizes_keywords_and_operator_pair() {
 #[test]
 fn recognizes_async_keyword() {
     assert_eq!(
-        kinds("async fn load() {}"),
+        kinds("async fn load() { await read() taskgroup {} concurrent {} task {} }"),
         [
             TokenKind::Async,
             TokenKind::Fn,
@@ -66,6 +66,19 @@ fn recognizes_async_keyword() {
             TokenKind::LeftParen,
             TokenKind::RightParen,
             TokenKind::LeftBrace,
+            TokenKind::Await,
+            TokenKind::Identifier,
+            TokenKind::LeftParen,
+            TokenKind::RightParen,
+            TokenKind::TaskGroup,
+            TokenKind::LeftBrace,
+            TokenKind::RightBrace,
+            TokenKind::Concurrent,
+            TokenKind::LeftBrace,
+            TokenKind::RightBrace,
+            TokenKind::Task,
+            TokenKind::LeftBrace,
+            TokenKind::RightBrace,
             TokenKind::RightBrace,
             TokenKind::Eof,
         ]

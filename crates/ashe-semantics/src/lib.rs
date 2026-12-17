@@ -128,6 +128,7 @@ fn const_integer_value(
 ) -> Result<Option<i128>, ConstIntError> {
     match &expression.kind {
         ExpressionKind::Try(expression) => const_integer_value(expression, symbols),
+        ExpressionKind::Await(_) => Ok(None),
         ExpressionKind::IntegerLiteral(value) => {
             let value = value
                 .parse::<i128>()
@@ -228,6 +229,7 @@ fn expression_children(expression: &Expression) -> Vec<&Expression> {
             .collect(),
         ExpressionKind::NilCoalescing { optional, fallback } => vec![optional, fallback],
         ExpressionKind::Try(expression) => vec![expression],
+        ExpressionKind::Await(expression) => vec![expression],
         ExpressionKind::Unary {
             operator: UnaryOperator::Negative,
             operand,
@@ -335,6 +337,8 @@ fn statement_definitely_returns(statement: &Statement) -> bool {
         | Statement::ForInCollection { .. }
         | Statement::Break { .. }
         | Statement::Continue { .. }
+        | Statement::TaskGroup { .. }
+        | Statement::Task { .. }
         | Statement::Expression(_) => false,
     }
 }

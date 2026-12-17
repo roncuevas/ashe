@@ -82,6 +82,7 @@ pub enum ParseErrorKind {
     InvalidCharacterLiteral,
     InvalidInterpolation,
     NestedInterpolation,
+    ExpectedAsyncCall,
 }
 
 impl fmt::Display for ParseError {
@@ -115,6 +116,11 @@ impl fmt::Display for ParseError {
             ParseErrorKind::NestedInterpolation => write!(
                 formatter,
                 "{}:{}: nested string interpolation is not supported",
+                self.line, self.column
+            ),
+            ParseErrorKind::ExpectedAsyncCall => write!(
+                formatter,
+                "{}:{}: `async const` requires an async function call",
                 self.line, self.column
             ),
         }

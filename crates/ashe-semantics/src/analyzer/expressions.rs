@@ -190,6 +190,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     None
                 }
             },
+            ExpressionKind::Await(_) => {
+                self.error(SemanticErrorKind::AwaitNotImplemented, expression.span);
+                None
+            }
             ExpressionKind::Try(inner) => {
                 self.try_depth += 1;
                 let inner_type = self.expression_type(inner, symbols);

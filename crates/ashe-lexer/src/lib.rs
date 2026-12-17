@@ -11,6 +11,10 @@ pub struct Span {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TokenKind {
     Async,
+    Await,
+    TaskGroup,
+    Concurrent,
+    Task,
     Fn,
     Enum,
     Struct,

@@ -122,6 +122,56 @@ fn reports_async_function_not_implemented_with_modifier_range() {
 }
 
 #[test]
+fn reports_await_not_implemented_with_expression_range() {
+    let source_text = "fn main() { await read() }";
+    let source = SourceFile::new(source_text);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run check with JSON diagnostics");
+
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostic.contains("\"code\":\"semantic.await_not_implemented\""));
+    let start = source_text
+        .find("await read()")
+        .expect("await expression is present");
+    assert!(diagnostic.contains(&format!(
+        "\"range\":{{\"start\":{start},\"end\":{}}}",
+        start + "await read()".len()
+    )));
+}
+
+#[test]
+fn reports_task_group_not_implemented_with_statement_range() {
+    let source_text = "fn main() { taskgroup {} }";
+    let source = SourceFile::new(source_text);
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source.path())
+        .arg("--diagnostics")
+        .arg("json")
+        .output()
+        .expect("run check with JSON diagnostics");
+
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostic.contains(
+        "\"code\":\"semantic.structured_tasks_not_implemented\",\"message\":\"structured task syntax is recognized but task lowering and runtime support are not implemented\""
+    ), "{diagnostic}");
+    let start = source_text
+        .find("taskgroup {}")
+        .expect("task group is present");
+    assert!(diagnostic.contains(&format!(
+        "\"range\":{{\"start\":{start},\"end\":{}}}",
+        start + "taskgroup {}".len()
+    )));
+}
+
+#[test]
 fn validates_representative_benchmark_fixtures() {
     for source in [
         include_str!("../../../../benchmarks/fixtures/ashe/core.ashe"),

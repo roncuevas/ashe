@@ -9,6 +9,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     ) {
         match statement {
             Statement::Binding(binding) => {
+                if binding.async_span.is_some() {
+                    self.error(
+                        SemanticErrorKind::StructuredTasksNotImplemented,
+                        binding.span,
+                    );
+                }
                 let declared = binding
                     .type_annotation
                     .as_ref()
@@ -318,6 +324,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     self.check_statement(statement, &mut catch_symbols, signature);
                 }
                 clear_mutable_constants(symbols);
+            }
+            Statement::TaskGroup { span, .. } | Statement::Task { span, .. } => {
+                self.error(SemanticErrorKind::StructuredTasksNotImplemented, *span);
             }
             Statement::Switch { value, cases, .. } => {
                 let value_type = self.expression_type(value, symbols);

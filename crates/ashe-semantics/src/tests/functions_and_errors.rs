@@ -17,6 +17,34 @@ fn rejects_async_functions_until_stackless_lowering_is_implemented() {
 }
 
 #[test]
+fn rejects_await_until_suspension_lowering_is_implemented() {
+    let source = "fn main() { await read() }";
+    let errors = analyze_source(source).expect_err("await must not be emitted synchronously");
+    let error = errors
+        .iter()
+        .find(|error| matches!(error.kind, SemanticErrorKind::AwaitNotImplemented))
+        .expect("await needs a specific unsupported-feature diagnostic");
+    assert_eq!(&source[error.span.start..error.span.end], "await read()");
+}
+
+#[test]
+fn rejects_task_groups_and_async_child_bindings_until_runtime_support_exists() {
+    for source in [
+        "fn main() { taskgroup { task {} } }",
+        "fn main() { concurrent {} }",
+        "fn main() { taskgroup { async const result = work() } }",
+    ] {
+        let errors = analyze_source(source).expect_err("child tasks must not run synchronously");
+        assert!(
+            errors.iter().any(|error| matches!(
+                error.kind,
+                SemanticErrorKind::StructuredTasksNotImplemented
+            ))
+        );
+    }
+}
+
+#[test]
 fn requires_annotations_when_expression_return_type_cannot_be_inferred() {
     let errors = analyze_source("fn unresolved() = unresolved() fn main() {}")
         .expect_err("recursive inference must be diagnosed");

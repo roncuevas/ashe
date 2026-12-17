@@ -71,6 +71,7 @@ pub fn frontend(path: &Path, error: &FrontendError) -> Vec<Diagnostic> {
                 ParseErrorKind::InvalidCharacterLiteral => "parser.invalid_character_literal",
                 ParseErrorKind::InvalidInterpolation => "parser.invalid_interpolation",
                 ParseErrorKind::NestedInterpolation => "parser.nested_interpolation",
+                ParseErrorKind::ExpectedAsyncCall => "parser.expected_async_call",
             };
             vec![diagnostic(
                 code,
@@ -92,6 +93,10 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::InvalidEntryPoint(_) => "semantic.invalid_entry_point",
                 SemanticErrorKind::AsyncFunctionNotImplemented(_) => {
                     "semantic.async_function_not_implemented"
+                }
+                SemanticErrorKind::AwaitNotImplemented => "semantic.await_not_implemented",
+                SemanticErrorKind::StructuredTasksNotImplemented => {
+                    "semantic.structured_tasks_not_implemented"
                 }
                 SemanticErrorKind::UnknownType(_) => "semantic.unknown_type",
                 SemanticErrorKind::DuplicateTypeAlias(_) => "semantic.duplicate_type_alias",
@@ -212,6 +217,7 @@ pub fn lowering(path: &Path, source: &str, errors: &[LoweringError]) -> Vec<Diag
                 LoweringErrorKind::MissingExpressionType => "ir.missing_expression_type",
                 LoweringErrorKind::UnsupportedType(_) => "ir.unsupported_type",
                 LoweringErrorKind::UnsupportedCallee => "ir.unsupported_callee",
+                LoweringErrorKind::UnsupportedAsyncSyntax => "ir.unsupported_async_syntax",
             };
             diagnostic(
                 code,

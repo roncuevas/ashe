@@ -88,6 +88,13 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
         .collect();
     let mut functions = Vec::new();
     for function in &program.functions {
+        if let Some(span) = function.async_span {
+            lowerer.errors.push(LoweringError {
+                kind: LoweringErrorKind::UnsupportedAsyncSyntax,
+                span,
+            });
+            continue;
+        }
         if function.type_parameters.is_empty() {
             lowerer.substitutions.clear();
             functions.push(lowerer.function(function, None));
@@ -140,6 +147,12 @@ impl Lowerer<'_> {
     fn statement(&mut self, statement: &AstStatement) -> Statement {
         match statement {
             AstStatement::Binding(binding) => {
+                if let Some(span) = binding.async_span {
+                    self.errors.push(LoweringError {
+                        kind: LoweringErrorKind::UnsupportedAsyncSyntax,
+                        span,
+                    });
+                }
                 let mut value = self.expression(&binding.initializer);
                 let type_ = binding.type_annotation.as_ref().map_or_else(
                     || value.type_.clone(),
@@ -329,6 +342,18 @@ impl Lowerer<'_> {
                     .collect(),
                 span: *span,
             },
+            AstStatement::TaskGroup { span, .. } | AstStatement::Task { span, .. } => {
+                self.errors.push(LoweringError {
+                    kind: LoweringErrorKind::UnsupportedAsyncSyntax,
+                    span: *span,
+                });
+                Statement::Expression(Expression {
+                    kind: ExpressionKind::IntegerLiteral("0".to_owned()),
+                    type_: Type::Int,
+                    ownership: ValueOwnership::Owned,
+                    span: *span,
+                })
+            }
             AstStatement::Switch { value, cases, span } => {
                 let enum_name = match self.analysis.type_of(value) {
                     Some(SemanticType::Enum(name)) => name,

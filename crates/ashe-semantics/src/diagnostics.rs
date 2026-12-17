@@ -18,6 +18,8 @@ pub enum SemanticErrorKind {
     MissingEntryPoint,
     InvalidEntryPoint(&'static str),
     AsyncFunctionNotImplemented(String),
+    AwaitNotImplemented,
+    StructuredTasksNotImplemented,
     UnknownType(String),
     DuplicateTypeAlias(String),
     RecursiveTypeAlias(String),
@@ -143,6 +145,12 @@ impl SemanticError {
             SemanticErrorKind::AsyncFunctionNotImplemented(name) => format!(
                 "`async fn {name}` is recognized but async lowering and runtime support are not implemented"
             ),
+            SemanticErrorKind::AwaitNotImplemented => {
+                "`await` is recognized but suspension lowering and runtime support are not implemented".to_owned()
+            }
+            SemanticErrorKind::StructuredTasksNotImplemented => {
+                "structured task syntax is recognized but task lowering and runtime support are not implemented".to_owned()
+            }
             SemanticErrorKind::UnknownType(name) => format!("unknown type `{name}`"),
             SemanticErrorKind::DuplicateTypeAlias(name) => {
                 format!("type alias `{name}` conflicts with an existing type or alias")

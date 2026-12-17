@@ -422,6 +422,10 @@ impl MoveAnalyzer<'_> {
                 }
                 return false;
             }
+            Statement::TaskGroup { body, .. } | Statement::Task { body, .. } => {
+                let mut child_locals = locals.clone();
+                self.block(body, &mut child_locals);
+            }
             Statement::Continue { .. } => {
                 if let Some(flow) = self.loop_flows.last_mut() {
                     flow.continues.push(locals.clone());
@@ -545,7 +549,7 @@ impl MoveAnalyzer<'_> {
                     self.expression(&field.value, locals);
                 }
             }
-            ExpressionKind::Try(value) => {
+            ExpressionKind::Try(value) | ExpressionKind::Await(value) => {
                 self.expression(value, locals);
                 if let Some(states) = self.error_states.last_mut() {
                     states.push(locals.clone());

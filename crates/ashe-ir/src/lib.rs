@@ -386,6 +386,7 @@ pub enum LoweringErrorKind {
     MissingExpressionType,
     UnsupportedType(String),
     UnsupportedCallee,
+    UnsupportedAsyncSyntax,
 }
 
 impl fmt::Display for LoweringError {
