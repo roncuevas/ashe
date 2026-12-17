@@ -1,0 +1,11 @@
+fn addOne(value: Int) -> Int {
+    return value + 1
+}
+
+fn main() {
+    var total = 0
+    for index in 0..<8 {
+        total = total + addOne(index)
+    }
+    print(total)
+}

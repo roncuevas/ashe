@@ -1,0 +1,29 @@
+async fn pause() {}
+
+async fn addOne(value: copy Int) -> Int {
+    await pause()
+    return value + 1
+}
+
+fn main() {
+    taskgroup {
+        async const child0 = addOne(0)
+        async const child1 = addOne(1)
+        async const child2 = addOne(2)
+        async const child3 = addOne(3)
+        async const child4 = addOne(4)
+        async const child5 = addOne(5)
+        async const child6 = addOne(6)
+        async const child7 = addOne(7)
+
+        const value0 = await child0
+        const value1 = await child1
+        const value2 = await child2
+        const value3 = await child3
+        const value4 = await child4
+        const value5 = await child5
+        const value6 = await child6
+        const value7 = await child7
+        print(value0 + value1 + value2 + value3 + value4 + value5 + value6 + value7)
+    }
+}

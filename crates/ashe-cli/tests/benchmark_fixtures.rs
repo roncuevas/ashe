@@ -57,6 +57,30 @@ fn benchmark_fixtures_produce_their_expected_output() {
             include_str!("../../../benchmarks/fixtures/ashe/async_taskgroup_sync_baseline.stdout"),
         ),
         (
+            "async_taskgroup_8",
+            include_str!("../../../benchmarks/fixtures/ashe/async_taskgroup_8.ashe"),
+            include_str!("../../../benchmarks/fixtures/ashe/async_taskgroup_8.stdout"),
+        ),
+        (
+            "async_taskgroup_8_sync_baseline",
+            include_str!("../../../benchmarks/fixtures/ashe/async_taskgroup_8_sync_baseline.ashe"),
+            include_str!(
+                "../../../benchmarks/fixtures/ashe/async_taskgroup_8_sync_baseline.stdout"
+            ),
+        ),
+        (
+            "async_taskgroup_32",
+            include_str!("../../../benchmarks/fixtures/ashe/async_taskgroup_32.ashe"),
+            include_str!("../../../benchmarks/fixtures/ashe/async_taskgroup_32.stdout"),
+        ),
+        (
+            "async_taskgroup_32_sync_baseline",
+            include_str!("../../../benchmarks/fixtures/ashe/async_taskgroup_32_sync_baseline.ashe"),
+            include_str!(
+                "../../../benchmarks/fixtures/ashe/async_taskgroup_32_sync_baseline.stdout"
+            ),
+        ),
+        (
             "async_task",
             include_str!("../../../benchmarks/fixtures/ashe/async_task.ashe"),
             include_str!("../../../benchmarks/fixtures/ashe/async_task.stdout"),
