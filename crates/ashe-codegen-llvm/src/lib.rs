@@ -435,10 +435,10 @@ fn unsupported_taskgroup_body(body: &[Statement], function: &Function) -> Option
         for statement in statements {
             let unsupported = match statement {
                 Statement::Return { .. } => None,
-                Statement::Throw { span, .. }
-                | Statement::Break { span }
-                | Statement::Continue { span }
-                | Statement::DoCatch { span, .. } => return Some(*span),
+                Statement::Throw { span, .. } | Statement::DoCatch { span, .. } => {
+                    return Some(*span);
+                }
+                Statement::Break { .. } | Statement::Continue { .. } => None,
                 Statement::If {
                     then_body,
                     else_body,

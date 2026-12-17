@@ -239,6 +239,100 @@ fn main() {
 }
 
 #[test]
+fn breaking_out_of_taskgroup_cancels_child_and_cleans_owned_frames() {
+    let source = r#"
+async fn hold(value: own String) -> String {
+    print("child resumed")
+    return value
+}
+fn main() {
+    while true {
+        const message = "owned by child"
+        taskgroup {
+            task {
+                const result = await hold(message)
+                print(result)
+            }
+            print("parent breaking")
+            break
+        }
+    }
+    print("loop exited")
+}
+"#;
+    let ast = parse(source).expect("break taskgroup source parses");
+    let analysis = analyze(source, &ast).expect("break taskgroup type-checks");
+    let ir = lower(&ast, &analysis).expect("break taskgroup lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("break drops children before leaving the group");
+    let suspended_child = insert_test_suspension(&llvm_ir, "hold");
+
+    assert_sanitized_execution(&suspended_child, "parent breaking\nloop exited\n");
+}
+
+#[test]
+fn continuing_out_of_taskgroup_cancels_child_and_cleans_owned_frames() {
+    let source = r#"
+async fn hold(value: own String) -> String {
+    print("child resumed")
+    return value
+}
+fn main() {
+    for index in 0..<1 {
+        const message = "owned by child"
+        taskgroup {
+            task {
+                const result = await hold(message)
+                print(result)
+            }
+            print("parent continuing")
+            continue
+        }
+    }
+    print("loop exited")
+}
+"#;
+    let ast = parse(source).expect("continue taskgroup source parses");
+    let analysis = analyze(source, &ast).expect("continue taskgroup type-checks");
+    let ir = lower(&ast, &analysis).expect("continue taskgroup lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("continue drops children before leaving the group");
+    let suspended_child = insert_test_suspension(&llvm_ir, "hold");
+
+    assert_sanitized_execution(&suspended_child, "parent continuing\nloop exited\n");
+}
+
+#[test]
+fn breaking_an_inner_loop_keeps_taskgroup_child_for_normal_join() {
+    let source = r#"
+async fn work() {
+    print("child resumed")
+}
+fn main() {
+    taskgroup {
+        async const child = work()
+        while true {
+            break
+        }
+        print("after inner loop")
+    }
+    print("joined")
+}
+"#;
+    let ast = parse(source).expect("inner-loop taskgroup source parses");
+    let analysis = analyze(source, &ast).expect("inner-loop taskgroup type-checks");
+    let ir = lower(&ast, &analysis).expect("inner-loop taskgroup lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
+        .expect("inner loop break stays within the taskgroup");
+    let suspended_child = insert_test_suspension(&llvm_ir, "work");
+
+    assert_sanitized_execution(
+        &suspended_child,
+        "after inner loop\nchild resumed\njoined\n",
+    );
+}
+
+#[test]
 fn concurrent_is_an_executable_taskgroup_alias() {
     let source = "async fn child() { print(\"child\") } fn main() { concurrent { async const result = child() print(\"body\") } print(\"done\") }";
     let ast = parse(source).expect("concurrent source parses");
@@ -492,7 +586,7 @@ fn main() {
 }
 
 #[test]
-fn taskgroup_codegen_validation_keeps_break_exits_unsupported() {
+fn taskgroup_codegen_supports_break_exiting_the_group() {
     let source = r#"
 fn main() {
     while true {
@@ -507,13 +601,7 @@ fn main() {
     let analysis = analyze(source, &ast).expect("taskgroup source type-checks");
     let ir = lower(&ast, &analysis).expect("taskgroup source lowers");
 
-    let errors = emit(&ir).expect_err("break exits from taskgroups remain out of this slice");
-    assert!(matches!(
-        errors[0].kind,
-        CodegenErrorKind::UnsupportedAsyncSyntax
-    ));
-    let break_start = source.find("break").expect("break statement exists");
-    assert_eq!(errors[0].span.start, break_start);
+    assert!(emit(&ir).is_ok(), "break exits the taskgroup and its loop");
 }
 
 #[test]
