@@ -183,10 +183,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 );
                 valid = false;
             }
-            if !valid_c_symbol(&export.name) {
+            if !valid_portable_c_symbol(&export.name) {
                 self.error(
                     SemanticErrorKind::InvalidExport(
-                        "symbol name must be a non-empty C identifier".to_owned(),
+                        "symbol name must be a portable C identifier (not a C keyword or beginning with `_`)"
+                            .to_owned(),
                     ),
                     export.span,
                 );
@@ -279,10 +280,65 @@ fn valid_foreign_library_name(name: &str) -> bool {
         })
 }
 
-fn valid_c_symbol(name: &str) -> bool {
+fn valid_portable_c_symbol(name: &str) -> bool {
     let mut bytes = name.bytes();
     bytes
         .next()
-        .is_some_and(|first| first == b'_' || first.is_ascii_alphabetic())
+        .is_some_and(|first| first.is_ascii_alphabetic())
         && bytes.all(|byte| byte == b'_' || byte.is_ascii_alphanumeric())
+        && !is_c_keyword(name)
+}
+
+fn is_c_keyword(name: &str) -> bool {
+    // This covers standard C keywords through C23. External identifiers that
+    // begin with `_` are rejected separately because the C standard reserves
+    // that namespace at file scope.
+    matches!(
+        name,
+        "alignas"
+            | "alignof"
+            | "auto"
+            | "bool"
+            | "break"
+            | "case"
+            | "char"
+            | "const"
+            | "constexpr"
+            | "continue"
+            | "default"
+            | "do"
+            | "double"
+            | "else"
+            | "enum"
+            | "extern"
+            | "false"
+            | "float"
+            | "for"
+            | "goto"
+            | "if"
+            | "inline"
+            | "int"
+            | "long"
+            | "nullptr"
+            | "register"
+            | "restrict"
+            | "return"
+            | "short"
+            | "signed"
+            | "sizeof"
+            | "static"
+            | "static_assert"
+            | "struct"
+            | "switch"
+            | "thread_local"
+            | "true"
+            | "typedef"
+            | "typeof"
+            | "typeof_unqual"
+            | "union"
+            | "unsigned"
+            | "void"
+            | "volatile"
+            | "while"
+    )
 }
