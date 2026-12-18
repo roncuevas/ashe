@@ -61,6 +61,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
 
         let foreign = self.module.foreign_functions.get(function).cloned();
+        if let Some(foreign) = foreign.as_ref()
+            && foreign.abi == ashe_ir::ForeignAbi::AsheString
+        {
+            return self.call_string_adapter(expression, arguments, foreign);
+        }
         let signature = self
             .module
             .functions

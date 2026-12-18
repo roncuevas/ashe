@@ -13,6 +13,7 @@ foreign "C" from "math" {
     fn c_scale(value: Float64) -> Float64
     fn c_flush()
 }
+
 fn main() {
     const value = unsafe { c_add(20, 22) }
     const scaled = unsafe { c_scale(1.5) }
@@ -31,6 +32,21 @@ fn main() {
             .iter()
             .any(|error| matches!(error.kind, SemanticErrorKind::UnsafeCallRequired(_)))
     );
+}
+
+#[test]
+fn keeps_string_calls_out_of_public_foreign_c_declarations() {
+    let source = r#"
+foreign "C" from "adapter" {
+    fn normalize(input: String) -> String
+}
+fn main() {}
+"#;
+    let errors = analyze_source(source).expect_err("C ABI declarations remain scalar-only");
+    assert!(errors.iter().any(|error| matches!(
+        error.kind,
+        SemanticErrorKind::UnsupportedForeignDeclaration(_)
+    )));
 }
 
 #[test]

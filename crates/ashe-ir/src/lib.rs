@@ -17,10 +17,33 @@ pub struct Program {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ForeignFunction {
     pub name: String,
+    pub span: Span,
     pub symbol: String,
     pub library: String,
     pub parameters: Vec<Parameter>,
     pub return_type: Type,
+    pub abi: ForeignAbi,
+    pub throws_type: Option<Type>,
+    pub status_errors: Vec<ForeignStatusError>,
+    pub unknown_status_error: Option<String>,
+}
+
+/// The wire representation used by a foreign function.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ForeignAbi {
+    /// Existing scalar-only C ABI used by source `foreign "C"` declarations.
+    #[default]
+    C,
+    /// Internal generated adapter ABI for one borrowed String to one String.
+    AsheString,
+}
+
+/// Maps one nonzero status from a generated adapter to a case in its declared
+/// Ashe error enum. Unknown statuses use `ForeignFunction::unknown_status_error`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ForeignStatusError {
+    pub status: i32,
+    pub case: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -11,9 +11,9 @@ mod expressions;
 
 use crate::{
     AssignmentTarget, BinaryOperator, BindingPattern, Enum, EnumCase, ExportedFunction, Expression,
-    ExpressionKind, ForeignFunction, Function, LoweringError, LoweringErrorKind, Parameter,
-    ParameterOwnership, Program, Span, Statement, StringPart, Struct, StructField, SwitchCase,
-    Type, UnaryOperator, ValueOwnership,
+    ExpressionKind, ForeignAbi, ForeignFunction, Function, LoweringError, LoweringErrorKind,
+    Parameter, ParameterOwnership, Program, Span, Statement, StringPart, Struct, StructField,
+    SwitchCase, Type, UnaryOperator, ValueOwnership,
 };
 
 /// Lowers a semantically valid source program into the typed core IR.
@@ -149,6 +149,7 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
                 };
                 foreign_functions.push(ForeignFunction {
                     name: function.name.clone(),
+                    span: function.span,
                     symbol: info.symbol.clone(),
                     library: info.library.clone(),
                     parameters: function
@@ -166,6 +167,10 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
                         .as_ref()
                         .map(|type_name| lowerer.type_name(type_name))
                         .unwrap_or(Type::Unit),
+                    abi: ForeignAbi::C,
+                    throws_type: None,
+                    status_errors: Vec::new(),
+                    unknown_status_error: None,
                 });
             }
         }

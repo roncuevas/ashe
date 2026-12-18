@@ -9,8 +9,8 @@ use async_runtime::*;
 use ashe_ir::Span;
 use ashe_ir::{
     AssignmentTarget, BinaryOperator, BindingPattern, DropBinding, Enum, Expression,
-    ExpressionKind, Function, ParameterOwnership, Program, Statement, StringPart, Struct, Type,
-    UnaryOperator, ValueOwnership,
+    ExpressionKind, ForeignAbi, Function, ParameterOwnership, Program, Statement, StringPart,
+    Struct, Type, UnaryOperator, ValueOwnership,
 };
 
 mod debug;
@@ -29,6 +29,7 @@ mod function_conditionals;
 mod function_core;
 mod function_errors;
 mod function_expressions;
+mod function_ffi;
 mod function_loops;
 mod function_move_tracking;
 mod function_numeric;
@@ -146,6 +147,9 @@ fn emit_module(
                     function.name.clone(),
                     ForeignFunctionSignature {
                         symbol: function.symbol.clone(),
+                        abi: function.abi,
+                        status_errors: function.status_errors.clone(),
+                        unknown_status_error: function.unknown_status_error.clone(),
                         signature: FunctionSignature {
                             parameters: function
                                 .parameters
@@ -158,7 +162,7 @@ fn emit_module(
                                 .map(|parameter| parameter.ownership)
                                 .collect(),
                             return_type: function.return_type.clone(),
-                            throws_type: None,
+                            throws_type: function.throws_type.clone(),
                         },
                     },
                 )
@@ -704,6 +708,9 @@ struct FunctionSignature {
 #[derive(Clone)]
 struct ForeignFunctionSignature {
     symbol: String,
+    abi: ForeignAbi,
+    status_errors: Vec<ashe_ir::ForeignStatusError>,
+    unknown_status_error: Option<String>,
     signature: FunctionSignature,
 }
 
