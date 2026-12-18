@@ -409,6 +409,7 @@ pub fn codegen(path: &Path, source: &str, errors: &[CodegenError]) -> Vec<Diagno
                 CodegenErrorKind::UnsupportedStatement(_) => "codegen.unsupported_statement",
                 CodegenErrorKind::InvalidLiteral(_) => "codegen.invalid_literal",
                 CodegenErrorKind::OwnershipInvariant(_) => "codegen.ownership_invariant",
+                CodegenErrorKind::FfiSymbolConflict(_) => "codegen.ffi_symbol_conflict",
             };
             let message = match &error.kind {
                 CodegenErrorKind::TypeLayoutTooLarge(type_) => format!(
@@ -417,6 +418,9 @@ pub fn codegen(path: &Path, source: &str, errors: &[CodegenError]) -> Vec<Diagno
                 CodegenErrorKind::OwnershipInvariant(detail) => {
                     format!("internal ownership verification failed: {detail}")
                 }
+                CodegenErrorKind::FfiSymbolConflict(symbol) => format!(
+                    "C ABI export symbol `{symbol}` conflicts with a generated runtime symbol"
+                ),
                 CodegenErrorKind::UnsupportedAsyncSyntax => {
                     "task groups and async child execution are not implemented in the native backend"
                         .to_owned()

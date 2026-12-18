@@ -114,7 +114,18 @@ pub(crate) fn assert_ffi_sanitized_execution(llvm_ir: &str, c_source: &str, expe
     ));
     let llvm_path = stem.with_extension("ll");
     let c_path = stem.with_extension("c");
-    fs::write(&llvm_path, llvm_ir).expect("write FFI sanitizer LLVM IR");
+    let instrumented_ir = if llvm_ir.contains("@.ashe.allocations = internal global ptr null") {
+        format!(
+            "{llvm_ir}\n{}",
+            LIVE_ALLOCATIONS_PROBE.replace(
+                "define internal void @ashe_test_assert_no_live_allocations()",
+                "define dso_local void @ashe_test_assert_no_live_allocations()"
+            )
+        )
+    } else {
+        llvm_ir.to_owned()
+    };
+    fs::write(&llvm_path, instrumented_ir).expect("write FFI sanitizer LLVM IR");
     fs::write(&c_path, c_source).expect("write FFI sanitizer C source");
 
     for (profile, optimization_flag) in [("debug", "-O0"), ("release", "-O2")] {

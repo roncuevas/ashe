@@ -237,34 +237,72 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             {
                 self.error(
                     SemanticErrorKind::InvalidExport(
-                        "ownership modifiers are not supported for scalar C parameters".to_owned(),
+                        "ownership modifiers are not supported for C parameters".to_owned(),
                     ),
                     function.span,
                 );
                 valid = false;
             }
-            if signature.parameter_types.iter().any(|type_| {
-                type_
-                    .as_ref()
-                    .is_none_or(|type_| !matches!(type_, Type::Int | Type::Float64))
+            let parameter_types = signature
+                .parameter_types
+                .iter()
+                .map(Option::as_ref)
+                .collect::<Option<Vec<_>>>();
+            if parameter_types.as_ref().is_none_or(|types| {
+                types
+                    .iter()
+                    .any(|type_| !matches!(type_, Type::Int | Type::Float64 | Type::String))
             }) {
                 self.error(
                     SemanticErrorKind::InvalidExport(
-                        "parameters must use `Int` or `Float64`".to_owned(),
+                        "parameters must use `Int`, `Float64`, or the approved String bridge"
+                            .to_owned(),
                     ),
                     function.span,
                 );
                 valid = false;
             }
             let result = signature.return_type.unwrap_or(Type::Unit);
-            if !matches!(result, Type::Unit | Type::Int | Type::Float64) {
+            if !matches!(
+                result,
+                Type::Unit | Type::Int | Type::Float64 | Type::String
+            ) {
                 self.error(
                     SemanticErrorKind::InvalidExport(
-                        "result must use `Int`, `Float64`, or `Void`".to_owned(),
+                        "result must use `Int`, `Float64`, `String`, or `Void`".to_owned(),
                     ),
                     function.span,
                 );
                 valid = false;
+            }
+            let uses_string_bridge = result == Type::String
+                || parameter_types
+                    .as_ref()
+                    .is_some_and(|types| types.iter().any(|type_| **type_ == Type::String));
+            if uses_string_bridge
+                && (result != Type::String
+                    || !parameter_types
+                        .as_ref()
+                        .is_some_and(|types| types.len() == 1 && types[0] == &Type::String))
+            {
+                self.error(
+                    SemanticErrorKind::InvalidExport(
+                        "the initial String bridge requires exactly one borrowed `String` parameter and a `String` result"
+                            .to_owned(),
+                    ),
+                    function.span,
+                );
+                valid = false;
+            }
+            if uses_string_bridge {
+                let release_symbol = format!("{}_release", export.name);
+                if !exported_symbols.insert(release_symbol.clone()) {
+                    self.error(
+                        SemanticErrorKind::DuplicateExportSymbol(release_symbol),
+                        export.span,
+                    );
+                    valid = false;
+                }
             }
             if valid {
                 self.exported_functions.insert(function.name, export.name);

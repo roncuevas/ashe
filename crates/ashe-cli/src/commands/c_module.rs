@@ -602,6 +602,17 @@ mod tests {
             "ffi.unsupported_export_signature"
         );
 
+        let bad_result = program(
+            vec![function("bad", Vec::new(), Type::String)],
+            vec![("bad", "ashe_bad")],
+        );
+        assert_eq!(
+            signatures_from_ir(&bad_result)
+                .expect_err("managed result must fail")
+                .code,
+            "ffi.unsupported_export_signature"
+        );
+
         let mut bad_ownership = program(
             vec![function("bad", vec![Type::Int], Type::Unit)],
             vec![("bad", "ashe_bad")],

@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use ashe_codegen_llvm::{emit, emit_with_debug_info};
-use ashe_ir::lower;
+use ashe_ir::{Type, lower};
 use ashe_parser::parse;
 use ashe_semantics::{analyze, analyze_library};
 
@@ -190,11 +190,18 @@ pub(super) fn emit_source(
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .collect();
-    let exported_symbols = ir
-        .exported_functions
-        .iter()
-        .map(|function| function.symbol.clone())
-        .collect();
+    let mut exported_symbols = Vec::new();
+    for export in &ir.exported_functions {
+        exported_symbols.push(export.symbol.clone());
+        if ir
+            .functions
+            .iter()
+            .find(|function| function.name == export.function)
+            .is_some_and(|function| function.return_type == Type::String)
+        {
+            exported_symbols.push(format!("{}_release", export.symbol));
+        }
+    }
     Some(EmittedModule {
         llvm_ir,
         foreign_libraries,
