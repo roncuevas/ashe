@@ -99,7 +99,8 @@ Ashe-authored code and documentation are available under MIT OR Apache-2.0. See 
 - `docs/CONCURRENCY.md` — concurrency and parallelism design.
 - `docs/COMPILER_ARCHITECTURE.md` — compiler architecture and crate responsibilities.
 - `docs/PLATFORMS.md` — macOS/Fedora development and portability.
-- `docs/INTEROPERABILITY.md` — future C/C++/Rust/Swift/Kotlin bindings.
+- `docs/INTEROPERABILITY.md` — C/Rust/Swift/Kotlin interoperability status and staged import feasibility.
+- `docs/V0.8_A_DATA_BOUNDARY.md` — proposed UTF-8 and byte-buffer FFI contract for review before implementation.
 - `docs/PACKAGES_AND_MODULES.md` — modules, packages, dependencies, and CLI.
 - `docs/ROADMAP.md` — incremental implementation roadmap.
 - `docs/OPEN_QUESTIONS.md` — decisions still required.

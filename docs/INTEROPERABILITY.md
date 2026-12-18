@@ -17,7 +17,7 @@ Before the first foreign call, document and test:
 - Panic and exception limits. Rust panics and C++ exceptions must not unwind across the C boundary; wrappers must catch/translate where supported or document termination behavior. Do not claim that every Rust panic can be recovered.
 - Threading and reentrancy assumptions for each exported function.
 
-Initially support only explicitly approved scalar types, ABI-defined records, and opaque handles. Do not directly expose Rust `String`, `Vec`, `Result`, `Option`, traits, references, closures, generics, or compiler-private layouts. Do not call a signature safe merely because its types look simple; validate pointer and length preconditions at the boundary.
+The implemented boundary currently supports explicitly approved scalar types and the tested opaque-handle example. It does not directly expose Rust `String`, `Vec`, `Result`, `Option`, traits, references, closures, generics, or compiler-private layouts. v0.8 proposes a generated, length-delimited UTF-8/byte transport; it does not pass these native Rust or Ashe layouts across the ABI. Do not call a signature safe merely because its types look simple; validate pointer and length preconditions at the boundary.
 
 ## v0.6 stages
 
@@ -30,6 +30,14 @@ Initially support only explicitly approved scalar types, ABI-defined records, an
 The approved first v0.7 adapter is a native macOS ARM64 Swift executable importing a Clang module generated from Ashe's validated typed IR. `ashe build --library --emit-c-module <directory>` emits `<basename>.h` and `module.modulemap`; the output directory basename is the module identifier. The generated declarations must match the explicit `@export(abi: "C", ...)` allowlist and are sorted deterministically. The initial mappings are `Int` to `int64_t`, `Float64` to `double`, and `Void` to `void`. Unsupported signatures, invalid identifiers, duplicate symbols, and conflicting output paths fail before replacing user files. This remains an experimental C ABI, not a stable Swift ABI.
 
 The gate requires compiling, linking, and running a real Swift consumer against the Ashe shared library, plus positive/negative CLI tests and the existing Fedora C ABI and hosted fuzz checks. This slice excludes Swift callbacks into Ashe, strings, pointers, managed ownership, XCFramework, iOS, Kotlin, and C++. Later Swift interop needs separate gates for those contracts rather than inferring them from C module import.
+
+## v0.8 planning: UTF-8 bridge and Rust sidecar
+
+The user approved v0.8 planning slices A (synchronous UTF-8/byte boundary), B (a Cargo-generated `serde_json` sidecar using the crate unchanged), and C (bounded Rust API-discovery feasibility). The v0.8-A contract in [`V0.8_A_DATA_BOUNDARY.md`](V0.8_A_DATA_BOUNDARY.md) is approved, including its fixed-width pointer/length ABI, call-scoped input borrowing, producer-owned output release, `release(NULL, 0)` no-op, and adapter-defined error statuses. This is design approval, not implementation authorization or a change to existing scalar ABI signatures. No new public raw-pointer syntax is implied.
+
+The approved wire ABI uses `const uint8_t *` plus fixed-width `uint64_t` length for borrowed input, status plus output pointer/length for returned data, and a release function owned by the allocator side. Inputs are call-scoped and cannot be retained; returned bytes are copied into the receiving runtime's storage and freed by the producing side. String boundaries validate UTF-8; arbitrary bytes do not. Generated wrappers map statuses into explicit adapter-specific typed errors. The current Ashe string descriptor and Rust `String`/`Vec` remain private. A Rust producer transfers owned buffers as `Box<[u8]>` (typically after `Vec::into_boxed_slice`) so the exact slice length is sufficient to reconstruct and deallocate the allocation; capacity is never guessed from length. Output-slot pointers must be valid, aligned, writable, live for the call, and pairwise disjoint from each other and the input byte region. Only null output slots are recoverable invalid-argument inputs; invalid addresses and overlap are caller precondition violations. Direct raw foreign calls remain unsafe.
+
+The `serde_json` prototype must demonstrate a real Ashe-to-generated-adapter call, generated glue separate from upstream source, exact JSON semantics, typed parse errors, and memory cleanup. A successful narrow prototype will not imply support for arbitrary crates. Tokio/Reqwest/Axum, Swift/Kotlin expansion, and AI Semantic/Compact/Context tooling remain outside v0.8; see the [v0.8 checklist](releases/v0.8.0-checklist.md).
 
 ### Stage A contract: scalar C ABI
 
@@ -101,13 +109,13 @@ The current v0.6 scope remains the explicit, tested C ABI and bidirectional Ashe
 - Permit separately versioned external adapter packages for APIs the automatic importer cannot map. The adapter supplies the missing contract and generated/hand-authored shim while leaving the upstream library unchanged. Its license, trust, target compatibility, and provenance are checked independently.
 - Keep Cargo, Clang, Swift, Kotlin, and linker invocations behind the package/build tooling. Reuse their dependency and compilation models rather than implementing substitute language compilers or resolvers. Build scripts and compiler plugins are executable code and require an explicit trust and reproducibility policy before automated imports can invoke them.
 
-### Incremental feasibility path (not assigned to v0.6)
+### Incremental feasibility path
 
 1. Prototype C-header import from real compilation commands. Measure the compatible declaration subset, diagnostics, and ownership information available without handwritten wrappers.
-2. Prototype a Rust **source** crate sidecar adapter with Cargo. Before promising crate-level imports, prove a maintainable and supported way to enumerate APIs across macros, features, targets, and compiler versions; fail the gate if it depends on undocumented compiler internals or an unstable schema without an explicit pinning policy.
+2. In v0.8, prove one bounded Rust **source** crate sidecar adapter with Cargo (`serde_json`) and evaluate official API-discovery options. Do not promise crate-level import until the support boundary is reproducible across the declared macros/features/targets/toolchains; reject reliance on undocumented compiler internals or unstable schemas without an explicit pinning policy.
 3. Define a package artifact contract distinguishing source dependencies from prebuilt native/JVM artifacts, including ABI metadata, target triples, hashes, toolchain/runtime requirements, and link inputs.
 4. Add C++, Swift, and Kotlin importers one ecosystem at a time using their official compiler metadata and real consumer tests. Keep each importer optional and diagnose unsupported constructs.
-5. Evaluate async, Tokio, JVM runtime integration, and broad crate catalogs separately; they are not implied by basic import support.
+5. Evaluate async/Tokio and broad crate catalogs separately. A Tokio/Reqwest bridge is only a v0.9 candidate; Axum remains unassigned pending a tested async and request/response boundary.
 
 Do not claim an API is automatically imported just because its package resolves or a linker finds a symbol. The importer must understand the API surface, produce a compatible adapter, and preserve the documented safety contract.
 
@@ -128,7 +136,7 @@ Recheck official references and toolchain versions when a feasibility prototype 
 - **Swift:** build consumer-tested wrappers and XCFramework packaging for named Apple targets. Argument labels can inform wrapper names but do not make the C ABI label-aware.
 - **Kotlin:** use JNI adapters and tested Android `.so` targets; handle JVM type erasure and ownership in generated or handwritten wrappers.
 
-Do not make C++, Swift, Kotlin, both mobile platforms, or automatic binding generation mandatory for v0.6. The no-manual-wrapper experience is a future objective for compatible APIs; external adapters remain a supported escape hatch. Choose bounded slices and platform gates in the relevant version checklist.
+Do not make C++, Swift, Kotlin, both mobile platforms, or arbitrary automatic binding generation mandatory for v0.6 or v0.8. The no-manual-wrapper experience is a staged objective for compatible APIs; v0.8's `serde_json` adapter is only a narrow proof. External adapters remain a supported escape hatch. Choose bounded slices and platform gates in the relevant version checklist.
 
 ## Syntax and compatibility
 
