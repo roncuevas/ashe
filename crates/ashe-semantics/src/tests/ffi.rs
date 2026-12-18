@@ -183,6 +183,42 @@ struct Point { x: Int }
 }
 
 #[test]
+fn rejects_c_keywords_and_reserved_external_symbol_names() {
+    let invalid_symbols = [
+        "int",           // C90 keyword
+        "restrict",      // C99 keyword
+        "_Atomic",       // C11 keyword and reserved external identifier
+        "nullptr",       // C23 keyword
+        "typeof_unqual", // C23 keyword
+        "_ashe_private", // reserved external identifier namespace
+    ];
+    let mut source = String::new();
+    for (index, symbol) in invalid_symbols.iter().enumerate() {
+        source.push_str(&format!(
+            "@export(abi: \"C\", name: \"{symbol}\") fn export_{index}() -> Int {{ return {index} }}\n"
+        ));
+    }
+    source.push_str("@export(abi: \"C\", name: \"ashe_valid\") fn valid() -> Int { return 0 }\n");
+
+    let program = ashe_parser::parse(&source).expect("export source parses");
+    let errors = super::super::analyze_library(&source, &program)
+        .expect_err("C keywords and reserved external names are rejected");
+    let invalid_name_errors = errors
+        .iter()
+        .filter(|error| {
+            matches!(
+                &error.kind,
+                SemanticErrorKind::InvalidExport(message)
+                    if message.contains("portable C identifier")
+            )
+        })
+        .count();
+
+    assert_eq!(invalid_name_errors, invalid_symbols.len(), "{errors:?}");
+    assert_eq!(errors.len(), invalid_symbols.len(), "{errors:?}");
+}
+
+#[test]
 fn rejects_generic_async_and_throwing_c_exports() {
     let source = r#"
 enum Failure { case failed }
