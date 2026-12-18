@@ -192,6 +192,25 @@ fn rejects_module_path_identities_that_only_differ_by_case() {
 }
 
 #[test]
+fn rejects_reserved_words_as_module_path_components() {
+    let errors = resolve(
+        vec![module(
+            "Demo",
+            &["if"],
+            "Sources/if.ashe",
+            "public fn f() {}",
+        )],
+        &BTreeMap::new(),
+    )
+    .expect_err("module components must also be usable in import syntax");
+    assert!(
+        errors
+            .iter()
+            .any(|error| matches!(error.kind, ModuleErrorKind::InvalidModuleIdentity(_)))
+    );
+}
+
+#[test]
 fn rejects_module_cycles_and_duplicate_imports() {
     let cycle = resolve(
         vec![

@@ -6,7 +6,7 @@ use std::fmt;
 
 use ashe_ast::{Program, Span, Visibility};
 
-pub use resolver::resolve;
+pub use resolver::{resolve, resolve_package};
 
 /// A stable source identity. `logical_path` is relative to the package's
 /// `Sources` root; filesystem paths are deliberately not part of identity.
