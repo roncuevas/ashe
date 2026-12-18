@@ -239,11 +239,15 @@ fn validate_sidecars(source: &Path) -> io::Result<()> {
     let exit = sidecar(source, "exit");
     if exit.exists() {
         let text = fs::read_to_string(&exit)?;
-        let digits = text.trim();
+        let expectation = text.trim();
+        if expectation == "signal" {
+            return Ok(());
+        }
+        let digits = expectation;
         if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "expected exit code must be a decimal integer from 0 to 255",
+                "expected exit must be `signal` or a decimal code from 0 to 255",
             ));
         }
         let code = digits.parse::<u16>().map_err(|_| {
@@ -255,7 +259,7 @@ fn validate_sidecars(source: &Path) -> io::Result<()> {
         if code > 255 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "expected exit code must be a decimal integer from 0 to 255",
+                "expected exit must be `signal` or a decimal code from 0 to 255",
             ));
         }
     }
@@ -302,14 +306,24 @@ fn execute_test(source: &Path) -> Result<(), String> {
             String::from_utf8_lossy(&output.stdout)
         ));
     }
-    let expected_exit = read_exit_code(source)?;
-    let actual_exit = normalized_exit_code(&output.status);
-    if actual_exit != Some(expected_exit) {
-        return Err(format!(
-            "expected exit code {expected_exit}, got {:?}; stderr: {}",
-            actual_exit,
-            String::from_utf8_lossy(&output.stderr)
-        ));
+    match read_exit_expectation(source)? {
+        ExpectedExit::Code(expected) => {
+            let actual = normalized_exit_code(&output.status);
+            if actual != Some(expected) {
+                return Err(format!(
+                    "expected exit code {expected}, got {actual:?}; stderr: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+        }
+        ExpectedExit::Signal if !terminated_by_signal(&output.status) => {
+            return Err(format!(
+                "expected process termination by signal, got {:?}; stderr: {}",
+                normalized_exit_code(&output.status),
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+        ExpectedExit::Signal => {}
     }
     let stderr_fixture = sidecar(source, "stderr");
     if stderr_fixture.exists() {
@@ -333,20 +347,40 @@ fn normalized_exit_code(status: &std::process::ExitStatus) -> Option<i32> {
         .or_else(|| status.signal().map(|signal| 128 + signal))
 }
 
+#[cfg(unix)]
+fn terminated_by_signal(status: &std::process::ExitStatus) -> bool {
+    use std::os::unix::process::ExitStatusExt;
+    status.signal().is_some()
+}
+
+#[cfg(not(unix))]
+fn terminated_by_signal(_: &std::process::ExitStatus) -> bool {
+    false
+}
+
+enum ExpectedExit {
+    Code(i32),
+    Signal,
+}
+
 #[cfg(not(unix))]
 fn normalized_exit_code(status: &std::process::ExitStatus) -> Option<i32> {
     status.code()
 }
 
-fn read_exit_code(source: &Path) -> Result<i32, String> {
+fn read_exit_expectation(source: &Path) -> Result<ExpectedExit, String> {
     let path = sidecar(source, "exit");
     if !path.exists() {
-        return Ok(0);
+        return Ok(ExpectedExit::Code(0));
     }
-    fs::read_to_string(path)
-        .map_err(|error| error.to_string())?
-        .trim()
+    let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let expectation = contents.trim();
+    if expectation == "signal" {
+        return Ok(ExpectedExit::Signal);
+    }
+    expectation
         .parse::<i32>()
+        .map(ExpectedExit::Code)
         .map_err(|error| error.to_string())
 }
 

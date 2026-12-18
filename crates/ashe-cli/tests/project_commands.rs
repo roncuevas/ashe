@@ -112,20 +112,28 @@ fn test_accepts_an_expected_runtime_trap_exit_code() {
     );
     project.write("Tests/overflow.expected", "");
     project.write("Tests/overflow.stderr", "");
-    // LLVM's trap instruction maps to SIGTRAP on macOS ARM64 and SIGILL in
-    // the Fedora CI image. `ashe test` compares the process exit status
-    // exactly, so keep the expected platform status explicit here.
-    #[cfg(target_os = "macos")]
-    let expected_trap_status = 133;
-    #[cfg(target_os = "linux")]
-    let expected_trap_status = 132;
-    project.write("Tests/overflow.exit", &format!("{expected_trap_status}\n"));
+    // LLVM's trap instruction may use different signals across targets.
+    project.write("Tests/overflow.exit", "signal\n");
     let result = project.command(&["test"]);
     assert!(
         result.status.success(),
         "stdout={} stderr={}",
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[test]
+fn test_signal_exit_expectation_rejects_normal_exit() {
+    let project = Project::new();
+    project.write("Package.ashe", "package \"Demo\" { version \"1\" }");
+    project.write("Tests/normal.ashe", "fn main() {}");
+    project.write("Tests/normal.expected", "");
+    project.write("Tests/normal.exit", "signal\n");
+    let result = project.command(&["test"]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("expected process termination by signal")
     );
 }
 

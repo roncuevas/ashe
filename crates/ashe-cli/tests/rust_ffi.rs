@@ -166,13 +166,24 @@ fn main() {
     )
     .expect("write Rust consumer");
     let executable = directory.0.join("rust_consumer");
-    let compile = Command::new("rustc")
+    let mut consumer_build = Command::new("rustc");
+    consumer_build
         .arg("--edition=2024")
         .arg(&rust_consumer)
         .arg("-L")
         .arg(format!("native={}", directory.0.display()))
         .arg("-l")
-        .arg("dylib=ashe_rust_to_ashe")
+        .arg("dylib=ashe_rust_to_ashe");
+    if cfg!(target_os = "linux") {
+        // GNU ld must resolve the Ashe shared library's own Rust cdylib
+        // dependency while linking the consumer, before runtime search paths
+        // are relevant.
+        consumer_build.arg("-C").arg(format!(
+            "link-arg=-Wl,-rpath-link,{}",
+            directory.0.display()
+        ));
+    }
+    let compile = consumer_build
         .arg("-o")
         .arg(&executable)
         .output()
