@@ -1,0 +1,303 @@
+{
+  "schema_version": 1,
+  "workload": {
+    "description": "5000 calls for a 12-byte prefix plus UTF-8 payload, result copied/released on Ashe path",
+    "iterations": 5000,
+    "payload_utf8_bytes": 12,
+    "expected_stdout": "done\n",
+    "stderr": ""
+  },
+  "host": {
+    "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "system": "Darwin",
+    "architecture": "arm64"
+  },
+  "toolchain": {
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "cargo": "cargo 1.99.1 (5f94df478 2026-08-27)",
+    "clang": "Homebrew clang version 22.1.8",
+    "ashe": "ashe 0.1.0"
+  },
+  "build_elapsed_ms": {
+    "adapter_and_cli": 200.011,
+    "ashe_program": 399.118209,
+    "rust_direct": 159.98175
+  },
+  "fixtures_sha256": {
+    "Bridge.ashe": "730fa2f811644ef1246293c039a0529897ffd8510646866c039872f905ee9171",
+    "expected.stdout": "d117fa006ba9208500b2930ce69cbde436c647afa917cb7396a9bc9111a46dd2",
+    "main.ashe": "a8acf7e31a8dcfcb5e4a2925e8cb17baf2520f481fdfa5c4111d1cfe7c420bd8",
+    "main.asheffi": "38adbde0149066abbb4b363b42ad993d47092e11735eeec6889d1c5162fb4fe2",
+    "rust_adapter.rs": "d0fa042598d7d2822b9e917f70a7094a14a6a0ee4abb4eca3e35382723d603ad",
+    "rust_direct.rs": "9d020f52990f8975001a8e76b87eed71a122b74c8f1b90311161461b3580c124"
+  },
+  "binaries_sha256": {
+    "ashe_program": "e0d8be9171c73e91feeeb267d58c827e24351be44a1e53d47fcf38211e417791",
+    "rust_direct": "34bcbf3ac9f3f6dbb778f01952fb70e22ac3c292858ad65c484308031936f5f7",
+    "rust_adapter": "5fad1d6ca4e6ede2fb01380dc5fda1c0ff597261be65ac935f037072aba43541"
+  },
+  "samples": {
+    "ashe_bridge": [
+      {
+        "elapsed_ms": 208.948625,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 7.013417,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 6.690541,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.771417,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.669959,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.991667,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.553166,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.316083,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.239458,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.213459,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.834958,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.373916,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.437625,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 6.122333,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.410084,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.58625,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.621334,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.275333,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.721958,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.386542,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.883167,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.232875,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.614334,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.618708,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.573833,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.425958,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.254625,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.729875,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.471,
+        "peak_rss_bytes": 1900544
+      },
+      {
+        "elapsed_ms": 5.62,
+        "peak_rss_bytes": 1900544
+      }
+    ],
+    "rust_direct": [
+      {
+        "elapsed_ms": 85.078959,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 7.089292,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 5.692083,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 5.369208,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 5.393791,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 5.198917,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 4.863875,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 4.951333,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 4.764834,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 4.803459,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 5.538292,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 4.702042,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 5.5055,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 5.177,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 5.047042,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 4.692459,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 4.969125,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 4.891333,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 4.82625,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 4.99075,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 5.085541,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 5.289834,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 4.86175,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 4.905708,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 4.869292,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 5.035417,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 5.019083,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 5.093375,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 5.142875,
+        "peak_rss_bytes": 1916928
+      },
+      {
+        "elapsed_ms": 5.153958,
+        "peak_rss_bytes": 1916928
+      }
+    ]
+  },
+  "summary": {
+    "ashe_bridge": {
+      "p50_ms": 5.600292,
+      "p95_ms": 7.013417,
+      "peak_rss_max_bytes": 1900544
+    },
+    "rust_direct": {
+      "p50_ms": 5.0412295,
+      "p95_ms": 7.089292,
+      "peak_rss_max_bytes": 1916928
+    }
+  },
+  "limitations": [
+    "Process-level timing includes executable startup and does not isolate per-call overhead.",
+    "Rust cdylib is shared by the Ashe adapter and the fixture only; this is not a general crate-import benchmark.",
+    "Peak RSS is process-level; allocation counts are not measured.",
+    "Compare only matching host, target, compiler, profile, and fixture hashes."
+  ]
+}

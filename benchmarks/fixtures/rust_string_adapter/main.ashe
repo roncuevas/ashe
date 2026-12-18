@@ -1,0 +1,12 @@
+import Bridge
+
+fn main() {
+    for iteration in 0..<5000 {
+        do {
+            const normalized = try normalize("payload 🌎")
+        } catch error {
+            print(error)
+        }
+    }
+    print("done")
+}
