@@ -319,6 +319,32 @@ fn expands_nested_generic_calls_deterministically_in_source_order() {
 }
 
 #[test]
+fn generic_index_promotion_preserves_order_and_reuses_existing_specializations() {
+    use std::fmt::Write as _;
+
+    let mut source = String::new();
+    for index in 0..65 {
+        writeln!(source, "struct Value_{index} {{ value: Int }}").unwrap();
+    }
+    source.push_str("fn identity<T>(value: T) -> T { return value }\nfn main() {\n");
+    for index in 0..65 {
+        writeln!(
+            source,
+            "const result_{index} = identity(Value_{index}(value: {index}))"
+        )
+        .unwrap();
+    }
+    source.push_str("const repeated = identity(Value_0(value: 0))\n}\n");
+
+    let analysis = analyze_source(&source).expect("generic specializations should analyze");
+    assert_eq!(analysis.generic_instances.len(), 65);
+    for (index, instance) in analysis.generic_instances.iter().enumerate() {
+        assert_eq!(instance.function_name, "identity");
+        assert_eq!(instance.specialized_name, format!("identity$ashe${index}"));
+    }
+}
+
+#[test]
 fn checks_mixed_argument_labels_before_generic_type_inference() {
     let valid = "fn same<T: Equatable>(lhs left: T, _ right: T) -> Bool { return left == right } fn main() { print(same(lhs: 1, 1)) }";
     analyze_source(valid).expect("labeled generic calls should infer types");

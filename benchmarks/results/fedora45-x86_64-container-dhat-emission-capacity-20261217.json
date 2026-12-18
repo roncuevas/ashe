@@ -1,0 +1,55 @@
+{
+  "benchmark": "DHAT comparison for per-function LLVM output capacity reservation",
+  "captured_at_utc": "2026-12-17",
+  "comparison": {
+    "peak_live_blocks": {
+      "after": 62539,
+      "before": 62539,
+      "delta_after_minus_before": 0
+    },
+    "peak_live_bytes": {
+      "after": 5762896,
+      "before": 5956734,
+      "delta_after_minus_before": -193838,
+      "relative_percent": -3.254
+    },
+    "total_allocated_bytes": {
+      "after": 18075678,
+      "before": 18852695,
+      "delta_after_minus_before": -777017,
+      "relative_percent": -4.122
+    },
+    "total_allocation_blocks": {
+      "after": 220384,
+      "before": 225518,
+      "delta_after_minus_before": -5134,
+      "relative_percent": -2.277
+    }
+  },
+  "fixture": {
+    "bytes": 88840,
+    "lines": 2054,
+    "path": "target/dhat/generic_unique-1024.ashe",
+    "sha256": "f80054d2eadbcbd877b522a0bcbbc9b9a8eac7401a55816f0332fff806214db7"
+  },
+  "limitations": [
+    "Only function_core.rs differs between the source trees, which isolates the capacity reservation change.",
+    "The fixture is a synthetic 1,024-unique-specialization program; it does not establish broad application gains.",
+    "The latency and allocation measurements come from different environments and must not be combined as native Fedora performance."
+  ],
+  "raw_profiles": [
+    "fedora45-x86_64-container-dhat-emission-capacity-before-20261217.raw.json",
+    "fedora45-x86_64-container-dhat-emission-capacity-after-20261217.raw.json"
+  ],
+  "source_hashes": {
+    "after": "5a15c8155402c472151da818923dad60103d41e6cc7174066b2ecbf4199363b9",
+    "before": "e97ee5853263846f24200255932d1013da111a473aa201653cca42527e32f7d5"
+  },
+  "toolchain": {
+    "cargo": "1.100.1",
+    "container": "Fedora 45 x86_64",
+    "host": "Apple Silicon; x86_64 emulation",
+    "rustc": "1.100.1",
+    "valgrind": "3.28.1"
+  }
+}

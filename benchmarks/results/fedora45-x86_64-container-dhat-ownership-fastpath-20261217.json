@@ -1,0 +1,58 @@
+{
+  "benchmark": "DHAT comparison of the ownership drop-rewrite fast path",
+  "captured_at_utc": "2026-12-17",
+  "comparison": {
+    "peak_live_blocks": {
+      "after": 62538,
+      "before": 62538,
+      "delta_after_minus_before": 0
+    },
+    "peak_live_bytes": {
+      "after": 5956586,
+      "before": 5956586,
+      "delta_after_minus_before": 0
+    },
+    "total_allocated_bytes": {
+      "after": 19155937,
+      "before": 19877022,
+      "delta_after_minus_before": -721085,
+      "relative_percent": -3.627
+    },
+    "total_allocation_blocks": {
+      "after": 227567,
+      "before": 229606,
+      "delta_after_minus_before": -2039,
+      "relative_percent": -0.888
+    }
+  },
+  "fixture": {
+    "bytes": 88840,
+    "checked_output_sha256": "2498a7744ed9bb175af31835bb2e62834bf29d6f1f5fe98eb5694885beecd775",
+    "lines": 2054,
+    "path": "target/dhat/generic_unique-1024.ashe",
+    "sha256": "f80054d2eadbcbd877b522a0bcbbc9b9a8eac7401a55816f0332fff806214db7"
+  },
+  "limitations": [
+    "The comparison spans the marker and visitation-scratch changes in commit a33eced as one bundle; it does not attribute the allocation delta to either subchange alone.",
+    "The fixture uses generic structs containing only Int, so the ownership drop rewrite is correctly skipped after the change.",
+    "DHAT measures process-wide allocation traffic; it does not attribute every allocation to ownership lowering.",
+    "Container emulation is not native Fedora latency or throughput evidence."
+  ],
+  "raw_profiles": [
+    "fedora45-x86_64-container-dhat-ownership-fastpath-before-20261217.raw.json",
+    "fedora45-x86_64-container-dhat-ownership-fastpath-after-20261217.raw.json"
+  ],
+  "source_variants": {
+    "after_commit": "a33eced23ae11a84de25539b5f9011cc5be1ed1c",
+    "after_source_sha256": "682e283b71d103864c0d632e1a7bb2b1e61f7bd444923f18e7a0790468fce33b",
+    "before_commit": "affc5d218af8102df61ef8d3840604343f7cb06d",
+    "before_source_sha256": "264168d19c3c5f312dd277a659baa5354fcc5594dff78bbfda4cff6f3f4ce951"
+  },
+  "toolchain": {
+    "cargo": "1.100.1",
+    "container": "Fedora 45 x86_64",
+    "host": "Apple Silicon; x86_64 emulation",
+    "rustc": "1.100.1",
+    "valgrind": "3.28.1"
+  }
+}

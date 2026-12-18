@@ -1,7 +1,7 @@
 import unittest
 import argparse
 
-from profile_scaling import parse_sizes, scaling_fixture
+from profile_scaling import generic_fixture, parse_sizes, parse_workloads, scaling_fixture
 
 
 class ProfileScalingTests(unittest.TestCase):
@@ -28,6 +28,26 @@ class ProfileScalingTests(unittest.TestCase):
         self.assertEqual(source.count("struct Value_"), 4)
         self.assertEqual(source.count("identity(Value_"), 4)
         self.assertEqual(expected, "generic=4\n")
+
+    def test_generic_fixtures_cover_unique_and_reused_specializations(self):
+        unique, _ = generic_fixture(20, "generic_unique")
+        one_type, _ = generic_fixture(20, "generic_reuse_one")
+        mixed, _ = generic_fixture(20, "generic_reuse_ten_percent")
+
+        self.assertEqual(unique.count("struct Value_"), 20)
+        self.assertEqual(unique.count("identity(Value_"), 20)
+        self.assertEqual(one_type.count("struct Value_"), 1)
+        self.assertEqual(one_type.count("identity(Value_"), 20)
+        self.assertEqual(mixed.count("struct Value_"), 2)
+        self.assertEqual(mixed.count("identity(Value_"), 20)
+
+    def test_workload_names_are_checked(self):
+        self.assertEqual(parse_workloads("generic_unique,generic_reuse_one"), (
+            "generic_unique",
+            "generic_reuse_one",
+        ))
+        with self.assertRaises(argparse.ArgumentTypeError):
+            parse_workloads("generic_unique,unknown")
 
 
 if __name__ == "__main__":

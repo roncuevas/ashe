@@ -1,11 +1,33 @@
 use super::*;
 
+// Small generic programs benefit from linear lookup without allocating a hash
+// table. Promote once specialization reuse is large enough to amortize it.
+const GENERIC_INSTANCE_INDEX_THRESHOLD: usize = 64;
+
 impl<'source, 'program> Analyzer<'source, 'program> {
     pub(super) fn register_generic_instance(
         &mut self,
         function_name: &str,
         type_arguments: Vec<Type>,
     ) -> String {
+        if let Some(indices) = &self.generic_instance_indices {
+            let key = (function_name.to_owned(), type_arguments);
+            if let Some(index) = indices.get(&key) {
+                return self.generic_instances[*index].specialized_name.clone();
+            }
+            let specialized_name = format!("{function_name}$ashe${}", self.generic_instances.len());
+            let index = self.generic_instances.len();
+            self.generic_instances.push(GenericInstance {
+                function_name: key.0.clone(),
+                specialized_name: specialized_name.clone(),
+                type_arguments: key.1.clone(),
+            });
+            self.generic_instance_indices
+                .as_mut()
+                .expect("specialization index remains initialized")
+                .insert(key, index);
+            return specialized_name;
+        }
         if let Some(instance) = self.generic_instances.iter().find(|instance| {
             instance.function_name == function_name && instance.type_arguments == type_arguments
         }) {
@@ -17,6 +39,23 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             specialized_name: specialized_name.clone(),
             type_arguments,
         });
+        if self.generic_instances.len() > GENERIC_INSTANCE_INDEX_THRESHOLD {
+            self.generic_instance_indices = Some(
+                self.generic_instances
+                    .iter()
+                    .enumerate()
+                    .map(|(index, instance)| {
+                        (
+                            (
+                                instance.function_name.clone(),
+                                instance.type_arguments.clone(),
+                            ),
+                            index,
+                        )
+                    })
+                    .collect(),
+            );
+        }
         specialized_name
     }
 

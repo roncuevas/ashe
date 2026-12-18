@@ -5,12 +5,14 @@ impl Lowerer<'_> {
         &mut self,
         function: &AstFunction,
         specialized_name: Option<&str>,
-    ) -> Function {
+    ) -> (Function, bool) {
+        let previous_requires_owned_rewrite =
+            std::mem::replace(&mut self.requires_owned_rewrite, false);
         let previous_specialized_name = std::mem::replace(
             &mut self.current_specialized_name,
             specialized_name.unwrap_or_default().to_owned(),
         );
-        let parameters = function
+        let parameters: Vec<Parameter> = function
             .parameters
             .iter()
             .map(|parameter| Parameter {
@@ -27,6 +29,16 @@ impl Lowerer<'_> {
                 span: parameter.span,
             })
             .collect();
+        for parameter in &parameters {
+            if matches!(
+                parameter.ownership,
+                ParameterOwnership::Own
+                    | ParameterOwnership::Copy
+                    | ParameterOwnership::BorrowMutable
+            ) {
+                self.mark_owned_storage(&parameter.type_);
+            }
+        }
         let return_type = self
             .analysis
             .inferred_function_returns
@@ -62,15 +74,20 @@ impl Lowerer<'_> {
             .iter()
             .map(|statement| self.statement(statement))
             .collect();
+        let requires_owned_rewrite = self.requires_owned_rewrite;
+        self.requires_owned_rewrite = previous_requires_owned_rewrite;
         self.current_specialized_name = previous_specialized_name;
-        Function {
-            name: specialized_name.unwrap_or(&function.name).to_owned(),
-            parameters,
-            return_type,
-            throws_type,
-            body,
-            span: function.span,
-        }
+        (
+            Function {
+                name: specialized_name.unwrap_or(&function.name).to_owned(),
+                parameters,
+                return_type,
+                throws_type,
+                body,
+                span: function.span,
+            },
+            requires_owned_rewrite,
+        )
     }
 
     pub(super) fn type_name(&mut self, type_name: &TypeName) -> Type {

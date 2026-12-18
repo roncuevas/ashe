@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use ashe_codegen_llvm::emit_with_debug_info;
+use ashe_codegen_llvm::{emit, emit_with_debug_info};
 use ashe_ir::lower;
 use ashe_parser::parse;
 use ashe_semantics::analyze;
@@ -67,21 +67,28 @@ pub(super) fn emit_source(
         }
     };
     profile::record("ir_lowering", lowering_started);
-    let filename = path
-        .file_name()
-        .unwrap_or(path.as_os_str())
-        .to_string_lossy();
-    let directory = path
-        .parent()
-        .map_or_else(String::new, |parent| parent.to_string_lossy().into_owned());
     let llvm_started = profile::start();
-    let llvm_ir = match emit_with_debug_info(
-        &ir,
-        &filename,
-        &directory,
-        &source,
-        matches!(profile, BuildProfile::Release),
-    ) {
+    // `check` validates code generation but discards the module, so source-level
+    // DWARF metadata only adds work and output size there. Builds retain it.
+    let emitted = if command == "check" {
+        emit(&ir)
+    } else {
+        let filename = path
+            .file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy();
+        let directory = path
+            .parent()
+            .map_or_else(String::new, |parent| parent.to_string_lossy().into_owned());
+        emit_with_debug_info(
+            &ir,
+            &filename,
+            &directory,
+            &source,
+            matches!(profile, BuildProfile::Release),
+        )
+    };
+    let llvm_ir = match emitted {
         Ok(llvm_ir) => llvm_ir,
         Err(errors) => {
             profile::record("llvm_emission", llvm_started);

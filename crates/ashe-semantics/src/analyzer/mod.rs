@@ -39,9 +39,11 @@ pub(super) struct Analyzer<'source, 'program> {
     current_equatable_parameters: HashSet<String>,
     current_protocol_constraints: BTreeMap<String, Vec<String>>,
     generic_instances: Vec<GenericInstance>,
+    generic_instance_indices: Option<HashMap<(String, Vec<Type>), usize>>,
     generic_call_targets: HashMap<Span, String>,
     generic_call_templates: HashMap<(String, Span), GenericCallTarget>,
     specialized_generic_call_targets: HashMap<(String, Span), String>,
+    profile: crate::profile::Profile,
 }
 
 #[derive(Clone, Default)]
@@ -155,9 +157,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             current_equatable_parameters: HashSet::new(),
             current_protocol_constraints: BTreeMap::new(),
             generic_instances: Vec::new(),
+            generic_instance_indices: None,
             generic_call_targets: HashMap::new(),
             generic_call_templates: HashMap::new(),
             specialized_generic_call_targets: HashMap::new(),
+            profile: crate::profile::Profile::new(),
         }
     }
 
@@ -183,18 +187,24 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             self.check_function(function, &signature);
         }
 
+        let ownership_started = self.profile.start();
         let (ownership_transfers, move_errors) = super::move_analysis::analyze(
             self.source,
             self.program,
             std::mem::take(&mut self.single_use_future_expressions),
             &self.task_captures,
         );
+        self.profile.record("ownership_analysis", ownership_started);
         self.errors.extend(move_errors);
 
         if self.errors.is_empty() {
+            let monomorphization_started = self.profile.start();
             self.expand_generic_instances();
+            self.profile
+                .record("monomorphization", monomorphization_started);
         }
 
+        self.profile.report();
         if self.errors.is_empty() {
             Ok(Analysis {
                 expression_types: self.expression_types,

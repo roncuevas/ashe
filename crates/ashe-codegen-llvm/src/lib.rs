@@ -641,6 +641,7 @@ struct ModuleEmitter {
     uses_string_iteration: bool,
     drop_glue: HashMap<Type, String>,
     retain_glue: HashMap<Type, String>,
+    owned_storage_visiting: HashSet<Type>,
     value_glue_definitions: Vec<String>,
     next_drop_glue: usize,
     next_retain_glue: usize,

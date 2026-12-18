@@ -28,6 +28,9 @@ fn type_contains_owned_storage(
     structs: &[Struct],
     visiting: &mut std::collections::HashSet<String>,
 ) -> bool {
+    // This is a managed-storage predicate for retain/drop lowering. It is not
+    // a Copyable or trivial-copy predicate: copyable strings and arrays still
+    // need deterministic retain/release handling.
     match type_ {
         Type::Array(_) | Type::String | Type::Error | Type::BoundsError => true,
         Type::Optional(inner) => type_contains_owned_storage(inner, enums, structs, visiting),

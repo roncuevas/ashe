@@ -22,15 +22,19 @@ struct DropContext {
     mutable_borrow_places: Vec<OwnedBinding>,
 }
 
-pub(super) fn insert_owned_value_drops(program: &mut Program) {
+pub(super) fn insert_owned_value_drops(program: &mut Program, rewrite_functions: &[bool]) {
     let Program {
         enums,
         structs,
         functions,
     } = program;
-    for function in functions {
+    assert_eq!(functions.len(), rewrite_functions.len());
+    for (function, requires_rewrite) in functions.iter_mut().zip(rewrite_functions) {
+        if !requires_rewrite {
+            continue;
+        }
         let body = std::mem::take(&mut function.body);
-        let active = function
+        let active: Vec<OwnedBinding> = function
             .parameters
             .iter()
             .filter(|parameter| {
@@ -53,7 +57,7 @@ pub(super) fn insert_owned_value_drops(program: &mut Program) {
                 span: parameter.span,
             })
             .collect();
-        let mutable_borrow_places = function
+        let mutable_borrow_places: Vec<OwnedBinding> = function
             .parameters
             .iter()
             .filter(|parameter| {
@@ -459,4 +463,122 @@ fn rewrite_owned_scope(
     }
     rewritten.extend(drop_bindings(&active, scope_start));
     rewritten
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Function;
+
+    fn binding(type_: Type) -> Statement {
+        let kind = if type_ == Type::String {
+            ExpressionKind::StringLiteral("owned".to_owned())
+        } else {
+            ExpressionKind::IntegerLiteral("1".to_owned())
+        };
+        Statement::Binding {
+            name: "value".to_owned(),
+            mutable: false,
+            async_child: false,
+            value: Expression {
+                kind,
+                type_: type_.clone(),
+                ownership: ValueOwnership::Owned,
+                span: Span { start: 0, end: 1 },
+            },
+            type_,
+            span: Span { start: 0, end: 1 },
+        }
+    }
+
+    #[test]
+    fn skips_ir_rewrite_when_the_full_pass_would_be_identity() {
+        let mut skipped_program = Program {
+            enums: Vec::new(),
+            structs: Vec::new(),
+            functions: vec![Function {
+                name: "main".to_owned(),
+                parameters: Vec::new(),
+                return_type: Type::Unit,
+                throws_type: None,
+                body: vec![binding(Type::Int)],
+                span: Span { start: 0, end: 1 },
+            }],
+        };
+        let mut rewritten_program = skipped_program.clone();
+
+        insert_owned_value_drops(&mut skipped_program, &[false]);
+        insert_owned_value_drops(&mut rewritten_program, &[true]);
+
+        assert_eq!(skipped_program, rewritten_program);
+    }
+
+    #[test]
+    fn preserves_copyable_aggregate_ir_when_it_has_no_owned_storage() {
+        let type_ = Type::Struct("Point".to_owned());
+        let mut skipped_program = Program {
+            enums: Vec::new(),
+            structs: vec![Struct {
+                name: "Point".to_owned(),
+                fields: vec![crate::StructField {
+                    name: "x".to_owned(),
+                    type_: Type::Int,
+                }],
+            }],
+            functions: vec![Function {
+                name: "identity".to_owned(),
+                parameters: vec![crate::Parameter {
+                    name: "point".to_owned(),
+                    ownership: crate::ParameterOwnership::Copy,
+                    type_: type_.clone(),
+                    span: Span { start: 0, end: 1 },
+                }],
+                return_type: type_.clone(),
+                throws_type: None,
+                body: vec![Statement::Return {
+                    value: Some(Expression {
+                        kind: ExpressionKind::Identifier("point".to_owned()),
+                        type_,
+                        ownership: ValueOwnership::Borrowed,
+                        span: Span { start: 0, end: 1 },
+                    }),
+                    drops: Vec::new(),
+                    span: Span { start: 0, end: 1 },
+                }],
+                span: Span { start: 0, end: 1 },
+            }],
+        };
+        let mut rewritten_program = skipped_program.clone();
+
+        insert_owned_value_drops(&mut skipped_program, &[false]);
+        insert_owned_value_drops(&mut rewritten_program, &[true]);
+
+        assert_eq!(skipped_program, rewritten_program);
+    }
+
+    #[test]
+    fn retains_drop_rewriting_for_owned_locals() {
+        let mut program = Program {
+            enums: Vec::new(),
+            structs: Vec::new(),
+            functions: vec![Function {
+                name: "main".to_owned(),
+                parameters: Vec::new(),
+                return_type: Type::Unit,
+                throws_type: None,
+                body: vec![binding(Type::String)],
+                span: Span { start: 0, end: 1 },
+            }],
+        };
+
+        insert_owned_value_drops(&mut program, &[true]);
+
+        assert!(matches!(
+            program.functions[0].body.last(),
+            Some(Statement::Drop {
+                type_: Type::String,
+                ..
+            })
+        ));
+    }
 }
