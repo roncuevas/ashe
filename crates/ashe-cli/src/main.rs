@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+mod bridge_generator;
 mod bridge_recipe;
 mod commands;
 mod diagnostics;
@@ -488,6 +489,7 @@ fn usage() {
     println!("       ashe init");
     println!("       ashe test [--locked]");
     println!("       ashe bridge plan <AsheBridge.toml>");
+    println!("       ashe bridge build <AsheBridge.toml> [--locked] [--offline] [--release]");
     println!("       ashe --version");
     println!("       ashe --help");
 }

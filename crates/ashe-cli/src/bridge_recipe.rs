@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use ashe_lexer::{TokenKind, lex};
@@ -236,11 +236,22 @@ impl BridgeRecipe {
 }
 
 pub(super) fn run(arguments: &[OsString]) -> ExitCode {
-    if arguments.len() != 2 || arguments[0] != "plan" {
+    match arguments.first().and_then(|command| command.to_str()) {
+        Some("plan") => run_plan(&arguments[1..]),
+        Some("build") => crate::bridge_generator::run_build(&arguments[1..]),
+        _ => {
+            eprintln!("usage: ashe bridge <plan|build> <AsheBridge.toml> [options]");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn run_plan(arguments: &[OsString]) -> ExitCode {
+    if arguments.len() != 1 {
         eprintln!("usage: ashe bridge plan <AsheBridge.toml>");
         return ExitCode::from(2);
     }
-    let recipe_path = PathBuf::from(&arguments[1]);
+    let recipe_path = PathBuf::from(&arguments[0]);
     let source = match fs::read_to_string(&recipe_path) {
         Ok(source) => source,
         Err(error) => {
@@ -264,6 +275,18 @@ pub(super) fn run(arguments: &[OsString]) -> ExitCode {
     else {
         eprintln!("ashe bridge plan: AsheBridge.toml must be in an Ashe package root");
         return ExitCode::FAILURE;
+    };
+    let package_root = if package_root.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        package_root
+    };
+    let package_root = match fs::canonicalize(package_root) {
+        Ok(path) => path,
+        Err(error) => {
+            eprintln!("ashe bridge plan: cannot resolve package root: {error}");
+            return ExitCode::FAILURE;
+        }
     };
     let plan = recipe.plan();
     println!("recipe: {RECIPE_NAME}");
