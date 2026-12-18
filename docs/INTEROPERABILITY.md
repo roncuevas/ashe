@@ -25,6 +25,12 @@ Initially support only explicitly approved scalar types, ABI-defined records, an
 2. **Rust wrappers:** build one small Rust `cdylib` with `extern "C"` and call it from Ashe; build one Ashe library and call it from a Rust 2024 consumer. Use real linked executables/tests, not code-generation-only checks. Keep the Rust native ABI out of the boundary. Translate Rust `Result` values to fixed-width scalar status codes in the adapter, and map those codes back to Rust `Result` in the consumer; this does not define a universal Ashe error code. Catch an unwinding Rust panic inside the Rust wrapper with `catch_unwind` before returning a status. `panic=abort` remains fatal and cannot be recovered.
 3. **Managed values:** add at most a bounded buffer/string or opaque-handle example after ownership and error rules are approved. Test success, invalid inputs, error conversion, single release, and cleanup under ASan/UBSan where available.
 
+## v0.7 first slice: Swift consuming an Ashe C module
+
+The approved first v0.7 adapter is a native macOS ARM64 Swift executable importing a Clang module generated from Ashe's validated typed IR. `ashe build --library --emit-c-module <directory>` emits `<basename>.h` and `module.modulemap`; the output directory basename is the module identifier. The generated declarations must match the explicit `@export(abi: "C", ...)` allowlist and are sorted deterministically. The initial mappings are `Int` to `int64_t`, `Float64` to `double`, and `Void` to `void`. Unsupported signatures, invalid identifiers, duplicate symbols, and conflicting output paths fail before replacing user files. This remains an experimental C ABI, not a stable Swift ABI.
+
+The gate requires compiling, linking, and running a real Swift consumer against the Ashe shared library, plus positive/negative CLI tests and the existing Fedora C ABI and hosted fuzz checks. This slice excludes Swift callbacks into Ashe, strings, pointers, managed ownership, XCFramework, iOS, Kotlin, and C++. Later Swift interop needs separate gates for those contracts rather than inferring them from C module import.
+
 ### Stage A contract: scalar C ABI
 
 The approved initial spelling is:

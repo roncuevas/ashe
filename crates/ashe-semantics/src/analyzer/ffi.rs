@@ -183,7 +183,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 );
                 valid = false;
             }
-            if !valid_portable_c_symbol(&export.name) {
+            if !is_valid_portable_c_identifier(&export.name) {
                 self.error(
                     SemanticErrorKind::InvalidExport(
                         "symbol name must be a portable C identifier (not a C keyword or beginning with `_`)"
@@ -280,7 +280,7 @@ fn valid_foreign_library_name(name: &str) -> bool {
         })
 }
 
-fn valid_portable_c_symbol(name: &str) -> bool {
+pub fn is_valid_portable_c_identifier(name: &str) -> bool {
     let mut bytes = name.bytes();
     bytes
         .next()

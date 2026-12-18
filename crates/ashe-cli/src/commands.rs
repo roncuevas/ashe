@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
+mod c_module;
 mod emit;
 mod native;
 
@@ -10,6 +11,16 @@ use crate::{
     promote_compiled_output, temporary_path,
 };
 
+struct BuildSettings<'a> {
+    command: &'a str,
+    json_diagnostics: bool,
+    profile: BuildProfile,
+    locked: bool,
+    library_mode: bool,
+    c_module_directory: Option<&'a Path>,
+    c_module_name: Option<&'a str>,
+}
+
 pub(super) fn check_file(path: &Path, json_diagnostics: bool, locked: bool) -> ExitCode {
     if emit::emit_source(
         path,
@@ -17,6 +28,7 @@ pub(super) fn check_file(path: &Path, json_diagnostics: bool, locked: bool) -> E
         json_diagnostics,
         BuildProfile::Debug,
         locked,
+        false,
         false,
     )
     .is_none()
@@ -42,11 +54,15 @@ pub(super) fn run_file(
     if !build_file_inner(
         path,
         &output,
-        "run",
-        json_diagnostics,
-        profile,
-        locked,
-        false,
+        BuildSettings {
+            command: "run",
+            json_diagnostics,
+            profile,
+            locked,
+            library_mode: false,
+            c_module_directory: None,
+            c_module_name: None,
+        },
     ) {
         return ExitCode::FAILURE;
     }
@@ -85,15 +101,37 @@ pub(super) fn build_file(
     profile: BuildProfile,
     locked: bool,
     library_mode: bool,
+    c_module_directory: Option<&Path>,
 ) -> ExitCode {
+    let c_module_name = if let Some(directory) = c_module_directory {
+        match c_module::validate_output_paths(directory, output) {
+            Ok(name) => Some(name.to_owned()),
+            Err(error) => {
+                crate::report_external_error(
+                    path,
+                    "build",
+                    json_diagnostics,
+                    error.code,
+                    error.message,
+                );
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        None
+    };
     let success = build_file_inner(
         path,
         output,
-        "build",
-        json_diagnostics,
-        profile,
-        locked,
-        library_mode,
+        BuildSettings {
+            command: "build",
+            json_diagnostics,
+            profile,
+            locked,
+            library_mode,
+            c_module_directory,
+            c_module_name: c_module_name.as_deref(),
+        },
     );
     if success && !json_diagnostics {
         println!("Built {}", output.display());
@@ -105,22 +143,15 @@ pub(super) fn build_file(
     }
 }
 
-fn build_file_inner(
-    path: &Path,
-    output: &Path,
-    command: &str,
-    json_diagnostics: bool,
-    profile: BuildProfile,
-    locked: bool,
-    library_mode: bool,
-) -> bool {
+fn build_file_inner(path: &Path, output: &Path, settings: BuildSettings<'_>) -> bool {
     let Some(emitted) = emit::emit_source(
         path,
-        command,
-        json_diagnostics,
-        profile,
-        locked,
-        library_mode,
+        settings.command,
+        settings.json_diagnostics,
+        settings.profile,
+        settings.locked,
+        settings.library_mode,
+        settings.c_module_directory.is_some(),
     ) else {
         return false;
     };
@@ -132,8 +163,8 @@ fn build_file_inner(
         profile::record("llvm_file_write", write_ir_started);
         crate::report_external_error(
             path,
-            command,
-            json_diagnostics,
+            settings.command,
+            settings.json_diagnostics,
             "io.write_temporary_ir",
             format!("error writing temporary LLVM IR: {error}"),
         );
@@ -148,8 +179,8 @@ fn build_file_inner(
             profile::record("output_staging", staging_started);
             crate::report_external_error(
                 path,
-                command,
-                json_diagnostics,
+                settings.command,
+                settings.json_diagnostics,
                 "io.create_staging_directory",
                 format!("error creating a temporary build directory: {error}"),
             );
@@ -165,23 +196,54 @@ fn build_file_inner(
         &llvm_file,
         &staged_output,
         &staging_directory,
-        profile,
-        library_mode,
+        settings.profile,
+        settings.library_mode,
         &emitted.foreign_libraries,
         &emitted.exported_symbols,
     );
     crate::profile::record("clang_compile_link", native_compile_started);
     if let Err(error) = native_compile {
-        crate::report_external_error(path, command, json_diagnostics, error.code, error.message);
+        crate::report_external_error(
+            path,
+            settings.command,
+            settings.json_diagnostics,
+            error.code,
+            error.message,
+        );
         return false;
+    }
+
+    if let (Some(directory), Some(module_name)) =
+        (settings.c_module_directory, settings.c_module_name)
+    {
+        let Some(exports) = emitted.c_module_exports.as_deref() else {
+            crate::report_external_error(
+                path,
+                settings.command,
+                settings.json_diagnostics,
+                "ffi.c_module_metadata_missing",
+                "validated C module export metadata was not produced".to_owned(),
+            );
+            return false;
+        };
+        if let Err(error) = c_module::write_module_directory(directory, module_name, exports) {
+            crate::report_external_error(
+                path,
+                settings.command,
+                settings.json_diagnostics,
+                error.code,
+                error.message,
+            );
+            return false;
+        }
     }
     let promotion_started = crate::profile::start();
     if let Err(error) = promote_compiled_output(&staged_output, output) {
         crate::profile::record("artifact_promote", promotion_started);
         crate::report_external_error(
             path,
-            command,
-            json_diagnostics,
+            settings.command,
+            settings.json_diagnostics,
             "io.move_compiled_output",
             format!(
                 "error moving compiled output to {}: {error}",

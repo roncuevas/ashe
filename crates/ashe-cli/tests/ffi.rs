@@ -273,3 +273,204 @@ fn exports_only_explicit_scalar_c_symbols_from_a_shared_library() {
         );
     }
 }
+
+#[test]
+fn rejects_c_module_generation_without_library_mode() {
+    let source = SourceFile::new("fn main() {}");
+    let directory = TempDirectory::new();
+    let module = directory.0.join("AsheMath");
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("build")
+        .arg(source.path())
+        .arg("--emit-c-module")
+        .arg(&module)
+        .output()
+        .expect("run invalid C module command");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(!module.exists());
+}
+
+#[test]
+fn rejects_c_module_output_conflicts_without_overwriting_existing_files() {
+    let source =
+        SourceFile::new("@export(abi: \"C\", name: \"ashe_value\") fn value() -> Int { return 7 }");
+    let directory = TempDirectory::new();
+    let module = directory.0.join("bad-name");
+    let output_library = shared_library_path(&directory.0, "ashe_module_conflict");
+    let invalid_name = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("build")
+        .arg(source.path())
+        .arg("--library")
+        .arg("--emit-c-module")
+        .arg(&module)
+        .arg("--diagnostics")
+        .arg("json")
+        .arg("-o")
+        .arg(&output_library)
+        .output()
+        .expect("run invalid module name build");
+    assert!(!invalid_name.status.success());
+    assert!(
+        String::from_utf8_lossy(&invalid_name.stderr).contains("ffi.invalid_module_identifier")
+    );
+    assert!(!output_library.exists());
+
+    let keyword = directory.0.join("header");
+    let keyword_name = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("build")
+        .arg(source.path())
+        .arg("--library")
+        .arg("--emit-c-module")
+        .arg(&keyword)
+        .arg("--diagnostics")
+        .arg("json")
+        .arg("-o")
+        .arg(&output_library)
+        .output()
+        .expect("run Clang module-map keyword build");
+    assert!(!keyword_name.status.success());
+    assert!(
+        String::from_utf8_lossy(&keyword_name.stderr).contains("ffi.invalid_module_identifier")
+    );
+    assert!(!keyword.exists());
+    assert!(!output_library.exists());
+
+    let occupied = directory.0.join("AsheMath");
+    fs::create_dir(&occupied).expect("create occupied output directory");
+    fs::write(occupied.join("keep.txt"), "preserve").expect("write unrelated output");
+    let conflict = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("build")
+        .arg(source.path())
+        .arg("--library")
+        .arg("--emit-c-module")
+        .arg(&occupied)
+        .arg("-o")
+        .arg(&output_library)
+        .output()
+        .expect("run occupied module directory build");
+    assert!(!conflict.status.success());
+    assert_eq!(fs::read(occupied.join("keep.txt")).unwrap(), b"preserve");
+    assert!(!output_library.exists());
+}
+
+#[test]
+fn rejects_unsupported_export_signatures_before_creating_outputs() {
+    let source = SourceFile::new(
+        "@export(abi: \"C\", name: \"ashe_greeting\") fn greeting() -> String { return \"hello\" }",
+    );
+    let directory = TempDirectory::new();
+    let module = directory.0.join("AsheText");
+    let library = shared_library_path(&directory.0, "ashe_unsupported");
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("build")
+        .arg(source.path())
+        .arg("--library")
+        .arg("--emit-c-module")
+        .arg(&module)
+        .arg("--diagnostics")
+        .arg("json")
+        .arg("-o")
+        .arg(&library)
+        .output()
+        .expect("run unsupported C signature build");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("semantic.invalid_export"), "{stderr}");
+    assert!(!module.exists());
+    assert!(!library.exists());
+}
+
+#[test]
+fn rejects_overlapping_c_module_and_library_paths() {
+    let source =
+        SourceFile::new("@export(abi: \"C\", name: \"ashe_value\") fn value() -> Int { return 7 }");
+    let directory = TempDirectory::new();
+    let module = directory.0.join("AsheMath");
+    let library = module.join("libashe.dylib");
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("build")
+        .arg(source.path())
+        .arg("--library")
+        .arg("--emit-c-module")
+        .arg(&module)
+        .arg("-o")
+        .arg(&library)
+        .output()
+        .expect("run overlapping output build");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("C module directory"));
+    assert!(!module.exists());
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[test]
+fn swift_imports_generated_clang_module_and_calls_ashe_library() {
+    let directory = TempDirectory::new();
+    let module = directory.0.join("AsheMath");
+    let library = shared_library_path(&directory.0, "ashe_swift_fixture");
+    let source = SourceFile::new(
+        "@export(abi: \"C\", name: \"ashe_add\") public fn add(lhs: Int, rhs: Int) -> Int { return lhs + rhs }\n@export(abi: \"C\", name: \"ashe_scale\") fn scale(value: Float64) -> Float64 { return value * 2.0 }\n@export(abi: \"C\", name: \"ashe_flush\") fn flush() {}\nfn internal_helper() -> Int { return 99 }",
+    );
+    let build = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("build")
+        .arg(source.path())
+        .arg("--library")
+        .arg("--emit-c-module")
+        .arg(&module)
+        .arg("-o")
+        .arg(&library)
+        .output()
+        .expect("build Ashe library and C module");
+    assert!(
+        build.status.success(),
+        "Ashe build failed: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let header = fs::read_to_string(module.join("AsheMath.h")).expect("read generated header");
+    assert!(header.contains("int64_t ashe_add(int64_t arg0, int64_t arg1);"));
+    assert!(header.contains("double ashe_scale(double arg0);"));
+    assert!(header.contains("void ashe_flush(void);"));
+    assert!(!header.contains("internal_helper"));
+    let module_map =
+        fs::read_to_string(module.join("module.modulemap")).expect("read generated module map");
+    assert!(module_map.contains("module AsheMath {"));
+
+    let swift = directory.0.join("consumer.swift");
+    fs::write(
+        &swift,
+        "import AsheMath\nprint(ashe_add(20, 22))\nprint(ashe_scale(1.25))\nashe_flush()\n",
+    )
+    .expect("write Swift consumer");
+    let executable = directory.0.join("swift-consumer");
+    let compile = Command::new("swiftc")
+        .arg(&swift)
+        .arg("-I")
+        .arg(&module)
+        .arg("-L")
+        .arg(&directory.0)
+        .arg("-lashe_swift_fixture")
+        .arg("-Xlinker")
+        .arg("-rpath")
+        .arg("-Xlinker")
+        .arg(&directory.0)
+        .arg("-o")
+        .arg(&executable)
+        .output()
+        .expect("compile Swift consumer");
+    assert!(
+        compile.status.success(),
+        "Swift compile/link failed: {}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+    let run = Command::new(&executable)
+        .env("DYLD_LIBRARY_PATH", &directory.0)
+        .output()
+        .expect("run Swift consumer");
+    assert!(
+        run.status.success(),
+        "Swift consumer failed: {}",
+        run.status
+    );
+    assert_eq!(run.stdout, b"42\n2.5\n");
+    assert!(run.stderr.is_empty());
+}
