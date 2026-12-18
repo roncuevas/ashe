@@ -142,6 +142,7 @@ fn cargo_generates_locked_sidecar_and_typed_ashe_module_deterministically() {
     assert!(cargo_manifest.contains("version = \"=1.0.157\""));
     assert!(cargo_manifest.contains("default-features = false"));
     assert!(cargo_manifest.contains("features = [\"std\"]"));
+    assert!(cargo_manifest.contains("[workspace]\n"));
     assert!(!cargo_manifest.contains("path ="));
     let lock = fs::read_to_string(&lockfile).expect("read generated Cargo.lock");
     assert!(lock.contains("name = \"serde_json\"\nversion = \"1.0.157\""));
@@ -176,6 +177,10 @@ fn cargo_generates_locked_sidecar_and_typed_ashe_module_deterministically() {
 }
 
 fn sidecar_library(root: &Path, release: bool) -> PathBuf {
+    sidecar_library_for_target(root, release, None)
+}
+
+fn sidecar_library_for_target(root: &Path, release: bool, target_triple: Option<&str>) -> PathBuf {
     let directory = if release { "release" } else { "debug" };
     let extension = if cfg!(target_os = "macos") {
         "dylib"
@@ -187,9 +192,120 @@ fn sidecar_library(root: &Path, release: bool) -> PathBuf {
         .lines()
         .find_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"'))
         .expect("generated crate name");
-    root.join("target")
+    let mut output = root.join("target");
+    if let Some(target_triple) = target_triple {
+        output.push(target_triple);
+    }
+    output
         .join(directory)
         .join(format!("lib{crate_name}.{extension}"))
+}
+
+fn host_target_triple() -> String {
+    let output = Command::new("rustc")
+        .arg("-vV")
+        .output()
+        .expect("query the active Rust host target");
+    assert_success(&output, "query rustc host target");
+    String::from_utf8(output.stdout)
+        .expect("rustc -vV output is UTF-8")
+        .lines()
+        .find_map(|line| line.strip_prefix("host: "))
+        .expect("rustc reports its host triple")
+        .to_owned()
+}
+
+#[test]
+fn generated_sidecar_is_independent_of_an_enclosing_rust_workspace() {
+    let project = Project::new();
+    fs::write(
+        project.0.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"rust-helper\"]\nresolver = \"3\"\n",
+    )
+    .expect("create parent Rust workspace");
+    fs::create_dir_all(project.0.join("rust-helper/src")).expect("create Rust workspace member");
+    fs::write(
+        project.0.join("rust-helper/Cargo.toml"),
+        "[package]\nname = \"rust-helper\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .expect("write Rust workspace member manifest");
+    fs::write(project.0.join("rust-helper/src/main.rs"), "fn main() {}\n")
+        .expect("write Rust workspace member source");
+
+    let built = project.build(&[]);
+    assert_success(&built, "build adapter in mixed Ashe/Rust workspace");
+    let generated = project.generated_root();
+    let cargo_manifest =
+        fs::read_to_string(generated.join("Cargo.toml")).expect("read generated sidecar manifest");
+    assert!(cargo_manifest.contains("[workspace]\n"));
+    assert!(generated.join("Cargo.lock").is_file());
+    assert!(sidecar_library(&generated, false).is_file());
+    assert!(
+        !project.0.join("Cargo.lock").exists(),
+        "sidecar resolution must not write the enclosing workspace lockfile"
+    );
+}
+
+#[test]
+fn native_cargo_build_target_sidecar_is_found_and_linked() {
+    let project = Project::new();
+    let target = host_target_triple();
+    let built = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .args(["bridge", "build", "AsheBridge.toml"])
+        .env("CARGO_BUILD_TARGET", &target)
+        .current_dir(&project.0)
+        .output()
+        .expect("build sidecar with configured native Cargo target");
+    assert_success(&built, "build sidecar with CARGO_BUILD_TARGET set to host");
+
+    let generated = project.generated_root();
+    let library = sidecar_library_for_target(&generated, false, Some(&target));
+    assert!(library.is_file(), "sidecar is in target/<triple>/debug");
+    let metadata = fs::read_to_string(generated.join("Sources/JsonTools.asheffi"))
+        .expect("read generated adapter metadata");
+    let symbol = metadata
+        .lines()
+        .find_map(|line| line.strip_prefix("symbol "))
+        .expect("generated adapter symbol");
+    let release_symbol = format!("{symbol}_release");
+    let source = project.0.join("sidecar_link.c");
+    fs::write(
+        &source,
+        format!(
+            r#"#include <stdint.h>
+#include <string.h>
+extern int32_t {symbol}(const uint8_t *, uint64_t, uint8_t **, uint64_t *);
+extern void {release_symbol}(uint8_t *, uint64_t);
+int main(void) {{
+    const uint8_t input[] = "null";
+    uint8_t *output = 0;
+    uint64_t length = 0;
+    if ({symbol}(input, 4, &output, &length) != 0) return 1;
+    if (output == 0 || length != 4 || memcmp(output, "null", 4) != 0) return 2;
+    {release_symbol}(output, length);
+    return 0;
+}}
+"#
+        ),
+    )
+    .expect("write native sidecar link consumer");
+    let executable = project.0.join("sidecar_link_consumer");
+    let linked = Command::new("clang")
+        .arg(&source)
+        .arg(&library)
+        .arg(format!(
+            "-Wl,-rpath,{}",
+            library.parent().unwrap().display()
+        ))
+        .arg("-o")
+        .arg(&executable)
+        .output()
+        .expect("link consumer against native-target sidecar");
+    assert_success(&linked, "link native-target Rust sidecar");
+    let run = Command::new(executable)
+        .output()
+        .expect("run native-target sidecar consumer");
+    assert_success(&run, "run native-target sidecar consumer");
 }
 
 #[test]

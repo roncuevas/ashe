@@ -145,7 +145,7 @@ fn render_files(recipe: &BridgeRecipe, plan: &GenerationPlan) -> BTreeMap<PathBu
         error.adapter_failure,
     );
     let cargo_manifest = format!(
-        "[package]\nname = \"{library_name}\"\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\nname = \"{library_name}\"\ncrate-type = [\"cdylib\"]\n\n[dependencies]\nserde_json = {{ version = \"{}\", default-features = false, features = [\"std\"] }}\n",
+        "[package]\nname = \"{library_name}\"\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\nname = \"{library_name}\"\ncrate-type = [\"cdylib\"]\n\n[dependencies]\nserde_json = {{ version = \"{}\", default-features = false, features = [\"std\"] }}\n\n[workspace]\n",
         recipe.serde_json_version,
     );
     let rust_source = render_rust_adapter(recipe, &symbol);
@@ -589,6 +589,7 @@ fn compile_sidecar(
     plan: &GenerationPlan,
     options: BuildOptions,
 ) -> Result<(), String> {
+    let cargo_target = configured_cargo_target()?;
     let lockfile = root.join("Cargo.lock");
     let lockfile_exists = match fs::symlink_metadata(&lockfile) {
         Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
@@ -636,6 +637,9 @@ fn compile_sidecar(
         .arg("--target-dir")
         .arg(&target)
         .current_dir(root);
+    if let Some(target_triple) = &cargo_target {
+        command.arg("--target").arg(target_triple);
+    }
     if options.release {
         command.arg("--release");
     }
@@ -644,7 +648,7 @@ fn compile_sidecar(
     }
     run_cargo(command, "building the generated Rust sidecar")?;
 
-    let artifact = sidecar_library_path(root, plan, options.release);
+    let artifact = sidecar_library_path(root, plan, options.release, cargo_target.as_deref());
     let metadata = fs::symlink_metadata(&artifact).map_err(|error| {
         format!(
             "Cargo succeeded but did not produce {}: {error}",
@@ -660,14 +664,42 @@ fn compile_sidecar(
     Ok(())
 }
 
-fn sidecar_library_path(root: &Path, plan: &GenerationPlan, release: bool) -> PathBuf {
+fn configured_cargo_target() -> Result<Option<String>, String> {
+    let Some(value) = std::env::var_os("CARGO_BUILD_TARGET") else {
+        return Ok(None);
+    };
+    let target = value
+        .into_string()
+        .map_err(|_| "CARGO_BUILD_TARGET must be a UTF-8 target triple".to_owned())?;
+    if target.is_empty()
+        || !target
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return Err(
+            "CARGO_BUILD_TARGET must be a target triple; custom target specification paths are not supported for generated sidecars".into(),
+        );
+    }
+    Ok(Some(target))
+}
+
+fn sidecar_library_path(
+    root: &Path,
+    plan: &GenerationPlan,
+    release: bool,
+    target_triple: Option<&str>,
+) -> PathBuf {
     let directory = if release { "release" } else { "debug" };
     let extension = if cfg!(target_os = "macos") {
         "dylib"
     } else {
         "so"
     };
-    root.join("target")
+    let mut output = root.join("target");
+    if let Some(target_triple) = target_triple {
+        output.push(target_triple);
+    }
+    output
         .join(directory)
         .join(format!("lib{}.{extension}", library_name(&plan.identity)))
 }

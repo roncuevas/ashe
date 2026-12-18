@@ -11,7 +11,7 @@ use toml::{Table, Value};
 
 const FORMAT_NAME: &str = "ashe-bridge";
 const FORMAT_VERSION: i64 = 1;
-const GENERATED_OUTPUT_VERSION: i64 = 1;
+const GENERATED_OUTPUT_VERSION: i64 = 2;
 const RECIPE_NAME: &str = "serde_json.value_compact.v1";
 const MAX_PAYLOAD_LIMIT: i64 = 16_777_216;
 
