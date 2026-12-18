@@ -25,6 +25,20 @@ import C.OpenSSL as Crypto
 
 Foreign imports may require generated bindings/adapters and are not automatic merely because an import statement exists.
 
+## Future foreign dependencies and automatic bindings
+
+The long-term goal is for a package import to expose compatible APIs from existing Rust, C, C++, Swift, or Kotlin libraries without editing those libraries or asking the user to write routine wrappers. This is not part of the v0.5 package contract or the minimum v0.6 scope. Exact `Package.ashe` foreign-dependency syntax and automatic foreign `import` resolution are still open. The lower-level Stage A C declaration and link-name syntax is specified in [`INTEROPERABILITY.md`](INTEROPERABILITY.md); it does not add foreign dependencies to the package graph.
+
+The package/build system must distinguish at least:
+
+- **Source dependencies:** build with the ecosystem's official toolchain (Cargo/rustc, Clang, Swift compiler, or Kotlin/Gradle), then generate a separate adapter for the supported API subset.
+- **Prebuilt artifacts:** require declared target triple, ABI/API metadata, compiler/runtime requirements, link inputs, and integrity identity. A binary's exported symbols alone cannot establish source types, ownership, or errors.
+- **External adapters:** independently versioned packages can supply missing type, lifetime, ownership, and error mappings without modifying the original dependency.
+
+Generated adapters belong in a separate build/cache location and must never rewrite dependency sources. Cache identity must include dependency content/version, target, toolchain, enabled features, and importer version. If external dependencies enter the package graph, the current v0.5 `Package.lock` model (which does not hash mutable local source contents) must be extended through a reviewed, versioned schema with source/artifact checksums and reproducible build inputs. Do not change the current lock format as part of v0.6's minimum ABI slice.
+
+An importer may produce a safe Ashe wrapper only when it can establish the ABI, ownership, pointer validity, errors, and runtime assumptions. It must diagnose unsupported declarations clearly; never infer that a pointer is owned or that an API is safe from its signature alone. Cargo package resolution and build support do not provide a stable API schema for arbitrary Rust crates, and a Rust `.rlib` is not a general foreign-language ABI. Automatic import therefore proceeds as a bounded future capability, not a promise for all packages.
+
 ## Visibility
 Default visibility is private. Intended modifiers:
 - `private`

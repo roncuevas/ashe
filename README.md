@@ -1,7 +1,7 @@
 # Ashe — Project Context
 
-**Status:** early native compiler prototype; v0.1 through v0.4 technical validation stages are GO for their documented scopes. v0.4 provides a bounded implementation of async functions, `await`, and linear structured task groups; broader runtime features remain open. See `docs/STATUS.md` and `docs/V0.4_RUNTIME_DESIGN.md` for evidence and limits.
-**Current development stage:** v0.5 Ecosystem Foundation is in progress. Modules, manifests, local dependencies, lockfiles, `ashe init`, isolated `ashe test`, and the first `Std.Math`, `Std.Text`, and `Std.Collections` APIs are implemented and passing focused macOS checks. Fedora and final release gates remain open.
+**Status:** early native compiler prototype; v0.1 through v0.5 reached technical GO for their documented scopes. v0.4 provides a bounded implementation of async functions, `await`, and linear structured task groups; broader runtime features remain open. See `docs/STATUS.md` and the release reports for evidence and limits.
+**Current development stage:** v0.6 interoperability planning. The approved direction is an explicit C ABI with bidirectional Ashe ↔ Rust wrappers; implementation has not started. See `docs/ROADMAP.md`, `docs/INTEROPERABILITY.md`, and the v0.6 checklist.
 **Compiler implementation language:** Rust Edition 2024
 **Code generation backend:** textual LLVM IR compiled and linked with Clang 22.x
 **Primary development platforms:** macOS Apple Silicon and Fedora Linux
@@ -52,7 +52,7 @@ import Std.Collections
 
 Package sources live under `Sources/`. Existing commands such as `ashe run main.ashe` continue to compile standalone files. Local dependency source files remain mutable; the lockfile records the dependency graph and manifest versions, not source checksums.
 
-## Suggested first milestone
+## First executable sample
 
 Compile and run:
 
@@ -66,7 +66,7 @@ fn main() {
 }
 ```
 
-The initial compiler should eventually support:
+These standalone commands are implemented; package-mode `ashe test` runs tests from a package root:
 
 ```bash
 ashe build main.ashe

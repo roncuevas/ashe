@@ -72,9 +72,36 @@ These version labels are planning only. They do not commit dates, guarantees, or
 - Apply [`ENGINEERING_GUIDELINES.md`](ENGINEERING_GUIDELINES.md) §§2.6 and 2.8 to these selected package and test features. Close only against the reconciled v0.5 checklist and documented evidence.
 
 ### v0.6 — Interoperability
-- Establish and test a C ABI first, then add C/C++ integration, Swift/XCFramework, and Kotlin/JNI adapters.
-- Define error, async, and ownership mapping at each boundary.
-- Apply [`ENGINEERING_GUIDELINES.md`](ENGINEERING_GUIDELINES.md) §2.7; test only the targets and interfaces claimed by the v0.6 checklist.
+- **Approved direction: explicit C ABI and bidirectional Ashe ↔ Rust interoperability are the primary goals, alongside C.** Rust support begins with narrow wrappers over `extern "C"`; LLVM output is not treated as a stable Rust ABI. The documented low-level surface is `foreign "C" from "library"` and `@export(abi: "C", name: "...")`; calls to imported C functions require `unsafe { ... }`. `Int`, `Float64`, and `Void` map to `int64_t`, `double`, and `void` on compatible 64-bit targets. See [`INTEROPERABILITY.md`](INTEROPERABILITY.md).
+- **Stage A:** produce host shared libraries with `ashe build --library` (`.dylib` on macOS, `.so` on Linux), without requiring or synthesizing process `main`. Verify C↔Ashe scalar calls, exact symbols and linking; document fatal traps and prohibit unwinding across the ABI.
+- **Later v0.6 slices:** (B) end-to-end Rust→Ashe and Ashe→Rust scalar calls through that ABI; (C) one explicit owned buffer/string or opaque-handle case with allocator ownership, error conversion, and sanitizer coverage. Each slice must pass positive and negative compatibility tests, ABI/layout checks, and macOS ARM64 plus Fedora/Linux checks for the targets it claims. Records via `@repr(C)`, pointers, strings, buffers, and complex ownership remain outside Stage A.
+- C++ wrappers, Swift/XCFramework, and Kotlin/JNI remain roadmap objectives, but are separate later slices with their own platform and consumer tests. v0.6 does not require all three ecosystems, arbitrary crate imports, automatic Cargo resolution, general binding generation, or async/Tokio bridging.
+- Reuse LLVM/Clang for code generation/linking and Cargo for Rust package builds where appropriate. Evaluate `cbindgen` only for Rust APIs intentionally authored for FFI; it does not make arbitrary crates interoperable. Do not add a second package resolver to Ashe for this stage.
+- Apply [`ENGINEERING_GUIDELINES.md`](ENGINEERING_GUIDELINES.md) §2.7 and the staged gates in [`releases/v0.6.0-checklist.md`](releases/v0.6.0-checklist.md). The ABI is experimental and scoped to tested signatures; v1.0 stability is not implied.
+
+### v0.7 — Interoperability expansion (proposed)
+- Extend the v0.6 ABI foundation through small, independently gated adapters. Select the first C++, Swift, or Kotlin slice before implementation; do not require all languages or both mobile platforms in one release.
+- Each adapter must use a real consumer program, document conversion and ownership rules, and pass the platform-specific tests listed in its checklist. XCFramework and JNI packaging are goals only for slices that produce and test those artifacts.
+- Keep import of arbitrary Rust crates, automated Cargo integration, general binding generation, async/Tokio bridging, and a stable cross-language ABI as later work unless a bounded design is separately approved.
+
+### Automatic foreign-library imports — future evolution, not assigned to a release
+- The long-term goal is to import and use compatible pre-existing Rust, C, C++, Swift, and Kotlin APIs without changing dependency sources or requiring users to write routine wrappers. Ashe generates and maintains separate adapters; incompatible or underspecified APIs receive actionable diagnostics or use a separately distributed external adapter. See [`INTEROPERABILITY.md`](INTEROPERABILITY.md) for feasibility and limits.
+- Advance this goal through finite gates: (1) Clang-backed C header import for a measurable safe subset; (2) a Cargo-built Rust source sidecar adapter, only after proving maintainable API discovery across macros/features/targets/toolchain versions; (3) explicit metadata and validation for prebuilt artifacts; (4) one official-compiler adapter each for C++, Swift, and Kotlin.
+- Source and prebuilt dependencies are separate package kinds. A binary must provide ABI/API metadata, target and link requirements; symbols alone are insufficient. Generated adapters are cached apart from dependency sources and keyed by immutable inputs. Extend the v0.5 lock model only with a separately reviewed schema and reproducibility contract.
+- Rust receives special feasibility review: Cargo resolves and builds crates, but does not define their APIs as a stable C ABI or provide a universal stable foreign-binding schema. Rust's native ABI, `.rlib` metadata, generics, traits, lifetimes, macros, feature selection, build scripts, and async behavior prevent a promise of arbitrary automatic crate import. A limited importer may proceed only for APIs whose supported metadata and ownership contracts can be established; otherwise diagnose or require an external adapter package.
+- Automatic import is not a v0.6 gate and does not change v0.6's C ABI plus bidirectional Rust wrapper scope. Do not advance it to a release requirement until prototypes pass usability, safety, reproducibility, and platform gates.
+
+## Deferred feature backlog
+
+This backlog preserves approved directions and proposals without making them v0.6 gates or duplicating implemented capabilities. Reconcile each item with its checklist before starting that stage.
+
+- **Concurrency/runtime follow-ons:** actors, reentrancy, channels and backpressure, timeouts, CPU parallel forms, broader cancellation and external wakeups remain deferred slices from the approved v0.4 direction. Async/await and the bounded structured-task slice already exist; do not rebuild them. HTTP/networking and async networking remain future library/runtime work, outside v0.5 and v0.6.
+- **Ownership and resources:** deterministic automatic cleanup already exists for tested paths. User-defined `deinit` and resource-oriented standard-library APIs are candidates for a later stage; do not treat RAII/drop as absent.
+- **Compile-time evaluation:** `comptime` is a future language proposal distinct from immutable `const` and ordinary LLVM optimization.
+- **Iteration:** integer ranges, arrays, and strings already support `for` in their documented subsets. A general iterator abstraction and map/filter APIs require design and performance evidence before adoption.
+- **Patterns and protocols:** enums, `Result`, and exhaustive `switch` statements exist. `switch` expressions and broader nested/literal/range patterns, general protocol requirements, associated types, runtime protocol values, and synthesis remain later language work. Do not add a second `match` construct without a separate decision.
+- **Macros and code generation:** remain future architecture work; evaluate package/tool-based generation before adding compiler macros.
+- **Binary size and reproducibility:** Debug and Release profiles and deterministic local dependency graph locks already exist. A size-optimized profile, immutable dependency identities, artifact caching, and incremental builds are future improvements requiring measured need; local dependency contents remain mutable under the v0.5 lock contract.
 
 ### v1.0 — Stable Language
 - Publish a complete specification, compatibility policy, stable ABI policy, migration guidance, and production-ready tooling.

@@ -1,67 +1,127 @@
 # Interoperability and bindings
 
-## Strategic priority
-Ashe should eventually be able to serve as a shared logic layer for:
-- iOS applications using Swift.
-- Android applications using Kotlin.
+## Goals and scope
 
-Other desired interoperability targets include C, C++, and Rust, with room for additional language adapters over time.
+Ashe's approved v0.6 direction makes **C and bidirectional Ashe ↔ Rust interoperability** its primary objectives. C++ and mobile integrations through Swift/XCFramework and Kotlin/JNI remain goals for later, separately validated slices. The v0.6 checklist defines the minimum release scope; this document records architecture, not a promise to support every foreign API.
 
-## Architecture
-LLVM is a code-generation backend; it does not automatically make an Ashe API callable from Swift or Kotlin. Interoperability needs:
-1. A documented ABI.
-2. Stable exported symbols and calling conventions.
-3. Type representation and conversion rules.
-4. Error mapping.
-5. Memory ownership/lifetime rules at boundaries.
-6. Async/callback adaptation.
-7. Generated or hand-authored wrappers.
-8. Platform packaging and build integration.
+LLVM is a code-generation backend, not an ABI contract. Ashe and Rust must meet through an explicit, tested C ABI with wrappers on each side. Do not expose Rust's native ABI or assume that compiling both languages through LLVM makes their layouts compatible. The v0.6 ABI is experimental and limited to the signatures tested; it does not establish v1.0 stability.
 
-## iOS / Swift direction
-Likely path:
-- Compile Ashe library to native Apple target.
-- Export a carefully defined ABI, often C-compatible for a stable boundary.
-- Generate Swift wrappers.
-- Package binaries and module metadata as an XCFramework.
+## Minimum boundary contract
 
-## Android / Kotlin direction
-Likely path:
-- Compile Ashe library to Android native targets.
-- Produce `.so` libraries.
-- Provide JNI bridge and Kotlin wrappers.
-- Later evaluate Kotlin Multiplatform integration.
+Before the first foreign call, document and test:
 
-## Export policy
-The selected direction is hybrid:
-- Public APIs that are representable by the foreign ABI should be eligible for automatic binding generation.
-- Explicit annotations/configuration should allow renaming, excluding, or customizing exports.
-- Do not promise every public Ashe API can be exported automatically. Complex generics, closures, actors, async APIs, and ownership-heavy types may need wrappers or restrictions.
+- Symbol naming, visibility, calling convention, target, data layout, size, and alignment for each supported type.
+- Ownership per argument and return: borrowed for a stated duration, transferred, or retained by its originating side. A value is released only by the allocator/API that created it unless a compatible release function is explicitly part of the contract.
+- Pointer validity, nullability, length, alignment, encoding, and mutation rules. Strings and buffers use explicit pointer-plus-length representations; opaque handles are preferred for resources with internal state.
+- Error representation and conversion. Foreign errors map through explicit status/result adapters; no implicit universal error conversion is introduced.
+- Panic and exception limits. Rust panics and C++ exceptions must not unwind across the C boundary; wrappers must catch/translate where supported or document termination behavior. Do not claim that every Rust panic can be recovered.
+- Threading and reentrancy assumptions for each exported function.
 
-Illustrative annotation syntax only:
+Initially support only explicitly approved scalar types, ABI-defined records, and opaque handles. Do not directly expose Rust `String`, `Vec`, `Result`, `Option`, traits, references, closures, generics, or compiler-private layouts. Do not call a signature safe merely because its types look simple; validate pointer and length preconditions at the boundary.
+
+## v0.6 stages
+
+1. **C ABI foundation:** specify the minimum rules above, export and import a scalar function, and test C↔Ashe in both directions.
+2. **Rust wrappers:** build one small Rust library with `extern "C"` and call it from Ashe; build one Ashe library and call it from a Rust consumer. Use real linked executables/tests, not code-generation-only checks.
+3. **Managed values:** add at most a bounded buffer/string or opaque-handle example after ownership and error rules are approved. Test success, invalid inputs, error conversion, single release, and cleanup under ASan/UBSan where available.
+
+### Stage A contract: scalar C ABI
+
+The approved initial spelling is:
 
 ```ashe
-@Export
-public fn login() throws User {
-    // ...
+foreign "C" from "mathfixture" {
+    fn fixture_add(left: Int, right: Int) -> Int
+    fn fixture_notify(value: Int) -> Void
 }
 
-@Export(
-    swift: "authenticate",
-    kotlin: "login"
-)
-public fn authenticateUser() throws User {
-    // ...
+@export(abi: "C", name: "ashe_add")
+fn add(left: Int, right: Int) -> Int {
+    return left + right
+}
+
+fn main() {
+    const result = unsafe { fixture_add(20, 22) }
+    unsafe { fixture_notify(result) }
 }
 ```
 
-This annotation grammar is not finalized.
+The example is normative for the initial direction, subject to the rules below; it does not claim the syntax is implemented yet.
 
-Confirmed argument labels are source-level call conventions. Swift wrappers can preserve them directly. Kotlin wrappers may expose internal parameter names and translate calls to the positional native ABI; overloads that collide after JVM type erasure need distinct generated bridge names or a binding diagnostic. See [`ARGUMENT_LABELS.md`](ARGUMENT_LABELS.md).
+- A top-level `foreign "C" from "library" { ... }` block contains function declarations only. Imported functions have no body, and each declared function name resolves to that exact C symbol. The library value is a logical library name, not a path or linker flag; the CLI passes it to Clang as a separate `-l<name>` argument, never through a shell. Clang resolves that name through its configured library search paths; Stage A adds no search-path flags. Missing libraries and symbols are link errors with the source declaration identified.
+- Imported function calls require an explicit `unsafe { ... }` block. For Stage A this is an expression block: it evaluates its statements in order and yields its final expression value (or `Void` when empty). It marks only the FFI trust boundary; it does not disable type checking, ownership, borrowing, cleanup, or other safety checks. It does not change existing `borrow`, `own`, or `copy` rules. Later pointer operations may add unsafe obligations but require a separate design.
+- `@export(abi: "C", name: "...")` applies to a top-level synchronous function with a body. The external symbol is exactly the supplied portable C identifier and is not Ashe-mangled. Duplicate export names are rejected during semantic analysis. `public` visibility alone does not export a linker symbol; `@export` is the explicit export request and is independent of module visibility.
+- Stage A signatures accept `Int`, `Float64`, and `Void` returns only; parameters and non-`Void` results are passed by value. On the supported 64-bit macOS ARM64 and Fedora/Linux targets, `Int` maps to C `int64_t`, `Float64` to C `double`, and `Void` to C `void`. Reject any target where these width/alignment assumptions do not hold. Do not map C `long` by name; test against fixed-width C types. `Bool`, `Char`, strings, pointers, structs, enums, optionals, arrays, closures, variadics, generics, `async`, and `throws` are unsupported in this slice. A scalar status code remains an ordinary scalar; `Result`/`throws` never cross the ABI.
+- `@repr(C)` is retained for a later record slice. It will be valid only on explicitly supported struct declarations whose fields all have defined C ABI layouts for the selected target. It does not apply to ordinary Ashe layout implicitly and does not make strings, references, or ownership-managed fields ABI-safe. Stage A rejects FFI signatures requiring records.
 
-## Incremental plan
-- v0.1: no generated Swift/Kotlin bindings required.
-- Later: define stable C ABI and primitive/string/record mapping.
-- Later: Swift wrapper generation and XCFramework packaging.
-- Later: JNI and Kotlin wrapper generation.
-- Later: async, callbacks, generic APIs, and richer type mappings.
+### Shared-library build behavior
+
+`ashe build <source> --library [-o <path>]` builds a host shared library: `.dylib` via Clang's macOS dynamic-library mode and `.so` via Linux shared-library mode. It does not require or synthesize a process entry point and does not emit a C `main`; an Ashe function named `main`, if present, is just an ordinary internal function unless separately exported. The output contains the runtime support needed by the compiled Ashe functions, with compiler helpers kept internal/hidden; only `@export` names form the public C surface. Stage A has no global initialization or constructor hook. Linking uses the normal system C runtime plus explicitly declared `foreign` libraries; no separate runtime installation is required. Static archives and cross-compilation are deferred.
+
+No C/C++ exception, Rust panic, or Ashe `throws` error may unwind across a C ABI call. A C caller must not use `longjmp` to leave an active Ashe call; this is unsupported caller behavior, not a condition the compiler can generally enforce. Stage A verifies that generated Ashe paths contain no language-level unwind mechanism. Rust panic and C++ exception containment belong to the later wrapper stages. Ashe traps (including arithmetic overflow and invalid array access in a called body) remain fatal process-level traps; they do not become C status results and are not recoverable across the ABI. Platform-specific signal/exit details are recorded rather than normalized.
+
+Every completed stage requires positive and negative tests, symbol and layout checks, error behavior, and macOS ARM64 and Fedora/Linux validation for the declared target triples. Stage A tests `unsafe` result/empty-block behavior and rejects imported calls outside `unsafe`; it also proves that `unsafe` preserves ordinary type, ownership, and cleanup checks. ABI tests assert C widths and alignment, round-trip negative and extreme `Int` values, and check representative `Float64` values. Symbol-table tests require annotated exports and exclude unannotated functions and runtime helpers. A child-process test confirms that a trap in an exported function terminates the host process. Record compiler/linker versions and distinguish native hardware from containers or emulation. Measure boundary-call overhead against a native call as a baseline; do not promise zero overhead.
+
+## Automatic import objective and feasibility
+
+The long-term user-facing goal is to import and use compatible APIs from existing Rust, C, C++, Swift, and Kotlin libraries without editing those dependencies or asking users to write routine wrappers. Ashe should generate separate adapters and bindings for the APIs it can describe safely. This is an architectural objective, **not yet a release requirement or a promise that arbitrary APIs can be imported**. Unsupported APIs must produce a diagnostic naming the blocker and the metadata or external adapter needed.
+
+The current v0.6 scope remains the explicit, tested C ABI and bidirectional Ashe ↔ Rust wrapper slice in [`releases/v0.6.0-checklist.md`](releases/v0.6.0-checklist.md). Automatic import is later work gated by feasibility prototypes and must not expand that checklist.
+
+| Ecosystem and artifact | Feasible automatic path | Hard limits to preserve |
+| --- | --- | --- |
+| C headers/source | Use Clang's parser and compilation database to read declarations and generate Ashe bindings or C shims for a bounded, ABI-compatible subset. | Correct include paths, defines, target flags, and compiler options are essential. C signatures do not reliably state ownership, nullability, error behavior, or string encoding; ambiguous pointer APIs cannot become safe automatically. |
+| Rust source crate | Cargo can resolve/build the original crate and a separate generated adapter crate can call its public API, then expose a C ABI to Ashe. This is plausible for a subset with inspectable signatures and supported concrete types. | Cargo metadata describes packages and targets, not a stable schema of every API signature. Rust's native ABI and compiler metadata are not a general stable FFI. `rustdoc` JSON/API introspection is not currently a stable universal binding contract; macros, cfgs, generics, traits, lifetimes, async and build scripts make whole-crate import difficult. `cbindgen` emits headers for APIs designed to be C-compatible; it does not wrap arbitrary crate APIs. |
+| Rust prebuilt binary | Consume an explicitly published C ABI artifact with matching header or machine-readable ABI metadata, target, and link requirements. | `.rlib` and Rust compiler metadata are for Rust toolchain consumption, not a stable foreign ABI. A stripped `.a`/`.so` alone does not reveal Rust types, ownership, errors, or source API. No metadata means no automatic safe binding. |
+| C++ source/binary | Use Clang AST information and exact compile flags to generate wrappers for selected declarations; require matching toolchain/ABI metadata for binaries. | Templates, overloads, standard-library types, exceptions, compiler and runtime ABI differences prevent a universal mapping. `extern "C"` wrappers are necessary for a stable narrow boundary but do not make arbitrary C++ class layouts portable. |
+| Swift source/module/binary | Use the Swift compiler and module interface where available to generate a supported C-facing shim and Ashe bindings. | Module/toolchain compatibility, resilience, generic and ownership semantics, concurrency, and platform runtime requirements constrain what can be represented. A Swift module is not automatically a C ABI. |
+| Kotlin source/JVM/Native artifact | Use the official Kotlin/Gradle toolchain. For Kotlin/JVM, a generated adapter requires a JVM and JNI; for Kotlin/Native, use supported native exports or C interop metadata. | A JVM JAR is not a native library Ashe can link directly. Kotlin/JVM and Kotlin/Native are distinct targets with different runtimes, representations, and deployment constraints. |
+
+### Generated and external adapters
+
+- Keep generated adapter source and artifacts outside the original dependency, in an isolated build/cache location keyed by dependency identity/content, target, toolchain, features, and importer version. Never patch or rewrite a downloaded/source dependency to add bindings.
+- Prefer APIs whose ABI and ownership are explicit. Generate safe Ashe wrappers only when layout, lifetime, nullability, allocator provenance, and error conversion can be established from declarations, compiler metadata, recognized annotations, or a reviewed adapter contract.
+- When facts are missing, either expose a clearly marked unsafe low-level declaration (only if that surface is explicitly designed and approved) or refuse safe import with a diagnostic. Never infer ownership from a pointer type alone.
+- Permit separately versioned external adapter packages for APIs the automatic importer cannot map. The adapter supplies the missing contract and generated/hand-authored shim while leaving the upstream library unchanged. Its license, trust, target compatibility, and provenance are checked independently.
+- Keep Cargo, Clang, Swift, Kotlin, and linker invocations behind the package/build tooling. Reuse their dependency and compilation models rather than implementing substitute language compilers or resolvers. Build scripts and compiler plugins are executable code and require an explicit trust and reproducibility policy before automated imports can invoke them.
+
+### Incremental feasibility path (not assigned to v0.6)
+
+1. Prototype C-header import from real compilation commands. Measure the compatible declaration subset, diagnostics, and ownership information available without handwritten wrappers.
+2. Prototype a Rust **source** crate sidecar adapter with Cargo. Before promising crate-level imports, prove a maintainable and supported way to enumerate APIs across macros, features, targets, and compiler versions; fail the gate if it depends on undocumented compiler internals or an unstable schema without an explicit pinning policy.
+3. Define a package artifact contract distinguishing source dependencies from prebuilt native/JVM artifacts, including ABI metadata, target triples, hashes, toolchain/runtime requirements, and link inputs.
+4. Add C++, Swift, and Kotlin importers one ecosystem at a time using their official compiler metadata and real consumer tests. Keep each importer optional and diagnose unsupported constructs.
+5. Evaluate async, Tokio, JVM runtime integration, and broad crate catalogs separately; they are not implied by basic import support.
+
+Do not claim an API is automatically imported just because its package resolves or a linker finds a symbol. The importer must understand the API surface, produce a compatible adapter, and preserve the documented safety contract.
+
+### Upstream references to revalidate
+
+- [Cargo package metadata and dependencies](https://doc.rust-lang.org/cargo/reference/metadata.html), [Cargo build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html), and [Rust FFI](https://doc.rust-lang.org/nomicon/ffi.html): package/build integration is available, while any generated Rust facade still needs an API-description strategy and an explicit stable boundary.
+- [Rust external blocks](https://doc.rust-lang.org/reference/items/external-blocks.html) and [type layout](https://doc.rust-lang.org/reference/type-layout.html#reprc-structs): `extern "C"` and `repr(C)` cover deliberate C-compatible surfaces, not the arbitrary Rust ABI.
+- [Clang LibTooling](https://clang.llvm.org/docs/LibTooling.html): compiler tooling can use a compilation database and exact compile commands when reading C/C++ declarations.
+- [Swift imported C functions](https://github.com/swiftlang/swift/blob/main/stdlib/stdlib.docc/using-imported-c-functions-in-swift.md) and [calling Swift from C](https://www.swift.org/documentation/calling-swift-from-c/): C import/export paths are compiler-supported but do not imply arbitrary Swift API layout compatibility.
+- [Kotlin/Native dynamic libraries](https://kotlinlang.org/docs/native-dynamic-libraries.html), [Kotlin C interop](https://kotlinlang.org/docs/native-c-interop.html), and [Java/JNI interoperability](https://kotlinlang.org/docs/java-interop.html): Kotlin/JVM and Kotlin/Native use distinct integration paths.
+- [C++ language linkage](https://eel.is/c++draft/dcl.link): C linkage controls linkage properties; it does not define ownership, exception conversion, or a universal C++ object ABI.
+
+Recheck official references and toolchain versions when a feasibility prototype is planned; documentation and compiler capabilities evolve independently of this roadmap.
+
+## Later adapters
+
+- **C++:** use a narrow C-compatible boundary or a deliberate C++ adapter; specify exception and ownership behavior.
+- **Swift:** build consumer-tested wrappers and XCFramework packaging for named Apple targets. Argument labels can inform wrapper names but do not make the C ABI label-aware.
+- **Kotlin:** use JNI adapters and tested Android `.so` targets; handle JVM type erasure and ownership in generated or handwritten wrappers.
+
+Do not make C++, Swift, Kotlin, both mobile platforms, or automatic binding generation mandatory for v0.6. The no-manual-wrapper experience is a future objective for compatible APIs; external adapters remain a supported escape hatch. Choose bounded slices and platform gates in the relevant version checklist.
+
+## Syntax and compatibility
+
+The approved direction retains `foreign "C"`, `@export`, and `@repr(C)` as explicit low-level ABI infrastructure. The `foreign` and `@export` grammar and Stage A semantics are specified above for implementation. `@repr(C)` record layout, pointer/string operations, and broader FFI forms require separate designs before their implementation. Existing source-level `public` visibility and module imports do not imply FFI export or foreign module import. Rust/C++/Swift/Kotlin automatic-import syntax remains future design work. Keep ABI identifiers and layout explicitly separated from source names and internal type representations.
+
+## Related design records
+
+- [`ROADMAP.md`](ROADMAP.md) — stage sequence and deferred proposals.
+- [`V0.5_ECOSYSTEM_DESIGN.md`](V0.5_ECOSYSTEM_DESIGN.md) — current package/module contracts and mutable local dependencies.
+- [`C_RUNTIME_BOUNDARY.md`](C_RUNTIME_BOUNDARY.md) — internal libc calls, not a public foreign ABI.
+- [`releases/v0.6.0-checklist.md`](releases/v0.6.0-checklist.md) — finite acceptance gates for the first interoperability stage.
+- [`ENGINEERING_GUIDELINES.md`](ENGINEERING_GUIDELINES.md) §2.7 — boundary safety review principles.
