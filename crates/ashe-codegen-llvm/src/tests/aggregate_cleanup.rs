@@ -59,6 +59,9 @@ fn cleans_up_earlier_owned_values_when_later_aggregate_children_throw() {
                 },
             ],
         }],
+        foreign_functions: Vec::new(),
+        exported_functions: Vec::new(),
+        library_mode: false,
         functions: vec![
             Function {
                 name: "fail".to_owned(),

@@ -160,6 +160,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 };
                 self.emit_await(expression, future)
             }
+            ExpressionKind::UnsafeBlock {
+                body,
+                value,
+                cleanup,
+            } => self.unsafe_block(expression, body, value.as_deref(), cleanup),
             ExpressionKind::ArrayLiteral(elements) => self.array_literal(expression, elements),
             ExpressionKind::TupleLiteral(elements) => self.tuple_literal(expression, elements),
             ExpressionKind::EnumCase { tag, payloads } => {
@@ -363,6 +368,56 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             ExpressionKind::ArrayAppend { binding, value } => {
                 self.array_append(expression, binding, value)
             }
+        }
+    }
+
+    fn unsafe_block(
+        &mut self,
+        expression: &Expression,
+        body: &[Statement],
+        value: Option<&Expression>,
+        cleanup: &[DropBinding],
+    ) -> Value {
+        let locals = self.locals.clone();
+        let binding_locals = self.binding_locals.clone();
+        let owned_flags = self.owned_flags.clone();
+        let owned_binding_order = self.owned_binding_order.clone();
+        let async_group_children = self.async_group_children.clone();
+
+        for statement in body {
+            self.statement(statement);
+        }
+        let result = value.map_or_else(
+            || Value {
+                type_: Type::Unit,
+                operand: String::new(),
+            },
+            |value| {
+                let result = self.expression(value);
+                if result.type_ == expression.type_
+                    && expression.ownership == ValueOwnership::Owned
+                    && value.ownership == ValueOwnership::Borrowed
+                    && self.module.contains_owned_storage(&result.type_)
+                {
+                    self.retain_owned_value(&result.type_, &result.operand);
+                }
+                result
+            },
+        );
+        if !self.terminated {
+            for drop in cleanup {
+                self.emit_drop_binding(drop);
+            }
+        }
+
+        self.locals = locals;
+        self.binding_locals = binding_locals;
+        self.owned_flags = owned_flags;
+        self.owned_binding_order = owned_binding_order;
+        self.async_group_children = async_group_children;
+        Value {
+            type_: expression.type_.clone(),
+            operand: result.operand,
         }
     }
 }

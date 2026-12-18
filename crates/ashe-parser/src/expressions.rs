@@ -139,6 +139,17 @@ impl Parser<'_, '_> {
                     kind: ExpressionKind::Await(Box::new(operation)),
                 })
             }
+            TokenKind::Unsafe => {
+                self.advance();
+                let block = self.block()?;
+                Ok(Expression {
+                    span: Span {
+                        start: token.span.start,
+                        end: block.span.end,
+                    },
+                    kind: ExpressionKind::UnsafeBlock(block),
+                })
+            }
             TokenKind::True | TokenKind::False => {
                 self.advance();
                 Ok(Expression {

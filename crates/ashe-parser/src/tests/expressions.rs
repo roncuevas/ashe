@@ -30,6 +30,19 @@ fn parses_precedence_and_calls() {
 }
 
 #[test]
+fn parses_unsafe_block_as_an_expression() {
+    let program = parse("fn main() { const result = unsafe { 20 + 22 } }")
+        .expect("unsafe block expression parses");
+    let Statement::Binding(binding) = &program.functions[0].body.statements[0] else {
+        panic!("expected binding");
+    };
+    let ExpressionKind::UnsafeBlock(block) = &binding.initializer.kind else {
+        panic!("expected unsafe block expression");
+    };
+    assert!(matches!(block.statements[0], Statement::Expression(_)));
+}
+
+#[test]
 fn await_binds_to_the_async_call_before_binary_operators() {
     let program = parse("async fn load() { await read() + 1 } fn main() {}")
         .expect("await prefix expression should parse");

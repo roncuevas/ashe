@@ -54,6 +54,12 @@ pub(super) fn move_sources(body: &[Statement]) -> HashSet<String> {
                 }
             }
             ExpressionKind::ArrayAppend { value, .. } => expression(value, names),
+            ExpressionKind::UnsafeBlock { body, value, .. } => {
+                statements(body, names);
+                if let Some(value) = value {
+                    expression(value, names);
+                }
+            }
             ExpressionKind::Identifier(_)
             | ExpressionKind::IntegerLiteral(_)
             | ExpressionKind::FloatLiteral(_)

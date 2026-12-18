@@ -28,6 +28,11 @@ pub enum SemanticErrorKind {
     DuplicateTypeAlias(String),
     RecursiveTypeAlias(String),
     DuplicateFunction(String),
+    UnsupportedForeignDeclaration(String),
+    UnsafeCallRequired(String),
+    DuplicateForeignSymbol(String),
+    InvalidExport(String),
+    DuplicateExportSymbol(String),
     DuplicateName(String),
     TuplePatternRequiresTuple(Type),
     TuplePatternArity {
@@ -180,6 +185,21 @@ impl SemanticError {
             }
             SemanticErrorKind::DuplicateFunction(name) => {
                 format!("function `{name}` is declared more than once")
+            }
+            SemanticErrorKind::UnsupportedForeignDeclaration(reason) => {
+                format!("unsupported foreign declaration: {reason}")
+            }
+            SemanticErrorKind::UnsafeCallRequired(name) => {
+                format!("calling foreign function `{name}` requires an `unsafe` block")
+            }
+            SemanticErrorKind::DuplicateForeignSymbol(name) => {
+                format!("foreign symbol `{name}` is declared more than once")
+            }
+            SemanticErrorKind::InvalidExport(reason) => {
+                format!("invalid C export: {reason}")
+            }
+            SemanticErrorKind::DuplicateExportSymbol(name) => {
+                format!("C export symbol `{name}` is declared more than once")
             }
             SemanticErrorKind::DuplicateName(name) => {
                 format!("name `{name}` is already declared in this scope")

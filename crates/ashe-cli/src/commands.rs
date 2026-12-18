@@ -11,7 +11,16 @@ use crate::{
 };
 
 pub(super) fn check_file(path: &Path, json_diagnostics: bool, locked: bool) -> ExitCode {
-    if emit::emit_source(path, "check", json_diagnostics, BuildProfile::Debug, locked).is_none() {
+    if emit::emit_source(
+        path,
+        "check",
+        json_diagnostics,
+        BuildProfile::Debug,
+        locked,
+        false,
+    )
+    .is_none()
+    {
         return ExitCode::FAILURE;
     }
 
@@ -30,7 +39,15 @@ pub(super) fn run_file(
     let output = temporary_path("ashe-run", "");
     let cleanup = TemporaryPath(output.clone());
     let cleanup_debug_info = TemporaryPath(debug_bundle_path(&output));
-    if !build_file_inner(path, &output, "run", json_diagnostics, profile, locked) {
+    if !build_file_inner(
+        path,
+        &output,
+        "run",
+        json_diagnostics,
+        profile,
+        locked,
+        false,
+    ) {
         return ExitCode::FAILURE;
     }
     let execution_started = profile::start();
@@ -67,8 +84,17 @@ pub(super) fn build_file(
     json_diagnostics: bool,
     profile: BuildProfile,
     locked: bool,
+    library_mode: bool,
 ) -> ExitCode {
-    let success = build_file_inner(path, output, "build", json_diagnostics, profile, locked);
+    let success = build_file_inner(
+        path,
+        output,
+        "build",
+        json_diagnostics,
+        profile,
+        locked,
+        library_mode,
+    );
     if success && !json_diagnostics {
         println!("Built {}", output.display());
     }
@@ -86,15 +112,23 @@ fn build_file_inner(
     json_diagnostics: bool,
     profile: BuildProfile,
     locked: bool,
+    library_mode: bool,
 ) -> bool {
-    let Some(llvm_ir) = emit::emit_source(path, command, json_diagnostics, profile, locked) else {
+    let Some(emitted) = emit::emit_source(
+        path,
+        command,
+        json_diagnostics,
+        profile,
+        locked,
+        library_mode,
+    ) else {
         return false;
     };
 
     let llvm_file = temporary_path("ashe", ".ll");
     let _cleanup_llvm = TemporaryPath(llvm_file.clone());
     let write_ir_started = profile::start();
-    if let Err(error) = fs::write(&llvm_file, llvm_ir) {
+    if let Err(error) = fs::write(&llvm_file, emitted.llvm_ir) {
         profile::record("llvm_file_write", write_ir_started);
         crate::report_external_error(
             path,
@@ -127,8 +161,15 @@ fn build_file_inner(
     let _cleanup_output = TemporaryPath(staged_output.clone());
     let _cleanup_debug_info = TemporaryPath(debug_bundle_path(&staged_output));
     let native_compile_started = crate::profile::start();
-    let native_compile =
-        native::compile_native(&llvm_file, &staged_output, &staging_directory, profile);
+    let native_compile = native::compile_native(
+        &llvm_file,
+        &staged_output,
+        &staging_directory,
+        profile,
+        library_mode,
+        &emitted.foreign_libraries,
+        &emitted.exported_symbols,
+    );
     crate::profile::record("clang_compile_link", native_compile_started);
     if let Err(error) = native_compile {
         crate::report_external_error(path, command, json_diagnostics, error.code, error.message);

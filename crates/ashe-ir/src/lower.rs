@@ -10,9 +10,10 @@ mod declarations;
 mod expressions;
 
 use crate::{
-    AssignmentTarget, BinaryOperator, BindingPattern, Enum, EnumCase, Expression, ExpressionKind,
-    Function, LoweringError, LoweringErrorKind, Parameter, ParameterOwnership, Program, Span,
-    Statement, StringPart, Struct, StructField, SwitchCase, Type, UnaryOperator, ValueOwnership,
+    AssignmentTarget, BinaryOperator, BindingPattern, Enum, EnumCase, ExportedFunction, Expression,
+    ExpressionKind, ForeignFunction, Function, LoweringError, LoweringErrorKind, Parameter,
+    ParameterOwnership, Program, Span, Statement, StringPart, Struct, StructField, SwitchCase,
+    Type, UnaryOperator, ValueOwnership,
 };
 
 /// Lowers a semantically valid source program into the typed core IR.
@@ -140,10 +141,49 @@ pub fn lower(program: &AstProgram, analysis: &Analysis) -> Result<Program, Vec<L
         requires_owned_rewrite.push(requires_rewrite);
     }
     if lowerer.errors.is_empty() {
+        let mut foreign_functions = Vec::new();
+        for block in &program.foreign_blocks {
+            for function in &block.functions {
+                let Some(info) = analysis.foreign_functions.get(&function.name) else {
+                    continue;
+                };
+                foreign_functions.push(ForeignFunction {
+                    name: function.name.clone(),
+                    symbol: info.symbol.clone(),
+                    library: info.library.clone(),
+                    parameters: function
+                        .parameters
+                        .iter()
+                        .map(|parameter| Parameter {
+                            name: parameter.name.clone(),
+                            ownership: ParameterOwnership::Borrow,
+                            type_: lowerer.type_name(&parameter.type_name),
+                            span: parameter.span,
+                        })
+                        .collect(),
+                    return_type: function
+                        .return_type
+                        .as_ref()
+                        .map(|type_name| lowerer.type_name(type_name))
+                        .unwrap_or(Type::Unit),
+                });
+            }
+        }
+        let exported_functions = analysis
+            .exported_functions
+            .iter()
+            .map(|(function, symbol)| ExportedFunction {
+                function: function.clone(),
+                symbol: symbol.clone(),
+            })
+            .collect();
         let mut ir = Program {
             enums: lowerer.enums.clone(),
             structs: std::mem::take(&mut lowerer.structs),
             functions,
+            foreign_functions,
+            exported_functions,
+            library_mode: analysis.library_mode,
         };
         super::ownership::insert_array_retains(&mut ir);
         super::ownership::insert_owned_value_drops(&mut ir, &requires_owned_rewrite);

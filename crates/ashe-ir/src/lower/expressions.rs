@@ -98,6 +98,25 @@ impl Lowerer<'_> {
             AstExpressionKind::Await(operation) => {
                 ExpressionKind::Await(Box::new(self.expression(operation)))
             }
+            AstExpressionKind::UnsafeBlock(block) => {
+                let mut statements = block.statements.iter().collect::<Vec<_>>();
+                let value = match statements.last() {
+                    Some(AstStatement::Expression(value)) => {
+                        let value = Box::new(self.expression(value));
+                        statements.pop();
+                        Some(value)
+                    }
+                    _ => None,
+                };
+                ExpressionKind::UnsafeBlock {
+                    body: statements
+                        .into_iter()
+                        .map(|statement| self.statement(statement))
+                        .collect(),
+                    value,
+                    cleanup: Vec::new(),
+                }
+            }
             AstExpressionKind::NilCoalescing { optional, fallback } => {
                 ExpressionKind::NilCoalescing {
                     optional: Box::new(self.expression(optional)),

@@ -5,6 +5,9 @@ fn reference_count_retain_guards_signed_overflow() {
     let program = Program {
         enums: vec![],
         structs: vec![],
+        foreign_functions: Vec::new(),
+        exported_functions: Vec::new(),
+        library_mode: false,
         functions: vec![Function {
             name: "main".to_owned(),
             parameters: vec![],
@@ -35,6 +38,9 @@ fn emits_printable_strings_and_float_literals() {
     let program = Program {
         enums: vec![],
         structs: vec![],
+        foreign_functions: Vec::new(),
+        exported_functions: Vec::new(),
+        library_mode: false,
         functions: vec![Function {
             name: "main".to_owned(),
             parameters: vec![],

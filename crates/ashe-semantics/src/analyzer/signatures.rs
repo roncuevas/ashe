@@ -177,6 +177,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 infer_return_type: function.expression_body,
                 return_type,
                 throws_type,
+                foreign: false,
             };
 
             if self.signatures.contains_key(&function.name) {

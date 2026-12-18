@@ -9,6 +9,24 @@ pub struct Program {
     pub enums: Vec<Enum>,
     pub structs: Vec<Struct>,
     pub functions: Vec<Function>,
+    pub foreign_functions: Vec<ForeignFunction>,
+    pub exported_functions: Vec<ExportedFunction>,
+    pub library_mode: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ForeignFunction {
+    pub name: String,
+    pub symbol: String,
+    pub library: String,
+    pub parameters: Vec<Parameter>,
+    pub return_type: Type,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExportedFunction {
+    pub function: String,
+    pub symbol: String,
 }
 
 impl Program {
@@ -341,6 +359,11 @@ pub enum ExpressionKind {
         error_drops: Vec<DropBinding>,
     },
     Await(Box<Expression>),
+    UnsafeBlock {
+        body: Vec<Statement>,
+        value: Option<Box<Expression>>,
+        cleanup: Vec<DropBinding>,
+    },
     ArrayLiteral(Vec<Expression>),
     TupleLiteral(Vec<Expression>),
     EnumCase {

@@ -86,6 +86,20 @@ fn recognizes_async_keyword() {
 }
 
 #[test]
+fn recognizes_ffi_tokens() {
+    assert_eq!(
+        kinds("foreign unsafe @export"),
+        [
+            TokenKind::Foreign,
+            TokenKind::Unsafe,
+            TokenKind::At,
+            TokenKind::Identifier,
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
 fn recognizes_symbolic_and_word_operator_spellings() {
     assert_eq!(
         kinds("value ?? fallback value otherwise fallback !ready && left || right or third"),

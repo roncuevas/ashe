@@ -10,6 +10,7 @@ pub struct Span {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Program {
     pub imports: Vec<ImportDecl>,
+    pub foreign_blocks: Vec<ForeignBlockDecl>,
     pub type_aliases: Vec<TypeAliasDecl>,
     pub protocols: Vec<ProtocolDecl>,
     pub enums: Vec<EnumDecl>,
@@ -69,6 +70,7 @@ impl Program {
                 ExpressionKind::Await(inner)
                 | ExpressionKind::Try(inner)
                 | ExpressionKind::Unary { operand: inner, .. } => shift_expression(inner, offset),
+                ExpressionKind::UnsafeBlock(block) => shift_block(block, offset),
                 ExpressionKind::StructLiteral { fields, .. } => {
                     for field in fields {
                         shift(&mut field.span, offset);
@@ -250,6 +252,28 @@ impl Program {
         for import in &mut self.imports {
             shift(&mut import.span, offset);
         }
+        for block in &mut self.foreign_blocks {
+            shift(&mut block.span, offset);
+            for function in &mut block.functions {
+                shift(&mut function.span, offset);
+                if let Some(span) = &mut function.async_span {
+                    shift(span, offset);
+                }
+                for parameter in &mut function.parameters {
+                    shift(&mut parameter.span, offset);
+                    shift_type(&mut parameter.type_name, offset);
+                }
+                for parameter in &mut function.type_parameters {
+                    shift(&mut parameter.span, offset);
+                }
+                if let Some(type_name) = &mut function.return_type {
+                    shift_type(type_name, offset);
+                }
+                if let Some(type_name) = &mut function.throws_type {
+                    shift_type(type_name, offset);
+                }
+            }
+        }
         for alias in &mut self.type_aliases {
             shift(&mut alias.span, offset);
             shift_type(&mut alias.type_name, offset);
@@ -295,6 +319,9 @@ impl Program {
             if let Some(type_name) = &mut function.throws_type {
                 shift_type(type_name, offset);
             }
+            if let Some(export) = &mut function.export {
+                shift(&mut export.span, offset);
+            }
             shift_block(&mut function.body, offset);
         }
     }
@@ -303,6 +330,32 @@ impl Program {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImportDecl {
     pub path: Vec<String>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ForeignBlockDecl {
+    pub abi: String,
+    pub library: String,
+    pub functions: Vec<ForeignFunctionDecl>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ForeignFunctionDecl {
+    pub name: String,
+    pub async_span: Option<Span>,
+    pub type_parameters: Vec<TypeParameter>,
+    pub parameters: Vec<Parameter>,
+    pub return_type: Option<TypeName>,
+    pub throws_type: Option<TypeName>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExportAttribute {
+    pub abi: String,
+    pub name: String,
     pub span: Span,
 }
 
@@ -382,6 +435,7 @@ pub struct SwitchCase {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FunctionDecl {
     pub name: String,
+    pub export: Option<ExportAttribute>,
     pub visibility: Visibility,
     /// Source span of the `async` modifier; `None` for synchronous functions.
     pub async_span: Option<Span>,
@@ -583,6 +637,7 @@ pub enum ExpressionKind {
         fallback: Box<Expression>,
     },
     Await(Box<Expression>),
+    UnsafeBlock(Block),
     StructLiteral {
         name: String,
         fields: Vec<StructFieldValue>,

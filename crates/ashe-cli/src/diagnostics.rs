@@ -162,6 +162,13 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::DuplicateTypeAlias(_) => "semantic.duplicate_type_alias",
                 SemanticErrorKind::RecursiveTypeAlias(_) => "semantic.recursive_type_alias",
                 SemanticErrorKind::DuplicateFunction(_) => "semantic.duplicate_function",
+                SemanticErrorKind::UnsupportedForeignDeclaration(_) => {
+                    "semantic.unsupported_foreign_declaration"
+                }
+                SemanticErrorKind::UnsafeCallRequired(_) => "semantic.unsafe_call_required",
+                SemanticErrorKind::DuplicateForeignSymbol(_) => "semantic.duplicate_foreign_symbol",
+                SemanticErrorKind::InvalidExport(_) => "semantic.invalid_export",
+                SemanticErrorKind::DuplicateExportSymbol(_) => "semantic.duplicate_export_symbol",
                 SemanticErrorKind::DuplicateName(_) => "semantic.duplicate_name",
                 SemanticErrorKind::TuplePatternRequiresTuple(_)
                 | SemanticErrorKind::TuplePatternArity { .. } => "semantic.invalid_tuple_pattern",

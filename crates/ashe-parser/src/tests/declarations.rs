@@ -12,6 +12,44 @@ fn parses_import_paths_before_declarations() {
 }
 
 #[test]
+fn parses_foreign_c_prototypes_and_export_annotation() {
+    let program = parse(
+        r#"foreign "C" from "fixture" {
+            fn fixture_add(left: Int, right: Int) -> Int
+            async fn future_value<T>(value: T) throws Failure -> T
+        }
+        @export(abi: "C", name: "ashe_add")
+        fn add(left: Int, right: Int) -> Int { return left + right }
+        fn main() {}"#,
+    )
+    .expect("foreign prototypes and exports parse");
+    assert_eq!(program.foreign_blocks.len(), 1);
+    let block = &program.foreign_blocks[0];
+    assert_eq!(block.abi, "C");
+    assert_eq!(block.library, "fixture");
+    assert_eq!(block.functions.len(), 2);
+    assert_eq!(block.functions[1].type_parameters[0].name, "T");
+    assert!(block.functions[1].async_span.is_some());
+    assert!(block.functions[1].throws_type.is_some());
+    assert_eq!(program.functions[0].export.as_ref().unwrap().abi, "C");
+    assert_eq!(
+        program.functions[0].export.as_ref().unwrap().name,
+        "ashe_add"
+    );
+}
+
+#[test]
+fn rejects_bodies_in_foreign_function_declarations() {
+    assert!(parse(r#"foreign "C" from "fixture" { fn imported() {} } fn main() {}"#).is_err());
+}
+
+#[test]
+fn rejects_malformed_export_annotation() {
+    assert!(parse("@export(name: \"ashe_add\", abi: \"C\") fn add() {} fn main() {}").is_err());
+    assert!(parse("@other(abi: \"C\", name: \"ashe_add\") fn add() {} fn main() {}").is_err());
+}
+
+#[test]
 fn parses_visibility_modifiers_for_all_top_level_declarations() {
     let program = parse(
         "public typealias Count = Int package protocol Measured {} private enum State { case ready } public struct Point { x: Int } package async fn measure() {} fn main() {}",

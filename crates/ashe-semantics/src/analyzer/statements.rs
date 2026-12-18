@@ -423,6 +423,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     infer_return_type: false,
                     return_type: Some(Type::Unit),
                     throws_type: None,
+                    foreign: false,
                 };
                 let mut task_symbols = HashMap::new();
                 for statement in &body.statements {

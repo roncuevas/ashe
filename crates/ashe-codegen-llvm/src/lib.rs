@@ -8,9 +8,9 @@ use async_runtime::*;
 
 use ashe_ir::Span;
 use ashe_ir::{
-    AssignmentTarget, BinaryOperator, BindingPattern, DropBinding, Enum, Expression,
-    ExpressionKind, Function, ParameterOwnership, Program, Statement, StringPart, Struct, Type,
-    UnaryOperator, ValueOwnership,
+    AssignmentTarget, BinaryOperator, BindingPattern, DropBinding, Enum, ExportedFunction,
+    Expression, ExpressionKind, Function, ParameterOwnership, Program, Statement, StringPart,
+    Struct, Type, UnaryOperator, ValueOwnership,
 };
 
 mod debug;
@@ -132,6 +132,33 @@ fn emit_module(
                 )
             })
             .collect(),
+        foreign_functions: program
+            .foreign_functions
+            .iter()
+            .map(|function| {
+                (
+                    function.name.clone(),
+                    ForeignFunctionSignature {
+                        symbol: function.symbol.clone(),
+                        signature: FunctionSignature {
+                            parameters: function
+                                .parameters
+                                .iter()
+                                .map(|parameter| parameter.type_.clone())
+                                .collect(),
+                            parameter_ownership: function
+                                .parameters
+                                .iter()
+                                .map(|parameter| parameter.ownership)
+                                .collect(),
+                            return_type: function.return_type.clone(),
+                            throws_type: None,
+                        },
+                    },
+                )
+            })
+            .collect(),
+        library_mode: program.library_mode,
         enums: program
             .enums
             .iter()
@@ -246,6 +273,20 @@ fn emit_module(
     output.push_str("declare i32 @memcmp(ptr, ptr, i64)\n");
     output.push_str("declare i64 @strlen(ptr)\n");
     output.push_str("declare i64 @fwrite(ptr, i64, i64, ptr)\n");
+    for function in &program.foreign_functions {
+        let parameters = function
+            .parameters
+            .iter()
+            .filter_map(|parameter| llvm_type(&parameter.type_))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let return_type = llvm_type(&function.return_type).unwrap_or_else(|| "void".to_owned());
+        let _ = writeln!(
+            output,
+            "declare {return_type} @{}({parameters})",
+            function.symbol
+        );
+    }
     output.push('\n');
     if !async_output_types.is_empty() {
         output.push_str(COROUTINE_INTRINSICS);
@@ -294,9 +335,23 @@ fn emit_module(
         output.push_str(definition);
         output.push('\n');
     }
-    for function in functions {
-        output.push_str(&function);
+    for rendered in functions {
+        if program.library_mode {
+            output.push_str(&rendered.replacen("define ", "define internal ", 1));
+        } else {
+            output.push_str(&rendered);
+        }
         output.push('\n');
+    }
+    for export in &program.exported_functions {
+        if let Some(function) = program
+            .functions
+            .iter()
+            .find(|function| function.name == export.function)
+        {
+            output.push_str(&export_wrapper(function, export, program.library_mode));
+            output.push('\n');
+        }
     }
     output.push_str(CHAR_PRINT_RUNTIME);
     // The C headers export the `stdout` pointer as `__stdoutp` on Darwin and
@@ -307,19 +362,21 @@ fn emit_module(
         "stdout"
     };
     let _ = writeln!(output, "@{stdout_global} = external global ptr");
-    if async_main {
+    if !program.library_mode {
+        if async_main {
+            let _ = writeln!(
+                output,
+                "define i32 @main() {{\nentry:\n  %ashe.main.frame = call ptr @ashe_main()\n  br label %ashe.main.poll\nashe.main.poll:\n  %ashe.main.done = call i1 {FUTURE_IS_COMPLETE}(ptr %ashe.main.frame)\n  br i1 %ashe.main.done, label %ashe.main.cleanup, label %ashe.main.resume\nashe.main.resume:\n  call void {FUTURE_RESUME}(ptr %ashe.main.frame)\n  br label %ashe.main.poll\nashe.main.cleanup:\n  call void {FUTURE_DESTROY}(ptr %ashe.main.frame)"
+            );
+        } else {
+            output.push_str("define i32 @main() {\nentry:\n  call void @ashe_main()\n");
+        }
         let _ = writeln!(
             output,
-            "define i32 @main() {{\nentry:\n  %ashe.main.frame = call ptr @ashe_main()\n  br label %ashe.main.poll\nashe.main.poll:\n  %ashe.main.done = call i1 {FUTURE_IS_COMPLETE}(ptr %ashe.main.frame)\n  br i1 %ashe.main.done, label %ashe.main.cleanup, label %ashe.main.resume\nashe.main.resume:\n  call void {FUTURE_RESUME}(ptr %ashe.main.frame)\n  br label %ashe.main.poll\nashe.main.cleanup:\n  call void {FUTURE_DESTROY}(ptr %ashe.main.frame)"
+            "  %stdout.stream = load ptr, ptr @{stdout_global}\n  %stdout.flush.status = call i32 @fflush(ptr %stdout.stream)\n  %stdout.error.status = call i32 @ferror(ptr %stdout.stream)\n  %stdout.flush.failed = icmp ne i32 %stdout.flush.status, 0\n  %stdout.error.failed = icmp ne i32 %stdout.error.status, 0\n  %stdout.failed = or i1 %stdout.flush.failed, %stdout.error.failed\n  %exit.status = zext i1 %stdout.failed to i32"
         );
-    } else {
-        output.push_str("define i32 @main() {\nentry:\n  call void @ashe_main()\n");
+        output.push_str("  ret i32 %exit.status\n}\n");
     }
-    let _ = writeln!(
-        output,
-        "  %stdout.stream = load ptr, ptr @{stdout_global}\n  %stdout.flush.status = call i32 @fflush(ptr %stdout.stream)\n  %stdout.error.status = call i32 @ferror(ptr %stdout.stream)\n  %stdout.flush.failed = icmp ne i32 %stdout.flush.status, 0\n  %stdout.error.failed = icmp ne i32 %stdout.error.status, 0\n  %stdout.failed = or i1 %stdout.flush.failed, %stdout.error.failed\n  %exit.status = zext i1 %stdout.failed to i32"
-    );
-    output.push_str("  ret i32 %exit.status\n}\n");
     if let Some(debug_info) = debug_info {
         output.push_str(&debug_info.llvm_metadata());
     }
@@ -632,6 +689,8 @@ fn append_runtime(output: &mut String, source: &str, track_allocations: bool) {
 struct ModuleEmitter {
     strings: BTreeMap<String, String>,
     functions: HashMap<String, FunctionSignature>,
+    foreign_functions: HashMap<String, ForeignFunctionSignature>,
+    library_mode: bool,
     enums: HashMap<String, Enum>,
     structs: HashMap<String, Struct>,
     errors: Vec<CodegenError>,
@@ -653,6 +712,12 @@ struct FunctionSignature {
     parameter_ownership: Vec<ParameterOwnership>,
     return_type: Type,
     throws_type: Option<Type>,
+}
+
+#[derive(Clone)]
+struct ForeignFunctionSignature {
+    symbol: String,
+    signature: FunctionSignature,
 }
 
 // These are the ABI layouts used by the supported 64-bit macOS and Linux
@@ -807,6 +872,50 @@ fn function_return_type(function: &Function) -> String {
         return "ptr".to_owned();
     }
     callable_return_type(&function.return_type, &function.throws_type)
+}
+
+fn export_wrapper(function: &Function, export: &ExportedFunction, library_mode: bool) -> String {
+    let parameters = function
+        .parameters
+        .iter()
+        .enumerate()
+        .map(|(index, parameter)| {
+            format!(
+                "{} %arg{index}",
+                llvm_type(&parameter.type_).expect("validated C export parameter type")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let arguments = function
+        .parameters
+        .iter()
+        .enumerate()
+        .map(|(index, parameter)| {
+            format!(
+                "{} %arg{index}",
+                llvm_type(&parameter.type_).expect("validated C export parameter type")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let return_type = llvm_type(&function.return_type).expect("validated C export result type");
+    let implementation = if library_mode {
+        format!("@ashe_impl_{}", function.name)
+    } else {
+        format!("@ashe_{}", function.name)
+    };
+    if function.return_type == Type::Unit {
+        format!(
+            "define dso_local void @{}({parameters}) {{\nentry:\n  call void {implementation}({arguments})\n  ret void\n}}\n",
+            export.symbol
+        )
+    } else {
+        format!(
+            "define dso_local {return_type} @{}({parameters}) {{\nentry:\n  %result = call {return_type} {implementation}({arguments})\n  ret {return_type} %result\n}}\n",
+            export.symbol
+        )
+    }
 }
 
 fn callable_return_type(return_type: &Type, throws_type: &Option<Type>) -> String {

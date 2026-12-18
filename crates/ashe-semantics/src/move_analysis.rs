@@ -614,6 +614,17 @@ impl MoveAnalyzer<'_> {
                 self.expression(index, locals);
             }
             ExpressionKind::MemberAccess { target, .. } => self.expression(target, locals),
+            ExpressionKind::UnsafeBlock(block) => {
+                let mut scoped = locals.clone();
+                for statement in &block.statements {
+                    self.statement(statement, &mut scoped);
+                }
+                for (name, local) in locals.iter_mut() {
+                    if let Some(scoped_local) = scoped.get(name) {
+                        local.availability = scoped_local.availability;
+                    }
+                }
+            }
             ExpressionKind::IntegerLiteral(_)
             | ExpressionKind::FloatLiteral(_)
             | ExpressionKind::CharacterLiteral(_)

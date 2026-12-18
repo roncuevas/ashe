@@ -406,6 +406,7 @@ fn rewrite_expression(
         | ExpressionKind::Unary { operand: inner, .. } => {
             rewrite_expression(inner, module, scope, errors);
         }
+        ExpressionKind::UnsafeBlock(block) => rewrite_block(block, module, scope, errors),
         ExpressionKind::ArrayLiteral(elements) | ExpressionKind::TupleLiteral(elements) => {
             for element in elements {
                 rewrite_expression(element, module, scope, errors);

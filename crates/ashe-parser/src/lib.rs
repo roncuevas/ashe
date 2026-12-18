@@ -169,6 +169,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
 
     fn program(mut self) -> Result<Program, ParseError> {
         let mut imports = Vec::new();
+        let mut foreign_blocks = Vec::new();
         let mut type_aliases = Vec::new();
         let mut enums = Vec::new();
         let mut protocols = Vec::new();
@@ -183,6 +184,15 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 imports.push(self.import_declaration()?);
             } else {
                 saw_declaration = true;
+                if self.check(TokenKind::Foreign) {
+                    foreign_blocks.push(self.foreign_block()?);
+                    continue;
+                }
+                let export = if self.check(TokenKind::At) {
+                    Some(self.export_attribute()?)
+                } else {
+                    None
+                };
                 let visibility = self.visibility_modifier();
                 if matches!(
                     self.current_token().kind,
@@ -214,12 +224,13 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 if !self.check(TokenKind::Fn) {
                     return Err(self.unexpected("a declaration"));
                 }
-                functions.push(self.function(visibility, async_span)?);
+                functions.push(self.function(visibility, async_span, export)?);
             }
         }
         let end = self.current_token().span.end;
         Ok(Program {
             imports,
+            foreign_blocks,
             type_aliases,
             protocols,
             enums,

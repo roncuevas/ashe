@@ -3,9 +3,15 @@ use std::path::Path;
 use ashe_codegen_llvm::{emit, emit_with_debug_info};
 use ashe_ir::lower;
 use ashe_parser::parse;
-use ashe_semantics::analyze;
+use ashe_semantics::{analyze, analyze_library};
 
 use crate::{BuildProfile, diagnostics, location, profile, read_source};
+
+pub(super) struct EmittedModule {
+    pub(super) llvm_ir: String,
+    pub(super) foreign_libraries: Vec<String>,
+    pub(super) exported_symbols: Vec<String>,
+}
 
 pub(super) fn emit_source(
     path: &Path,
@@ -13,7 +19,8 @@ pub(super) fn emit_source(
     json_diagnostics: bool,
     profile: BuildProfile,
     locked: bool,
-) -> Option<String> {
+    library_mode: bool,
+) -> Option<EmittedModule> {
     let read_started = profile::start();
     let parse_started = profile::start();
     let (source, ast, source_files) =
@@ -60,7 +67,12 @@ pub(super) fn emit_source(
     profile::record("frontend_total", parse_started);
 
     let semantic_started = profile::start();
-    let analysis = match analyze(&source, &ast) {
+    let analysis_result = if library_mode {
+        analyze_library(&source, &ast)
+    } else {
+        analyze(&source, &ast)
+    };
+    let analysis = match analysis_result {
         Ok(analysis) => analysis,
         Err(errors) => {
             profile::record("semantic", semantic_started);
@@ -152,7 +164,23 @@ pub(super) fn emit_source(
         }
     };
     profile::record("llvm_emission", llvm_started);
-    Some(llvm_ir)
+    let foreign_libraries = ir
+        .foreign_functions
+        .iter()
+        .map(|function| function.library.clone())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let exported_symbols = ir
+        .exported_functions
+        .iter()
+        .map(|function| function.symbol.clone())
+        .collect();
+    Some(EmittedModule {
+        llvm_ir,
+        foreign_libraries,
+        exported_symbols,
+    })
 }
 
 fn report_diagnostics(

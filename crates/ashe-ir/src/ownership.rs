@@ -27,6 +27,7 @@ pub(super) fn insert_owned_value_drops(program: &mut Program, rewrite_functions:
         enums,
         structs,
         functions,
+        ..
     } = program;
     assert_eq!(functions.len(), rewrite_functions.len());
     for (function, requires_rewrite) in functions.iter_mut().zip(rewrite_functions) {
@@ -103,7 +104,7 @@ fn rewrite_owned_scope(
                 mut value,
                 span,
             } => {
-                annotate_error_drops(&mut value, &active, error_cleanup_depth);
+                annotate_error_drops(&mut value, &active, context, enums, structs);
                 if type_contains_owned_storage(
                     &type_,
                     enums,
@@ -131,7 +132,7 @@ fn rewrite_owned_scope(
                 mut value,
                 span,
             } => {
-                annotate_error_drops(&mut value, &active, error_cleanup_depth);
+                annotate_error_drops(&mut value, &active, context, enums, structs);
                 add_pattern_owners(&pattern, &value.type_, span, &mut active, enums, structs);
                 rewritten.push(Statement::TupleBinding {
                     pattern,
@@ -148,9 +149,9 @@ fn rewrite_owned_scope(
                 ..
             } => {
                 if let AssignmentTarget::ArrayElement { index, .. } = &mut target {
-                    annotate_error_drops(index, &active, error_cleanup_depth);
+                    annotate_error_drops(index, &active, context, enums, structs);
                 }
-                annotate_error_drops(&mut value, &active, error_cleanup_depth);
+                annotate_error_drops(&mut value, &active, context, enums, structs);
                 let mut assignment_owners = context.mutable_borrow_places.clone();
                 assignment_owners.extend(active.iter().cloned());
                 let drops = assignment_drop_targets(&target, &assignment_owners, enums, structs);
@@ -173,14 +174,14 @@ fn rewrite_owned_scope(
             } => {
                 let drops = drop_binding_targets(&active, 0);
                 if let Some(value) = &mut value {
-                    annotate_error_drops(value, &active, error_cleanup_depth);
+                    annotate_error_drops(value, &active, context, enums, structs);
                 }
                 rewritten.push(Statement::Return { value, drops, span });
             }
             Statement::Throw {
                 mut value, span, ..
             } => {
-                annotate_error_drops(&mut value, &active, error_cleanup_depth);
+                annotate_error_drops(&mut value, &active, context, enums, structs);
                 let error_drops = drop_binding_targets(&active, error_cleanup_depth);
                 rewritten.push(Statement::Throw {
                     value,
@@ -194,7 +195,7 @@ fn rewrite_owned_scope(
                 else_body,
                 span,
             } => {
-                annotate_error_drops(&mut condition, &active, error_cleanup_depth);
+                annotate_error_drops(&mut condition, &active, context, enums, structs);
                 let branch_start = active.len();
                 let then_body = rewrite_owned_scope(
                     then_body,
@@ -221,7 +222,7 @@ fn rewrite_owned_scope(
                 else_body,
                 span,
             } => {
-                annotate_error_drops(&mut optional, &active, error_cleanup_depth);
+                annotate_error_drops(&mut optional, &active, context, enums, structs);
                 let branch_start = active.len();
                 let mut then_active = active.clone();
                 if let Type::Optional(inner) = &optional.type_
@@ -257,7 +258,7 @@ fn rewrite_owned_scope(
                 body,
                 span,
             } => {
-                annotate_error_drops(&mut condition, &active, error_cleanup_depth);
+                annotate_error_drops(&mut condition, &active, context, enums, structs);
                 let mut loop_context = context.clone();
                 loop_context.loop_depths.push((active.len(), active.len()));
                 let body = rewrite_owned_scope(
@@ -279,7 +280,7 @@ fn rewrite_owned_scope(
                 mut condition,
                 span,
             } => {
-                annotate_error_drops(&mut condition, &active, error_cleanup_depth);
+                annotate_error_drops(&mut condition, &active, context, enums, structs);
                 let mut loop_context = context.clone();
                 loop_context.loop_depths.push((active.len(), active.len()));
                 let body = rewrite_owned_scope(
@@ -304,8 +305,8 @@ fn rewrite_owned_scope(
                 body,
                 span,
             } => {
-                annotate_error_drops(&mut start, &active, error_cleanup_depth);
-                annotate_error_drops(&mut end, &active, error_cleanup_depth);
+                annotate_error_drops(&mut start, &active, context, enums, structs);
+                annotate_error_drops(&mut end, &active, context, enums, structs);
                 let mut loop_context = context.clone();
                 loop_context.loop_depths.push((active.len(), active.len()));
                 let body = rewrite_owned_scope(
@@ -332,7 +333,7 @@ fn rewrite_owned_scope(
                 body,
                 span,
             } => {
-                annotate_error_drops(&mut collection, &active, error_cleanup_depth);
+                annotate_error_drops(&mut collection, &active, context, enums, structs);
                 let mut loop_active = active.clone();
                 loop_active.push(OwnedBinding {
                     name: snapshot_binding.clone(),
@@ -424,7 +425,7 @@ fn rewrite_owned_scope(
                 rewritten.push(Statement::TaskGroup { body, span });
             }
             Statement::Expression(mut expression) => {
-                annotate_error_drops(&mut expression, &active, error_cleanup_depth);
+                annotate_error_drops(&mut expression, &active, context, enums, structs);
                 rewritten.push(Statement::Expression(expression));
             }
             Statement::Switch {
@@ -432,7 +433,7 @@ fn rewrite_owned_scope(
                 cases,
                 span,
             } => {
-                annotate_error_drops(&mut value, &active, error_cleanup_depth);
+                annotate_error_drops(&mut value, &active, context, enums, structs);
                 let cases = cases
                     .into_iter()
                     .map(|mut case| {
@@ -496,6 +497,9 @@ mod tests {
         let mut skipped_program = Program {
             enums: Vec::new(),
             structs: Vec::new(),
+            foreign_functions: Vec::new(),
+            exported_functions: Vec::new(),
+            library_mode: false,
             functions: vec![Function {
                 name: "main".to_owned(),
                 parameters: Vec::new(),
@@ -525,6 +529,9 @@ mod tests {
                     type_: Type::Int,
                 }],
             }],
+            foreign_functions: Vec::new(),
+            exported_functions: Vec::new(),
+            library_mode: false,
             functions: vec![Function {
                 name: "identity".to_owned(),
                 parameters: vec![crate::Parameter {
@@ -561,6 +568,9 @@ mod tests {
         let mut program = Program {
             enums: Vec::new(),
             structs: Vec::new(),
+            foreign_functions: Vec::new(),
+            exported_functions: Vec::new(),
+            library_mode: false,
             functions: vec![Function {
                 name: "main".to_owned(),
                 parameters: Vec::new(),

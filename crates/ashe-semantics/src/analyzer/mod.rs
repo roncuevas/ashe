@@ -44,6 +44,10 @@ pub(super) struct Analyzer<'source, 'program> {
     generic_call_templates: HashMap<(String, Span), GenericCallTarget>,
     specialized_generic_call_targets: HashMap<(String, Span), String>,
     profile: crate::profile::Profile,
+    require_entry_point: bool,
+    unsafe_depth: usize,
+    foreign_functions: HashMap<String, super::ForeignFunctionInfo>,
+    exported_functions: HashMap<String, String>,
 }
 
 #[derive(Clone, Default)]
@@ -68,6 +72,7 @@ struct TaskCaptureBinding {
 mod calls;
 mod declarations;
 mod expressions;
+mod ffi;
 mod generic_calls;
 mod generics;
 mod protocols;
@@ -103,7 +108,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         true
     }
 
-    pub(super) fn new(source: &'source str, program: &'program Program) -> Self {
+    pub(super) fn new(
+        source: &'source str,
+        program: &'program Program,
+        require_entry_point: bool,
+    ) -> Self {
         Self {
             source,
             program,
@@ -162,6 +171,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             generic_call_templates: HashMap::new(),
             specialized_generic_call_targets: HashMap::new(),
             profile: crate::profile::Profile::new(),
+            require_entry_point,
+            unsafe_depth: 0,
+            foreign_functions: HashMap::new(),
+            exported_functions: HashMap::new(),
         }
     }
 
@@ -176,8 +189,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         self.collect_type_conformances();
         self.validate_value_type_layouts();
         self.collect_signatures();
+        self.collect_foreign_signatures();
         self.infer_expression_body_returns();
-        self.validate_entry_point();
+        self.collect_export_signatures();
+        if self.require_entry_point {
+            self.validate_entry_point();
+        }
         for (function, signature) in self
             .program
             .functions
@@ -231,6 +248,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 ownership_transfers,
                 task_captures: self.task_captures,
                 task_error_types: self.task_error_types,
+                foreign_functions: self.foreign_functions,
+                exported_functions: self.exported_functions,
+                library_mode: !self.require_entry_point,
             })
         } else {
             Err(self.errors)

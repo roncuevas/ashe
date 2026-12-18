@@ -77,6 +77,18 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 .iter()
                 .find_map(|field| self.error_type_of_expression(&field.value)),
             ExpressionKind::MemberAccess { target, .. } => self.error_type_of_expression(target),
+            ExpressionKind::UnsafeBlock(block) => {
+                block
+                    .statements
+                    .iter()
+                    .rev()
+                    .find_map(|statement| match statement {
+                        ashe_ast::Statement::Expression(expression) => {
+                            self.error_type_of_expression(expression)
+                        }
+                        _ => None,
+                    })
+            }
         }
     }
 

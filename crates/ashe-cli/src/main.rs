@@ -87,17 +87,18 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
     };
 
     match command.to_str() {
-        Some("check") if options.trailing.is_empty() && !options.release => {
+        Some("check") if options.trailing.is_empty() && !options.release && !options.library => {
             commands::check_file(&path, options.json_diagnostics, options.locked)
         }
         Some("build") if options.trailing.is_empty() => {
-            let output = default_output_path(&path);
+            let output = default_output_path(&path, options.library);
             commands::build_file(
                 &path,
                 &output,
                 options.json_diagnostics,
                 profile,
                 options.locked,
+                options.library,
             )
         }
         Some("build") if options.trailing.len() == 2 && options.trailing[0] == OsStr::new("-o") => {
@@ -107,18 +108,28 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
                 options.json_diagnostics,
                 profile,
                 options.locked,
+                options.library,
             )
         }
-        Some("run") if options.trailing.is_empty() => {
+        Some("run") if options.trailing.is_empty() && !options.library => {
             commands::run_file(&path, options.json_diagnostics, profile, options.locked)
         }
         _ => usage_error(),
     }
 }
 
-fn default_output_path(path: &Path) -> PathBuf {
+fn default_output_path(path: &Path, library_mode: bool) -> PathBuf {
+    let library_name = if cfg!(target_os = "macos") {
+        "libashe.dylib"
+    } else {
+        "libashe.so"
+    };
     if let Some(root) = crate::module_loader::project_root(path) {
-        root.join(".ashe").join("build").join("ashe")
+        root.join(".ashe")
+            .join("build")
+            .join(if library_mode { library_name } else { "ashe" })
+    } else if library_mode {
+        path.with_file_name(library_name)
     } else {
         path.with_extension("")
     }
@@ -270,6 +281,7 @@ struct CliOptions {
     json_diagnostics: bool,
     release: bool,
     locked: bool,
+    library: bool,
 }
 
 fn parse_options(arguments: Vec<OsString>) -> Option<CliOptions> {
@@ -278,6 +290,7 @@ fn parse_options(arguments: Vec<OsString>) -> Option<CliOptions> {
         json_diagnostics: false,
         release: false,
         locked: false,
+        library: false,
     };
     let mut arguments = arguments.into_iter();
     while let Some(argument) = arguments.next() {
@@ -296,6 +309,11 @@ fn parse_options(arguments: Vec<OsString>) -> Option<CliOptions> {
                 return None;
             }
             options.locked = true;
+        } else if argument == OsStr::new("--library") {
+            if options.library {
+                return None;
+            }
+            options.library = true;
         } else {
             options.trailing.push(argument);
         }
@@ -442,6 +460,7 @@ fn usage() {
     println!("Usage: ashe check <source-file> [--diagnostics json]");
     println!("       ashe check [<package-root>] [--locked] [--diagnostics json]");
     println!("       ashe build <source-file> [-o <output-file>] [--release] [--diagnostics json]");
+    println!("       ashe build <source-file> --library [-o <output-file>] [--release]");
     println!("       ashe build [<package-root>] [-o <output-file>] [--release] [--locked]");
     println!("       ashe run [<source-file-or-package-root>] [--release] [--locked]");
     println!("       ashe init");

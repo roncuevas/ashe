@@ -134,20 +134,23 @@ pub(super) fn aggregate_member_path_type(
 pub(super) fn annotate_error_drops(
     expression: &mut Expression,
     active: &[OwnedBinding],
-    cleanup_depth: usize,
+    context: &DropContext,
+    enums: &[Enum],
+    structs: &[Struct],
 ) {
+    let cleanup_depth = context.catch_depths.last().copied().unwrap_or(0);
     match &mut expression.kind {
         ExpressionKind::Try {
             expression: inner,
             error_drops,
         } => {
             *error_drops = drop_binding_targets(active, cleanup_depth);
-            annotate_error_drops(inner, active, cleanup_depth);
+            annotate_error_drops(inner, active, context, enums, structs);
         }
         ExpressionKind::StringInterpolation(parts) => {
             for part in parts {
                 if let StringPart::Interpolation(value) = part {
-                    annotate_error_drops(value, active, cleanup_depth);
+                    annotate_error_drops(value, active, context, enums, structs);
                 }
             }
         }
@@ -157,7 +160,7 @@ pub(super) fn annotate_error_drops(
         | ExpressionKind::Retain(value)
         | ExpressionKind::Unary { operand: value, .. }
         | ExpressionKind::MemberAccess { target: value, .. } => {
-            annotate_error_drops(value, active, cleanup_depth)
+            annotate_error_drops(value, active, context, enums, structs)
         }
         ExpressionKind::NilCoalescing { optional, fallback }
         | ExpressionKind::Binary {
@@ -169,12 +172,12 @@ pub(super) fn annotate_error_drops(
             target: optional,
             index: fallback,
         } => {
-            annotate_error_drops(optional, active, cleanup_depth);
-            annotate_error_drops(fallback, active, cleanup_depth);
+            annotate_error_drops(optional, active, context, enums, structs);
+            annotate_error_drops(fallback, active, context, enums, structs);
         }
         ExpressionKind::StructLiteral { fields, .. } => {
             for (_, value) in fields {
-                annotate_error_drops(value, active, cleanup_depth);
+                annotate_error_drops(value, active, context, enums, structs);
             }
         }
         ExpressionKind::Call { arguments, .. }
@@ -185,11 +188,51 @@ pub(super) fn annotate_error_drops(
             ..
         } => {
             for argument in arguments {
-                annotate_error_drops(argument, active, cleanup_depth);
+                annotate_error_drops(argument, active, context, enums, structs);
             }
         }
         ExpressionKind::ArrayAppend { value, .. } => {
-            annotate_error_drops(value, active, cleanup_depth);
+            annotate_error_drops(value, active, context, enums, structs);
+        }
+        ExpressionKind::UnsafeBlock {
+            body,
+            value,
+            cleanup,
+        } => {
+            let mut statements = std::mem::take(body);
+            if let Some(value) = value.take() {
+                statements.push(Statement::Expression(*value));
+            }
+            let mut rewritten = super::rewrite_owned_scope(
+                statements,
+                active.to_vec(),
+                active.len(),
+                context,
+                enums,
+                structs,
+            );
+            let mut drops = Vec::new();
+            while matches!(rewritten.last(), Some(Statement::Drop { .. })) {
+                if let Some(Statement::Drop { name, type_, span }) = rewritten.pop() {
+                    drops.push(DropBinding {
+                        name,
+                        type_,
+                        span,
+                        path: Vec::new(),
+                    });
+                }
+            }
+            drops.reverse();
+            let result = match rewritten.last() {
+                Some(Statement::Expression(_)) => match rewritten.pop() {
+                    Some(Statement::Expression(value)) => Some(Box::new(value)),
+                    _ => unreachable!("matched expression statement"),
+                },
+                _ => None,
+            };
+            *body = rewritten;
+            *value = result;
+            *cleanup = drops;
         }
         ExpressionKind::Identifier(_)
         | ExpressionKind::IntegerLiteral(_)

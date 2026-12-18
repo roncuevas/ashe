@@ -1,6 +1,14 @@
 use super::*;
 
 impl ModuleEmitter {
+    pub(super) fn function_symbol(&self, name: &str) -> String {
+        if self.library_mode {
+            format!("@ashe_impl_{name}")
+        } else {
+            format!("@ashe_{name}")
+        }
+    }
+
     pub(super) fn validate_array_element_layout(
         &self,
         type_: &Type,
