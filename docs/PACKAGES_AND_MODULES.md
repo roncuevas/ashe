@@ -1,7 +1,9 @@
 # Packages, modules, dependencies, and CLI
 
+This document records long-term package-system direction. It is not a feature checklist. The finite v0.5 scope and approved public contracts are in [`V0.5_ECOSYSTEM_DESIGN.md`](V0.5_ECOSYSTEM_DESIGN.md) and [`releases/v0.5.0-checklist.md`](releases/v0.5.0-checklist.md).
+
 ## Module system
-Ashe will have its own module system.
+Ashe has an incremental module system. The approved v0.5 subset maps one `.ashe` source file to each logical module under `Sources/`; exact resolution and visibility rules are in [`V0.5_ECOSYSTEM_DESIGN.md`](V0.5_ECOSYSTEM_DESIGN.md).
 
 Examples:
 
@@ -11,9 +13,9 @@ import Foundation
 import Foundation.Collections
 ```
 
-An umbrella import such as `import Foundation` should expose public APIs made available by that library. The compiler should analyze interfaces and link only what is required where possible; do not imply that it can skip all module analysis.
+An umbrella import such as `import Foundation` may expose public APIs made available by that library. The compiler must analyze every required interface even if it can omit unused code at link time.
 
-Aliases are desired:
+Import aliases are a future design goal, explicitly deferred from v0.5:
 
 ```ashe
 import Rust.Tokio as Tokio
@@ -32,6 +34,8 @@ Default visibility is private. Intended modifiers:
 `package` allows access from modules in the same package without exposing the item externally.
 
 ## Package structure
+
+The layout below is illustrative. v0.5 uses a deterministic one-source-file-per-module mapping; see the approved design for exact rules.
 A package may contain multiple independent modules and submodules. Illustrative layout:
 
 ```text
@@ -45,7 +49,7 @@ Foundation/
 ```
 
 ## Manifest
-The manifest should be written in Ashe syntax rather than TOML, YAML, or JSON.
+The manifest should be written in Ashe syntax rather than TOML, YAML, or JSON. v0.5 proposes local path dependencies only. The examples below show future registry and foreign-package aspirations and must not be treated as v0.5 syntax or supported behavior.
 
 Illustrative example:
 
@@ -76,6 +80,8 @@ package "http" version exact "2.0.5"
 Exact compatibility/range semantics, registries, source resolution, checksums, and lockfile schema remain open.
 
 ## CLI
+
+The command list is a long-term target. For v0.5, only `init`, package-mode `build`/`run`, and `test` are proposed; remote dependency management and publishing commands are deferred.
 Desired command surface:
 
 ```bash

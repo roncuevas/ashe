@@ -14,25 +14,48 @@ pub(super) fn emit_source(
     profile: BuildProfile,
 ) -> Option<String> {
     let read_started = profile::start();
-    let source = match read_source(path) {
-        Ok(source) => source,
-        Err(error) => {
-            profile::record("source_read", read_started);
-            crate::report_source_error(path, &error, command, json_diagnostics);
-            return None;
-        }
-    };
-    profile::record("source_read", read_started);
-
     let parse_started = profile::start();
-    let ast = match parse(&source) {
-        Ok(program) => program,
-        Err(error) => {
-            profile::record("frontend_total", parse_started);
-            crate::report_frontend_error(path, &error, command, json_diagnostics);
-            return None;
-        }
-    };
+    let (source, ast, source_files) =
+        match crate::module_loader::load_for_source(path, command, json_diagnostics) {
+            Ok(Some(resolved)) => (resolved.source, resolved.program, Some(resolved.files)),
+            Err(()) => {
+                profile::record("source_read", read_started);
+                return None;
+            }
+            Ok(None) => {
+                let source = match read_source(path) {
+                    Ok(source) => source,
+                    Err(error) => {
+                        profile::record("source_read", read_started);
+                        crate::report_source_error(path, &error, command, json_diagnostics);
+                        return None;
+                    }
+                };
+                let ast = match parse(&source) {
+                    Ok(program) => program,
+                    Err(error) => {
+                        profile::record("source_read", read_started);
+                        profile::record("frontend_total", parse_started);
+                        crate::report_frontend_error(path, &error, command, json_diagnostics);
+                        return None;
+                    }
+                };
+                if !ast.imports.is_empty() {
+                    profile::record("source_read", read_started);
+                    crate::report_external_error(
+                        path,
+                        command,
+                        json_diagnostics,
+                        "module.import_requires_sources_root",
+                        "imports require the source file to be inside a `Sources/` module tree"
+                            .to_owned(),
+                    );
+                    return None;
+                }
+                (source, ast, None)
+            }
+        };
+    profile::record("source_read", read_started);
     profile::record("frontend_total", parse_started);
 
     let semantic_started = profile::start();
@@ -40,7 +63,15 @@ pub(super) fn emit_source(
         Ok(analysis) => analysis,
         Err(errors) => {
             profile::record("semantic", semantic_started);
-            crate::report_semantic_errors(path, &errors, command, json_diagnostics);
+            if let Some(files) = &source_files {
+                report_diagnostics(
+                    command,
+                    json_diagnostics,
+                    crate::diagnostics::semantics_from_files(&errors, files),
+                );
+            } else {
+                crate::report_semantic_errors(path, &errors, command, json_diagnostics);
+            }
             return None;
         }
     };
@@ -51,7 +82,13 @@ pub(super) fn emit_source(
         Ok(ir) => ir,
         Err(errors) => {
             profile::record("ir_lowering", lowering_started);
-            if json_diagnostics {
+            if let Some(files) = &source_files {
+                report_diagnostics(
+                    command,
+                    json_diagnostics,
+                    diagnostics::lowering_from_files(&errors, files),
+                );
+            } else if json_diagnostics {
                 crate::report_json(command, diagnostics::lowering(path, &source, &errors));
             } else {
                 for error in errors {
@@ -70,7 +107,7 @@ pub(super) fn emit_source(
     let llvm_started = profile::start();
     // `check` validates code generation but discards the module, so source-level
     // DWARF metadata only adds work and output size there. Builds retain it.
-    let emitted = if command == "check" {
+    let emitted = if command == "check" || source_files.is_some() {
         emit(&ir)
     } else {
         let filename = path
@@ -92,7 +129,13 @@ pub(super) fn emit_source(
         Ok(llvm_ir) => llvm_ir,
         Err(errors) => {
             profile::record("llvm_emission", llvm_started);
-            if json_diagnostics {
+            if let Some(files) = &source_files {
+                report_diagnostics(
+                    command,
+                    json_diagnostics,
+                    diagnostics::codegen_from_files(&errors, files),
+                );
+            } else if json_diagnostics {
                 crate::report_json(command, diagnostics::codegen(path, &source, &errors));
             } else {
                 for error in errors {
@@ -109,4 +152,21 @@ pub(super) fn emit_source(
     };
     profile::record("llvm_emission", llvm_started);
     Some(llvm_ir)
+}
+
+fn report_diagnostics(
+    command: &str,
+    json_diagnostics: bool,
+    diagnostics: Vec<diagnostics::Diagnostic>,
+) {
+    if json_diagnostics {
+        crate::report_json(command, diagnostics);
+    } else {
+        for diagnostic in diagnostics {
+            let location = diagnostic
+                .location
+                .map_or_else(String::new, |(line, column)| format!(":{line}:{column}"));
+            eprintln!("{}{}: {}", diagnostic.file, location, diagnostic.message);
+        }
+    }
 }

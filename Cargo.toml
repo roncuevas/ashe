@@ -5,6 +5,7 @@ members = [
     "crates/ashe-codegen-llvm",
     "crates/ashe-ir",
     "crates/ashe-lexer",
+    "crates/ashe-modules",
     "crates/ashe-parser",
     "crates/ashe-semantics",
 ]

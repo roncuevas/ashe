@@ -4,16 +4,17 @@ use std::path::Path;
 use ashe_codegen_llvm::{CodegenError, CodegenErrorKind};
 use ashe_ir::{LoweringError, LoweringErrorKind};
 use ashe_lexer::LexErrorKind;
+use ashe_modules::{ModuleError, ModuleErrorKind, ModuleSource, SourceFile};
 use ashe_parser::{FrontendError, ParseErrorKind};
 use ashe_semantics::{SemanticError, SemanticErrorKind};
 
 #[derive(Debug)]
 pub struct Diagnostic {
-    code: String,
-    message: String,
-    file: String,
-    range: Option<(usize, usize)>,
-    location: Option<(usize, usize)>,
+    pub(crate) code: String,
+    pub(crate) message: String,
+    pub(crate) file: String,
+    pub(crate) range: Option<(usize, usize)>,
+    pub(crate) location: Option<(usize, usize)>,
 }
 
 pub fn file_error(path: &Path, action: &str, error: &std::io::Error) -> Diagnostic {
@@ -72,6 +73,10 @@ pub fn frontend(path: &Path, error: &FrontendError) -> Vec<Diagnostic> {
                 ParseErrorKind::InvalidInterpolation => "parser.invalid_interpolation",
                 ParseErrorKind::NestedInterpolation => "parser.nested_interpolation",
                 ParseErrorKind::ExpectedAsyncCall => "parser.expected_async_call",
+                ParseErrorKind::ImportAfterDeclaration => "parser.import_after_declaration",
+                ParseErrorKind::VisibilityWithoutDeclaration => {
+                    "parser.visibility_without_declaration"
+                }
             };
             vec![diagnostic(
                 code,
@@ -82,6 +87,53 @@ pub fn frontend(path: &Path, error: &FrontendError) -> Vec<Diagnostic> {
             )]
         }
     }
+}
+
+pub fn modules(errors: &[ModuleError], sources: &[ModuleSource]) -> Vec<Diagnostic> {
+    errors
+        .iter()
+        .map(|error| {
+            let source = sources.iter().find(|source| source.id == error.module);
+            let path = source.map_or_else(
+                || std::path::PathBuf::from(error.module.display_path()),
+                |source| std::path::PathBuf::from(&source.display_path),
+            );
+            let (range, location) = source.map_or((None, None), |source| {
+                (
+                    Some((error.span.start, error.span.end)),
+                    Some(position(&source.source, error.span.start)),
+                )
+            });
+            let mut message = error.to_string();
+            if let Some(related) = &error.related
+                && let Some(source) = sources.iter().find(|source| source.id == related.module)
+            {
+                let (line, column) = position(&source.source, related.span.start);
+                let _ = write!(
+                    message,
+                    "; related declaration at {}:{line}:{column}",
+                    source.display_path
+                );
+            }
+            let code = match &error.kind {
+                ModuleErrorKind::InvalidModuleIdentity(_) => "module.invalid_identity",
+                ModuleErrorKind::DuplicateModule(_) => "module.duplicate_module",
+                ModuleErrorKind::CaseInsensitiveModuleCollision { .. } => {
+                    "module.case_insensitive_collision"
+                }
+                ModuleErrorKind::DuplicateDeclaration { .. } => "module.duplicate_declaration",
+                ModuleErrorKind::UnknownModule(_) => "module.unknown_import",
+                ModuleErrorKind::DuplicateImport(_) => "module.duplicate_import",
+                ModuleErrorKind::ImportCycle(_) => "module.import_cycle",
+                ModuleErrorKind::AmbiguousImport { .. } => "module.ambiguous_import",
+                ModuleErrorKind::InaccessibleSymbol { .. } => "module.inaccessible_symbol",
+                ModuleErrorKind::PrivateTypeInPublicInterface { .. } => {
+                    "module.private_type_in_public_interface"
+                }
+            };
+            diagnostic(code, message, &path, range, location)
+        })
+        .collect()
 }
 
 pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
@@ -218,6 +270,103 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
             )
         })
         .collect()
+}
+
+pub fn semantics_from_files(errors: &[SemanticError], files: &[SourceFile]) -> Vec<Diagnostic> {
+    errors
+        .iter()
+        .map(|error| {
+            let Some(file) = source_file_for_span(files, error.span.start) else {
+                return diagnostic(
+                    "semantic.error",
+                    error.message(),
+                    Path::new("<source>"),
+                    Some((error.span.start, error.span.end)),
+                    Some((error.line, error.column)),
+                );
+            };
+            let start = file.local_offset(error.span.start).unwrap_or_default();
+            let end = file
+                .local_offset(error.span.end)
+                .unwrap_or(file.source.len());
+            let mut diagnostic =
+                semantics(Path::new(&file.display_path), std::slice::from_ref(error))
+                    .pop()
+                    .expect("one semantic error yields one diagnostic");
+            diagnostic.range = Some((start, end));
+            diagnostic.location = Some(position(&file.source, start));
+            diagnostic
+        })
+        .collect()
+}
+
+pub fn lowering_from_files(errors: &[LoweringError], files: &[SourceFile]) -> Vec<Diagnostic> {
+    errors
+        .iter()
+        .map(|error| {
+            let Some(file) = source_file_for_span(files, error.span.start) else {
+                return diagnostic(
+                    "ir.lowering_error",
+                    format!("IR lowering error: {:?}", error.kind),
+                    Path::new("<source>"),
+                    Some((error.span.start, error.span.end)),
+                    None,
+                );
+            };
+            let start = file.local_offset(error.span.start).unwrap_or_default();
+            let end = file
+                .local_offset(error.span.end)
+                .unwrap_or(file.source.len());
+            let mut diagnostic = lowering(
+                Path::new(&file.display_path),
+                &file.source,
+                std::slice::from_ref(error),
+            )
+            .pop()
+            .expect("one lowering error yields one diagnostic");
+            diagnostic.range = Some((start, end));
+            diagnostic.location = Some(position(&file.source, start));
+            diagnostic
+        })
+        .collect()
+}
+
+pub fn codegen_from_files(errors: &[CodegenError], files: &[SourceFile]) -> Vec<Diagnostic> {
+    errors
+        .iter()
+        .map(|error| {
+            let Some(file) = source_file_for_span(files, error.span.start) else {
+                return diagnostic(
+                    "codegen.error",
+                    format!("code generation error: {:?}", error.kind),
+                    Path::new("<source>"),
+                    Some((error.span.start, error.span.end)),
+                    None,
+                );
+            };
+            let start = file.local_offset(error.span.start).unwrap_or_default();
+            let end = file
+                .local_offset(error.span.end)
+                .unwrap_or(file.source.len());
+            let mut diagnostic = codegen(
+                Path::new(&file.display_path),
+                &file.source,
+                std::slice::from_ref(error),
+            )
+            .pop()
+            .expect("one codegen error yields one diagnostic");
+            diagnostic.range = Some((start, end));
+            diagnostic.location = Some(position(&file.source, start));
+            diagnostic
+        })
+        .collect()
+}
+
+fn source_file_for_span(files: &[SourceFile], offset: usize) -> Option<&SourceFile> {
+    files
+        .iter()
+        .find(|file| (file.global_start..file.global_end).contains(&offset))
+        .or_else(|| files.last().filter(|file| offset == file.global_end))
 }
 
 pub fn lowering(path: &Path, source: &str, errors: &[LoweringError]) -> Vec<Diagnostic> {

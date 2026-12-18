@@ -4,7 +4,23 @@ use ashe_lexer::TokenKind;
 use super::{ParseError, ParseErrorKind, Parser, ast_span};
 
 impl Parser<'_, '_> {
-    pub(super) fn type_alias_declaration(&mut self) -> Result<TypeAliasDecl, ParseError> {
+    pub(super) fn import_declaration(&mut self) -> Result<ImportDecl, ParseError> {
+        let start = self.expect(TokenKind::Import, "`import`")?.span.start;
+        let mut path = vec![self.expect_identifier("module path")?];
+        while self.take(TokenKind::Dot) {
+            path.push(self.expect_identifier("module path component after `.`")?);
+        }
+        let end = self.previous_token().span.end;
+        Ok(ImportDecl {
+            path,
+            span: Span { start, end },
+        })
+    }
+
+    pub(super) fn type_alias_declaration(
+        &mut self,
+        visibility: Visibility,
+    ) -> Result<TypeAliasDecl, ParseError> {
         let start = self.expect(TokenKind::TypeAlias, "`typealias`")?.span.start;
         let (name, _, _) = self.identifier("type alias name")?;
         self.expect(TokenKind::Equal, "`=` after type alias name")?;
@@ -16,10 +32,14 @@ impl Parser<'_, '_> {
                 end: type_name.span.end,
             },
             type_name,
+            visibility,
         })
     }
 
-    pub(super) fn protocol_declaration(&mut self) -> Result<ProtocolDecl, ParseError> {
+    pub(super) fn protocol_declaration(
+        &mut self,
+        visibility: Visibility,
+    ) -> Result<ProtocolDecl, ParseError> {
         let start = self.expect(TokenKind::Protocol, "`protocol`")?.span.start;
         let (name, _, _) = self.identifier("protocol name")?;
         self.expect(TokenKind::LeftBrace, "`{` after protocol name")?;
@@ -66,11 +86,15 @@ impl Parser<'_, '_> {
         Ok(ProtocolDecl {
             name,
             properties,
+            visibility,
             span: Span { start, end },
         })
     }
 
-    pub(super) fn struct_declaration(&mut self) -> Result<StructDecl, ParseError> {
+    pub(super) fn struct_declaration(
+        &mut self,
+        visibility: Visibility,
+    ) -> Result<StructDecl, ParseError> {
         let start = self.expect(TokenKind::Struct, "`struct`")?.span.start;
         let (name, _, _) = self.identifier("struct name")?;
         let conformances = self.type_conformances()?;
@@ -113,11 +137,15 @@ impl Parser<'_, '_> {
             name,
             conformances,
             fields,
+            visibility,
             span: Span { start, end },
         })
     }
 
-    pub(super) fn enum_declaration(&mut self) -> Result<EnumDecl, ParseError> {
+    pub(super) fn enum_declaration(
+        &mut self,
+        visibility: Visibility,
+    ) -> Result<EnumDecl, ParseError> {
         let start = self.expect(TokenKind::Enum, "`enum`")?.span.start;
         let (name, _, _) = self.identifier("enum name")?;
         let conformances = self.type_conformances()?;
@@ -173,6 +201,7 @@ impl Parser<'_, '_> {
             name,
             conformances,
             cases,
+            visibility,
             span: Span { start, end },
         })
     }
@@ -192,6 +221,7 @@ impl Parser<'_, '_> {
 
     pub(super) fn function(
         &mut self,
+        visibility: Visibility,
         async_span: Option<Span>,
     ) -> Result<FunctionDecl, ParseError> {
         let function_start = self.expect(TokenKind::Fn, "`fn`")?.span.start;
@@ -265,6 +295,7 @@ impl Parser<'_, '_> {
         };
         Ok(FunctionDecl {
             name,
+            visibility,
             async_span,
             type_parameters,
             parameters,

@@ -13,6 +13,7 @@ dependencies = [
  "ashe-codegen-llvm",
  "ashe-ir",
  "ashe-lexer",
+ "ashe-modules",
  "ashe-parser",
  "ashe-semantics",
 ]
@@ -36,6 +37,14 @@ dependencies = [
 [[package]]
 name = "ashe-lexer"
 version = "0.1.0"
+
+[[package]]
+name = "ashe-modules"
+version = "0.1.0"
+dependencies = [
+ "ashe-ast",
+ "ashe-parser",
+]
 
 [[package]]
 name = "ashe-parser"

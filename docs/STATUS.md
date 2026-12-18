@@ -2,6 +2,10 @@
 
 This document distinguishes confirmed decisions from proposals and unanswered questions.
 
+## v0.5 implementation status
+
+The approved Ecosystem Foundation stage is in progress. Stage 1 implements a deterministic one-file-per-module loader for `Sources/`, unqualified imports, private/package/public visibility, ambiguity and cycle checks, stable package-relative symbol identities, and source-mapped diagnostics. Imported public functions, generic functions, and structs compile and run natively; legacy standalone source files retain their existing path. Public signatures that expose non-public types are rejected. On the current macOS ARM64 worktree, all 389 workspace tests, Clippy with warnings denied, formatting, `git diff --check`, and bounded lexer/parser fuzz runs passed. This does not close the full v0.5 stage or establish Fedora validation. Until `Package.ashe` is implemented, the loader provisionally derives the package component from the source-root directory name; the manifest stage must replace that with the declared package identity. Builds containing modules currently omit source-level DWARF metadata because concatenated multi-file spans cannot be mapped to one source path; this remains a known tooling limitation, not a language gate.
+
 ## v0.1 closure status — 2026-12-16
 
 The v0.1 feature scope is frozen and its validation stage is **GO**. Gate results, finite acceptance evidence, and bounded limitations are in [`releases/v0.1.0-report.md`](releases/v0.1.0-report.md) and [`releases/v0.1.0-checklist.md`](releases/v0.1.0-checklist.md). The native Fedora 45 baseline is in [`performance.md`](performance.md). Historical per-regression notes below are context, not current blockers. This GO does not tag or publish a release.
