@@ -28,7 +28,7 @@ This repository context is the source of truth for the current design. Read `doc
 
 ## Current implementation
 
-The workspace includes an AST, lexer, parser, semantic checker, typed core IR, LLVM text emitter, and the `ashe check`, `ashe build`, and `ashe run` commands. v0.6 added scalar C imports and exports through Clang, `unsafe`-gated foreign calls, shared libraries, bidirectional Rust wrappers through `extern "C"`, and one tested Rust-owned UTF-8 buffer protocol using opaque integer handles. Supported scalar ABI values remain `Int`, `Float64`, and `Void`; the handle protocol is an explicitly unsafe wrapper contract. This is not a stable ABI or general library importer. See [`docs/STATUS.md`](docs/STATUS.md) for evidence and limits, and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the release sequence.
+The workspace includes an AST, lexer, parser, semantic checker, typed core IR, LLVM text emitter, and the `ashe check`, `ashe build`, and `ashe run` commands. v0.6 added scalar C imports and exports through Clang, `unsafe`-gated foreign calls, shared libraries, bidirectional Rust wrappers through `extern "C"`, and one tested Rust-owned UTF-8 buffer protocol using opaque integer handles. Supported scalar ABI values are `Int`, `Float64`, and no-result functions (C `void`); the handle protocol is an explicitly unsafe wrapper contract. This is not a stable ABI or general library importer. See [`docs/STATUS.md`](docs/STATUS.md) for evidence and limits, and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the release sequence.
 
 Compiler errors can be requested as structured JSON with `ashe check <source-file> --diagnostics json`; see [`docs/CLI.md`](docs/CLI.md) for the diagnostic schema.
 
