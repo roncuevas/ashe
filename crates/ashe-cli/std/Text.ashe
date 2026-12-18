@@ -1,0 +1,16 @@
+public fn scalarCount(text: String) -> Int {
+    var count = 0
+    for scalar in text {
+        count = count + 1
+    }
+    return count
+}
+
+public fn contains(text: String, character: Char) -> Bool {
+    for scalar in text {
+        if scalar == character {
+            return true
+        }
+    }
+    return false
+}

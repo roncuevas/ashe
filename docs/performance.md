@@ -1,5 +1,18 @@
 # Performance and AI benchmarks
 
+## v0.5 Ecosystem Foundation package baseline (macOS ARM64, 2026-12-18)
+
+The package fixture in [`benchmarks/fixtures/packages/v0.5-foundation/`](../benchmarks/fixtures/packages/v0.5-foundation/) compiles one module importing all three bundled `Std` modules and runs two isolated integration tests. Exact stdout, empty stderr, successful status, and lockfile consistency were checked on every warmup and sample. Measurements used 2 warmups and 15 samples with the existing [`measure_cli.py`](../benchmarks/measure_cli.py) for package `build` and [`measure_package_test.py`](../benchmarks/measure_package_test.py) for `ashe test --locked`.
+
+Host: macOS 27.2.1 ARM64; Rust/Cargo 1.99.1; Clang 22.1.8; Python 3.14.7. These reports were captured from the in-progress v0.5 worktree based on HEAD `e357696`, before its changes could be committed. The binary SHA-256 and fixture/source hashes are recorded in each report.
+
+| Operation | p50 | p95 | p50 peak child RSS | Artifact |
+| --- | ---: | ---: | ---: | ---: |
+| Package `build` Debug | 238.95 ms | 244.37 ms | 45.00 MiB | 34,968 bytes |
+| `ashe test --locked` (2 cases) | 596.92 ms | 629.14 ms | 45.06 MiB | — |
+
+Reports: [`package build`](../benchmarks/results/macos-arm64-v0.5-package-build.json) and [`package test`](../benchmarks/results/macos-arm64-v0.5-package-test.json). RSS is the peak child process usage reported by POSIX `RUSAGE_CHILDREN`; it is not an aggregate of simultaneously live parent and descendants. This is a reproducible first package baseline, not a comparison against a previous ecosystem implementation or a performance release gate. No Fedora performance numbers were collected; Fedora container evidence covers functional validation only. A matched cross-platform performance comparison is outside the v0.5 checklist.
+
 Measure cold/warm compilation, incremental builds, peak RSS, runtime, startup, binary size, and memory usage. Compare equivalent programs with Rust and Swift. Record hardware, OS, toolchain, flags, workload, repetitions and variability.
 
 ## Post-v0.4 optimization audit (2026-12-17)

@@ -8,6 +8,7 @@ Install the pinned cargo-fuzz release and run a bounded campaign from this direc
 cargo install cargo-fuzz --version 0.13.2 --locked
 cargo +nightly fuzz run lexer -- -max_total_time=30 -max_len=4096 -timeout=2 -seed=20261215
 cargo +nightly fuzz run parser -- -max_total_time=30 -max_len=4096 -timeout=2 -seed=20261215
+cargo +nightly fuzz run package_manifest -- -max_total_time=30 -max_len=4096 -timeout=2 -seed=20261215
 ```
 
 The checked-in corpora seed each target with valid and malformed Ashe-like inputs. LibFuzzer adds coverage discoveries to the corpus directory and saves crashes under `artifacts/`; generated files are ignored so only reviewed `.ashe` seeds are tracked. A reproducible seed and time/input bounds make CI cost predictable, but a short campaign is not a proof of parser correctness or memory safety.

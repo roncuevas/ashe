@@ -83,6 +83,8 @@ pub enum ParseErrorKind {
     InvalidInterpolation,
     NestedInterpolation,
     ExpectedAsyncCall,
+    ImportAfterDeclaration,
+    VisibilityWithoutDeclaration,
 }
 
 impl fmt::Display for ParseError {
@@ -123,6 +125,16 @@ impl fmt::Display for ParseError {
                 "{}:{}: `async const` requires an async function call",
                 self.line, self.column
             ),
+            ParseErrorKind::ImportAfterDeclaration => write!(
+                formatter,
+                "{}:{}: imports must appear before declarations",
+                self.line, self.column
+            ),
+            ParseErrorKind::VisibilityWithoutDeclaration => write!(
+                formatter,
+                "{}:{}: visibility modifier must precede a declaration",
+                self.line, self.column
+            ),
         }
     }
 }
@@ -156,21 +168,42 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
     }
 
     fn program(mut self) -> Result<Program, ParseError> {
+        let mut imports = Vec::new();
         let mut type_aliases = Vec::new();
         let mut enums = Vec::new();
         let mut protocols = Vec::new();
         let mut structs = Vec::new();
         let mut functions = Vec::new();
+        let mut saw_declaration = false;
         while !self.check(TokenKind::Eof) {
-            if self.check(TokenKind::TypeAlias) {
-                type_aliases.push(self.type_alias_declaration()?);
-            } else if self.check(TokenKind::Protocol) {
-                protocols.push(self.protocol_declaration()?);
-            } else if self.check(TokenKind::Enum) {
-                enums.push(self.enum_declaration()?);
-            } else if self.check(TokenKind::Struct) {
-                structs.push(self.struct_declaration()?);
+            if self.check(TokenKind::Import) {
+                if saw_declaration {
+                    return Err(self.error(ParseErrorKind::ImportAfterDeclaration));
+                }
+                imports.push(self.import_declaration()?);
             } else {
+                saw_declaration = true;
+                let visibility = self.visibility_modifier();
+                if matches!(
+                    self.current_token().kind,
+                    TokenKind::Eof | TokenKind::Import
+                ) && visibility != ashe_ast::Visibility::Private
+                {
+                    return Err(self.error(ParseErrorKind::VisibilityWithoutDeclaration));
+                }
+                if self.check(TokenKind::TypeAlias) {
+                    type_aliases.push(self.type_alias_declaration(visibility)?);
+                    continue;
+                } else if self.check(TokenKind::Protocol) {
+                    protocols.push(self.protocol_declaration(visibility)?);
+                    continue;
+                } else if self.check(TokenKind::Enum) {
+                    enums.push(self.enum_declaration(visibility)?);
+                    continue;
+                } else if self.check(TokenKind::Struct) {
+                    structs.push(self.struct_declaration(visibility)?);
+                    continue;
+                }
                 let async_span = self.take(TokenKind::Async).then(|| {
                     let token = self.tokens[self.current - 1];
                     Span {
@@ -178,11 +211,15 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                         end: token.span.end,
                     }
                 });
-                functions.push(self.function(async_span)?);
+                if !self.check(TokenKind::Fn) {
+                    return Err(self.unexpected("a declaration"));
+                }
+                functions.push(self.function(visibility, async_span)?);
             }
         }
         let end = self.current_token().span.end;
         Ok(Program {
+            imports,
             type_aliases,
             protocols,
             enums,
@@ -190,6 +227,18 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             functions,
             span: Span { start: 0, end },
         })
+    }
+
+    fn visibility_modifier(&mut self) -> ashe_ast::Visibility {
+        if self.take(TokenKind::Private) {
+            ashe_ast::Visibility::Private
+        } else if self.take(TokenKind::Package) {
+            ashe_ast::Visibility::Package
+        } else if self.take(TokenKind::Public) {
+            ashe_ast::Visibility::Public
+        } else {
+            ashe_ast::Visibility::Private
+        }
     }
 
     fn block(&mut self) -> Result<Block, ParseError> {

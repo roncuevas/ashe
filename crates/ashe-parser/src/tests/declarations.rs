@@ -1,5 +1,38 @@
-use crate::parse;
+use crate::{FrontendError, parse};
 use ashe_ast::*;
+
+#[test]
+fn parses_import_paths_before_declarations() {
+    let program = parse("import Geometry.Point\nimport Shared.Math\nfn main() {}")
+        .expect("module imports parse before declarations");
+    assert_eq!(program.imports.len(), 2);
+    assert_eq!(program.imports[0].path, ["Geometry", "Point"]);
+    assert_eq!(program.imports[1].path, ["Shared", "Math"]);
+    assert_eq!(program.functions[0].visibility, Visibility::Private);
+}
+
+#[test]
+fn parses_visibility_modifiers_for_all_top_level_declarations() {
+    let program = parse(
+        "public typealias Count = Int package protocol Measured {} private enum State { case ready } public struct Point { x: Int } package async fn measure() {} fn main() {}",
+    )
+    .expect("visibility modifiers are accepted before declarations");
+    assert_eq!(program.type_aliases[0].visibility, Visibility::Public);
+    assert_eq!(program.protocols[0].visibility, Visibility::Package);
+    assert_eq!(program.enums[0].visibility, Visibility::Private);
+    assert_eq!(program.structs[0].visibility, Visibility::Public);
+    assert_eq!(program.functions[0].visibility, Visibility::Package);
+}
+
+#[test]
+fn rejects_imports_after_the_first_declaration() {
+    let FrontendError::Syntax(error) = parse("fn main() {}\nimport Geometry.Point")
+        .expect_err("imports must remain a file prefix")
+    else {
+        panic!("expected syntax error");
+    };
+    assert_eq!(error.kind, crate::ParseErrorKind::ImportAfterDeclaration);
+}
 
 #[test]
 fn parses_file_level_type_aliases_for_composed_types() {

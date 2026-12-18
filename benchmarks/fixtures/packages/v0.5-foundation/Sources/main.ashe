@@ -1,0 +1,10 @@
+import Std.Collections
+import Std.Math
+import Std.Text
+
+fn main() {
+    const values = [8, 13, 21]
+    print(first(values) ?? 0)
+    print(maxInt(values[2], scalarCount("Ashe🙂")))
+    print(isEmpty(values))
+}

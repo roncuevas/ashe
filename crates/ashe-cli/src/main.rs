@@ -8,7 +8,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod commands;
 mod diagnostics;
+mod module_loader;
+mod package_cli;
 mod profile;
+mod project_commands;
 
 use ashe_parser::FrontendError;
 
@@ -35,15 +38,48 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let Some(path) = arguments.next() else {
-        usage();
-        return ExitCode::from(2);
+    let raw_arguments = arguments.collect::<Vec<_>>();
+    if command == OsStr::new("init") {
+        if raw_arguments.is_empty() {
+            return project_commands::init_current_directory();
+        }
+        return usage_error();
+    }
+    if command == OsStr::new("test") {
+        if raw_arguments.is_empty() {
+            return project_commands::test_current_directory();
+        }
+        if raw_arguments.len() == 1 && raw_arguments[0] == OsStr::new("--locked") {
+            return project_commands::test_current_directory_locked();
+        }
+        return usage_error();
+    }
+    let has_path = raw_arguments
+        .first()
+        .is_some_and(|argument| !argument.to_string_lossy().starts_with('-'));
+    let (path, option_arguments) = if has_path {
+        (
+            PathBuf::from(&raw_arguments[0]),
+            raw_arguments[1..].to_vec(),
+        )
+    } else {
+        let Ok(current_dir) = env::current_dir() else {
+            return usage_error();
+        };
+        if !matches!(command.to_str(), Some("build" | "run" | "check"))
+            || crate::module_loader::project_root(&current_dir).is_none()
+        {
+            return usage_error();
+        }
+        (current_dir, raw_arguments)
     };
-    let path = Path::new(&path);
-    let options = match parse_options(arguments.collect()) {
+    let options = match parse_options(option_arguments) {
         Some(options) => options,
         None => return usage_error(),
     };
+    if options.locked && crate::module_loader::project_root(&path).is_none() {
+        return usage_error();
+    }
     let profile = if options.release {
         BuildProfile::Release
     } else {
@@ -52,26 +88,39 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
 
     match command.to_str() {
         Some("check") if options.trailing.is_empty() && !options.release => {
-            commands::check_file(path, options.json_diagnostics)
+            commands::check_file(&path, options.json_diagnostics, options.locked)
         }
-        Some("build") if options.trailing.is_empty() => commands::build_file(
-            path,
-            &path.with_extension(""),
-            options.json_diagnostics,
-            profile,
-        ),
+        Some("build") if options.trailing.is_empty() => {
+            let output = default_output_path(&path);
+            commands::build_file(
+                &path,
+                &output,
+                options.json_diagnostics,
+                profile,
+                options.locked,
+            )
+        }
         Some("build") if options.trailing.len() == 2 && options.trailing[0] == OsStr::new("-o") => {
             commands::build_file(
-                path,
+                &path,
                 &PathBuf::from(&options.trailing[1]),
                 options.json_diagnostics,
                 profile,
+                options.locked,
             )
         }
         Some("run") if options.trailing.is_empty() => {
-            commands::run_file(path, options.json_diagnostics, profile)
+            commands::run_file(&path, options.json_diagnostics, profile, options.locked)
         }
         _ => usage_error(),
+    }
+}
+
+fn default_output_path(path: &Path) -> PathBuf {
+    if let Some(root) = crate::module_loader::project_root(path) {
+        root.join(".ashe").join("build").join("ashe")
+    } else {
+        path.with_extension("")
     }
 }
 
@@ -220,6 +269,7 @@ struct CliOptions {
     trailing: Vec<OsString>,
     json_diagnostics: bool,
     release: bool,
+    locked: bool,
 }
 
 fn parse_options(arguments: Vec<OsString>) -> Option<CliOptions> {
@@ -227,6 +277,7 @@ fn parse_options(arguments: Vec<OsString>) -> Option<CliOptions> {
         trailing: Vec::new(),
         json_diagnostics: false,
         release: false,
+        locked: false,
     };
     let mut arguments = arguments.into_iter();
     while let Some(argument) = arguments.next() {
@@ -240,6 +291,11 @@ fn parse_options(arguments: Vec<OsString>) -> Option<CliOptions> {
                 return None;
             }
             options.release = true;
+        } else if argument == OsStr::new("--locked") {
+            if options.locked {
+                return None;
+            }
+            options.locked = true;
         } else {
             options.trailing.push(argument);
         }
@@ -356,6 +412,7 @@ fn create_staged_output(output: &Path) -> std::io::Result<(PathBuf, PathBuf)> {
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
     let output_name = output.file_name().unwrap_or(OsStr::new("ashe-output"));
     for _ in 0..32 {
         let id = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
@@ -383,8 +440,12 @@ fn temporary_backup_path(output: &Path) -> PathBuf {
 
 fn usage() {
     println!("Usage: ashe check <source-file> [--diagnostics json]");
+    println!("       ashe check [<package-root>] [--locked] [--diagnostics json]");
     println!("       ashe build <source-file> [-o <output-file>] [--release] [--diagnostics json]");
-    println!("       ashe run <source-file> [--release] [--diagnostics json]");
+    println!("       ashe build [<package-root>] [-o <output-file>] [--release] [--locked]");
+    println!("       ashe run [<source-file-or-package-root>] [--release] [--locked]");
+    println!("       ashe init");
+    println!("       ashe test [--locked]");
     println!("       ashe --version");
     println!("       ashe --help");
 }

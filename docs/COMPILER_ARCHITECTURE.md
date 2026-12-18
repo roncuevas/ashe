@@ -50,13 +50,12 @@ ashe/
 │   ├── ashe-ir/
 │   ├── ashe-codegen-llvm/
 │   └── ashe-runtime/
-├── std/
 ├── tests/
 ├── examples/
 └── docs/
 ```
 
-The compiler crates listed above are implemented. `ashe-runtime`, `std/`, and the broader package, example, and integration-test layouts remain planned; keep this sketch aligned with the actual workspace as they are added.
+The compiler crates listed above are implemented. The v0.5 bundled standard-library sources live under `crates/ashe-cli/std/`; `ashe-runtime` and broader examples remain planned. Keep this sketch aligned with the actual workspace as it evolves.
 
 ## Responsibilities
 

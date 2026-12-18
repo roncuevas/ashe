@@ -1,7 +1,9 @@
 # Packages, modules, dependencies, and CLI
 
+This document records long-term package-system direction. It is not a feature checklist. The finite v0.5 scope and approved public contracts are in [`V0.5_ECOSYSTEM_DESIGN.md`](V0.5_ECOSYSTEM_DESIGN.md) and [`releases/v0.5.0-checklist.md`](releases/v0.5.0-checklist.md).
+
 ## Module system
-Ashe will have its own module system.
+Ashe has an incremental module system. The approved v0.5 subset maps one `.ashe` source file to each logical module under `Sources/`; exact resolution and visibility rules are in [`V0.5_ECOSYSTEM_DESIGN.md`](V0.5_ECOSYSTEM_DESIGN.md).
 
 Examples:
 
@@ -11,9 +13,9 @@ import Foundation
 import Foundation.Collections
 ```
 
-An umbrella import such as `import Foundation` should expose public APIs made available by that library. The compiler should analyze interfaces and link only what is required where possible; do not imply that it can skip all module analysis.
+An umbrella import such as `import Foundation` may expose public APIs made available by that library. The compiler must analyze every required interface even if it can omit unused code at link time.
 
-Aliases are desired:
+Import aliases are a future design goal, explicitly deferred from v0.5:
 
 ```ashe
 import Rust.Tokio as Tokio
@@ -32,6 +34,8 @@ Default visibility is private. Intended modifiers:
 `package` allows access from modules in the same package without exposing the item externally.
 
 ## Package structure
+
+The layout below is illustrative. v0.5 uses a deterministic one-source-file-per-module mapping; see the approved design for exact rules.
 A package may contain multiple independent modules and submodules. Illustrative layout:
 
 ```text
@@ -45,19 +49,14 @@ Foundation/
 ```
 
 ## Manifest
-The manifest should be written in Ashe syntax rather than TOML, YAML, or JSON.
-
-Illustrative example:
+`Package.ashe` uses a declarative subset of Ashe syntax. The v0.5 manifest supports local path dependencies only; the grammar and validation rules are in the approved design.
 
 ```ashe
-package MyProject {
+package "MyProject" {
     version "1.0.0"
 
     dependencies {
-        package "tokio" from Rust version "1.0"
-        package "Foundation" from Swift
-        package "openssl" from C version "3.0"
-        package "http" version "2.0"
+        package "Shared" path "../Shared"
     }
 }
 ```
@@ -66,16 +65,13 @@ Desired file names:
 - `Package.ashe`
 - `Package.lock`
 
-Version declarations should support compatible/range-like declarations and exact versions:
-
-```ashe
-package "http" version "2.0"
-package "http" version exact "2.0.5"
-```
-
-Exact compatibility/range semantics, registries, source resolution, checksums, and lockfile schema remain open.
+The v0.5 version field is an opaque non-empty string; version ranges and dependency source checksums are deferred. Remote registry, C, Swift, and Rust package sources are future interoperability work, not supported by this manifest.
 
 ## CLI
+
+The command list is a long-term target. v0.5 includes `init`, package-mode `build`/`run`, and `test`; remote dependency management and publishing commands are deferred.
+
+The bundled v0.5 source library is imported through `Std.Math`, `Std.Text`, and `Std.Collections`. These files are embedded into the CLI at build time and compiled as ordinary modules. A package named `Std` takes ownership of that namespace and replaces the bundled sources for that build.
 Desired command surface:
 
 ```bash

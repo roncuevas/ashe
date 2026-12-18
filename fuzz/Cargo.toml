@@ -12,6 +12,7 @@ cargo-fuzz = true
 libfuzzer-sys = "=0.4.13"
 ashe-lexer = { path = "../crates/ashe-lexer" }
 ashe-parser = { path = "../crates/ashe-parser" }
+ashe-package = { path = "../crates/ashe-package" }
 
 [[bin]]
 name = "lexer"
@@ -23,6 +24,13 @@ bench = false
 [[bin]]
 name = "parser"
 path = "fuzz_targets/parser.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "package_manifest"
+path = "fuzz_targets/package_manifest.rs"
 test = false
 doc = false
 bench = false
