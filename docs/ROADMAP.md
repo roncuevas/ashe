@@ -78,8 +78,10 @@ These version labels are planning only. They do not commit dates, guarantees, or
 - Reuse LLVM/Clang for code generation and linking and Cargo/rustc for Rust-side fixtures. Automatic import of existing libraries remains a future objective, not a completed feature or v0.6 gate.
 - Apply [`ENGINEERING_GUIDELINES.md`](ENGINEERING_GUIDELINES.md) §2.7 and the completed staged gates in [`releases/v0.6.0-checklist.md`](releases/v0.6.0-checklist.md).
 
-### v0.7 — Interoperability expansion (proposed)
-- Extend the v0.6 ABI foundation through small, independently gated adapters. Select the first C++, Swift, or Kotlin slice before implementation; do not require all languages or both mobile platforms in one release.
+### v0.7 — Interoperability expansion
+- **Approved first slice in progress:** Swift consumes an Ashe shared library on native macOS ARM64 through a generated Clang module. `ashe build --library --emit-c-module <directory>` emits a C header and module map from validated IR and includes only explicit `@export` functions.
+- The first slice supports `Int`/`int64_t`, `Float64`/`double`, and no-result/`void` functions. Acceptance requires a real Swift import, link, and execution; exact output/status checks; unsupported-signature and output-conflict diagnostics; prior Fedora C ABI regressions; hosted CI and fuzz workflows. See [`releases/v0.7.0-checklist.md`](releases/v0.7.0-checklist.md).
+- Swift-to-Ashe callbacks, managed types, XCFramework, iOS, Kotlin, and C++ remain later, independently gated slices. Arbitrary existing-library import without source changes remains a future architectural goal limited to APIs representable safely; v0.7 does not implement a general binding importer.
 - Each adapter must use a real consumer program, document conversion and ownership rules, and pass the platform-specific tests listed in its checklist. XCFramework and JNI packaging are goals only for slices that produce and test those artifacts.
 - Keep import of arbitrary Rust crates, automated Cargo integration, general binding generation, async/Tokio bridging, and a stable cross-language ABI as later work unless a bounded design is separately approved.
 
