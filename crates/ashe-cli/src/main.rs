@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+mod bridge_recipe;
 mod commands;
 mod diagnostics;
 mod module_loader;
@@ -39,6 +40,9 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
     }
 
     let raw_arguments = arguments.collect::<Vec<_>>();
+    if command == OsStr::new("bridge") {
+        return bridge_recipe::run(&raw_arguments);
+    }
     if command == OsStr::new("init") {
         if raw_arguments.is_empty() {
             return project_commands::init_current_directory();
@@ -483,6 +487,7 @@ fn usage() {
     println!("       ashe run [<source-file-or-package-root>] [--release] [--locked]");
     println!("       ashe init");
     println!("       ashe test [--locked]");
+    println!("       ashe bridge plan <AsheBridge.toml>");
     println!("       ashe --version");
     println!("       ashe --help");
 }

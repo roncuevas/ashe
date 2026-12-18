@@ -13,6 +13,7 @@ ashe build [<package-root>] [-o <output-file>] [--release] [--locked]
 ashe run [<package-root>] [--release] [--locked]
 ashe init
 ashe test [--locked]
+ashe bridge plan <AsheBridge.toml>
 ashe check <source-file> --diagnostics json
 ashe --version
 ```
@@ -41,3 +42,5 @@ Append `--diagnostics json` after the source path to emit compiler failures as o
 `ashe init` creates a minimal package in the current directory and refuses to replace existing generated files. The template includes a source entry point and a smoke test.
 
 `ashe test [--locked]` reads the package graph and discovers `Tests/**/*.ashe` in normalized path order. Each test is built and executed in a separate child process with a private temporary directory. Every test requires a `.expected` sibling for exact stdout; optional `.exit` (decimal 0–255, default 0) checks an exact normalized exit status, while `.exit` containing `signal` requires termination by a signal without assuming a target-specific signal number. Optional `.stderr` checks exact stderr bytes. On Unix, numeric signal statuses are represented as `128 + signal number`. Compilation failures fail the case. The command continues after case failures and exits 0 for success, 1 for failed cases, or 2 for invalid package/sidecars or harness errors. It is process isolation, not a security sandbox.
+
+`ashe bridge plan <AsheBridge.toml>` validates the v0.8-B versioned recipe and prints its deterministic generated-artifact plan without writing files or invoking Cargo. Materialization, Cargo resolution, and execution are separate implementation stages; a valid plan alone does not mean a bridge has been generated or compiled. See [`V0.8_B_GENERATOR.md`](V0.8_B_GENERATOR.md) for the bounded recipe.
