@@ -537,3 +537,96 @@ fn add(lhs: Int, rhs: Int) -> Int { return lhs + rhs }
         "42\n",
     );
 }
+
+#[test]
+fn exported_string_bridge_validates_utf8_and_releases_owned_values_under_sanitizers() {
+    let source = r#"
+@export(abi: "C", name: "ashe_identity")
+fn identity(input: borrow String) -> String { return input }
+"#;
+    let ast = ashe_parser::parse(source).expect("parse String export sanitizer case");
+    let analysis =
+        ashe_semantics::analyze_library(source, &ast).expect("check String export sanitizer case");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower String export sanitizer case");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("emit String export sanitizer case");
+    assert_ffi_sanitized_execution(
+        &llvm_ir,
+        r#"
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+int32_t ashe_identity(const uint8_t *, uint64_t, uint8_t **, uint64_t *);
+void ashe_identity_release(uint8_t *, uint64_t);
+void ashe_test_assert_no_live_allocations(void);
+
+static void expect_valid(const uint8_t *input, uint64_t length) {
+    uint8_t *output = (uint8_t *)1;
+    uint64_t output_length = 99;
+    assert(ashe_identity(input, length, &output, &output_length) == 0);
+    if (length == 0) {
+        assert(output == NULL && output_length == 0);
+        ashe_identity_release(NULL, 0);
+    } else {
+        assert(output != NULL && output_length == length);
+        assert(memcmp(output, input, (size_t)length) == 0);
+        ashe_identity_release(output, output_length);
+    }
+}
+
+static void expect_invalid_utf8(const uint8_t *input, uint64_t length) {
+    uint8_t *output = (uint8_t *)1;
+    uint64_t output_length = 99;
+    assert(ashe_identity(input, length, &output, &output_length) == 2);
+    assert(output == NULL && output_length == 0);
+}
+
+int main(void) {
+    const uint8_t valid[] = {0, 0x7F, 0xC2, 0x80, 0xDF, 0xBF,
+        0xE0, 0xA0, 0x80, 0xED, 0x9F, 0xBF,
+        0xEE, 0x80, 0x80, 0xF0, 0x90, 0x80, 0x80,
+        0xF4, 0x8F, 0xBF, 0xBF};
+    expect_valid(valid, sizeof(valid));
+    expect_valid(NULL, 0);
+
+    const uint8_t continuation[] = {0x80};
+    const uint8_t overlong_two[] = {0xC0, 0x80};
+    const uint8_t overlong_three[] = {0xE0, 0x80, 0x80};
+    const uint8_t surrogate[] = {0xED, 0xA0, 0x80};
+    const uint8_t overlong_four[] = {0xF0, 0x80, 0x80, 0x80};
+    const uint8_t too_large[] = {0xF4, 0x90, 0x80, 0x80};
+    const uint8_t truncated[] = {0xF0, 0x9F};
+    const uint8_t invalid_lead[] = {0xF5, 0x80, 0x80, 0x80};
+    expect_invalid_utf8(continuation, sizeof(continuation));
+    expect_invalid_utf8(overlong_two, sizeof(overlong_two));
+    expect_invalid_utf8(overlong_three, sizeof(overlong_three));
+    expect_invalid_utf8(surrogate, sizeof(surrogate));
+    expect_invalid_utf8(overlong_four, sizeof(overlong_four));
+    expect_invalid_utf8(too_large, sizeof(too_large));
+    expect_invalid_utf8(truncated, sizeof(truncated));
+    expect_invalid_utf8(invalid_lead, sizeof(invalid_lead));
+
+    uint8_t *output = (uint8_t *)1;
+    uint64_t output_length = 99;
+    const uint8_t one_byte[] = {'x'};
+    assert(ashe_identity(NULL, 1, &output, &output_length) == 1);
+    assert(output == NULL && output_length == 0);
+    assert(ashe_identity(one_byte, UINT64_MAX, &output, &output_length) == 3);
+    assert(output == NULL && output_length == 0);
+    output_length = 99;
+    assert(ashe_identity(one_byte, 1, NULL, &output_length) == 1);
+    assert(output_length == 0);
+    output = (uint8_t *)1;
+    assert(ashe_identity(one_byte, 1, &output, NULL) == 1);
+    assert(output == NULL);
+
+    ashe_test_assert_no_live_allocations();
+    puts("SANITIZER_OK");
+    return 0;
+}
+"#,
+        "SANITIZER_OK\n",
+    );
+}

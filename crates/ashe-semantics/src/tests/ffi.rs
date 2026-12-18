@@ -183,6 +183,59 @@ struct Point { x: Int }
 }
 
 #[test]
+fn accepts_only_the_approved_synchronous_string_export_shape() {
+    let source = r#"
+@export(abi: "C", name: "ashe_transform")
+public fn transform(input: borrow String) -> String { return input }
+"#;
+    let program = ashe_parser::parse(source).expect("String export source parses");
+    let analysis = super::super::analyze_library(source, &program)
+        .expect("one borrowed String parameter and String result are supported");
+    assert_eq!(
+        analysis
+            .exported_functions
+            .get("transform")
+            .map(String::as_str),
+        Some("ashe_transform")
+    );
+
+    for signature in [
+        "fn no_result(input: borrow String) { }",
+        "fn no_input() -> String { return \"text\" }",
+        "fn scalar_result(input: borrow String) -> Int { return 1 }",
+        "fn multiple_inputs(input: borrow String, extra: Int) -> String { return input }",
+    ] {
+        let source = format!("@export(abi: \"C\", name: \"invalid\") {signature}");
+        let program = ashe_parser::parse(&source).expect("invalid bridge shape parses");
+        let errors = super::super::analyze_library(&source, &program)
+            .expect_err("only the exact initial String bridge shape is supported");
+        assert!(
+            errors.iter().any(|error| matches!(
+                &error.kind,
+                SemanticErrorKind::InvalidExport(message)
+                    if message.contains("initial String bridge")
+            )),
+            "{signature}: {errors:?}"
+        );
+    }
+}
+
+#[test]
+fn rejects_generated_string_release_symbol_collisions() {
+    let source = r#"
+@export(abi: "C", name: "ashe_transform") fn transform(input: String) -> String { return input }
+@export(abi: "C", name: "ashe_transform_release") fn other() -> Int { return 1 }
+"#;
+    let program = ashe_parser::parse(source).expect("colliding String exports parse");
+    let errors = super::super::analyze_library(source, &program)
+        .expect_err("generated release symbol must not collide with a user export");
+    assert!(errors.iter().any(|error| matches!(
+        &error.kind,
+        SemanticErrorKind::DuplicateExportSymbol(symbol) if symbol == "ashe_transform_release"
+    )));
+}
+
+#[test]
 fn rejects_c_keywords_and_reserved_external_symbol_names() {
     let invalid_symbols = [
         "int",           // C90 keyword

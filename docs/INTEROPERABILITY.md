@@ -17,7 +17,7 @@ Before the first foreign call, document and test:
 - Panic and exception limits. Rust panics and C++ exceptions must not unwind across the C boundary; wrappers must catch/translate where supported or document termination behavior. Do not claim that every Rust panic can be recovered.
 - Threading and reentrancy assumptions for each exported function.
 
-The implemented boundary currently supports explicitly approved scalar types and the tested opaque-handle example. It does not directly expose Rust `String`, `Vec`, `Result`, `Option`, traits, references, closures, generics, or compiler-private layouts. v0.8 proposes a generated, length-delimited UTF-8/byte transport; it does not pass these native Rust or Ashe layouts across the ABI. Do not call a signature safe merely because its types look simple; validate pointer and length preconditions at the boundary.
+The integrated boundary supports explicitly approved scalar types and the tested opaque-handle example. A v0.8-A implementation branch additionally has an initial synchronous Ashe `String -> String` export wrapper, exercised by real C and Rust consumers on macOS ARM64. That branch is not integrated and does not complete v0.8-A: Ashe-to-Rust String calls, the complete failure/cleanup matrix, Fedora evidence, and performance baseline remain pending. It does not expose Rust `String`, `Vec`, `Result`, `Option`, traits, references, closures, generics, or compiler-private layouts. The bridge transports length-delimited UTF-8 and never passes native Rust or Ashe layouts across the ABI. Do not call a signature safe merely because its types look simple; validate pointer and length preconditions at the boundary.
 
 ## v0.6 stages
 

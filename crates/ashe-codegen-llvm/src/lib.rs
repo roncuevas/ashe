@@ -15,6 +15,7 @@ use ashe_ir::{
 
 mod debug;
 mod ffi;
+mod ffi_string_runtime;
 mod function_aggregates;
 mod function_array_access;
 mod function_array_append;
@@ -70,6 +71,7 @@ pub enum CodegenErrorKind {
     InvalidLiteral(&'static str),
     OwnershipInvariant(&'static str),
     UnsupportedAsyncSyntax,
+    FfiSymbolConflict(String),
 }
 
 /// Emits an LLVM module for the currently supported native subset.
@@ -103,6 +105,9 @@ fn emit_module(
     debug_info: Option<&DebugMetadata>,
     track_allocations: bool,
 ) -> Result<String, Vec<CodegenError>> {
+    if let Some(error) = ffi::symbol_conflict(program) {
+        return Err(vec![error]);
+    }
     if let Some(span) = program.functions.iter().find_map(unsupported_async_span) {
         return Err(vec![CodegenError {
             kind: CodegenErrorKind::UnsupportedAsyncSyntax,
@@ -310,6 +315,9 @@ fn emit_module(
     }
     append_runtime(&mut output, HEAP_ALLOCATION_RUNTIME, track_allocations);
     append_runtime(&mut output, STRING_RUNTIME, track_allocations);
+    if ffi::uses_string_bridge(program) {
+        output.push_str(ffi_string_runtime::UTF8_VALIDATOR_RUNTIME);
+    }
     if track_allocations {
         output.push_str(ALLOCATION_TRACKING_RUNTIME);
     }
