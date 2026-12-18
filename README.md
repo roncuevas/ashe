@@ -1,7 +1,7 @@
 # Ashe — Project Context
 
 **Status:** early native compiler prototype; v0.1 through v0.6 reached technical GO for their documented scopes. v0.4 provides a bounded implementation of async functions, `await`, and linear structured task groups; broader runtime features remain open. See `docs/STATUS.md` and the release reports for evidence and limits.
-**Current development stage:** v0.6 reached technical GO for its documented C ABI and bidirectional Rust wrapper scope on 2026-12-18. PRs #7–#9 are integrated at `b527636`; macOS ARM64 validation and hosted Fedora 44 plus fuzz workflows passed. v0.7 has not started. See `docs/STATUS.md`, `docs/INTEROPERABILITY.md`, and the v0.6 report.
+**Current development stage:** v0.6 reached technical GO for its documented C ABI and bidirectional Rust wrapper scope on 2026-12-18. PRs #7–#9 and the portable C export-name correction in #11 are integrated at `28043af`; macOS ARM64 validation and hosted Fedora 44 plus fuzz workflows passed. v0.7 has not started. See `docs/STATUS.md`, `docs/INTEROPERABILITY.md`, and the v0.6 report.
 **Compiler implementation language:** Rust Edition 2024
 **Code generation backend:** textual LLVM IR compiled and linked with Clang 22.x
 **Primary development platforms:** macOS Apple Silicon and Fedora Linux
