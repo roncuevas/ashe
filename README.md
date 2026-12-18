@@ -1,7 +1,7 @@
 # Ashe — Project Context
 
 **Status:** early native compiler prototype; v0.1 through v0.4 technical validation stages are GO for their documented scopes. v0.4 provides a bounded implementation of async functions, `await`, and linear structured task groups; broader runtime features remain open. See `docs/STATUS.md` and `docs/V0.4_RUNTIME_DESIGN.md` for evidence and limits.
-**Current development stage:** v0.5 Ecosystem Foundation is in progress. The modules/imports slice has passed local macOS validation; remaining v0.5 stages are open.
+**Current development stage:** v0.5 Ecosystem Foundation is in progress. Modules, manifests, local dependencies, lockfiles, `ashe init`, isolated `ashe test`, and the first `Std.Math`, `Std.Text`, and `Std.Collections` APIs are implemented and passing focused macOS checks. Fedora and final release gates remain open.
 **Compiler implementation language:** Rust Edition 2024
 **Code generation backend:** textual LLVM IR compiled and linked with Clang 22.x
 **Primary development platforms:** macOS Apple Silicon and Fedora Linux
@@ -33,6 +33,24 @@ The workspace currently includes an AST, lexer, parser, semantic checker, typed 
 Compiler errors can be requested as structured JSON with `ashe check <source-file> --diagnostics json`; see [`docs/CLI.md`](docs/CLI.md) for the diagnostic schema.
 
 On Fedora, run `bash scripts/test-fedora.sh` from the downloaded repository to install the required toolchain and execute the project checks. See [`docs/PLATFORMS.md`](docs/PLATFORMS.md) for details.
+
+## Local package projects
+
+The v0.5 package workflow supports native `Package.ashe`, local path dependencies, deterministic `Package.lock`, multiple source modules, `ashe init`, isolated `ashe test`, and bundled source libraries. Import the initial standard library as follows:
+
+```bash
+ashe check
+ashe build --locked
+ashe run --locked
+```
+
+```text
+import Std.Math
+import Std.Text
+import Std.Collections
+```
+
+Package sources live under `Sources/`. Existing commands such as `ashe run main.ashe` continue to compile standalone files. Local dependency source files remain mutable; the lockfile records the dependency graph and manifest versions, not source checksums.
 
 ## Suggested first milestone
 

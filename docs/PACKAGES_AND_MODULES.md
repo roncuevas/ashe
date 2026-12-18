@@ -49,19 +49,14 @@ Foundation/
 ```
 
 ## Manifest
-The manifest should be written in Ashe syntax rather than TOML, YAML, or JSON. v0.5 proposes local path dependencies only. The examples below show future registry and foreign-package aspirations and must not be treated as v0.5 syntax or supported behavior.
-
-Illustrative example:
+`Package.ashe` uses a declarative subset of Ashe syntax. The v0.5 manifest supports local path dependencies only; the grammar and validation rules are in the approved design.
 
 ```ashe
-package MyProject {
+package "MyProject" {
     version "1.0.0"
 
     dependencies {
-        package "tokio" from Rust version "1.0"
-        package "Foundation" from Swift
-        package "openssl" from C version "3.0"
-        package "http" version "2.0"
+        package "Shared" path "../Shared"
     }
 }
 ```
@@ -70,18 +65,13 @@ Desired file names:
 - `Package.ashe`
 - `Package.lock`
 
-Version declarations should support compatible/range-like declarations and exact versions:
-
-```ashe
-package "http" version "2.0"
-package "http" version exact "2.0.5"
-```
-
-Exact compatibility/range semantics, registries, source resolution, checksums, and lockfile schema remain open.
+The v0.5 version field is an opaque non-empty string; version ranges and dependency source checksums are deferred. Remote registry, C, Swift, and Rust package sources are future interoperability work, not supported by this manifest.
 
 ## CLI
 
-The command list is a long-term target. For v0.5, only `init`, package-mode `build`/`run`, and `test` are proposed; remote dependency management and publishing commands are deferred.
+The command list is a long-term target. v0.5 includes `init`, package-mode `build`/`run`, and `test`; remote dependency management and publishing commands are deferred.
+
+The bundled v0.5 source library is imported through `Std.Math`, `Std.Text`, and `Std.Collections`. These files are embedded into the CLI at build time and compiled as ordinary modules. A package named `Std` takes ownership of that namespace and replaces the bundled sources for that build.
 Desired command surface:
 
 ```bash
