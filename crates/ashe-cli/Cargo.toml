@@ -14,6 +14,8 @@ ashe-modules = { path = "../ashe-modules", version = "0.1.0" }
 ashe-package = { path = "../ashe-package", version = "0.1.0" }
 ashe-parser = { path = "../ashe-parser", version = "0.1.0" }
 ashe-semantics = { path = "../ashe-semantics", version = "0.1.0" }
+sha2 = { version = "=0.11.3", default-features = false }
+toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 
 [[bin]]
 name = "ashe"
