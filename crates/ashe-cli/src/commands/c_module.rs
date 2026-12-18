@@ -544,6 +544,26 @@ mod tests {
     }
 
     #[test]
+    fn rejects_unavailable_export_signatures_and_non_library_ir() {
+        let missing_signature = program(Vec::new(), vec![("missing", "ashe_missing")]);
+        assert_eq!(
+            signatures_from_ir(&missing_signature)
+                .expect_err("missing validated IR signature must fail")
+                .code,
+            "ffi.export_signature_missing"
+        );
+
+        let mut executable = program(Vec::new(), Vec::new());
+        executable.library_mode = false;
+        assert_eq!(
+            signatures_from_ir(&executable)
+                .expect_err("executable IR must not produce a foreign module")
+                .code,
+            "ffi.c_module_requires_library"
+        );
+    }
+
+    #[test]
     fn rejects_unsupported_ir_types_and_ownership() {
         let bad_parameter = program(
             vec![function("bad", vec![Type::String], Type::Unit)],
