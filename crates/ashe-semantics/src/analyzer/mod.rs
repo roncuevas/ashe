@@ -81,6 +81,8 @@ mod statement_bindings;
 mod statements;
 mod types;
 
+pub use ffi::is_valid_portable_c_identifier;
+
 impl<'source, 'program> Analyzer<'source, 'program> {
     fn record_task_error_type(&mut self, error_type: Type, span: Span) -> bool {
         let Some(context) = self.task_error_contexts.last_mut() else {

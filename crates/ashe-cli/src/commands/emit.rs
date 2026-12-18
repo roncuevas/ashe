@@ -11,6 +11,7 @@ pub(super) struct EmittedModule {
     pub(super) llvm_ir: String,
     pub(super) foreign_libraries: Vec<String>,
     pub(super) exported_symbols: Vec<String>,
+    pub(super) c_module_exports: Option<Vec<super::c_module::ExportSignature>>,
 }
 
 pub(super) fn emit_source(
@@ -20,6 +21,7 @@ pub(super) fn emit_source(
     profile: BuildProfile,
     locked: bool,
     library_mode: bool,
+    emit_c_module: bool,
 ) -> Option<EmittedModule> {
     let read_started = profile::start();
     let parse_started = profile::start();
@@ -117,6 +119,23 @@ pub(super) fn emit_source(
         }
     };
     profile::record("ir_lowering", lowering_started);
+    let c_module_exports = if emit_c_module {
+        match super::c_module::signatures_from_ir(&ir) {
+            Ok(exports) => Some(exports),
+            Err(error) => {
+                crate::report_external_error(
+                    path,
+                    command,
+                    json_diagnostics,
+                    error.code,
+                    error.message,
+                );
+                return None;
+            }
+        }
+    } else {
+        None
+    };
     let llvm_started = profile::start();
     // `check` validates code generation but discards the module, so source-level
     // DWARF metadata only adds work and output size there. Builds retain it.
@@ -180,6 +199,7 @@ pub(super) fn emit_source(
         llvm_ir,
         foreign_libraries,
         exported_symbols,
+        c_module_exports,
     })
 }
 

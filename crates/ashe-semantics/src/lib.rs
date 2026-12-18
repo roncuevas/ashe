@@ -8,6 +8,7 @@ mod move_analysis;
 mod profile;
 
 use analyzer::Analyzer;
+pub use analyzer::is_valid_portable_c_identifier;
 pub use diagnostics::{SemanticError, SemanticErrorKind};
 use generic_inference::*;
 

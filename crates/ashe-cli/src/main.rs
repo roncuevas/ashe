@@ -86,6 +86,12 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
         BuildProfile::Debug
     };
 
+    if options.emit_c_module.is_some()
+        && (!matches!(command.to_str(), Some("build")) || !options.library)
+    {
+        return usage_error();
+    }
+
     match command.to_str() {
         Some("check") if options.trailing.is_empty() && !options.release && !options.library => {
             commands::check_file(&path, options.json_diagnostics, options.locked)
@@ -99,6 +105,7 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
                 profile,
                 options.locked,
                 options.library,
+                options.emit_c_module.as_deref(),
             )
         }
         Some("build") if options.trailing.len() == 2 && options.trailing[0] == OsStr::new("-o") => {
@@ -109,6 +116,7 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
                 profile,
                 options.locked,
                 options.library,
+                options.emit_c_module.as_deref(),
             )
         }
         Some("run") if options.trailing.is_empty() && !options.library => {
@@ -282,6 +290,7 @@ struct CliOptions {
     release: bool,
     locked: bool,
     library: bool,
+    emit_c_module: Option<PathBuf>,
 }
 
 fn parse_options(arguments: Vec<OsString>) -> Option<CliOptions> {
@@ -291,6 +300,7 @@ fn parse_options(arguments: Vec<OsString>) -> Option<CliOptions> {
         release: false,
         locked: false,
         library: false,
+        emit_c_module: None,
     };
     let mut arguments = arguments.into_iter();
     while let Some(argument) = arguments.next() {
@@ -314,6 +324,11 @@ fn parse_options(arguments: Vec<OsString>) -> Option<CliOptions> {
                 return None;
             }
             options.library = true;
+        } else if argument == OsStr::new("--emit-c-module") {
+            if options.emit_c_module.is_some() {
+                return None;
+            }
+            options.emit_c_module = Some(PathBuf::from(arguments.next()?));
         } else {
             options.trailing.push(argument);
         }
@@ -461,6 +476,9 @@ fn usage() {
     println!("       ashe check [<package-root>] [--locked] [--diagnostics json]");
     println!("       ashe build <source-file> [-o <output-file>] [--release] [--diagnostics json]");
     println!("       ashe build <source-file> --library [-o <output-file>] [--release]");
+    println!(
+        "       ashe build <source-file> --library --emit-c-module <directory> [-o <output-file>] [--release]"
+    );
     println!("       ashe build [<package-root>] [-o <output-file>] [--release] [--locked]");
     println!("       ashe run [<source-file-or-package-root>] [--release] [--locked]");
     println!("       ashe init");
