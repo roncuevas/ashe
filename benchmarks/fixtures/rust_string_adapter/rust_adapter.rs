@@ -1,4 +1,13 @@
 use std::ptr;
+use std::sync::OnceLock;
+use std::time::Instant;
+
+static BENCH_START: OnceLock<Instant> = OnceLock::new();
+
+#[unsafe(no_mangle)]
+pub extern "C" fn adapter_bench_now_ns() -> u64 {
+    BENCH_START.get_or_init(Instant::now).elapsed().as_nanos() as u64
+}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn adapter_normalize(

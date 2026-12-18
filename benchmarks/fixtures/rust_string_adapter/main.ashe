@@ -1,12 +1,24 @@
 import Bridge
 
+foreign "C" from "adapter" {
+    fn adapter_bench_now_ns() -> Int
+}
+
 fn main() {
+    do {
+        const sample = try normalize("BENCH_PAYLOAD")
+        print(sample)
+    } catch error {
+        print(error)
+    }
+    const start = unsafe { adapter_bench_now_ns() }
     for iteration in 0..<5000 {
         do {
-            const normalized = try normalize("payload 🌎")
+            const normalized = try normalize("BENCH_PAYLOAD")
         } catch error {
             print(error)
         }
     }
-    print("done")
+    const elapsed = unsafe { adapter_bench_now_ns() } - start
+    print(elapsed)
 }
