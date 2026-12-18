@@ -1,0 +1,10 @@
+public fn isEmpty<T>(values: Array<T>) -> Bool {
+    return values.count == 0
+}
+
+public fn first<T: Copyable>(values: Array<T>) -> T? {
+    if values.count == 0 {
+        return nil
+    }
+    return values[0]
+}

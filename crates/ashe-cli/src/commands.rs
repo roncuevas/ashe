@@ -10,8 +10,8 @@ use crate::{
     promote_compiled_output, temporary_path,
 };
 
-pub(super) fn check_file(path: &Path, json_diagnostics: bool) -> ExitCode {
-    if emit::emit_source(path, "check", json_diagnostics, BuildProfile::Debug).is_none() {
+pub(super) fn check_file(path: &Path, json_diagnostics: bool, locked: bool) -> ExitCode {
+    if emit::emit_source(path, "check", json_diagnostics, BuildProfile::Debug, locked).is_none() {
         return ExitCode::FAILURE;
     }
 
@@ -21,11 +21,16 @@ pub(super) fn check_file(path: &Path, json_diagnostics: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-pub(super) fn run_file(path: &Path, json_diagnostics: bool, profile: BuildProfile) -> ExitCode {
+pub(super) fn run_file(
+    path: &Path,
+    json_diagnostics: bool,
+    profile: BuildProfile,
+    locked: bool,
+) -> ExitCode {
     let output = temporary_path("ashe-run", "");
     let cleanup = TemporaryPath(output.clone());
     let cleanup_debug_info = TemporaryPath(debug_bundle_path(&output));
-    if !build_file_inner(path, &output, "run", json_diagnostics, profile) {
+    if !build_file_inner(path, &output, "run", json_diagnostics, profile, locked) {
         return ExitCode::FAILURE;
     }
     let execution_started = profile::start();
@@ -61,8 +66,9 @@ pub(super) fn build_file(
     output: &Path,
     json_diagnostics: bool,
     profile: BuildProfile,
+    locked: bool,
 ) -> ExitCode {
-    let success = build_file_inner(path, output, "build", json_diagnostics, profile);
+    let success = build_file_inner(path, output, "build", json_diagnostics, profile, locked);
     if success && !json_diagnostics {
         println!("Built {}", output.display());
     }
@@ -79,8 +85,9 @@ fn build_file_inner(
     command: &str,
     json_diagnostics: bool,
     profile: BuildProfile,
+    locked: bool,
 ) -> bool {
-    let Some(llvm_ir) = emit::emit_source(path, command, json_diagnostics, profile) else {
+    let Some(llvm_ir) = emit::emit_source(path, command, json_diagnostics, profile, locked) else {
         return false;
     };
 

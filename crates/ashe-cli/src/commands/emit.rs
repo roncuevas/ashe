@@ -12,11 +12,12 @@ pub(super) fn emit_source(
     command: &str,
     json_diagnostics: bool,
     profile: BuildProfile,
+    locked: bool,
 ) -> Option<String> {
     let read_started = profile::start();
     let parse_started = profile::start();
     let (source, ast, source_files) =
-        match crate::module_loader::load_for_source(path, command, json_diagnostics) {
+        match crate::module_loader::load_for_source(path, command, json_diagnostics, locked) {
             Ok(Some(resolved)) => (resolved.source, resolved.program, Some(resolved.files)),
             Err(()) => {
                 profile::record("source_read", read_started);

@@ -1,0 +1,20 @@
+public fn minInt(left: Int, right: Int) -> Int {
+    if left < right {
+        return left
+    }
+    return right
+}
+
+public fn maxInt(left: Int, right: Int) -> Int {
+    if left > right {
+        return left
+    }
+    return right
+}
+
+public fn absInt(value: Int) -> Int {
+    if value < 0 {
+        return 0 - value
+    }
+    return value
+}

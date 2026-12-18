@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ashe_modules::{ModuleId, ModuleSource, ResolvedModules, resolve};
+use ashe_modules::{ModuleId, ModuleSource, ResolvedModules, resolve, resolve_package};
+use ashe_package::{PackageGraph, resolve_graph, update_lockfile};
 use ashe_parser::parse;
 
 /// Loads a `Sources/` module tree when `path` belongs to one. Returns `None`
@@ -11,7 +12,11 @@ pub(super) fn load_for_source(
     path: &Path,
     command: &str,
     json_diagnostics: bool,
+    locked: bool,
 ) -> Result<Option<ResolvedModules>, ()> {
+    if let Some(root) = project_root(path) {
+        return load_project(&root, command, json_diagnostics, locked).map(Some);
+    }
     let Some((source_root, package_root)) = source_root(path) else {
         return Ok(None);
     };
@@ -92,6 +97,190 @@ pub(super) fn load_for_source(
             Err(())
         }
     }
+}
+
+pub(super) fn project_root(path: &Path) -> Option<PathBuf> {
+    let is_directory = path.is_dir();
+    let start = if is_directory { path } else { path.parent()? };
+    for ancestor in start.ancestors() {
+        if !ancestor.join("Package.ashe").is_file() {
+            continue;
+        }
+        if is_directory || path.file_name().is_some_and(|name| name == "Package.ashe") {
+            return Some(ancestor.to_path_buf());
+        }
+        let relative = path.strip_prefix(ancestor).ok()?;
+        if relative
+            .components()
+            .next()
+            .is_some_and(|component| component.as_os_str() == "Sources")
+        {
+            return Some(ancestor.to_path_buf());
+        }
+        return None;
+    }
+    None
+}
+
+fn load_project(
+    root: &Path,
+    command: &str,
+    json_diagnostics: bool,
+    locked: bool,
+) -> Result<ResolvedModules, ()> {
+    let graph = resolve_graph(root).map_err(|error| {
+        crate::package_cli::report_error(root, &error, command, json_diagnostics);
+    })?;
+    if command != "check" || locked {
+        update_lockfile(root, &graph.lock_contents, locked).map_err(|error| {
+            crate::package_cli::report_error(root, &error, command, json_diagnostics);
+        })?;
+    }
+    let mut modules = load_graph_sources(&graph, command, json_diagnostics)?;
+    let requested_standard_modules = modules
+        .iter()
+        .flat_map(|module| &module.program.imports)
+        .filter(|import| import.path.first().is_some_and(|package| package == "Std"))
+        .filter_map(|import| import.path.get(1).cloned())
+        .collect::<std::collections::BTreeSet<_>>();
+    let has_user_std_package = graph
+        .packages
+        .iter()
+        .any(|package| package.manifest.name == "Std");
+    let mut direct_dependencies = graph.direct_dependencies.clone();
+    if !has_user_std_package && !requested_standard_modules.is_empty() {
+        for dependencies in direct_dependencies.values_mut() {
+            dependencies.push("Std".to_owned());
+            dependencies.sort();
+            dependencies.dedup();
+        }
+        modules.extend(bundled_standard_modules(
+            &requested_standard_modules,
+            command,
+            json_diagnostics,
+        )?);
+    }
+    modules.sort_by(|left, right| left.id.cmp(&right.id));
+    let diagnostic_sources = modules.clone();
+    resolve_package(modules, &direct_dependencies, &graph.root_name).map_err(|errors| {
+        if json_diagnostics {
+            crate::report_json(
+                command,
+                crate::diagnostics::modules(&errors, &diagnostic_sources),
+            );
+        } else {
+            for diagnostic in crate::diagnostics::modules(&errors, &diagnostic_sources) {
+                eprintln!(
+                    "{}:{}:{}: {}",
+                    diagnostic.file,
+                    diagnostic.location.map_or(0, |location| location.0),
+                    diagnostic.location.map_or(0, |location| location.1),
+                    diagnostic.message
+                );
+            }
+        }
+    })
+}
+
+fn bundled_standard_modules(
+    requested: &std::collections::BTreeSet<String>,
+    command: &str,
+    json_diagnostics: bool,
+) -> Result<Vec<ModuleSource>, ()> {
+    [
+        ("Math", include_str!("../std/Math.ashe")),
+        ("Text", include_str!("../std/Text.ashe")),
+        ("Collections", include_str!("../std/Collections.ashe")),
+    ]
+    .into_iter()
+    .filter(|(name, _)| requested.contains(*name))
+    .map(|(name, source)| {
+        let program = parse(source).map_err(|error| {
+            crate::report_frontend_error(
+                Path::new(&format!("Std/{name}.ashe")),
+                &error,
+                command,
+                json_diagnostics,
+            );
+        })?;
+        Ok(ModuleSource {
+            id: ModuleId {
+                package: "Std".to_owned(),
+                logical_path: vec![name.to_owned()],
+            },
+            display_path: format!("Std/{name}.ashe"),
+            source: source.to_owned(),
+            program,
+        })
+    })
+    .collect()
+}
+
+fn load_graph_sources(
+    graph: &PackageGraph,
+    command: &str,
+    json_diagnostics: bool,
+) -> Result<Vec<ModuleSource>, ()> {
+    let mut modules = Vec::new();
+    for package in &graph.packages {
+        let source_root = package.root.join("Sources");
+        let mut paths = Vec::new();
+        if let Err(error) = collect_sources(&source_root, &mut paths) {
+            report_io(&source_root, &error, command, json_diagnostics);
+            return Err(());
+        }
+        paths.sort();
+        for source_path in paths {
+            let source = match crate::read_source(&source_path) {
+                Ok(source) => source,
+                Err(error) => {
+                    crate::report_source_error(&source_path, &error, command, json_diagnostics);
+                    return Err(());
+                }
+            };
+            let relative = source_path
+                .strip_prefix(&package.root)
+                .unwrap_or(&source_path)
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            let display_path = if package.manifest.name == graph.root_name {
+                relative
+            } else {
+                format!("Dependencies/{}/{}", package.manifest.name, relative)
+            };
+            let program = match parse(&source) {
+                Ok(program) => program,
+                Err(error) => {
+                    crate::report_frontend_error(
+                        Path::new(&display_path),
+                        &error,
+                        command,
+                        json_diagnostics,
+                    );
+                    return Err(());
+                }
+            };
+            let Some(logical_path) = module_path(&source_root, &source_path) else {
+                report_module_layout_error(
+                    &display_path,
+                    "source file name must be valid UTF-8 and end in `.ashe`",
+                    command,
+                    json_diagnostics,
+                );
+                return Err(());
+            };
+            modules.push(ModuleSource {
+                id: ModuleId {
+                    package: package.manifest.name.clone(),
+                    logical_path,
+                },
+                display_path,
+                source,
+                program,
+            });
+        }
+    }
+    Ok(modules)
 }
 
 fn source_root(path: &Path) -> Option<(PathBuf, PathBuf)> {

@@ -431,6 +431,22 @@ pub fn external_error(path: &Path, code: &str, message: impl Into<String>) -> Di
     diagnostic(code, message, path, None, None)
 }
 
+pub fn package_error(
+    path: &Path,
+    message: impl Into<String>,
+    span: Option<ashe_lexer::Span>,
+    source: Option<&str>,
+) -> Diagnostic {
+    let (range, location) = match (span, source) {
+        (Some(span), Some(source)) => (
+            Some((span.start, span.end)),
+            Some(position(source, span.start)),
+        ),
+        _ => (None, None),
+    };
+    diagnostic("package.error", message, path, range, location)
+}
+
 pub fn envelope(command: &str, diagnostics: &[Diagnostic]) -> String {
     let mut output = String::from("{\"schemaVersion\":1,\"command\":");
     push_json_string(&mut output, command);
