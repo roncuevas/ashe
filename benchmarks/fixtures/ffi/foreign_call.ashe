@@ -1,0 +1,10 @@
+foreign "C" from "ashe_ffi_bench" { fn c_identity(value: Int) -> Int }
+fn main() {
+    var index = 0
+    var total = 0
+    while index < 5000000 {
+        total = total + unsafe { c_identity(index) }
+        index = index + 1
+    }
+    print(total)
+}

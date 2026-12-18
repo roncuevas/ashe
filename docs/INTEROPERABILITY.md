@@ -46,7 +46,7 @@ fn main() {
 }
 ```
 
-The example is normative for the initial direction, subject to the rules below; it does not claim the syntax is implemented yet.
+The example is normative for the implemented Stage A direction; the following rules define its current limits.
 
 - A top-level `foreign "C" from "library" { ... }` block contains function declarations only. Imported functions have no body, and each declared function name resolves to that exact C symbol. The library value is a logical library name, not a path or linker flag; the CLI passes it to Clang as a separate `-l<name>` argument, never through a shell. Clang resolves that name through its configured library search paths; Stage A adds no search-path flags. Missing libraries and symbols are link errors with the source declaration identified.
 - Imported function calls require an explicit `unsafe { ... }` block. For Stage A this is an expression block: it evaluates its statements in order and yields its final expression value (or `Void` when empty). It marks only the FFI trust boundary; it does not disable type checking, ownership, borrowing, cleanup, or other safety checks. It does not change existing `borrow`, `own`, or `copy` rules. Later pointer operations may add unsafe obligations but require a separate design.
@@ -116,7 +116,7 @@ Do not make C++, Swift, Kotlin, both mobile platforms, or automatic binding gene
 
 ## Syntax and compatibility
 
-The approved direction retains `foreign "C"`, `@export`, and `@repr(C)` as explicit low-level ABI infrastructure. The `foreign` and `@export` grammar and Stage A semantics are specified above for implementation. `@repr(C)` record layout, pointer/string operations, and broader FFI forms require separate designs before their implementation. Existing source-level `public` visibility and module imports do not imply FFI export or foreign module import. Rust/C++/Swift/Kotlin automatic-import syntax remains future design work. Keep ABI identifiers and layout explicitly separated from source names and internal type representations.
+The approved direction retains `foreign "C"`, `@export`, and `@repr(C)` as explicit low-level ABI infrastructure. The `foreign` and `@export` grammar and Stage A semantics are specified above and implemented in the active slice. `@repr(C)` record layout, pointer/string operations, and broader FFI forms require separate designs before implementation. Existing source-level `public` visibility and module imports do not imply FFI export or foreign module import. Rust/C++/Swift/Kotlin automatic-import syntax remains future design work. Keep ABI identifiers and layout explicitly separated from source names and internal type representations.
 
 ## Related design records
 

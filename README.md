@@ -1,7 +1,7 @@
 # Ashe — Project Context
 
 **Status:** early native compiler prototype; v0.1 through v0.5 reached technical GO for their documented scopes. v0.4 provides a bounded implementation of async functions, `await`, and linear structured task groups; broader runtime features remain open. See `docs/STATUS.md` and the release reports for evidence and limits.
-**Current development stage:** v0.6 interoperability planning. The approved direction is an explicit C ABI with bidirectional Ashe ↔ Rust wrappers; implementation has not started. See `docs/ROADMAP.md`, `docs/INTEROPERABILITY.md`, and the v0.6 checklist.
+**Current development stage:** v0.6-A scalar C interoperability is in progress. The branch has working `foreign` imports, `@export` shared-library builds, and `unsafe` calls for the documented scalar subset; Fedora and hosted CI validation are still pending. See `docs/STATUS.md`, `docs/INTEROPERABILITY.md`, and the v0.6 checklist.
 **Compiler implementation language:** Rust Edition 2024
 **Code generation backend:** textual LLVM IR compiled and linked with Clang 22.x
 **Primary development platforms:** macOS Apple Silicon and Fedora Linux
@@ -28,7 +28,7 @@ This repository context is the source of truth for the current design. Read `doc
 
 ## Current implementation
 
-The workspace currently includes an AST, lexer, parser, semantic checker, typed core IR, LLVM text emitter, and the `ashe check`, `ashe build`, and `ashe run` commands. The native backend is an early tested subset driven by the installed `clang`; unsupported expressions produce diagnostics. See [`docs/STATUS.md`](docs/STATUS.md) for confirmed behavior and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the proposed release sequence.
+The workspace includes an AST, lexer, parser, semantic checker, typed core IR, LLVM text emitter, and the `ashe check`, `ashe build`, and `ashe run` commands. The active v0.6-A slice adds C scalar imports and explicit exports through Clang, with FFI calls gated by `unsafe` and shared-library symbols allowlisted from `@export` declarations. Supported ABI types are `Int`, `Float64`, and `Void`; this is not yet a stable ABI or general library importer. See [`docs/STATUS.md`](docs/STATUS.md) for evidence and limits, and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the release sequence.
 
 Compiler errors can be requested as structured JSON with `ashe check <source-file> --diagnostics json`; see [`docs/CLI.md`](docs/CLI.md) for the diagnostic schema.
 
