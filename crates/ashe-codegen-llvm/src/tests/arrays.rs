@@ -6,6 +6,9 @@ fn array_storage_header_tracks_references_and_capacity() {
     let program = Program {
         enums: vec![],
         structs: vec![],
+        foreign_functions: Vec::new(),
+        exported_functions: Vec::new(),
+        library_mode: false,
         functions: vec![Function {
             name: "main".to_owned(),
             parameters: vec![],
@@ -157,6 +160,9 @@ fn emits_bounds_traps_and_drops_owned_values_after_return_evaluation() {
     let program = Program {
         enums: vec![],
         structs: vec![],
+        foreign_functions: Vec::new(),
+        exported_functions: Vec::new(),
+        library_mode: false,
         functions: vec![
             Function {
                 name: "read".to_owned(),

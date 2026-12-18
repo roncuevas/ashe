@@ -60,7 +60,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             };
         }
 
-        let signature = self.module.functions.get(function).cloned();
+        let foreign = self.module.foreign_functions.get(function).cloned();
+        let signature = self
+            .module
+            .functions
+            .get(function)
+            .cloned()
+            .or_else(|| foreign.as_ref().map(|foreign| foreign.signature.clone()));
         let Some(signature) = signature else {
             self.report(
                 CodegenErrorKind::UnsupportedExpression("function signature is unavailable"),
@@ -71,6 +77,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 operand: "undef".to_owned(),
             };
         };
+        let target = foreign.as_ref().map_or_else(
+            || self.module.function_symbol(function),
+            |foreign| format!("@{}", foreign.symbol),
+        );
         self.temporary_cleanup_scopes
             .push(TemporaryCleanupScope::default());
         let mut call_arguments = Vec::new();
@@ -155,7 +165,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             let result = self.temp();
             let _ = writeln!(
                 self.output,
-                "  {result} = call {return_type} @ashe_{function}({args})"
+                "  {result} = call {return_type} {target}({args})"
             );
             self.release_call_argument_temporaries();
             let succeeded = self.temp();
@@ -194,7 +204,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 operand: value,
             }
         } else if signature.return_type == Type::Unit {
-            let _ = writeln!(self.output, "  call void @ashe_{function}({args})");
+            let _ = writeln!(self.output, "  call void {target}({args})");
             self.release_call_argument_temporaries();
             Value {
                 type_: Type::Unit,
@@ -204,7 +214,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             let result = self.temp();
             let _ = writeln!(
                 self.output,
-                "  {result} = call {return_type} @ashe_{function}({args})"
+                "  {result} = call {return_type} {target}({args})"
             );
             self.release_call_argument_temporaries();
             Value {

@@ -7,6 +7,9 @@ fn emits_function_and_statement_source_locations() {
     let program = Program {
         enums: vec![],
         structs: vec![],
+        foreign_functions: Vec::new(),
+        exported_functions: Vec::new(),
+        library_mode: false,
         functions: vec![Function {
             name: "main".to_owned(),
             parameters: vec![],
@@ -51,6 +54,9 @@ fn hoists_loop_body_slots_into_the_function_entry_block() {
     let program = Program {
         enums: vec![],
         structs: vec![],
+        foreign_functions: Vec::new(),
+        exported_functions: Vec::new(),
+        library_mode: false,
         functions: vec![Function {
             name: "main".to_owned(),
             parameters: vec![],

@@ -215,6 +215,7 @@ fn resolve_impl(
 
     let mut combined = Program {
         imports: Vec::new(),
+        foreign_blocks: Vec::new(),
         type_aliases: Vec::new(),
         protocols: Vec::new(),
         enums: Vec::new(),
@@ -238,6 +239,9 @@ fn resolve_impl(
         let end = start + source.source.len();
         combined.span.end = end;
         combined.imports.append(&mut source.program.imports);
+        combined
+            .foreign_blocks
+            .append(&mut source.program.foreign_blocks);
         combined
             .type_aliases
             .append(&mut source.program.type_aliases);

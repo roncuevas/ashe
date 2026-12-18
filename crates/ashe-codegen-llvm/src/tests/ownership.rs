@@ -5,6 +5,9 @@ fn frees_asprintf_buffer_after_copying_interpolated_value() {
     let program = Program {
         enums: vec![],
         structs: vec![],
+        foreign_functions: Vec::new(),
+        exported_functions: Vec::new(),
+        library_mode: false,
         functions: vec![Function {
             name: "main".to_owned(),
             parameters: vec![],
@@ -56,6 +59,9 @@ fn drops_owned_string_operands_after_comparison() {
     let program = Program {
         enums: vec![],
         structs: vec![],
+        foreign_functions: Vec::new(),
+        exported_functions: Vec::new(),
+        library_mode: false,
         functions: vec![Function {
             name: "main".to_owned(),
             parameters: vec![],
@@ -118,6 +124,9 @@ fn drops_first_owned_comparison_operand_if_second_throws() {
     let program = Program {
         enums: vec![],
         structs: vec![],
+        foreign_functions: Vec::new(),
+        exported_functions: Vec::new(),
+        library_mode: false,
         functions: vec![
             Function {
                 name: "fail".to_owned(),
@@ -201,6 +210,9 @@ fn evaluates_interpolation_expressions_before_opening_stream() {
     let program = Program {
         enums: vec![],
         structs: vec![],
+        foreign_functions: Vec::new(),
+        exported_functions: Vec::new(),
+        library_mode: false,
         functions: vec![
             Function {
                 name: "makeText".to_owned(),
@@ -305,6 +317,9 @@ fn drops_discarded_owned_array_expressions() {
     let program = Program {
         enums: vec![],
         structs: vec![],
+        foreign_functions: Vec::new(),
+        exported_functions: Vec::new(),
+        library_mode: false,
         functions: vec![Function {
             name: "main".to_owned(),
             parameters: vec![],
@@ -349,6 +364,9 @@ fn drops_owned_tuple_fields_discarded_by_nested_patterns() {
     let program = Program {
         enums: vec![],
         structs: vec![],
+        foreign_functions: Vec::new(),
+        exported_functions: Vec::new(),
+        library_mode: false,
         functions: vec![Function {
             name: "main".to_owned(),
             parameters: vec![],
@@ -386,6 +404,9 @@ fn releases_owned_array_arguments_after_the_call() {
     let program = Program {
         enums: vec![],
         structs: vec![],
+        foreign_functions: Vec::new(),
+        exported_functions: Vec::new(),
+        library_mode: false,
         functions: vec![
             Function {
                 name: "consume".to_owned(),

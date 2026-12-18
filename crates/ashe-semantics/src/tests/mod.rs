@@ -235,6 +235,8 @@ mod aggregates;
 mod basics;
 #[path = "expressions_and_control_flow.rs"]
 mod expressions_and_control_flow;
+#[path = "ffi.rs"]
+mod ffi;
 #[path = "functions_and_errors.rs"]
 mod functions_and_errors;
 #[path = "generics_protocols.rs"]

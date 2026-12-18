@@ -1,7 +1,7 @@
 use ashe_ir::{
-    BinaryOperator, BindingPattern, DropBinding, Enum, EnumCase, Expression, ExpressionKind,
-    Function, Parameter, ParameterOwnership, Program, Statement, StringPart, Struct, StructField,
-    Type, ValueOwnership,
+    BinaryOperator, BindingPattern, DropBinding, Enum, EnumCase, ExportedFunction, Expression,
+    ExpressionKind, Function, Parameter, ParameterOwnership, Program, Statement, StringPart,
+    Struct, StructField, Type, ValueOwnership,
 };
 
 use super::{
@@ -22,5 +22,7 @@ mod arrays;
 mod debug_and_control_flow;
 #[path = "emission.rs"]
 mod emission;
+#[path = "ffi.rs"]
+mod ffi;
 #[path = "ownership.rs"]
 mod ownership;

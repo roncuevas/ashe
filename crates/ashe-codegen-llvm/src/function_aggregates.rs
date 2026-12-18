@@ -1,5 +1,19 @@
 use super::*;
 
+fn aggregate_member_path_type(
+    structs: &HashMap<String, Struct>,
+    root_type: &Type,
+    path: &[String],
+) -> Option<Type> {
+    let (member, remaining) = path.split_first()?;
+    let (_, member_type) = aggregate_member(structs, root_type, member)?;
+    if remaining.is_empty() {
+        Some(member_type)
+    } else {
+        aggregate_member_path_type(structs, &member_type, remaining)
+    }
+}
+
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     pub(super) fn enum_case(
         &mut self,

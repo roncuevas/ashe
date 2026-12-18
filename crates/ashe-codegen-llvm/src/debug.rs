@@ -366,6 +366,9 @@ mod tests {
         let program = Program {
             enums: Vec::new(),
             structs: Vec::new(),
+            foreign_functions: Vec::new(),
+            exported_functions: Vec::new(),
+            library_mode: false,
             functions: vec![Function {
                 name: "main".to_owned(),
                 parameters: Vec::new(),

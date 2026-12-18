@@ -106,6 +106,66 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
     let _ = fs::remove_file(&llvm_path);
 }
 
+pub(crate) fn assert_ffi_sanitized_execution(llvm_ir: &str, c_source: &str, expected_stdout: &str) {
+    let file_id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
+    let stem = std::env::temp_dir().join(format!(
+        "ashe-ffi-sanitizer-{}-{file_id}",
+        std::process::id()
+    ));
+    let llvm_path = stem.with_extension("ll");
+    let c_path = stem.with_extension("c");
+    fs::write(&llvm_path, llvm_ir).expect("write FFI sanitizer LLVM IR");
+    fs::write(&c_path, c_source).expect("write FFI sanitizer C source");
+
+    for (profile, optimization_flag) in [("debug", "-O0"), ("release", "-O2")] {
+        let executable_path =
+            stem.with_extension(format!("{profile}.{}", std::env::consts::EXE_EXTENSION));
+        let compile = Command::new("clang")
+            .arg("-g")
+            .arg(optimization_flag)
+            .arg("-fsanitize=address,undefined")
+            .arg("-fno-omit-frame-pointer")
+            .arg("-Wno-override-module")
+            .arg("-x")
+            .arg("ir")
+            .arg(&llvm_path)
+            .arg("-x")
+            .arg("c")
+            .arg(&c_path)
+            .arg("-o")
+            .arg(&executable_path)
+            .output()
+            .expect("run Clang with address and undefined behavior sanitizers for FFI");
+        assert!(
+            compile.status.success(),
+            "{profile} FFI sanitizer build failed:\n{}",
+            String::from_utf8_lossy(&compile.stderr)
+        );
+
+        let asan_options = if cfg!(target_os = "macos") {
+            "halt_on_error=1"
+        } else {
+            "detect_leaks=1:halt_on_error=1"
+        };
+        let output = Command::new(&executable_path)
+            .env("ASAN_OPTIONS", asan_options)
+            .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
+            .output()
+            .expect("run FFI sanitizer-instrumented program");
+        assert!(
+            output.status.success(),
+            "{profile} FFI sanitizer run failed:\nstderr: {}\nstdout: {}",
+            String::from_utf8_lossy(&output.stderr),
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected_stdout);
+        assert!(output.stderr.is_empty());
+        let _ = fs::remove_file(&executable_path);
+    }
+    let _ = fs::remove_file(&llvm_path);
+    let _ = fs::remove_file(&c_path);
+}
+
 pub(crate) fn insert_test_suspension(llvm_ir: &str, function_name: &str) -> String {
     let function_start = llvm_ir
         .find(&format!("define ptr @ashe_{function_name}("))

@@ -16,10 +16,12 @@ fn maybeTextArray(value: Bool) -> Array<String>? {
     if value { return makeTexts() }
     return nil
 }
+
 fn makeNestedTexts() -> Array<Array<String>> { return [[makeText(19)]] }
 fn makeTextTuple() -> (String, (String, String)) {
     return (makeText(35), (makeText(36), makeText(37)))
 }
+
 fn firstDynamicText(values: Array<String>) -> String {
     for text in values { return text }
     return ""
@@ -475,5 +477,63 @@ fn main() {
     assert_sanitized_execution(
         &llvm_ir,
         "Bag(name: item-0, values: [item-1, item-4, item-3])\n[item-1, item-2]\n[item-1, item-4, item-3]\n[item-20, item-21]\n[item-9, item-10]\n[item-25]\n[item-26]\nconversion error\n[]\n[item-28, item-28]\n(item-5, [item-6, item-7])\nitem-0\nitem-36\nitem-19\nitem-8\nitem-22\nitem-23\n2\n2\nitems 3: item-0\nitem-11\nitem-12\ntrue\ntrue\ntrue\nitem-31\n[item-32]\nitem-31\n[item-32]\nvalues(item-31, [item-32])\nvalues(item-31, [item-32])\nitem-35\nitem-36\nitem-37\n(item-35, (item-36, item-37))\nconversion error\nconversion error\nconversion error\nitem-9\nitem-10\ni\nt\ne\nm\n-\n1\n3\nitem-38\nitem-39\nconversion error\ni\n[item-71]\nconversion error\nitem-52\n[item-52, item-53]\nitem-9\nitem-0\nitem-2\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nconversion error\nitem-83\nitem-83\nitem-84\n[item-19]\n[[item-85]]\nconversion error\n",
+    );
+}
+
+#[test]
+fn releases_owned_values_from_unsafe_expression_scopes() {
+    let source = r#"
+fn main() {
+    const result = unsafe {
+        const local = "inside-\(42)"
+        print(local)
+        "result-\(local)"
+    }
+    print(result)
+}
+"#;
+    let ast = ashe_parser::parse(source).expect("parse unsafe block sanitizer program");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("check unsafe block program");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower unsafe block program");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("emit unsafe block sanitizer program");
+    assert_sanitized_execution(&llvm_ir, "inside-42\nresult-inside-42\n");
+}
+
+#[test]
+fn executes_both_ffi_directions_under_asan_and_ubsan() {
+    let imported_source = r#"
+foreign "C" from "fixture" { fn c_add(lhs: Int, rhs: Int) -> Int }
+fn main() { print(unsafe { c_add(20, 22) }) }
+"#;
+    let imported_ast = ashe_parser::parse(imported_source).expect("parse C import sanitizer case");
+    let imported_analysis = ashe_semantics::analyze(imported_source, &imported_ast)
+        .expect("check C import sanitizer case");
+    let imported_program =
+        ashe_ir::lower(&imported_ast, &imported_analysis).expect("lower C import sanitizer case");
+    let imported_ir =
+        ashe_codegen_llvm::emit(&imported_program).expect("emit C import sanitizer case");
+    assert_ffi_sanitized_execution(
+        &imported_ir,
+        "#include <stdint.h>\nint64_t c_add(int64_t lhs, int64_t rhs) { return lhs + rhs; }\n",
+        "42\n",
+    );
+
+    let exported_source = r#"
+@export(abi: "C", name: "ashe_add")
+fn add(lhs: Int, rhs: Int) -> Int { return lhs + rhs }
+"#;
+    let exported_ast =
+        ashe_parser::parse(exported_source).expect("parse Ashe export sanitizer case");
+    let exported_analysis = ashe_semantics::analyze_library(exported_source, &exported_ast)
+        .expect("check Ashe export sanitizer case");
+    let exported_program = ashe_ir::lower(&exported_ast, &exported_analysis)
+        .expect("lower Ashe export sanitizer case");
+    let exported_ir =
+        ashe_codegen_llvm::emit(&exported_program).expect("emit Ashe export sanitizer case");
+    assert_ffi_sanitized_execution(
+        &exported_ir,
+        "#include <stdint.h>\n#include <stdio.h>\nextern int64_t ashe_add(int64_t lhs, int64_t rhs);\nint main(void) { printf(\"%lld\\n\", (long long)ashe_add(20, 22)); return 0; }\n",
+        "42\n",
     );
 }

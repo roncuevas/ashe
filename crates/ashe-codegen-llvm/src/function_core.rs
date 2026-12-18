@@ -76,10 +76,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         } else {
             ""
         };
+        let function_symbol = self.module.function_symbol(&self.function.name);
         let _ = writeln!(
             self.output,
-            "define {return_type} @ashe_{}({parameters}){coroutine_attribute}{debug_attachment} {{\nentry:",
-            self.function.name,
+            "define {return_type} {function_symbol}({parameters}){coroutine_attribute}{debug_attachment} {{\nentry:",
         );
 
         for (index, parameter) in self.function.parameters.iter().enumerate() {

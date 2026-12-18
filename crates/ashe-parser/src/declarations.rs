@@ -4,6 +4,113 @@ use ashe_lexer::TokenKind;
 use super::{ParseError, ParseErrorKind, Parser, ast_span};
 
 impl Parser<'_, '_> {
+    pub(super) fn foreign_block(&mut self) -> Result<ashe_ast::ForeignBlockDecl, ParseError> {
+        let start = self.expect(TokenKind::Foreign, "`foreign`")?.span.start;
+        let (abi, _) = self.plain_string_literal("foreign ABI")?;
+        let (from, from_start, from_end) = self.identifier("`from` after foreign ABI")?;
+        if from != "from" {
+            return Err(self.error_at(
+                ParseErrorKind::UnexpectedToken {
+                    expected: "`from` after foreign ABI",
+                    found: TokenKind::Identifier,
+                },
+                Span {
+                    start: from_start,
+                    end: from_end,
+                },
+            ));
+        }
+        let (library, _) = self.plain_string_literal("foreign library name")?;
+        self.expect(
+            TokenKind::LeftBrace,
+            "`{` before foreign function declarations",
+        )?;
+        let mut functions = Vec::new();
+        while !self.check(TokenKind::RightBrace) && !self.check(TokenKind::Eof) {
+            let async_span = self.take(TokenKind::Async).then(|| {
+                let token = self.tokens[self.current - 1];
+                Span {
+                    start: token.span.start,
+                    end: token.span.end,
+                }
+            });
+            functions.push(self.function_signature(async_span)?);
+        }
+        let end = self
+            .expect(TokenKind::RightBrace, "`}` after foreign declarations")?
+            .span
+            .end;
+        Ok(ashe_ast::ForeignBlockDecl {
+            abi,
+            library,
+            functions,
+            span: Span { start, end },
+        })
+    }
+
+    pub(super) fn export_attribute(&mut self) -> Result<ashe_ast::ExportAttribute, ParseError> {
+        let start = self
+            .expect(TokenKind::At, "`@` before export annotation")?
+            .span
+            .start;
+        let (name, name_start, name_end) = self.identifier("`export` annotation")?;
+        if name != "export" {
+            return Err(self.error_at(
+                ParseErrorKind::UnexpectedToken {
+                    expected: "`@export` annotation",
+                    found: TokenKind::Identifier,
+                },
+                Span {
+                    start: name_start,
+                    end: name_end,
+                },
+            ));
+        }
+        self.expect(TokenKind::LeftParen, "`(` after `@export`")?;
+        let (abi_label, _, _) = self.identifier("`abi` argument")?;
+        if abi_label != "abi" {
+            return Err(self.unexpected("`abi` argument"));
+        }
+        self.expect(TokenKind::Colon, "`:` after `abi`")?;
+        let (abi, _) = self.plain_string_literal("export ABI")?;
+        self.expect(TokenKind::Comma, "`,` between export arguments")?;
+        let (name_label, _, _) = self.identifier("`name` argument")?;
+        if name_label != "name" {
+            return Err(self.unexpected("`name` argument"));
+        }
+        self.expect(TokenKind::Colon, "`:` after `name`")?;
+        let (symbol, _) = self.plain_string_literal("export symbol name")?;
+        let end = self
+            .expect(TokenKind::RightParen, "`)` after `@export` arguments")?
+            .span
+            .end;
+        Ok(ashe_ast::ExportAttribute {
+            abi,
+            name: symbol,
+            span: Span { start, end },
+        })
+    }
+
+    fn plain_string_literal(
+        &mut self,
+        expected: &'static str,
+    ) -> Result<(String, Span), ParseError> {
+        if !self.check(TokenKind::StringLiteral) {
+            return Err(self.unexpected(expected));
+        }
+        let expression = self.string_literal()?;
+        match expression.kind {
+            ashe_ast::ExpressionKind::StringLiteral(value) => Ok((value, expression.span)),
+            _ => Err(self.error_at(
+                ParseErrorKind::UnexpectedToken {
+                    expected,
+                    found: TokenKind::StringLiteral,
+                },
+                expression.span,
+            )),
+        }
+    }
+
     pub(super) fn import_declaration(&mut self) -> Result<ImportDecl, ParseError> {
         let start = self.expect(TokenKind::Import, "`import`")?.span.start;
         let mut path = vec![self.expect_identifier("module path")?];
@@ -223,7 +330,48 @@ impl Parser<'_, '_> {
         &mut self,
         visibility: Visibility,
         async_span: Option<Span>,
+        export: Option<ashe_ast::ExportAttribute>,
     ) -> Result<FunctionDecl, ParseError> {
+        let signature = self.function_signature(async_span)?;
+        let start = signature.span.start;
+        let (body, expression_body) = if self.take(TokenKind::Equal) {
+            let expression = self.expression(0)?;
+            let span = expression.span;
+            (
+                ashe_ast::Block {
+                    statements: vec![Statement::Return {
+                        value: Some(expression),
+                        span,
+                    }],
+                    span,
+                },
+                true,
+            )
+        } else {
+            (self.block()?, false)
+        };
+        Ok(FunctionDecl {
+            name: signature.name,
+            export,
+            visibility,
+            async_span: signature.async_span,
+            type_parameters: signature.type_parameters,
+            parameters: signature.parameters,
+            return_type: signature.return_type,
+            expression_body,
+            throws_type: signature.throws_type,
+            span: Span {
+                start,
+                end: body.span.end,
+            },
+            body,
+        })
+    }
+
+    fn function_signature(
+        &mut self,
+        async_span: Option<Span>,
+    ) -> Result<ashe_ast::ForeignFunctionDecl, ParseError> {
         let function_start = self.expect(TokenKind::Fn, "`fn`")?.span.start;
         let start = async_span.map_or(function_start, |span| span.start);
         let name = self.expect_identifier("function name")?;
@@ -277,36 +425,15 @@ impl Parser<'_, '_> {
         } else {
             None
         };
-        let (body, expression_body) = if self.take(TokenKind::Equal) {
-            let expression = self.expression(0)?;
-            let span = expression.span;
-            (
-                ashe_ast::Block {
-                    statements: vec![Statement::Return {
-                        value: Some(expression),
-                        span,
-                    }],
-                    span,
-                },
-                true,
-            )
-        } else {
-            (self.block()?, false)
-        };
-        Ok(FunctionDecl {
+        let end = self.previous_token().span.end;
+        Ok(ashe_ast::ForeignFunctionDecl {
             name,
-            visibility,
             async_span,
             type_parameters,
             parameters,
             return_type,
-            expression_body,
             throws_type,
-            span: Span {
-                start,
-                end: body.span.end,
-            },
-            body,
+            span: Span { start, end },
         })
     }
 

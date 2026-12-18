@@ -111,6 +111,28 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 Some(Type::String)
             }
             ExpressionKind::BooleanLiteral(_) => Some(Type::Bool),
+            ExpressionKind::UnsafeBlock(block) => {
+                let signature = self.signatures.get(&self.current_function_name).cloned()?;
+                let mut block_symbols = symbols.clone();
+                let last_statement = block.statements.len().checked_sub(1);
+                let mut block_type = Some(Type::Unit);
+                self.unsafe_depth += 1;
+                for (index, statement) in block.statements.iter().enumerate() {
+                    if Some(index) == last_statement {
+                        if let Statement::Expression(value) = statement {
+                            block_type = self.expression_type(value, &block_symbols);
+                            self.check_constant_overflows(value, &block_symbols);
+                        } else {
+                            self.check_statement(statement, &mut block_symbols, &signature);
+                            block_type = Some(Type::Unit);
+                        }
+                    } else {
+                        self.check_statement(statement, &mut block_symbols, &signature);
+                    }
+                }
+                self.unsafe_depth -= 1;
+                block_type
+            }
             ExpressionKind::TupleLiteral(elements) => {
                 let expected_tuple = match expected {
                     Some(Type::Tuple(expected)) => Some(expected.as_slice()),

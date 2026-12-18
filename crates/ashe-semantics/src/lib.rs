@@ -60,6 +60,18 @@ pub struct Analysis {
     pub task_captures: HashMap<Span, Vec<TaskCapture>>,
     /// Single inferred failure effect of each task block, keyed by task span.
     pub task_error_types: HashMap<Span, Type>,
+    /// Imported C symbols keyed by their Ashe declaration name.
+    pub foreign_functions: HashMap<String, ForeignFunctionInfo>,
+    /// Exported source function names mapped to their C symbols.
+    pub exported_functions: HashMap<String, String>,
+    /// Whether this analysis targets a library artifact without `main`.
+    pub library_mode: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ForeignFunctionInfo {
+    pub symbol: String,
+    pub library: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -109,7 +121,12 @@ impl Analysis {
 
 /// Checks names, supported types, calls, and return values in a parsed program.
 pub fn analyze(source: &str, program: &Program) -> Result<Analysis, Vec<SemanticError>> {
-    Analyzer::new(source, program).run()
+    Analyzer::new(source, program, true).run()
+}
+
+/// Checks a program intended for a library artifact, which may omit `main`.
+pub fn analyze_library(source: &str, program: &Program) -> Result<Analysis, Vec<SemanticError>> {
+    Analyzer::new(source, program, false).run()
 }
 
 #[derive(Clone)]
@@ -124,6 +141,7 @@ struct Signature {
     infer_return_type: bool,
     return_type: Option<Type>,
     throws_type: Option<Type>,
+    foreign: bool,
 }
 
 #[derive(Clone)]
@@ -247,6 +265,14 @@ fn expression_children(expression: &Expression) -> Vec<&Expression> {
         ExpressionKind::NilCoalescing { optional, fallback } => vec![optional, fallback],
         ExpressionKind::Try(expression) => vec![expression],
         ExpressionKind::Await(expression) => vec![expression],
+        ExpressionKind::UnsafeBlock(block) => block
+            .statements
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::Expression(expression) => Some(expression),
+                _ => None,
+            })
+            .collect(),
         ExpressionKind::Unary {
             operator: UnaryOperator::Negative,
             operand,

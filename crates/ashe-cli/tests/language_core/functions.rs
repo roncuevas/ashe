@@ -28,6 +28,25 @@ fn main() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "4\nAshe\n8\n");
     assert!(output.stderr.is_empty());
 }
+
+#[test]
+fn executes_unsafe_block_expression_with_local_statements() {
+    let source = SourceFile::new(
+        "fn main() { const result = unsafe { const base = 20 base + 22 } print(result) }",
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("run")
+        .arg(source.path())
+        .output()
+        .expect("run unsafe block expression");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"42\n");
+    assert!(output.stderr.is_empty());
+}
 #[test]
 fn runs_mixed_labeled_calls_and_reports_missing_call_labels() {
     let source_text = r#"fn combine(from left: Int, _ right: Int, with suffix: String) -> String {

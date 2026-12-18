@@ -5,6 +5,7 @@ pub(crate) fn insert_array_retains(program: &mut Program) {
         enums,
         structs,
         functions,
+        ..
     } = program;
     for function in functions {
         insert_statement_retains(&mut function.body, enums, structs);
@@ -143,6 +144,17 @@ fn insert_expression_retains(expression: &mut Expression, enums: &[Enum], struct
             ..
         }
         | ExpressionKind::Await(operand) => insert_expression_retains(operand, enums, structs),
+        ExpressionKind::UnsafeBlock {
+            body,
+            value,
+            cleanup: _,
+        } => {
+            insert_statement_retains(body, enums, structs);
+            if let Some(value) = value {
+                insert_expression_retains(value, enums, structs);
+                retain_if_borrowed(value, enums, structs);
+            }
+        }
         ExpressionKind::Binary { left, right, .. } => {
             insert_expression_retains(left, enums, structs);
             insert_expression_retains(right, enums, structs);

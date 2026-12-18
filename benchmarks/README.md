@@ -33,6 +33,17 @@ The harness builds a small internal example emitter, times Ashe frontend/LLVM em
 
 The taskgroup work pair prints `1250025001` through `1250375001` in increments of `50000`, followed by `joined`; both fixtures are checked for exact output by `benchmark_fixtures` and the measurement harness.
 
+## C ABI call baseline
+
+`fixtures/ffi/` compares a 5,000,000-iteration loop calling an Ashe `identity(Int)` function with the same loop calling C `int64_t c_identity(int64_t)` through `foreign` and `unsafe`. The harness builds a temporary shared library and both Debug executables, validates exact stdout, empty stderr, and success for warmups and every timed run, and alternates measurement order. It records raw samples, p50/p95, a paired bootstrap interval, toolchain/host metadata, and source/artifact hashes:
+
+```sh
+cargo build -p ashe-cli
+python3 benchmarks/measure_ffi_boundary.py --repeats 30 --output benchmarks/results/<host>-ffi-call-debug.json
+```
+
+The checked-in [macOS ARM64 baseline](results/macos-arm64-v0.6-ffi-call-debug-20261218.json) is a Debug process-level sample, not a per-call cost or a Release guarantee. The first optimized native-call comparison was discarded because Clang inlined the Ashe identity call. Treat small differences as measurements of this workload only; they do not establish that C ABI calls outperform native calls.
+
 Before recording a CLI timing sample, the harness requires a sibling `.stdout` file, builds and runs the fixture, checks exact stdout, requires empty stderr, and confirms success. `run` also checks every warmup and measured execution; `check` and `build` validate fixture output before timing. The integration suite independently checks the checked-in fixtures with `cargo test --locked -p ashe-cli --test benchmark_fixtures`. Expected outputs are `core`: `sample`, `position: 12, 7`, `west`; `collections`: `count=4`, `selected=8`; `errors`: `success 7`, `failure divisionByZero`; `performance`: `4999950000`; async cold/await fixtures: `sync body ran`; taskgroup/task fixtures plus their synchronous baselines: `child`, `body`, `done` on separate lines; the 8-child and 32-child taskgroup fixtures plus baselines print `joined`; the group-return fixture and baseline: `child`, `returning`; group-break fixtures and baseline: `7`, `leaving`, `done`; group-continue fixtures and baseline: `0` through `11`, then `done`; handled async-error fixtures and baseline: `1`, `sibling completed`, `caught`, `group continues`; repeated-failure fixtures and baseline: `body once`, `caught first`, `caught second`, `group continues`; group-throw fixtures and baseline: `checkpoint`, `child after await`, `owned by child`, `caught`, `done`; join-error fixtures and baseline: `child failed`, `caught`, `done`. The cold pair measures unstarted future construction/destruction; `async_await` measures compilation of await lowering without executing it; taskgroup and task-block fixtures measure small normal-exit joining workloads in the supported CPU-only subset.
 
 After building the debug CLI binary, collect process-latency and peak-RSS samples with the Python 3.10+ standard-library harness. `check` measures frontend work, `build` includes Clang and linking and records executable size, and `run` records native startup/runtime after a separately measured build. `--release` selects the CLI's optimized build path for `build` and `run`. Pass the async fixture and its matching sync baseline together with repeated `--fixture` arguments to get paired output-validated reports.

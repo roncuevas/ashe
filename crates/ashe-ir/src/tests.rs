@@ -32,6 +32,24 @@ fn preserves_async_function_and_await_in_typed_ir_without_emitting_sync_body() {
 }
 
 #[test]
+fn lowers_unsafe_block_body_and_final_value_into_the_expression_ir() {
+    let source = "fn main() { const result = unsafe { const base = 20 base + 22 } print(result) }";
+    let ast = parse(source).expect("unsafe block source parses");
+    let analysis = analyze(source, &ast).expect("unsafe block source type checks");
+    let ir = lower(&ast, &analysis).expect("unsafe block source lowers");
+    let Statement::Binding { value, .. } = &ir.functions[0].body[0] else {
+        panic!("expected result binding");
+    };
+    let ExpressionKind::UnsafeBlock { body, value, .. } = &value.kind else {
+        panic!("expected unsafe block expression in IR");
+    };
+    assert_eq!(body.len(), 1);
+    assert!(matches!(body[0], Statement::Binding { ref name, .. } if name == "base"));
+    assert_eq!(value.as_deref().map(|value| &value.type_), Some(&Type::Int));
+    assert!(value.is_some());
+}
+
+#[test]
 fn moves_future_handle_when_await_transfers_noncopyable_output() {
     let source = "async fn load() -> Int { return 42 } async fn wrap<T>(value: own T) -> T { return value } async fn consume() { const inner = load() const outer = wrap(inner) const result = await outer } fn main() {}";
     let ast = parse(source).expect("async source parses");
@@ -461,6 +479,9 @@ fn detects_owned_storage_through_nominal_and_structural_types() {
                 type_: Type::Optional(Box::new(Type::Array(Box::new(Type::Int)))),
             }],
         }],
+        foreign_functions: Vec::new(),
+        exported_functions: Vec::new(),
+        library_mode: false,
         functions: vec![],
     };
 

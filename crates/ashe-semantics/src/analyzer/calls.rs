@@ -298,6 +298,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             return None;
         };
 
+        if signature.foreign && self.unsafe_depth == 0 {
+            self.error(
+                SemanticErrorKind::UnsafeCallRequired(name.clone()),
+                call_span,
+            );
+        }
+
         if !signature.type_parameters.is_empty() {
             return self.generic_call_type(name, &signature, arguments, call_span, symbols);
         }

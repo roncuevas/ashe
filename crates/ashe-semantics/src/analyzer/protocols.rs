@@ -194,7 +194,7 @@ mod tests {
     fn future_replay_requires_copyable_output_and_failure() {
         let source = "fn main() {}";
         let program = ashe_parser::parse(source).expect("test program parses");
-        let mut analyzer = Analyzer::new(source, &program);
+        let mut analyzer = Analyzer::new(source, &program, true);
 
         assert!(analyzer.is_repeatable_future_type(&Type::Future(Box::new(Type::Int), None)));
         assert!(analyzer.is_repeatable_future_type(&Type::Future(
