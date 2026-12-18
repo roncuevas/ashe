@@ -16,7 +16,7 @@ The libc calls in [`C_RUNTIME_BOUNDARY.md`](C_RUNTIME_BOUNDARY.md) remain intern
 
 ## v0.7 implementation status
 
-The approved first slice is in progress: generate a Clang C module from validated IR so a native macOS ARM64 Swift program can import an Ashe shared library. The implementation adds `--emit-c-module`, C signature extraction/rendering, output-path validation, and CLI regression tests. Local macOS ARM64 validation passed 443 workspace tests, the Swift consumer test, the existing sanitizer gate, formatting, and Clippy. Hosted Fedora 44 and fuzz workflows are pending; no CI or GO claim is made. See [`releases/v0.7.0-checklist.md`](releases/v0.7.0-checklist.md) and [`INTEROPERABILITY.md`](INTEROPERABILITY.md).
+The approved first slice reached technical GO on candidate PR #14 (`747981d`) on 2026-12-18. It generates a Clang C module from validated IR for a native macOS ARM64 Swift consumer. The 444-test macOS ARM64 workspace suite, real Swift import/link/run, existing sanitizer gate, formatting and Clippy passed. Hosted Fedora 44 and all three fuzz targets passed in runs 50333854459 and 50333854047. The PR remains open and unmerged; this GO covers only the bounded Swift consumer slice, not the remaining v0.7 interoperability roadmap. See [`releases/v0.7.0-report.md`](releases/v0.7.0-report.md), the [checklist](releases/v0.7.0-checklist.md), and [`INTEROPERABILITY.md`](INTEROPERABILITY.md).
 
 ## v0.1 closure status — 2026-12-16
 
