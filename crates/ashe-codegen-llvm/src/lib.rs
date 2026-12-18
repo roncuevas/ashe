@@ -8,12 +8,13 @@ use async_runtime::*;
 
 use ashe_ir::Span;
 use ashe_ir::{
-    AssignmentTarget, BinaryOperator, BindingPattern, DropBinding, Enum, ExportedFunction,
-    Expression, ExpressionKind, Function, ParameterOwnership, Program, Statement, StringPart,
-    Struct, Type, UnaryOperator, ValueOwnership,
+    AssignmentTarget, BinaryOperator, BindingPattern, DropBinding, Enum, Expression,
+    ExpressionKind, Function, ParameterOwnership, Program, Statement, StringPart, Struct, Type,
+    UnaryOperator, ValueOwnership,
 };
 
 mod debug;
+mod ffi;
 mod function_aggregates;
 mod function_array_access;
 mod function_array_append;
@@ -273,20 +274,7 @@ fn emit_module(
     output.push_str("declare i32 @memcmp(ptr, ptr, i64)\n");
     output.push_str("declare i64 @strlen(ptr)\n");
     output.push_str("declare i64 @fwrite(ptr, i64, i64, ptr)\n");
-    for function in &program.foreign_functions {
-        let parameters = function
-            .parameters
-            .iter()
-            .filter_map(|parameter| llvm_type(&parameter.type_))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let return_type = llvm_type(&function.return_type).unwrap_or_else(|| "void".to_owned());
-        let _ = writeln!(
-            output,
-            "declare {return_type} @{}({parameters})",
-            function.symbol
-        );
-    }
+    ffi::append_foreign_declarations(&mut output, &program.foreign_functions);
     output.push('\n');
     if !async_output_types.is_empty() {
         output.push_str(COROUTINE_INTRINSICS);
@@ -343,16 +331,7 @@ fn emit_module(
         }
         output.push('\n');
     }
-    for export in &program.exported_functions {
-        if let Some(function) = program
-            .functions
-            .iter()
-            .find(|function| function.name == export.function)
-        {
-            output.push_str(&export_wrapper(function, export, program.library_mode));
-            output.push('\n');
-        }
-    }
+    ffi::append_export_wrappers(&mut output, program);
     output.push_str(CHAR_PRINT_RUNTIME);
     // The C headers export the `stdout` pointer as `__stdoutp` on Darwin and
     // `stdout` on Linux; `ashe` currently targets the host platform.
@@ -853,69 +832,11 @@ fn aggregate_member(
     }
 }
 
-fn aggregate_member_path_type(
-    structs: &HashMap<String, Struct>,
-    root_type: &Type,
-    path: &[String],
-) -> Option<Type> {
-    let (member, remaining) = path.split_first()?;
-    let (_, member_type) = aggregate_member(structs, root_type, member)?;
-    if remaining.is_empty() {
-        Some(member_type)
-    } else {
-        aggregate_member_path_type(structs, &member_type, remaining)
-    }
-}
-
 fn function_return_type(function: &Function) -> String {
     if matches!(function.return_type, Type::Future(..)) {
         return "ptr".to_owned();
     }
     callable_return_type(&function.return_type, &function.throws_type)
-}
-
-fn export_wrapper(function: &Function, export: &ExportedFunction, library_mode: bool) -> String {
-    let parameters = function
-        .parameters
-        .iter()
-        .enumerate()
-        .map(|(index, parameter)| {
-            format!(
-                "{} %arg{index}",
-                llvm_type(&parameter.type_).expect("validated C export parameter type")
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    let arguments = function
-        .parameters
-        .iter()
-        .enumerate()
-        .map(|(index, parameter)| {
-            format!(
-                "{} %arg{index}",
-                llvm_type(&parameter.type_).expect("validated C export parameter type")
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    let return_type = llvm_type(&function.return_type).expect("validated C export result type");
-    let implementation = if library_mode {
-        format!("@ashe_impl_{}", function.name)
-    } else {
-        format!("@ashe_{}", function.name)
-    };
-    if function.return_type == Type::Unit {
-        format!(
-            "define dso_local void @{}({parameters}) {{\nentry:\n  call void {implementation}({arguments})\n  ret void\n}}\n",
-            export.symbol
-        )
-    } else {
-        format!(
-            "define dso_local {return_type} @{}({parameters}) {{\nentry:\n  %result = call {return_type} {implementation}({arguments})\n  ret {return_type} %result\n}}\n",
-            export.symbol
-        )
-    }
 }
 
 fn callable_return_type(return_type: &Type, throws_type: &Option<Type>) -> String {
