@@ -42,6 +42,7 @@ mod module_emitter;
 mod runtime;
 
 use debug::{DebugMetadata, statement_span};
+use function_ffi::ForeignFunctionSignature;
 use function_temporaries::{TemporaryCleanupScope, TemporaryDisposition, TemporaryId};
 use runtime::*;
 
@@ -703,15 +704,6 @@ struct FunctionSignature {
     parameter_ownership: Vec<ParameterOwnership>,
     return_type: Type,
     throws_type: Option<Type>,
-}
-
-#[derive(Clone)]
-struct ForeignFunctionSignature {
-    symbol: String,
-    abi: ForeignAbi,
-    status_errors: Vec<ashe_ir::ForeignStatusError>,
-    unknown_status_error: Option<String>,
-    signature: FunctionSignature,
 }
 
 // These are the ABI layouts used by the supported 64-bit macOS and Linux

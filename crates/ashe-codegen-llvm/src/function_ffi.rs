@@ -2,6 +2,15 @@
 
 use super::*;
 
+#[derive(Clone)]
+pub(super) struct ForeignFunctionSignature {
+    pub(super) symbol: String,
+    pub(super) abi: ForeignAbi,
+    pub(super) status_errors: Vec<ashe_ir::ForeignStatusError>,
+    pub(super) unknown_status_error: Option<String>,
+    pub(super) signature: FunctionSignature,
+}
+
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     pub(super) fn call_string_adapter(
         &mut self,
