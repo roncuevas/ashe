@@ -112,8 +112,14 @@ fn test_accepts_an_expected_runtime_trap_exit_code() {
     );
     project.write("Tests/overflow.expected", "");
     project.write("Tests/overflow.stderr", "");
-    // LLVM's trap instruction is SIGTRAP (5) on this macOS ARM64 host.
-    project.write("Tests/overflow.exit", "133\n");
+    // LLVM's trap instruction maps to SIGTRAP on macOS ARM64 and SIGILL in
+    // the Fedora CI image. `ashe test` compares the process exit status
+    // exactly, so keep the expected platform status explicit here.
+    #[cfg(target_os = "macos")]
+    let expected_trap_status = 133;
+    #[cfg(target_os = "linux")]
+    let expected_trap_status = 132;
+    project.write("Tests/overflow.exit", &format!("{expected_trap_status}\n"));
     let result = project.command(&["test"]);
     assert!(
         result.status.success(),
