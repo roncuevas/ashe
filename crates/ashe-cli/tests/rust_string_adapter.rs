@@ -48,7 +48,12 @@ fn cli_runs_imported_ashe_module_through_rust_string_adapter() {
     fs::write(
         &rust_source,
         r#"
-use std::{panic::{catch_unwind, AssertUnwindSafe}, ptr};
+use std::{
+    alloc::{GlobalAlloc, Layout, System},
+    panic::{catch_unwind, AssertUnwindSafe},
+    ptr,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 const _: [(); 4] = [(); std::mem::size_of::<i32>()];
 const _: [(); 8] = [(); std::mem::size_of::<u64>()];
@@ -56,11 +61,46 @@ const _: [(); 8] = [(); std::mem::size_of::<*const u8>()];
 const _: [(); 8] = [(); std::mem::align_of::<u64>()];
 static OVERSIZED_OUTPUT: u8 = 0;
 static PANIC_DROP_COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static ALLOCATION_FAILURE_DROP_COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+struct FailOnceAllocator;
+static FAIL_NEXT_RUST_ALLOCATION: AtomicBool = AtomicBool::new(false);
+unsafe impl GlobalAlloc for FailOnceAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if FAIL_NEXT_RUST_ALLOCATION.swap(false, Ordering::Relaxed) {
+            return ptr::null_mut();
+        }
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(pointer, layout); }
+    }
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        if FAIL_NEXT_RUST_ALLOCATION.swap(false, Ordering::Relaxed) {
+            return ptr::null_mut();
+        }
+        unsafe { System.realloc(pointer, layout, new_size) }
+    }
+}
+#[global_allocator]
+static TEST_ALLOCATOR: FailOnceAllocator = FailOnceAllocator;
 struct PanicBuffer(Vec<u8>);
 impl Drop for PanicBuffer {
     fn drop(&mut self) {
         let _ = self.0.len();
         PANIC_DROP_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+struct PartialOutput(Vec<u8>);
+impl Drop for PartialOutput {
+    fn drop(&mut self) {
+        let _ = self.0.len();
+        ALLOCATION_FAILURE_DROP_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if let Ok(path) = std::env::var("ASHE_ADAPTER_RELEASE_LOG") {
+            use std::io::Write;
+            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = file.write_all(b"D");
+            }
+        }
     }
 }
 
@@ -86,6 +126,15 @@ unsafe fn transform(
         panic!("contained panic drops an intermediate allocation");
     }
     if text == "reject" { return 256; }
+    if text == "allocation-failure" {
+        let partial = PartialOutput(vec![9; 64]);
+        let mut result: Vec<u8> = Vec::new();
+        FAIL_NEXT_RUST_ALLOCATION.store(true, Ordering::Relaxed);
+        if result.try_reserve_exact(bytes.len() + 12).is_err() {
+            drop(partial);
+            return 257;
+        }
+    }
     if text == "oversized-output" {
         unsafe { output.write((&OVERSIZED_OUTPUT as *const u8).cast_mut()); output_length.write(i64::MAX as u64 + 1); }
         return 0;
@@ -146,6 +195,11 @@ pub unsafe extern "C" fn adapter_normalize_release(data: *mut u8, length: u64) {
 #[unsafe(no_mangle)]
 pub extern "C" fn adapter_panic_drop_count() -> u64 {
     PANIC_DROP_COUNT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn adapter_allocation_failure_drop_count() -> u64 {
+    ALLOCATION_FAILURE_DROP_COUNT.load(std::sync::atomic::Ordering::Relaxed)
 }
 "#,
     )
@@ -226,6 +280,7 @@ unsafe extern "C" {
     fn adapter_normalize(input: *const u8, input_length: u64, output: *mut *mut u8, output_length: *mut u64) -> i32;
     fn adapter_normalize_release(data: *mut u8, length: u64);
     fn adapter_panic_drop_count() -> u64;
+    fn adapter_allocation_failure_drop_count() -> u64;
 }
 fn main() {
     let mut output = 1usize as *mut u8;
@@ -253,6 +308,10 @@ fn main() {
     assert_eq!(unsafe { adapter_normalize(panic_input.as_ptr(), panic_input.len() as u64, &mut output, &mut length) }, 256);
     assert!(output.is_null() && length == 0);
     assert_eq!(unsafe { adapter_panic_drop_count() }, 1);
+    let failure_input = b"allocation-failure";
+    assert_eq!(unsafe { adapter_normalize(failure_input.as_ptr(), failure_input.len() as u64, &mut output, &mut length) }, 257);
+    assert!(output.is_null() && length == 0);
+    assert_eq!(unsafe { adapter_allocation_failure_drop_count() }, 1);
 }
 "#,
     )
@@ -283,6 +342,7 @@ public enum JsonError {
     case invalidUtf8
     case lengthOutOfRange
     case rejected
+    case allocationFailure
     case unknownFailure
 }
 public fn normalize(input: borrow String) throws JsonError -> String {
@@ -301,6 +361,7 @@ fn main() {
     do { print(try normalizeDocument("x\0y")) } catch error { print(error) }
     do { print(try normalizeDocument("")) } catch error { print(error) }
     do { print(try normalizeDocument("reject")) } catch error { print(error) }
+    do { print(try normalizeDocument("allocation-failure")) } catch error { print(error) }
     do { print(try normalizeDocument("panic")) } catch error { print(error) }
     do { print(try normalizeDocument("invalid-output")) } catch error { print(error) }
     do { print(try normalizeDocument("status-with-output")) } catch error { print(error) }
@@ -312,7 +373,7 @@ fn main() {
     fs::write(&entry_path, entry_source).expect("write Ashe consumer");
     fs::write(
         sources.join("main.asheffi"),
-        "ashe-string-adapter 1\nfunction normalize\nsymbol adapter_normalize\nlibrary adapter\nthrows JsonError\nstatus 1 invalidArgument\nstatus 2 invalidUtf8\nstatus 3 lengthOutOfRange\nstatus 256 rejected\nunknown unknownFailure\n",
+        "ashe-string-adapter 1\nfunction normalize\nsymbol adapter_normalize\nlibrary adapter\nthrows JsonError\nstatus 1 invalidArgument\nstatus 2 invalidUtf8\nstatus 3 lengthOutOfRange\nstatus 256 rejected\nstatus 257 allocationFailure\nunknown unknownFailure\n",
     )
     .expect("write generated adapter metadata");
 
@@ -327,12 +388,12 @@ fn main() {
     assert_success(&output, "Ashe/Rust adapter execution");
     assert_eq!(
         output.stdout,
-        "normalized:hello 🌎\nnormalized:x\0y\n\nJsonError.rejected\nJsonError.rejected\nJsonError.invalidUtf8\nJsonError.rejected\nJsonError.unknownFailure\n".as_bytes()
+        "normalized:hello 🌎\nnormalized:x\0y\n\nJsonError.rejected\nJsonError.allocationFailure\nJsonError.rejected\nJsonError.invalidUtf8\nJsonError.rejected\nJsonError.unknownFailure\n".as_bytes()
     );
     assert!(output.stderr.is_empty());
     assert_eq!(
         fs::read(&release_log).expect("read exact Rust buffer release log"),
-        b"RRRR"
+        b"RRDRR"
     );
 
     fs::write(

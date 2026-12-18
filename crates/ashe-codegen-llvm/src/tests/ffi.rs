@@ -234,6 +234,26 @@ fn emits_internal_string_adapter_calls_with_typed_status_conversion_and_cleanup(
     assert!(llvm.contains("declare void @adapter_normalize_release(ptr, i64)"));
     assert!(llvm.contains("call i32 @adapter_normalize(ptr"));
     assert!(llvm.contains("call void @adapter_normalize_release(ptr"));
+    let adapter_call = llvm
+        .find("call i32 @adapter_normalize(ptr")
+        .expect("adapter call is emitted");
+    let function_start = llvm[..adapter_call]
+        .rfind("\ndefine ")
+        .map_or(0, |index| index + 1);
+    let function_end = llvm[adapter_call..]
+        .find("\ndefine ")
+        .map_or(llvm.len(), |index| adapter_call + index);
+    let adapter_function = &llvm[function_start..function_end];
+    let release_position = adapter_function
+        .find("call void @adapter_normalize_release(ptr")
+        .expect("adapter output is released");
+    let descriptor_position = adapter_function
+        .find("call ptr @ashe_make_string(ptr")
+        .expect("Ashe String descriptor is constructed");
+    assert!(
+        release_position < descriptor_position,
+        "producer buffer must be released before Ashe allocation can fail"
+    );
     assert!(llvm.contains("AdapterError.invalidArgument"));
     assert!(llvm.contains("AdapterError.invalidUtf8"));
     assert!(llvm.contains("AdapterError.lengthOutOfRange"));
