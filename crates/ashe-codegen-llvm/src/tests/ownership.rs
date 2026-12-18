@@ -135,7 +135,7 @@ fn drops_first_owned_comparison_operand_if_second_throws() {
                 throws_type: Some(Type::BoundsError),
                 body: vec![Statement::Return {
                     value: Some(Expression {
-                        kind: ExpressionKind::StringLiteral("\"unused\"".to_owned()),
+                        kind: ExpressionKind::StringLiteral("unused".to_owned()),
                         type_: Type::String,
                         ownership: ValueOwnership::Owned,
                         span: span(),
@@ -240,7 +240,7 @@ fn evaluates_interpolation_expressions_before_opening_stream() {
                 throws_type: Some(Type::BoundsError),
                 body: vec![Statement::Return {
                     value: Some(Expression {
-                        kind: ExpressionKind::StringLiteral("\"unused\"".to_owned()),
+                        kind: ExpressionKind::StringLiteral("unused".to_owned()),
                         type_: Type::String,
                         ownership: ValueOwnership::Owned,
                         span: span(),

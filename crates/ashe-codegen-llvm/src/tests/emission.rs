@@ -51,7 +51,7 @@ fn emits_printable_strings_and_float_literals() {
                     kind: ExpressionKind::Call {
                         function: "print".to_owned(),
                         arguments: vec![Expression {
-                            kind: ExpressionKind::StringLiteral("\"Hello, Ashe!\"".to_owned()),
+                            kind: ExpressionKind::StringLiteral("Hello, Ashe!".to_owned()),
                             type_: Type::String,
                             ownership: ValueOwnership::Owned,
                             span: span(),

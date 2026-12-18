@@ -99,21 +99,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 type_: Type::Char,
                 operand: (*value as u32).to_string(),
             },
-            ExpressionKind::StringLiteral(raw) => match decode_string_literal(raw) {
-                Some(value) => {
-                    let pointer = self.module.string_pointer(&value);
-                    Value {
-                        type_: Type::String,
-                        operand: pointer,
-                    }
-                }
-                None => {
-                    self.report(CodegenErrorKind::InvalidLiteral("string escapes or interpolation are not supported by this backend slice"), expression.span);
-                    Value {
-                        type_: Type::String,
-                        operand: "null".to_owned(),
-                    }
-                }
+            // The parser stores the decoded string contents in typed IR. Treat
+            // them as data here: decoding again corrupts values whose first
+            // and last characters happen to be quotes and rejects `\\u` text.
+            ExpressionKind::StringLiteral(value) => Value {
+                type_: Type::String,
+                operand: self.module.string_pointer(value),
             },
             ExpressionKind::StringInterpolation(parts) => {
                 self.interpolation_value(parts, expression.span)

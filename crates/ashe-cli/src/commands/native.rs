@@ -96,7 +96,11 @@ pub(super) fn compile_native(
             .arg("ir")
             .arg(llvm_file)
             .arg("-o")
-            .arg(output);
+            .arg(output)
+            // `-x ir` otherwise applies to absolute shared-library paths too,
+            // making Clang parse Rust `.so` inputs as textual LLVM IR.
+            .arg("-x")
+            .arg("none");
         append_libraries(&mut clang, libraries);
         run_tool(
             &mut clang,

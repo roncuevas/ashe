@@ -8,7 +8,7 @@ static NEXT_PROJECT: AtomicUsize = AtomicUsize::new(0);
 const RECIPE: &str = r#"
 format = "ashe-bridge"
 version = 1
-module = "JsonTools"
+module = "JSON"
 max_payload_bytes = 16777216
 
 [dependency]
@@ -19,19 +19,19 @@ features = ["std"]
 
 [operation]
 recipe = "serde_json.value_compact.v1"
-function = "compact"
-argument = "source"
+function = "normalize"
+argument = "document"
 argument_type = "String"
 ownership = "borrow"
 result_type = "String"
-throws = "DecodeError"
+throws = "JsonError"
 
 [errors]
-invalid_argument = "badArgument"
-invalid_utf8 = "badUtf8"
-length_out_of_range = "tooLong"
-invalid_json = "malformed"
-adapter_failure = "adapterFault"
+invalid_argument = "invalidArgument"
+invalid_utf8 = "invalidUtf8"
+length_out_of_range = "lengthOutOfRange"
+invalid_json = "invalidJson"
+adapter_failure = "adapterFailure"
 "#;
 
 struct Project(PathBuf);
@@ -70,6 +70,15 @@ impl Project {
             .current_dir(&self.0)
             .output()
             .expect("run bridge CLI with isolated Cargo home")
+    }
+
+    fn command_with_path(&self, args: &[&str], path: &Path) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_ashe"))
+            .args(args)
+            .env("PATH", path)
+            .current_dir(&self.0)
+            .output()
+            .expect("run bridge CLI with isolated PATH")
     }
 
     fn build(&self, options: &[&str]) -> Output {
@@ -116,8 +125,8 @@ fn cargo_generates_locked_sidecar_and_typed_ashe_module_deterministically() {
     assert_success(&first, "initial bridge build");
 
     let root = project.generated_root();
-    let module = root.join("Sources/JsonTools.ashe");
-    let metadata = root.join("Sources/JsonTools.asheffi");
+    let module = root.join("Sources/JSON.ashe");
+    let metadata = root.join("Sources/JSON.asheffi");
     let manifest = root.join("Cargo.toml");
     let rust_source = root.join("src/lib.rs");
     let lockfile = root.join("Cargo.lock");
@@ -129,13 +138,16 @@ fn cargo_generates_locked_sidecar_and_typed_ashe_module_deterministically() {
     assert!(lockfile.is_file());
 
     let ashe = fs::read_to_string(&module).expect("read generated module");
-    assert!(ashe.contains("public enum DecodeError"));
-    assert!(ashe.contains("public fn compact(source: borrow String) throws DecodeError -> String"));
-    assert!(ashe.contains("throw DecodeError.adapterFault"));
+    assert!(ashe.contains("public enum JsonError"));
+    assert!(
+        ashe.contains("public fn normalize(document: borrow String) throws JsonError -> String")
+    );
+    assert!(ashe.contains("throw JsonError.adapterFailure"));
     let metadata_text = fs::read_to_string(&metadata).expect("read generated metadata");
-    assert!(metadata_text.contains("function compact"));
-    assert!(metadata_text.contains("status 256 malformed"));
-    assert!(metadata_text.contains("unknown adapterFault"));
+    assert!(metadata_text.contains("module JSON"));
+    assert!(metadata_text.contains("function normalize"));
+    assert!(metadata_text.contains("status 256 invalidJson"));
+    assert!(metadata_text.contains("unknown adapterFailure"));
     assert!(!metadata_text.contains("adapter_normalize"));
 
     let cargo_manifest = fs::read_to_string(&manifest).expect("read generated Cargo.toml");
@@ -156,8 +168,8 @@ fn cargo_generates_locked_sidecar_and_typed_ashe_module_deterministically() {
     let second = project.build(&["--locked", "--offline"]);
     assert_success(&second, "locked offline bridge rebuild");
     let generated = [
-        root.join("Sources/JsonTools.ashe"),
-        root.join("Sources/JsonTools.asheffi"),
+        root.join("Sources/JSON.ashe"),
+        root.join("Sources/JSON.asheffi"),
         root.join("Cargo.toml"),
         root.join("src/lib.rs"),
         root.join("Cargo.lock"),
@@ -165,13 +177,13 @@ fn cargo_generates_locked_sidecar_and_typed_ashe_module_deterministically() {
     .map(|path| fs::read(path).expect("reread generated artifact"));
     assert_eq!(generated, original);
 
-    fs::write(root.join("Sources/JsonTools.ashe"), "user change\n")
+    fs::write(root.join("Sources/JSON.ashe"), "user change\n")
         .expect("simulate user edit to generated source");
     let protected = project.build(&["--locked", "--offline"]);
     assert!(!protected.status.success());
     assert!(String::from_utf8_lossy(&protected.stderr).contains("refusing to overwrite it"));
     assert_eq!(
-        fs::read_to_string(root.join("Sources/JsonTools.ashe")).unwrap(),
+        fs::read_to_string(root.join("Sources/JSON.ashe")).unwrap(),
         "user change\n"
     );
 }
@@ -363,4 +375,364 @@ fn generation_rejects_symlinked_generated_root_without_writing_outside_it() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("refusing symlink"));
     assert_eq!(fs::read_dir(outside).unwrap().count(), 0);
+}
+
+#[test]
+fn real_ashe_package_imports_generated_json_and_links_the_cargo_sidecar() {
+    let project = Project::new();
+    let generated = project.build(&[]);
+    assert_success(&generated, "generate and compile serde_json adapter");
+
+    fs::write(
+        project.0.join("Sources/main.ashe"),
+        r#"import JSON
+fn main() {
+    do {
+    print(try normalize("null"))
+    print(try normalize("true"))
+    print(try normalize("false"))
+    print(try normalize("1e+2"))
+    print(try normalize("\"hello\""))
+    print(try normalize("[]"))
+    print(try normalize("[1, true, null]"))
+    print(try normalize("{}"))
+    print(try normalize("{\"z\":1, \"a\":true}"))
+    print(try normalize("{\"k\":1,\"k\":2}"))
+    print(try normalize("1.2300"))
+    print(try normalize("\"雪\""))
+    print(try normalize("\"hello\\nworld\""))
+    print(try normalize("\"\\u0000\""))
+    do { print(try normalize("[")) }
+    catch error { print(error) }
+    } catch error { print(error) }
+}
+"#,
+    )
+    .expect("write real Ashe consumer");
+    fs::write(
+        project.0.join("Sources/Other.ashe"),
+        r#"public enum JsonError { case unrelated }
+public fn normalize(document: borrow String) throws JsonError -> String {
+    throw JsonError.unrelated
+}
+"#,
+    )
+    .expect("write similarly named function and error enum in another module");
+
+    let generated_root = project.generated_root();
+    let module_before_check = fs::read(generated_root.join("Sources/JSON.ashe"))
+        .expect("read generated source before check");
+    let marker_before_check = fs::read(generated_root.join(".ashe-generated"))
+        .expect("read generated marker before check");
+    let fake_path = project.0.join("no-cargo");
+    fs::create_dir(&fake_path).expect("create isolated PATH");
+    let cargo_called = project.0.join("cargo-was-called");
+    let fake_cargo = fake_path.join("cargo");
+    fs::write(
+        &fake_cargo,
+        format!(
+            "#!/bin/sh\nprintf called > '{}'\nexit 97\n",
+            cargo_called.display()
+        ),
+    )
+    .expect("write Cargo sentinel");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&fake_cargo, fs::Permissions::from_mode(0o755))
+            .expect("make Cargo sentinel executable");
+    }
+    let check = project.command_with_path(&["check", "."], &fake_path);
+    assert_success(&check, "read-only check of generated modules");
+    assert!(!project.0.join("Package.lock").exists());
+    assert!(!cargo_called.exists(), "ashe check must not execute Cargo");
+    assert_eq!(
+        fs::read(generated_root.join("Sources/JSON.ashe")).unwrap(),
+        module_before_check
+    );
+    assert_eq!(
+        fs::read(generated_root.join(".ashe-generated")).unwrap(),
+        marker_before_check
+    );
+
+    let output = project.command(&["run", "."]);
+    assert_success(&output, "run actual Ashe JSON consumer");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "null\ntrue\nfalse\n100.0\n\"hello\"\n[]\n[1,true,null]\n{}\n{\"a\":true,\"z\":1}\n{\"k\":2}\n1.23\n\"雪\"\n\"hello\\nworld\"\n\"\\u0000\"\nJsonError.invalidJson\n"
+    );
+    assert!(output.stderr.is_empty());
+
+    let metadata = fs::read_to_string(generated_root.join("Sources/JSON.asheffi"))
+        .expect("read generated ABI metadata");
+    let symbol = metadata
+        .lines()
+        .find_map(|line| line.strip_prefix("symbol "))
+        .expect("generated call symbol");
+    let release_symbol = format!("{symbol}_release");
+    let library = sidecar_library(&generated_root, false);
+    let harness = project.0.join("adapter_contract.c");
+    let c_source = format!(
+        r#"#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+extern int32_t {symbol}(const uint8_t *, uint64_t, uint8_t **, uint64_t *);
+extern void {release_symbol}(uint8_t *, uint64_t);
+int main(void) {{
+    uint8_t invalid_utf8[] = {{ 0xff }};
+    uint8_t *output = (uint8_t *)1;
+    uint64_t output_length = 99;
+    if ({symbol}(NULL, 1, &output, &output_length) != 1 || output != NULL || output_length != 0) return 1;
+    if ({symbol}(invalid_utf8, 1, &output, &output_length) != 2 || output != NULL || output_length != 0) return 2;
+    const uint8_t malformed[] = {{ '[' }};
+    if ({symbol}(malformed, 1, &output, &output_length) != 256 || output != NULL || output_length != 0) return 3;
+    const uint8_t valid[] = "{{\"a\":1}}";
+    if ({symbol}(valid, sizeof(valid) - 1, &output, &output_length) != 0) return 4;
+    if (output == NULL || output_length != sizeof(valid) - 1 || memcmp(output, valid, output_length) != 0) return 5;
+    {release_symbol}(output, output_length);
+    {release_symbol}(NULL, 0);
+    const uint8_t nul_json[] = "\"\\u0000\"";
+    if ({symbol}(nul_json, sizeof(nul_json) - 1, &output, &output_length) != 0 || output_length != sizeof(nul_json) - 1) return 8;
+    {release_symbol}(output, output_length);
+    uint8_t *deep = malloc(1027);
+    if (deep == NULL) return 9;
+    memset(deep, '[', 513);
+    deep[513] = '0';
+    memset(deep + 514, ']', 513);
+    if ({symbol}(deep, 1027, &output, &output_length) != 256 || output != NULL || output_length != 0) return 10;
+    free(deep);
+    uint8_t *at_limit = malloc(16777216);
+    if (at_limit == NULL) return 11;
+    memset(at_limit, 'a', 16777216);
+    at_limit[0] = '"';
+    at_limit[16777215] = '"';
+    if ({symbol}(at_limit, 16777216, &output, &output_length) != 0 || output == NULL || output_length != 16777216) return 12;
+    {release_symbol}(output, output_length);
+    free(at_limit);
+    const uint64_t expansion_length = 16777216;
+    uint8_t *expansion = malloc(expansion_length);
+    if (expansion == NULL) return 13;
+    expansion[0] = '[';
+    expansion[1] = '"';
+    memset(expansion + 2, 'x', 16777207);
+    expansion[16777209] = '"';
+    expansion[16777210] = ',';
+    memcpy(expansion + 16777211, "1e20]", 5);
+    int32_t expansion_status = {symbol}(expansion, expansion_length, &output, &output_length);
+    free(expansion);
+    if (expansion_status != 3 || output != NULL || output_length != 0) return 14;
+    output = (uint8_t *)1;
+    output_length = 99;
+    uint8_t *oversized = malloc(16777217);
+    if (oversized == NULL) return 6;
+    memset(oversized, ' ', 16777217);
+    int32_t status = {symbol}(oversized, 16777217, &output, &output_length);
+    free(oversized);
+    if (status != 3 || output != NULL || output_length != 0) return 7;
+    return 0;
+}}
+"#
+    );
+    fs::write(&harness, c_source).expect("write sidecar contract harness");
+    let executable = project.0.join("adapter_contract");
+    let clang = Command::new("clang")
+        .arg(&harness)
+        .arg(&library)
+        .arg(format!(
+            "-Wl,-rpath,{}",
+            library.parent().unwrap().display()
+        ))
+        .arg("-o")
+        .arg(&executable)
+        .output()
+        .expect("run clang on sidecar contract harness");
+    assert_success(&clang, "compile sidecar ABI contract harness");
+    let contract = Command::new(executable)
+        .output()
+        .expect("run sidecar ABI contract harness");
+    assert_success(&contract, "sidecar ABI contract");
+
+    let sanitized_executable = project.0.join("adapter_contract_sanitized");
+    let sanitized_compile = Command::new("clang")
+        .arg("-fsanitize=address,undefined")
+        .arg("-fno-omit-frame-pointer")
+        .arg(&harness)
+        .arg(&library)
+        .arg(format!(
+            "-Wl,-rpath,{}",
+            library.parent().unwrap().display()
+        ))
+        .arg("-o")
+        .arg(&sanitized_executable)
+        .output()
+        .expect("compile sanitized sidecar consumer");
+    assert_success(&sanitized_compile, "compile sanitized sidecar consumer");
+    let sanitized_run = Command::new(sanitized_executable)
+        .env("ASAN_OPTIONS", "detect_leaks=1:halt_on_error=1")
+        .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
+        .output()
+        .expect("run sanitized sidecar consumer");
+    assert_success(&sanitized_run, "sanitized sidecar consumer");
+
+    let probe_root = project.0.join("instrumented-sidecar");
+    fs::create_dir_all(probe_root.join("src")).expect("create sidecar probe project");
+    fs::copy(
+        generated_root.join("Cargo.toml"),
+        probe_root.join("Cargo.toml"),
+    )
+    .expect("copy generated Cargo manifest");
+    fs::copy(
+        generated_root.join("Cargo.lock"),
+        probe_root.join("Cargo.lock"),
+    )
+    .expect("copy generated Cargo lockfile");
+    let generated_rust = fs::read_to_string(generated_root.join("src/lib.rs"))
+        .expect("read generated adapter source");
+    let with_fault_probe = generated_rust
+        .replacen(
+            "#![deny(unsafe_op_in_unsafe_fn)]",
+            r#"#![deny(unsafe_op_in_unsafe_fn)]
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+static FAIL_NEXT_ALLOCATION: AtomicBool = AtomicBool::new(false);
+static RELEASE_CALLS: AtomicUsize = AtomicUsize::new(0);
+struct FailOnceAllocator;
+unsafe impl GlobalAlloc for FailOnceAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if FAIL_NEXT_ALLOCATION.swap(false, Ordering::Relaxed) { std::ptr::null_mut() }
+        else { unsafe { System.alloc(layout) } }
+    }
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) { unsafe { System.dealloc(pointer, layout) } }
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        if FAIL_NEXT_ALLOCATION.swap(false, Ordering::Relaxed) { std::ptr::null_mut() }
+        else { unsafe { System.realloc(pointer, layout, size) } }
+    }
+}
+#[global_allocator]
+static ALLOCATOR: FailOnceAllocator = FailOnceAllocator;
+#[unsafe(no_mangle)]
+pub extern "C" fn test_fail_next_allocation() { FAIL_NEXT_ALLOCATION.store(true, Ordering::Relaxed); }
+#[unsafe(no_mangle)]
+pub extern "C" fn test_release_calls() -> usize { RELEASE_CALLS.load(Ordering::Relaxed) }
+"#,
+            1,
+        )
+        .replacen(
+            "let value: serde_json::Value = serde_json::from_str(input).map_err(|_| STATUS_INVALID_JSON)?;",
+            "if input == \"true\" { return Err(STATUS_ADAPTER_FAILURE); }\n    if input == \"false\" { panic!(\"test-only contained panic\"); }\n    let value: serde_json::Value = serde_json::from_str(input).map_err(|_| STATUS_INVALID_JSON)?;",
+            1,
+        )
+        .replacen(
+            "unsafe { drop(Box::from_raw(slice)) };",
+            "RELEASE_CALLS.fetch_add(1, Ordering::Relaxed);\n    unsafe { drop(Box::from_raw(slice)) };",
+            1,
+        );
+    assert_ne!(
+        with_fault_probe, generated_rust,
+        "fault probes must be inserted"
+    );
+    fs::write(probe_root.join("src/lib.rs"), with_fault_probe)
+        .expect("write test-only fault-injection adapter");
+    let probe_target = probe_root.join("target");
+    let probe_build = Command::new("cargo")
+        .args(["build", "--locked", "--offline", "--manifest-path"])
+        .arg(probe_root.join("Cargo.toml"))
+        .arg("--target-dir")
+        .arg(&probe_target)
+        .output()
+        .expect("build test-only fault-injection adapter");
+    assert_success(&probe_build, "build test-only fault-injection adapter");
+    let probe_library = sidecar_library(&probe_root, false);
+    let fault_harness = project.0.join("adapter_fault_contract.c");
+    fs::write(
+        &fault_harness,
+        format!(
+            r#"#include <stdint.h>
+#include <stddef.h>
+extern int32_t {symbol}(const uint8_t *, uint64_t, uint8_t **, uint64_t *);
+extern void {release_symbol}(uint8_t *, uint64_t);
+extern void test_fail_next_allocation(void);
+extern size_t test_release_calls(void);
+int main(void) {{
+    uint8_t *output = (uint8_t *)1;
+    uint64_t length = 9;
+    const uint8_t panic_input[] = "false";
+    if ({symbol}(panic_input, 5, &output, &length) != 257 || output != NULL || length != 0) return 1;
+    test_fail_next_allocation();
+    const uint8_t allocation_input[] = "null";
+    if ({symbol}(allocation_input, 4, &output, &length) != 257 || output != NULL || length != 0) return 2;
+    if (test_release_calls() != 0) return 3;
+    if ({symbol}(allocation_input, 4, &output, &length) != 0 || output == NULL || length != 4) return 4;
+    {release_symbol}(output, length);
+    if (test_release_calls() != 1) return 5;
+    {release_symbol}(NULL, 0);
+    if (test_release_calls() != 1) return 6;
+    return 0;
+}}
+"#
+        ),
+    )
+    .expect("write panic and allocation failure harness");
+    let fault_executable = project.0.join("adapter_fault_contract");
+    let fault_compile = Command::new("clang")
+        .arg(&fault_harness)
+        .arg(&probe_library)
+        .arg(format!(
+            "-Wl,-rpath,{}",
+            probe_library.parent().unwrap().display()
+        ))
+        .arg("-o")
+        .arg(&fault_executable)
+        .output()
+        .expect("compile panic and allocation failure harness");
+    assert_success(
+        &fault_compile,
+        "compile panic and allocation failure harness",
+    );
+    let fault_result = Command::new(fault_executable)
+        .output()
+        .expect("run panic and allocation failure harness");
+    assert_success(&fault_result, "panic and allocation failure containment");
+
+    let consumer_library = sidecar_library(&generated_root, false);
+    fs::copy(&probe_library, &consumer_library).expect("install test adapter for status mapping");
+    fs::write(
+        project.0.join("Sources/main.ashe"),
+        r#"import JSON
+fn main() {
+    do { print(try normalize("true")) }
+    catch error { print(error) }
+}
+"#,
+    )
+    .expect("write typed unknown-status consumer");
+    let mapped = project.command(&["run", "."]);
+    assert_success(&mapped, "map unknown adapter status to typed Ashe error");
+    assert_eq!(
+        String::from_utf8_lossy(&mapped.stdout),
+        "JsonError.adapterFailure\n"
+    );
+}
+
+#[test]
+fn generated_module_conflict_is_reported_without_replacing_user_source() {
+    let project = Project::new();
+    assert_success(&project.build(&[]), "generate and compile sidecar");
+    let user_module = project.0.join("Sources/JSON.ashe");
+    fs::write(
+        &user_module,
+        "public fn userModule() -> Int { return 42 }\n",
+    )
+    .expect("write conflicting user module");
+    let output = project.command(&["check", "."]);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("module"),
+        "unexpected conflict diagnostic: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(user_module).unwrap(),
+        "public fn userModule() -> Int { return 42 }\n"
+    );
 }

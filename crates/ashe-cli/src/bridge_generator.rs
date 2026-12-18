@@ -11,6 +11,157 @@ use sha2::{Digest, Sha256};
 
 use crate::bridge_recipe::{BridgeRecipe, GenerationPlan};
 
+#[derive(Clone, Debug)]
+pub(super) struct GeneratedBridgeModule {
+    pub(super) module: String,
+    pub(super) source: PathBuf,
+    pub(super) metadata: PathBuf,
+    pub(super) root: PathBuf,
+    pub(super) identity: String,
+}
+
+/// Discovers only generator-owned module trees whose source hashes still match
+/// their marker. This is read-only so `ashe check` never invokes Cargo or writes.
+pub(super) fn discover_generated_modules(
+    package_root: &Path,
+) -> Result<Vec<GeneratedBridgeModule>, String> {
+    let generated_root = package_root.join("Generated/AsheRust");
+    let metadata = match fs::symlink_metadata(&generated_root) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            return Err("Generated/AsheRust must be a regular directory".into());
+        }
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("cannot inspect Generated/AsheRust: {error}")),
+    };
+    let _ = metadata;
+    let mut modules = Vec::new();
+    let mut module_dirs = fs::read_dir(&generated_root)
+        .map_err(|error| format!("cannot inspect Generated/AsheRust: {error}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("cannot inspect generated module entry: {error}"))?;
+    module_dirs.sort_by_key(|entry| entry.file_name());
+    for module_entry in module_dirs {
+        let module_name = module_entry
+            .file_name()
+            .to_str()
+            .map(ToOwned::to_owned)
+            .ok_or_else(|| "generated module directory name is not UTF-8".to_owned())?;
+        let module_metadata = fs::symlink_metadata(module_entry.path())
+            .map_err(|error| format!("cannot inspect generated module directory: {error}"))?;
+        if module_metadata.file_type().is_symlink() || !module_metadata.is_dir() {
+            return Err("generated module entries must be regular directories".into());
+        }
+        let mut versions = fs::read_dir(module_entry.path())
+            .map_err(|error| format!("cannot inspect generated module versions: {error}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("cannot inspect generated version entry: {error}"))?;
+        versions.sort_by_key(|entry| entry.file_name());
+        for version in versions {
+            let identity = version
+                .file_name()
+                .to_str()
+                .map(ToOwned::to_owned)
+                .ok_or_else(|| "generated identity directory name is not UTF-8".to_owned())?;
+            if identity.len() != 64 || !identity.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                return Err("generated identity directory must be a SHA-256 digest".into());
+            }
+            let root = version.path();
+            let root_metadata = fs::symlink_metadata(&root)
+                .map_err(|error| format!("cannot inspect generated identity directory: {error}"))?;
+            if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
+                return Err("generated identity entries must be regular directories".into());
+            }
+            let marker = root.join(".ashe-generated");
+            let marker_metadata = fs::symlink_metadata(&marker)
+                .map_err(|error| format!("generated module marker is missing: {error}"))?;
+            if marker_metadata.file_type().is_symlink() || !marker_metadata.is_file() {
+                return Err("generated module marker must be a regular file".into());
+            }
+            let marker_text = fs::read_to_string(&marker)
+                .map_err(|error| format!("cannot read generated module marker: {error}"))?;
+            let (marked_identity, hashes) = parse_generation_marker(&marker_text)?;
+            if marked_identity != identity {
+                return Err("generated module marker identity does not match its directory".into());
+            }
+            let ashe_relative = PathBuf::from("Sources").join(format!("{module_name}.ashe"));
+            let metadata_relative = PathBuf::from("Sources").join(format!("{module_name}.asheffi"));
+            if hashes.len() != 4
+                || !hashes.contains_key(&ashe_relative)
+                || !hashes.contains_key(&metadata_relative)
+                || !hashes.contains_key(Path::new("Cargo.toml"))
+                || !hashes.contains_key(Path::new("src/lib.rs"))
+            {
+                return Err("generated module marker does not describe the expected files".into());
+            }
+            for (relative, expected_hash) in &hashes {
+                if relative
+                    .components()
+                    .any(|component| !matches!(component, Component::Normal(_)))
+                {
+                    return Err("generated module marker contains an invalid path".into());
+                }
+                let path = root.join(relative);
+                let file_metadata = fs::symlink_metadata(&path).map_err(|error| {
+                    format!("generated file {} is missing: {error}", path.display())
+                })?;
+                if file_metadata.file_type().is_symlink() || !file_metadata.is_file() {
+                    return Err(format!("generated file {} is not regular", path.display()));
+                }
+                let bytes = fs::read(&path).map_err(|error| {
+                    format!("cannot read generated file {}: {error}", path.display())
+                })?;
+                if sha256(&bytes) != *expected_hash {
+                    return Err(format!(
+                        "generated file {} does not match its marker",
+                        path.display()
+                    ));
+                }
+            }
+            modules.push(GeneratedBridgeModule {
+                module: module_name.clone(),
+                source: root.join(ashe_relative),
+                metadata: root.join(metadata_relative),
+                root,
+                identity,
+            });
+        }
+    }
+    Ok(modules)
+}
+
+fn parse_generation_marker(marker: &str) -> Result<(String, BTreeMap<PathBuf, String>), String> {
+    let mut lines = marker.lines();
+    if lines.next() != Some("ashe-generated 1") {
+        return Err("unsupported generated module marker version".into());
+    }
+    let identity = lines
+        .next()
+        .and_then(|line| line.strip_prefix("identity "))
+        .filter(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .ok_or_else(|| "generated module marker has an invalid identity".to_owned())?
+        .to_owned();
+    let mut files = BTreeMap::new();
+    for line in lines {
+        let mut fields = line.split_whitespace();
+        if fields.next() != Some("file") {
+            return Err("generated module marker contains an invalid entry".into());
+        }
+        let path = fields
+            .next()
+            .filter(|path| !path.is_empty())
+            .ok_or_else(|| "generated module marker contains an invalid path".to_owned())?;
+        let hash = fields
+            .next()
+            .filter(|hash| hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            .ok_or_else(|| "generated module marker contains an invalid hash".to_owned())?;
+        if fields.next().is_some() || files.insert(PathBuf::from(path), hash.to_owned()).is_some() {
+            return Err("generated module marker contains a duplicate or malformed entry".into());
+        }
+    }
+    Ok((identity, files))
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct BuildOptions {
     locked: bool,
@@ -133,7 +284,8 @@ fn render_files(recipe: &BridgeRecipe, plan: &GenerationPlan) -> BTreeMap<PathBu
         error.adapter_failure,
     );
     let ashe_metadata = format!(
-        "ashe-string-adapter 1\nfunction {}\nsymbol {}\nlibrary {}\nthrows {}\nstatus 1 {}\nstatus 2 {}\nstatus 3 {}\nstatus 256 {}\nunknown {}\n",
+        "ashe-string-adapter 1\nmodule {}\nfunction {}\nsymbol {}\nlibrary {}\nthrows {}\nstatus 1 {}\nstatus 2 {}\nstatus 3 {}\nstatus 256 {}\nunknown {}\n",
+        recipe.module,
         recipe.function,
         symbol,
         library_name,
