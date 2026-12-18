@@ -59,6 +59,7 @@ fn with_fail_at(mut llvm: String, fail_at: u64) -> String {
 @.ashe.test.ffi.allocations = internal global i64 0
 @.ashe.test.ffi.fail_at = internal constant i64 {fail_at}
 @.ashe.test.ffi.freed_marker = private unnamed_addr constant [1 x i8] c"F"
+@.ashe.test.ffi.allocated_marker = private unnamed_addr constant [1 x i8] c"A"
 declare i64 @write(i32, ptr, i64)
 
 define internal ptr @ashe_test_ffi_malloc(i64 %size) {{
@@ -72,6 +73,12 @@ failed:
   ret ptr null
 allocate:
   %memory = call ptr @malloc(i64 %size)
+  %is.null = icmp eq ptr %memory, null
+  br i1 %is.null, label %return, label %record
+record:
+  %allocated = call i64 @write(i32 2, ptr @.ashe.test.ffi.allocated_marker, i64 1)
+  br label %return
+return:
   ret ptr %memory
 }}
 
@@ -233,4 +240,60 @@ pub unsafe extern "C" fn adapter_echo_release(data: *mut u8, length: u64) {
         );
         assert!(!stderr.contains("runtime error:"), "{stderr}");
     }
+
+    let release_log = directory.0.join("release-success.log");
+    let llvm_path = directory.0.join("allocation-success.ll");
+    fs::write(&llvm_path, with_fail_at(emitted.llvm_ir, 0)).expect("write allocation-counted LLVM");
+    let executable = directory.0.join("allocation-success");
+    let link = Command::new("clang")
+        .args([
+            "-g",
+            "-O1",
+            "-fsanitize=address,undefined",
+            "-fno-omit-frame-pointer",
+            "-Wno-override-module",
+            "-x",
+            "ir",
+        ])
+        .arg(&llvm_path)
+        .arg("-L")
+        .arg(&directory.0)
+        .args(["-ladapter", "-o"])
+        .arg(&executable)
+        .output()
+        .expect("link allocation-counted Ashe program");
+    assert_success(&link, "sanitized allocation-counted LLVM link");
+    let run = Command::new(&executable)
+        .env(
+            if cfg!(target_os = "macos") {
+                "DYLD_LIBRARY_PATH"
+            } else {
+                "LD_LIBRARY_PATH"
+            },
+            &directory.0,
+        )
+        .env("ASHE_ADAPTER_RELEASE_LOG", &release_log)
+        .env("ASAN_OPTIONS", "detect_leaks=1:halt_on_error=1")
+        .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
+        .output()
+        .expect("run allocation-counted Ashe program");
+    assert_success(&run, "allocation-counted Ashe execution");
+    assert_eq!(
+        fs::read(release_log).expect("read producer release log"),
+        b"R"
+    );
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(
+        stderr.matches('A').count(),
+        2,
+        "two Ashe allocations per returned String: {stderr}"
+    );
+    assert_eq!(
+        stderr.matches('F').count(),
+        1,
+        "copied bytes are freed once at scope exit: {stderr}"
+    );
+    assert!(!stderr.contains("ERROR: AddressSanitizer"), "{stderr}");
+    assert!(!stderr.contains("ERROR: LeakSanitizer"), "{stderr}");
+    assert!(!stderr.contains("runtime error:"), "{stderr}");
 }

@@ -51,7 +51,7 @@ def percentile(samples: list[float], fraction: float) -> float:
     return ordered[max(0, math.ceil(fraction * len(ordered)) - 1)]
 
 
-def run_sample(binary: Path, env: dict[str, str], expected_sample: bytes) -> tuple[float, int]:
+def run_sample(binary: Path, env: dict[str, str], expected_sample: bytes) -> tuple[float, int, float]:
     with tempfile.TemporaryFile() as stdout_file, tempfile.TemporaryFile() as stderr_file:
         pid = os.fork()
         if pid == 0:
@@ -73,10 +73,10 @@ def run_sample(binary: Path, env: dict[str, str], expected_sample: bytes) -> tup
             f"invalid benchmark output from {binary}: wait_status={status}, "
             f"stdout={stdout[:256]!r}, stderr={stderr!r}"
         )
-    elapsed = stdout[len(expected_sample) + 1 :].strip()
-    if not elapsed.isdigit():
-        raise RuntimeError(f"missing in-process elapsed nanoseconds: {elapsed!r}")
-    return float(elapsed) / ITERATIONS, peak_rss
+    metrics = stdout[len(expected_sample) + 1 :].decode("ascii", errors="replace").splitlines()
+    if len(metrics) != 2 or not all(metric.isdigit() for metric in metrics):
+        raise RuntimeError(f"missing in-process timing/allocation metrics: {metrics!r}")
+    return float(metrics[0]) / ITERATIONS, peak_rss, float(metrics[1]) / ITERATIONS
 
 
 def main() -> None:
@@ -140,8 +140,19 @@ def main() -> None:
                 variants = ["ashe_bridge", "rust_direct"]
                 randomizer.shuffle(variants)
                 for variant in variants:
-                    per_call_ns, peak_rss = run_sample(binaries[variant], env, expected_sample)
-                    report_samples[str(size)][variant].append({"ns_per_call": per_call_ns, "peak_rss_bytes": peak_rss})
+                    per_call_ns, peak_rss, rust_allocations_per_call = run_sample(
+                        binaries[variant], env, expected_sample
+                    )
+                    ashe_allocations_per_call = 2 if variant == "ashe_bridge" else 0
+                    report_samples[str(size)][variant].append(
+                        {
+                            "ns_per_call": per_call_ns,
+                            "peak_rss_bytes": peak_rss,
+                            "rust_allocations_per_call": rust_allocations_per_call,
+                            "ashe_allocations_per_call": ashe_allocations_per_call,
+                            "allocations_per_call": rust_allocations_per_call + ashe_allocations_per_call,
+                        }
+                    )
             build_times[str(size)] = {"ashe_program_ms": ashe_build_ns / 1_000_000, "rust_direct_ms": direct_build_ns / 1_000_000}
 
         summaries = {
@@ -150,6 +161,12 @@ def main() -> None:
                     "p50_ns_per_call": statistics.median([float(s["ns_per_call"]) for s in values]),
                     "p95_ns_per_call": percentile([float(s["ns_per_call"]) for s in values], 0.95),
                     "peak_rss_max_bytes": max(int(s["peak_rss_bytes"]) for s in values),
+                    "allocations_per_call_p50": statistics.median(
+                        [float(s["allocations_per_call"]) for s in values]
+                    ),
+                    "allocations_per_call_p95": percentile(
+                        [float(s["allocations_per_call"]) for s in values], 0.95
+                    ),
                 }
                 for variant, values in variants.items()
             }
@@ -157,7 +174,7 @@ def main() -> None:
         }
         report = {
             "schema_version": 2,
-            "workload": {"description": "5000 synchronous String -> String calls; per-call interval read inside each process after startup; Ashe path copies and releases returned buffers", "iterations": ITERATIONS, "payload_sizes_utf8_bytes": list(PAYLOAD_SIZES), "warmup_calls": 1, "stdout": "normalized:<payload> followed by measured elapsed nanoseconds", "stderr": ""},
+            "workload": {"description": "5000 synchronous String -> String calls; per-call interval and allocations counted inside each process after startup; Ashe path copies and releases returned buffers", "iterations": ITERATIONS, "payload_sizes_utf8_bytes": list(PAYLOAD_SIZES), "warmup_calls": 1, "stdout": "normalized:<payload>, measured elapsed nanoseconds, and allocation operations", "stderr": ""},
             "host": {"platform": platform.platform(), "system": platform.system(), "architecture": platform.machine()},
             "toolchain": {"rustc": version(["rustc", "--version"]), "cargo": version(["cargo", "--version"]), "clang": version(["clang", "--version"]), "ashe": version([str(ashe_cli), "--version"])},
             "build_elapsed_ms": {"ashe_cli": cli_build_ns / 1_000_000, **build_times},
@@ -165,7 +182,8 @@ def main() -> None:
             "binaries_sha256": binary_hashes,
             "samples": report_samples,
             "summary": summaries,
-            "limitations": ["The measured interval excludes process startup and includes the clock reads at its boundaries.", "Each call is synchronous and single-threaded; results are specific to this adapter, compiler, target, allocator, and workload.", "Peak RSS is process-level and allocation counts are not measured.", "Compare only matching host, target, compiler, profile, and fixture hashes; this is not a general Rust crate import benchmark."],
+            "allocation_measurement": {"rust": "Measured allocator operations (alloc and realloc) with a benchmark-only counting GlobalAlloc in the direct executable and sidecar.", "ashe": "Two successful Ashe malloc operations per returned String (byte copy and descriptor), counted by the ASan/UBSan allocation-injection test.", "scope": "Counts apply to the successful fixture path and exclude process startup and warmup."},
+            "limitations": ["The measured interval excludes process startup and includes the clock reads at its boundaries.", "Each call is synchronous and single-threaded; results are specific to this adapter, compiler, target, allocator, and workload.", "Peak RSS is process-level; allocation counts are scoped to the measured success path and exclude loader/runtime setup.", "Compare only matching host, target, compiler, profile, and fixture hashes; this is not a general Rust crate import benchmark."],
         }
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

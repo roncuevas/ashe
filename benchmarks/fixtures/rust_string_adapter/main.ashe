@@ -2,6 +2,8 @@ import Bridge
 
 foreign "C" from "adapter" {
     fn adapter_bench_now_ns() -> Int
+    fn adapter_bench_allocations_start()
+    fn adapter_bench_allocations_stop() -> Int
 }
 
 fn main() {
@@ -11,6 +13,7 @@ fn main() {
     } catch error {
         print(error)
     }
+    unsafe { adapter_bench_allocations_start() }
     const start = unsafe { adapter_bench_now_ns() }
     for iteration in 0..<5000 {
         do {
@@ -20,5 +23,7 @@ fn main() {
         }
     }
     const elapsed = unsafe { adapter_bench_now_ns() } - start
+    const adapterAllocations = unsafe { adapter_bench_allocations_stop() }
     print(elapsed)
+    print(adapterAllocations)
 }

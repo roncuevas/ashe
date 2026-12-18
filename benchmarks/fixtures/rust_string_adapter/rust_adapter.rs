@@ -1,12 +1,53 @@
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::ptr;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::Instant;
 
 static BENCH_START: OnceLock<Instant> = OnceLock::new();
+static BENCH_ALLOCATION_COUNT: AtomicU64 = AtomicU64::new(0);
+static BENCH_ALLOCATION_COUNTING: AtomicBool = AtomicBool::new(false);
+
+struct CountingAllocator;
+
+unsafe impl GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if BENCH_ALLOCATION_COUNTING.load(Ordering::Relaxed) {
+            BENCH_ALLOCATION_COUNT.fetch_add(1, Ordering::Relaxed);
+        }
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(pointer, layout) }
+    }
+
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        if BENCH_ALLOCATION_COUNTING.load(Ordering::Relaxed) {
+            BENCH_ALLOCATION_COUNT.fetch_add(1, Ordering::Relaxed);
+        }
+        unsafe { System.realloc(pointer, layout, size) }
+    }
+}
+
+#[global_allocator]
+static BENCH_ALLOCATOR: CountingAllocator = CountingAllocator;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn adapter_bench_now_ns() -> u64 {
     BENCH_START.get_or_init(Instant::now).elapsed().as_nanos() as u64
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn adapter_bench_allocations_start() {
+    BENCH_ALLOCATION_COUNT.store(0, Ordering::Relaxed);
+    BENCH_ALLOCATION_COUNTING.store(true, Ordering::Relaxed);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn adapter_bench_allocations_stop() -> u64 {
+    BENCH_ALLOCATION_COUNTING.store(false, Ordering::Relaxed);
+    BENCH_ALLOCATION_COUNT.load(Ordering::Relaxed)
 }
 
 #[unsafe(no_mangle)]
