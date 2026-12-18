@@ -22,7 +22,7 @@ Initially support only explicitly approved scalar types, ABI-defined records, an
 ## v0.6 stages
 
 1. **C ABI foundation:** specify the minimum rules above, export and import a scalar function, and test C↔Ashe in both directions.
-2. **Rust wrappers:** build one small Rust library with `extern "C"` and call it from Ashe; build one Ashe library and call it from a Rust consumer. Use real linked executables/tests, not code-generation-only checks.
+2. **Rust wrappers:** build one small Rust `cdylib` with `extern "C"` and call it from Ashe; build one Ashe library and call it from a Rust 2024 consumer. Use real linked executables/tests, not code-generation-only checks. Keep the Rust native ABI out of the boundary. Translate Rust `Result` values to fixed-width scalar status codes in the adapter, and map those codes back to Rust `Result` in the consumer; this does not define a universal Ashe error code. Catch an unwinding Rust panic inside the Rust wrapper with `catch_unwind` before returning a status. `panic=abort` remains fatal and cannot be recovered.
 3. **Managed values:** add at most a bounded buffer/string or opaque-handle example after ownership and error rules are approved. Test success, invalid inputs, error conversion, single release, and cleanup under ASan/UBSan where available.
 
 ### Stage A contract: scalar C ABI
@@ -61,6 +61,8 @@ The example is normative for the implemented Stage A direction; the following ru
 No C/C++ exception, Rust panic, or Ashe `throws` error may unwind across a C ABI call. A C caller must not use `longjmp` to leave an active Ashe call; this is unsupported caller behavior, not a condition the compiler can generally enforce. Stage A verifies that generated Ashe paths contain no language-level unwind mechanism. Rust panic and C++ exception containment belong to the later wrapper stages. Ashe traps (including arithmetic overflow and invalid array access in a called body) remain fatal process-level traps; they do not become C status results and are not recoverable across the ABI. Platform-specific signal/exit details are recorded rather than normalized.
 
 Every completed stage requires positive and negative tests, symbol and layout checks, error behavior, and macOS ARM64 and Fedora/Linux validation for the declared target triples. Stage A tests `unsafe` result/empty-block behavior and rejects imported calls outside `unsafe`; it also proves that `unsafe` preserves ordinary type, ownership, and cleanup checks. ABI tests assert C widths and alignment, round-trip negative and extreme `Int` values, and check representative `Float64` values. Symbol-table tests require annotated exports and exclude unannotated functions and runtime helpers. A child-process test confirms that a trap in an exported function terminates the host process. Record compiler/linker versions and distinguish native hardware from containers or emulation. Measure boundary-call overhead against a native call as a baseline; do not promise zero overhead.
+
+Stage B's fixture uses direct `rustc --edition=2024` commands instead of Cargo because it has no dependencies or package-resolution behavior to test. The Rust consumer and `cdylib` both compile-time assert the size and alignment of `i64`/`f64`; the test executes scalar calls in both directions, maps status codes to/from Rust `Result`, and verifies that a caught panic returns normally without unwinding through the C ABI. The numeric codes in the fixture are test conventions only, not reserved language-level errors.
 
 ## Automatic import objective and feasibility
 

@@ -147,6 +147,7 @@ fn compile_library(
     let object_file = staging_directory.join("ashe-library.o");
     let mut compiler = Command::new("clang");
     compiler
+        .arg("-fPIC")
         .arg("-g")
         .arg(profile.optimization_flag())
         .arg("-Wno-override-module")
