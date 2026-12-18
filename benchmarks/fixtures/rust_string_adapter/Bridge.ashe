@@ -1,0 +1,10 @@
+public enum AdapterError {
+    case invalidArgument
+    case invalidUtf8
+    case lengthOutOfRange
+    case unknownFailure
+}
+
+public fn normalize(input: borrow String) throws AdapterError -> String {
+    return "generated signature body"
+}

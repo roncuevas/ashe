@@ -267,16 +267,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let _ = writeln!(self.output, "  br label %{copied}");
         self.terminated = true;
         self.start_block(&copied);
-        let descriptor = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {descriptor} = call ptr @ashe_make_string(ptr {copy}, i64 {output_length})"
-        );
         self.release_adapter_output_if_present(
             &foreign.symbol,
             &has_output,
             &output,
             &output_length,
+        );
+        let descriptor = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {descriptor} = call ptr @ashe_make_string(ptr {copy}, i64 {output_length})"
         );
         Value {
             type_: expression.type_.clone(),

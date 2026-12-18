@@ -4,7 +4,10 @@ use std::process::{Command, ExitCode};
 
 mod c_module;
 mod emit;
+#[cfg(test)]
+mod ffi_allocation_failure;
 mod native;
+mod string_adapter;
 
 use crate::{
     BuildProfile, TemporaryPath, create_staged_output, debug_bundle_path, diagnostics, profile,

@@ -436,6 +436,8 @@ fn swift_imports_generated_clang_module_and_calls_ashe_library() {
     assert!(module_map.contains("module AsheMath {"));
 
     let swift = directory.0.join("consumer.swift");
+    let module_cache = directory.0.join("swift-module-cache");
+    fs::create_dir_all(&module_cache).expect("create isolated Swift module cache");
     fs::write(
         &swift,
         "import AsheMath\nprint(ashe_add(20, 22))\nprint(ashe_scale(1.25))\nashe_flush()\n",
@@ -443,6 +445,8 @@ fn swift_imports_generated_clang_module_and_calls_ashe_library() {
     .expect("write Swift consumer");
     let executable = directory.0.join("swift-consumer");
     let compile = Command::new("swiftc")
+        .arg("-module-cache-path")
+        .arg(&module_cache)
         .arg(&swift)
         .arg("-I")
         .arg(&module)

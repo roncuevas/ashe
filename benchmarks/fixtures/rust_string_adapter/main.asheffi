@@ -1,0 +1,9 @@
+ashe-string-adapter 1
+function normalize
+symbol adapter_normalize
+library adapter
+throws AdapterError
+status 1 invalidArgument
+status 2 invalidUtf8
+status 3 lengthOutOfRange
+unknown unknownFailure
