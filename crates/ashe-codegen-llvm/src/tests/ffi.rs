@@ -69,6 +69,7 @@ fn emits_typed_c_declarations_and_explicit_export_wrappers_without_main() {
         foreign_functions: vec![
             ashe_ir::ForeignFunction {
                 name: "c_add".to_owned(),
+                span: source_span,
                 symbol: "c_add".to_owned(),
                 library: "math".to_owned(),
                 parameters: vec![
@@ -76,20 +77,34 @@ fn emits_typed_c_declarations_and_explicit_export_wrappers_without_main() {
                     scalar_parameter("rhs", Type::Int),
                 ],
                 return_type: Type::Int,
+                abi: ashe_ir::ForeignAbi::C,
+                throws_type: None,
+                status_errors: Vec::new(),
+                unknown_status_error: None,
             },
             ashe_ir::ForeignFunction {
                 name: "c_scale".to_owned(),
+                span: source_span,
                 symbol: "c_scale".to_owned(),
                 library: "math".to_owned(),
                 parameters: vec![scalar_parameter("value", Type::Float64)],
                 return_type: Type::Float64,
+                abi: ashe_ir::ForeignAbi::C,
+                throws_type: None,
+                status_errors: Vec::new(),
+                unknown_status_error: None,
             },
             ashe_ir::ForeignFunction {
                 name: "c_flush".to_owned(),
+                span: source_span,
                 symbol: "c_flush".to_owned(),
                 library: "math".to_owned(),
                 parameters: Vec::new(),
                 return_type: Type::Unit,
+                abi: ashe_ir::ForeignAbi::C,
+                throws_type: None,
+                status_errors: Vec::new(),
+                unknown_status_error: None,
             },
         ],
         exported_functions: vec![
@@ -117,6 +132,132 @@ fn emits_typed_c_declarations_and_explicit_export_wrappers_without_main() {
     assert!(!llvm.contains("invoke "));
     assert!(!llvm.contains("landingpad"));
     assert!(!llvm.contains("personality "));
+}
+
+#[test]
+fn emits_internal_string_adapter_calls_with_typed_status_conversion_and_cleanup() {
+    let source_span = span();
+    let error_type = Type::Enum("AdapterError".to_owned());
+    let input = Expression {
+        kind: ExpressionKind::Identifier("input".to_owned()),
+        type_: Type::String,
+        ownership: ValueOwnership::Borrowed,
+        span: source_span,
+    };
+    let program = Program {
+        enums: vec![Enum {
+            name: "AdapterError".to_owned(),
+            cases: vec![
+                "invalidArgument",
+                "invalidUtf8",
+                "lengthOutOfRange",
+                "unknownFailure",
+            ]
+            .into_iter()
+            .map(|name| EnumCase {
+                name: name.to_owned(),
+                payload_types: Vec::new(),
+            })
+            .collect(),
+        }],
+        structs: Vec::new(),
+        functions: vec![
+            Function {
+                name: "normalizeDocument".to_owned(),
+                parameters: vec![Parameter {
+                    name: "input".to_owned(),
+                    ownership: ParameterOwnership::Borrow,
+                    type_: Type::String,
+                    span: source_span,
+                }],
+                return_type: Type::String,
+                throws_type: Some(error_type.clone()),
+                body: vec![Statement::Return {
+                    value: Some(Expression {
+                        kind: ExpressionKind::Call {
+                            function: "normalizeRust".to_owned(),
+                            arguments: vec![input],
+                        },
+                        type_: Type::String,
+                        ownership: ValueOwnership::Owned,
+                        span: source_span,
+                    }),
+                    drops: Vec::new(),
+                    span: source_span,
+                }],
+                span: source_span,
+            },
+            Function {
+                name: "main".to_owned(),
+                parameters: Vec::new(),
+                return_type: Type::Unit,
+                throws_type: None,
+                body: Vec::new(),
+                span: source_span,
+            },
+        ],
+        foreign_functions: vec![ashe_ir::ForeignFunction {
+            name: "normalizeRust".to_owned(),
+            span: source_span,
+            symbol: "adapter_normalize".to_owned(),
+            library: "adapter".to_owned(),
+            parameters: vec![Parameter {
+                name: "input".to_owned(),
+                ownership: ParameterOwnership::Borrow,
+                type_: Type::String,
+                span: source_span,
+            }],
+            return_type: Type::String,
+            abi: ashe_ir::ForeignAbi::AsheString,
+            throws_type: Some(error_type),
+            status_errors: vec![
+                ashe_ir::ForeignStatusError {
+                    status: 1,
+                    case: "invalidArgument".to_owned(),
+                },
+                ashe_ir::ForeignStatusError {
+                    status: 2,
+                    case: "invalidUtf8".to_owned(),
+                },
+                ashe_ir::ForeignStatusError {
+                    status: 3,
+                    case: "lengthOutOfRange".to_owned(),
+                },
+            ],
+            unknown_status_error: Some("unknownFailure".to_owned()),
+        }],
+        exported_functions: Vec::new(),
+        library_mode: false,
+    };
+    let llvm = emit(&program).expect("generated String adapter call emits LLVM");
+    assert!(llvm.contains("declare i32 @adapter_normalize(ptr, i64, ptr, ptr)"));
+    assert!(llvm.contains("declare void @adapter_normalize_release(ptr, i64)"));
+    assert!(llvm.contains("call i32 @adapter_normalize(ptr"));
+    assert!(llvm.contains("call void @adapter_normalize_release(ptr"));
+    assert!(llvm.contains("AdapterError.invalidArgument"));
+    assert!(llvm.contains("AdapterError.invalidUtf8"));
+    assert!(llvm.contains("AdapterError.lengthOutOfRange"));
+    assert!(llvm.contains("AdapterError.unknownFailure"));
+    assert!(llvm.contains("@__ashe_ffi_utf8_validate"));
+
+    let directory = std::env::temp_dir().join(format!("ashe-ffi-ir-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("create LLVM IR check directory");
+    let ir_path = directory.join("adapter.ll");
+    let object_path = directory.join("adapter.o");
+    std::fs::write(&ir_path, llvm).expect("write adapter LLVM IR");
+    let clang = std::process::Command::new("clang")
+        .args(["-Wno-override-module", "-c"])
+        .arg(&ir_path)
+        .arg("-o")
+        .arg(&object_path)
+        .output()
+        .expect("run Clang on generated adapter IR");
+    assert!(
+        clang.status.success(),
+        "Clang rejected generated adapter IR: {}",
+        String::from_utf8_lossy(&clang.stderr)
+    );
+    std::fs::remove_dir_all(directory).expect("remove LLVM IR check directory");
 }
 
 #[test]
@@ -221,10 +362,15 @@ fn rejects_string_release_symbols_that_conflict_with_foreign_declarations() {
         }],
         foreign_functions: vec![ashe_ir::ForeignFunction {
             name: "release_buffer".to_owned(),
+            span: source_span,
             symbol: "ashe_identity_release".to_owned(),
             library: "adapter".to_owned(),
             parameters: Vec::new(),
             return_type: Type::Unit,
+            abi: ashe_ir::ForeignAbi::C,
+            throws_type: None,
+            status_errors: Vec::new(),
+            unknown_status_error: None,
         }],
         exported_functions: vec![ExportedFunction {
             function: "identity".to_owned(),

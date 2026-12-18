@@ -2,12 +2,25 @@
 
 use std::fmt::Write as _;
 
-use ashe_ir::{ExportedFunction, ForeignFunction, Function, Program, Type};
+use ashe_ir::{ExportedFunction, ForeignAbi, ForeignFunction, Function, Program, Type};
 
 use super::llvm_type;
 
 pub(super) fn append_foreign_declarations(output: &mut String, functions: &[ForeignFunction]) {
     for function in functions {
+        if function.abi == ForeignAbi::AsheString {
+            let _ = writeln!(
+                output,
+                "declare i32 @{}(ptr, i64, ptr, ptr)",
+                function.symbol
+            );
+            let _ = writeln!(
+                output,
+                "declare void @{}_release(ptr, i64)",
+                function.symbol
+            );
+            continue;
+        }
         let parameters = function
             .parameters
             .iter()
@@ -45,19 +58,23 @@ pub(super) fn append_export_wrappers(output: &mut String, program: &Program) {
 }
 
 pub(super) fn uses_string_bridge(program: &Program) -> bool {
-    program.exported_functions.iter().any(|export| {
-        program
-            .functions
-            .iter()
-            .find(|function| function.name == export.function)
-            .is_some_and(|function| {
-                function.return_type == Type::String
-                    || function
-                        .parameters
-                        .iter()
-                        .any(|parameter| parameter.type_ == Type::String)
-            })
-    })
+    program
+        .foreign_functions
+        .iter()
+        .any(|foreign| foreign.abi == ForeignAbi::AsheString)
+        || program.exported_functions.iter().any(|export| {
+            program
+                .functions
+                .iter()
+                .find(|function| function.name == export.function)
+                .is_some_and(|function| {
+                    function.return_type == Type::String
+                        || function
+                            .parameters
+                            .iter()
+                            .any(|parameter| parameter.type_ == Type::String)
+                })
+        })
 }
 
 pub(super) fn symbol_conflict(program: &Program) -> Option<super::CodegenError> {
@@ -120,6 +137,41 @@ pub(super) fn symbol_conflict(program: &Program) -> Option<super::CodegenError> 
                 return Some(super::CodegenError {
                     kind: super::CodegenErrorKind::FfiSymbolConflict(symbol.to_owned()),
                     span: function.span,
+                });
+            }
+        }
+    }
+    for adapter in program
+        .foreign_functions
+        .iter()
+        .filter(|function| function.abi == ForeignAbi::AsheString)
+    {
+        let release_symbol = format!("{}_release", adapter.symbol);
+        for symbol in [&adapter.symbol, release_symbol.as_str()] {
+            if RUNTIME_SYMBOLS.contains(&symbol)
+                || program.foreign_functions.iter().any(|function| {
+                    function.name != adapter.name
+                        && (function.symbol == symbol
+                            || (function.abi == ForeignAbi::AsheString
+                                && format!("{}_release", function.symbol) == symbol))
+                })
+                || program.exported_functions.iter().any(|export| {
+                    export.symbol == symbol
+                        || (program
+                            .functions
+                            .iter()
+                            .find(|function| function.name == export.function)
+                            .is_some_and(|function| function.return_type == Type::String)
+                            && format!("{}_release", export.symbol) == symbol)
+                })
+                || program.functions.iter().any(|function| {
+                    format!("ashe_impl_{}", function.name) == symbol
+                        || format!("ashe_{}", function.name) == symbol
+                })
+            {
+                return Some(super::CodegenError {
+                    kind: super::CodegenErrorKind::FfiSymbolConflict(symbol.to_owned()),
+                    span: adapter.span,
                 });
             }
         }
