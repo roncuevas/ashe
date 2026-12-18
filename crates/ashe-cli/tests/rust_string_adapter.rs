@@ -81,6 +81,7 @@ unsafe impl GlobalAlloc for FailOnceAllocator {
         unsafe { System.realloc(pointer, layout, new_size) }
     }
 }
+
 #[global_allocator]
 static TEST_ALLOCATOR: FailOnceAllocator = FailOnceAllocator;
 struct PanicBuffer(Vec<u8>);
@@ -410,5 +411,72 @@ fn main() {
     assert!(
         String::from_utf8_lossy(&invalid_metadata.stderr)
             .contains("invalid generated adapter metadata")
+    );
+}
+
+#[test]
+fn adapter_uses_the_qualified_throws_enum_and_rejects_ambiguous_functions() {
+    let directory = TempDirectory::new();
+    let sources = directory.0.join("Sources");
+    fs::write(
+        sources.join("JSON.ashe"),
+        r#"
+public enum AdapterError {
+    case invalidArgument
+    case invalidUtf8
+    case lengthOutOfRange
+    case rejected
+    case unknownFailure
+}
+public fn normalize(input: borrow String) throws AdapterError -> String {
+    return input
+}
+"#,
+    )
+    .expect("write adapter module");
+    fs::write(
+        sources.join("AAA.ashe"),
+        "private enum AdapterError { case unrelated }\n",
+    )
+    .expect("write a colliding private enum in an earlier module");
+    let entry_path = sources.join("main.ashe");
+    fs::write(&entry_path, "import JSON\nfn main() {}\n").expect("write entry module");
+    fs::write(
+        sources.join("main.asheffi"),
+        "ashe-string-adapter 1\nfunction normalize\nsymbol adapter_normalize\nlibrary adapter\nthrows AdapterError\nstatus 1 invalidArgument\nstatus 2 invalidUtf8\nstatus 3 lengthOutOfRange\nstatus 256 rejected\nunknown unknownFailure\n",
+    )
+    .expect("write generated adapter metadata");
+
+    let valid_adapter = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(&entry_path)
+        .output()
+        .expect("check adapter with a colliding error enum name");
+    assert_success(
+        &valid_adapter,
+        "adapter resolves the enum named by the function's qualified throws type",
+    );
+
+    fs::write(
+        sources.join("AAA.ashe"),
+        r#"
+private enum AdapterError { case unrelated }
+private fn normalize(input: borrow String) throws AdapterError -> String {
+    return input
+}
+"#,
+    )
+    .expect("add a colliding function target");
+    let ambiguous_target = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(&entry_path)
+        .output()
+        .expect("check an ambiguous adapter function target");
+    assert!(!ambiguous_target.status.success());
+    assert!(
+        String::from_utf8_lossy(&ambiguous_target.stderr)
+            .contains("generated adapter function `normalize` is ambiguous"),
+        "unexpected diagnostic: {}",
+        String::from_utf8_lossy(&ambiguous_target.stderr)
     );
 }

@@ -168,11 +168,16 @@ fn apply_manifest(ir: &mut ashe_ir::Program, manifest: AdapterManifest) -> Resul
         ));
     }
     let error_name = manifest.error_type.as_deref().expect("required error type");
-    let error_suffix = format!(".enum.{error_name}");
-    let throws_matches = function.throws_type.as_ref().is_some_and(|type_| {
-        type_ == &Type::Enum(error_name.to_owned())
-            || matches!(type_, Type::Enum(name) if name.ends_with(&error_suffix))
-    });
+    let Some(Type::Enum(qualified_error_name)) = function.throws_type.as_ref() else {
+        return Err(format!(
+            "generated adapter `{function_name}` must match `(borrow String) throws {} -> String`",
+            error_name
+        ));
+    };
+    let short_error_name = qualified_error_name
+        .rsplit_once(".enum.")
+        .map_or(qualified_error_name.as_str(), |(_, name)| name);
+    let throws_matches = short_error_name == error_name;
     if function.parameters.len() != 1
         || function.parameters[0].type_ != Type::String
         || function.parameters[0].ownership != ParameterOwnership::Borrow
@@ -188,8 +193,12 @@ fn apply_manifest(ir: &mut ashe_ir::Program, manifest: AdapterManifest) -> Resul
     let error_enum = ir
         .enums
         .iter()
-        .find(|enum_| enum_.name == error_type || enum_.name.ends_with(&error_suffix))
-        .ok_or_else(|| format!("generated adapter error enum `{error_type}` is missing"))?;
+        .find(|enum_| enum_.name == *qualified_error_name)
+        .ok_or_else(|| {
+            format!(
+                "generated adapter error enum `{qualified_error_name}` for `{error_type}` is missing"
+            )
+        })?;
     let known_cases = error_enum
         .cases
         .iter()
