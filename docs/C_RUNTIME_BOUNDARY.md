@@ -17,7 +17,7 @@ This is an implementation boundary between generated LLVM IR and the host C runt
 
 The generated string descriptor is `{ i64 byte_length, ptr data, i64 reference_count }`. Static literals have reference count `-1`; dynamic descriptors start at `1`. Dynamic data and descriptors are tracked independently and freed when the count reaches zero. Array storage has a 16-byte header containing an `i64` reference count and capacity, followed by elements. Retain aborts on a nonpositive dynamic count and at `i64::MAX` before incrementing, so the signed count cannot wrap; release aborts on an invalid count. Array refcounts are non-atomic because cross-thread sharing is not supported.
 
-LLVM signed overflow intrinsics feed explicit trap branches for ordinary integer arithmetic; they are compiler intrinsics, not C calls. No Rust `unsafe`, `extern "C"`, or linker declarations are involved. This runtime contract does not promise a stable object layout or calling convention for foreign callers.
+LLVM signed overflow intrinsics feed explicit trap branches for ordinary integer arithmetic; they are compiler intrinsics, not C calls. No Rust `unsafe`, `extern "C"`, or linker declarations are involved. This runtime contract does not promise a stable object layout or calling convention for foreign callers. The approved public-boundary planning direction is separate and recorded in [`INTEROPERABILITY.md`](INTEROPERABILITY.md); it has not been implemented.
 
 ## Verification and limits
 
