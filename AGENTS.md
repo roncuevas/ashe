@@ -89,7 +89,7 @@ For compiler reuse, performance, tokenizer, or AI-facing tooling work, also read
 - Workspace: Cargo workspace.
 - Backend: textual LLVM IR compiled and linked by system Clang; 22.1.8 is used on macOS and Fedora 44 CI, while native Fedora 45 provides 23.1.6. No Rust LLVM binding is selected or required. Record exact tool versions in benchmarks and compare only matching toolchains.
 - Verified development targets: macOS ARM64, Fedora 44 x86_64/aarch64 containers, and native Fedora 45 x86_64 for v0.1 closure. The native reports record Fedora 45, Clang 23.1.6, Rust/Cargo 1.100.1, and source commit `7e71afc`; see [`docs/performance.md`](docs/performance.md) and [`docs/PLATFORMS.md`](docs/PLATFORMS.md). GitHub Actions CI is Linux-only: run 49594865626 passed the Fedora 44 container checks on commit ab73a45, and fuzz run 49594864170 passed both Linux targets. No macOS runner is configured.
-- GitHub Actions CI and fuzzing run only on pushes to `main`; feature-branch pushes, pull requests, and manual workflow dispatch do not trigger them. Merging to `main` creates the push that starts both workflows.
+- GitHub Actions CI and frontend fuzzing run on pushes to `main` and pull requests targeting `main`. Feature-branch pushes that do not target `main` and manual workflow dispatch do not trigger them. Both workflows are Linux-only; no macOS runner is configured.
 - Frontend crates remain independent of LLVM-specific Rust bindings and must be testable without loading LLVM.
 
 ## Language design principles
