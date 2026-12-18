@@ -17,6 +17,7 @@ name = "ashe-fuzz"
 version = "0.0.0"
 dependencies = [
  "ashe-lexer",
+ "ashe-package",
  "ashe-parser",
  "libfuzzer-sys",
 ]
@@ -24,6 +25,13 @@ dependencies = [
 [[package]]
 name = "ashe-lexer"
 version = "0.1.0"
+
+[[package]]
+name = "ashe-package"
+version = "0.1.0"
+dependencies = [
+ "ashe-lexer",
+]
 
 [[package]]
 name = "ashe-parser"

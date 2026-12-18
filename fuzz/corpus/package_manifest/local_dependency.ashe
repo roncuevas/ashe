@@ -1,0 +1,6 @@
+package "App" {
+    version "1.2.3"
+    dependencies {
+        package "Shared" path "../Shared"
+    }
+}
