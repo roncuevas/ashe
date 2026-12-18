@@ -315,6 +315,26 @@ fn rejects_c_module_output_conflicts_without_overwriting_existing_files() {
     );
     assert!(!output_library.exists());
 
+    let keyword = directory.0.join("header");
+    let keyword_name = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("build")
+        .arg(source.path())
+        .arg("--library")
+        .arg("--emit-c-module")
+        .arg(&keyword)
+        .arg("--diagnostics")
+        .arg("json")
+        .arg("-o")
+        .arg(&output_library)
+        .output()
+        .expect("run Clang module-map keyword build");
+    assert!(!keyword_name.status.success());
+    assert!(
+        String::from_utf8_lossy(&keyword_name.stderr).contains("ffi.invalid_module_identifier")
+    );
+    assert!(!keyword.exists());
+    assert!(!output_library.exists());
+
     let occupied = directory.0.join("AsheMath");
     fs::create_dir(&occupied).expect("create occupied output directory");
     fs::write(occupied.join("keep.txt"), "preserve").expect("write unrelated output");
