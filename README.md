@@ -52,7 +52,7 @@ import Std.Collections
 
 Package sources live under `Sources/`. Existing commands such as `ashe run main.ashe` continue to compile standalone files. Local dependency source files remain mutable; the lockfile records the dependency graph and manifest versions, not source checksums.
 
-## Suggested first milestone
+## First executable sample
 
 Compile and run:
 
@@ -66,7 +66,7 @@ fn main() {
 }
 ```
 
-The initial compiler should eventually support:
+These standalone commands are implemented; package-mode `ashe test` runs tests from a package root:
 
 ```bash
 ashe build main.ashe
