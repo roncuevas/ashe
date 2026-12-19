@@ -331,12 +331,16 @@ fn strings(table: &Table, key: &str) -> Result<Vec<String>, String> {
 }
 
 fn valid_toolchain(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 80
-        && value.as_bytes()[0].is_ascii_alphanumeric()
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    let Some(date) = value.strip_prefix("nightly-") else {
+        return false;
+    };
+    let bytes = date.as_bytes();
+    bytes.len() == 10
+        && bytes[0..4].iter().all(u8::is_ascii_digit)
+        && bytes[4] == b'-'
+        && bytes[5..7].iter().all(u8::is_ascii_digit)
+        && bytes[7] == b'-'
+        && bytes[8..10].iter().all(u8::is_ascii_digit)
 }
 
 fn valid_target(value: &str) -> bool {
@@ -413,7 +417,7 @@ mod tests {
 format = "ashe-bridge"
 version = 2
 module = "RustFixture"
-toolchain = "nightly"
+toolchain = "nightly-2026-12-16"
 cargo_version = "cargo 1.102.0-nightly (7eba9fe95 2026-12-11)"
 rustdoc_version = "rustdoc 1.102.0-nightly (2c3183f9c 2026-12-15)"
 rustdoc_format_version = 61
@@ -479,5 +483,13 @@ ashe_name = "add"
                 .unwrap_err()
                 .contains("unique Rust item")
         );
+    }
+
+    #[test]
+    fn rejects_moving_or_malformed_nightly_toolchains() {
+        assert!(!valid_toolchain("nightly"));
+        assert!(!valid_toolchain("stable"));
+        assert!(!valid_toolchain("nightly-2026-1-16"));
+        assert!(valid_toolchain("nightly-2026-12-16"));
     }
 }

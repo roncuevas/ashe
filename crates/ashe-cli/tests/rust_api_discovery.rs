@@ -4,6 +4,10 @@ use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static NEXT_PROJECT: AtomicUsize = AtomicUsize::new(0);
+const RUST_API_TOOLCHAIN: &str = "nightly-2026-12-16";
+const RUST_API_CARGO_VERSION: &str = "cargo 1.102.0-nightly (7eba9fe95 2026-12-11)";
+const RUST_API_RUSTDOC_VERSION: &str = "rustdoc 1.102.0-nightly (2c3183f9c 2026-12-15)";
+const RUST_API_RUSTDOC_FORMAT_VERSION: u64 = 61;
 
 struct Project(PathBuf);
 
@@ -28,8 +32,6 @@ impl Project {
     }
 
     fn recipe(&self, features: &[&str], bindings: &[(&str, &str, bool)]) -> String {
-        let cargo_version = tool_version("cargo");
-        let rustdoc_version = tool_version("rustdoc");
         let target = rustc_host();
         let features = features
             .iter()
@@ -37,7 +39,7 @@ impl Project {
             .collect::<Vec<_>>()
             .join(", ");
         let mut recipe = format!(
-            "format = \"ashe-bridge\"\nversion = 2\nmodule = \"RustFixture\"\ntoolchain = \"nightly\"\ncargo_version = {cargo_version:?}\nrustdoc_version = {rustdoc_version:?}\nrustdoc_format_version = 61\ntarget = {target:?}\n\n[dependency]\ncrate = \"ashe_c2_api_fixture\"\nversion = \"=0.1.0\"\npath = \"../../tests/fixtures/rust_api_discovery\"\ndefault_features = false\nfeatures = [{features}]\n\n[discovery]\nkind = \"rustdoc.functions.v1\"\n"
+            "format = \"ashe-bridge\"\nversion = 2\nmodule = \"RustFixture\"\ntoolchain = {RUST_API_TOOLCHAIN:?}\ncargo_version = {RUST_API_CARGO_VERSION:?}\nrustdoc_version = {RUST_API_RUSTDOC_VERSION:?}\nrustdoc_format_version = {RUST_API_RUSTDOC_FORMAT_VERSION}\ntarget = {target:?}\n\n[dependency]\ncrate = \"ashe_c2_api_fixture\"\nversion = \"=0.1.0\"\npath = \"../../tests/fixtures/rust_api_discovery\"\ndefault_features = false\nfeatures = [{features}]\n\n[discovery]\nkind = \"rustdoc.functions.v1\"\n"
         );
         for (rust_item, ashe_name, explicit_string) in bindings {
             recipe.push_str(&format!(
@@ -70,25 +72,9 @@ impl Drop for Project {
     }
 }
 
-fn tool_version(tool: &str) -> String {
-    let output = Command::new("rustup")
-        .args(["run", "nightly", tool, "--version"])
-        .output()
-        .expect("run pinned tool version query");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout)
-        .expect("tool version is UTF-8")
-        .trim()
-        .to_owned()
-}
-
 fn rustc_host() -> String {
     let output = Command::new("rustup")
-        .args(["run", "nightly", "rustc", "-vV"])
+        .args(["run", RUST_API_TOOLCHAIN, "rustc", "-vV"])
         .output()
         .expect("run pinned rustc version query");
     assert!(
