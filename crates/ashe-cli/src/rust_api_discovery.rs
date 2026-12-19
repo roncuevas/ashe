@@ -125,6 +125,7 @@ pub(super) fn discover_evidence(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             let mut command = cargo_command(recipe, "generate-lockfile");
             command.arg("--manifest-path").arg(&manifest_path);
+            command.current_dir(package_root);
             if offline {
                 command.arg("--offline");
             }
@@ -225,7 +226,10 @@ fn cargo_metadata(
         .map_err(|error| format!("Cargo metadata returned invalid JSON: {error}"))
 }
 
-fn selected_package<'a>(metadata: &'a Value, recipe: &RustApiRecipe) -> Result<&'a Value, String> {
+pub(super) fn selected_package<'a>(
+    metadata: &'a Value,
+    recipe: &RustApiRecipe,
+) -> Result<&'a Value, String> {
     let packages = metadata
         .get("packages")
         .and_then(Value::as_array)

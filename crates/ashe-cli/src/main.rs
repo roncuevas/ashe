@@ -493,6 +493,12 @@ fn usage() {
     println!("       ashe init");
     println!("       ashe test [--locked]");
     println!("       ashe bridge plan <AsheBridge.toml>");
+    println!(
+        "       ashe bridge plan <AsheBridge.toml> --bindings AsheRustBindings.toml [--offline]"
+    );
+    println!(
+        "       ashe bridge generate <AsheBridge.toml> --bindings AsheRustBindings.toml [--locked] [--offline]"
+    );
     println!("       ashe bridge build <AsheBridge.toml> [--locked] [--offline] [--release]");
     println!("       ashe bridge discover <AsheBridge.toml> [--offline]");
     println!("       ashe --version");

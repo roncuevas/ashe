@@ -12,13 +12,19 @@ use toml::{Table, Value as TomlValue};
 use super::{PlannedFunction, planned_function_value};
 use crate::rust_api_recipe::RustApiRecipe;
 
-const GENERATOR_SCHEMA: &str = "ashe-c2-g1";
+const GENERATOR_SCHEMA: &str = "ashe-c2-g2";
 const GENERATOR_VERSION: &str = env!("CARGO_PKG_VERSION");
 const GENERATOR_BINDINGS_SOURCE: &str = include_str!("../rust_api_bindings.rs");
 const GENERATOR_RECIPE_SOURCE: &str = include_str!("recipe.rs");
 const GENERATOR_FINGERPRINT_SOURCE: &str = include_str!("fingerprint.rs");
 const GENERATOR_DISCOVERY_SOURCE: &str = include_str!("../rust_api_discovery.rs");
 const GENERATOR_NORMALIZER_SOURCE: &str = include_str!("../rust_api_normalizer.rs");
+const GENERATOR_CODE_SOURCE: &str = include_str!("generation.rs");
+const GENERATOR_FILE_WRITER_SOURCE: &str = include_str!("generation/files.rs");
+const GENERATOR_PLAN_SOURCE: &str = include_str!("generation/plan.rs");
+const GENERATOR_RENDER_SOURCE: &str = include_str!("generation/render.rs");
+const GENERATOR_BRIDGE_SOURCE: &str = include_str!("../bridge_generator.rs");
+const GENERATOR_RECIPE_V2_SOURCE: &str = include_str!("../rust_api_recipe.rs");
 
 pub(super) fn resolved_input_fingerprint(
     recipe: &RustApiRecipe,
@@ -54,15 +60,30 @@ pub(super) fn resolved_input_fingerprint(
     ))
 }
 
+pub(super) struct GenerationFingerprintInputs<'a> {
+    pub(super) resolved: &'a str,
+    pub(super) overlay: &'a [u8],
+    pub(super) functions: &'a [PlannedFunction],
+    pub(super) package_name: &'a str,
+    pub(super) generator: &'a str,
+    pub(super) target: &'a str,
+    pub(super) linker: &'a Value,
+    pub(super) cargo_build_configuration: &'a [u8],
+}
+
 pub(super) fn generation_fingerprint(
-    resolved: &str,
-    overlay: &[u8],
-    functions: &[PlannedFunction],
-    generator: &str,
-    target: &str,
-    linker: &Value,
-    cargo_build_configuration: &[u8],
+    inputs: GenerationFingerprintInputs<'_>,
 ) -> Result<String, String> {
+    let GenerationFingerprintInputs {
+        resolved,
+        overlay,
+        functions,
+        package_name,
+        generator,
+        target,
+        linker,
+        cargo_build_configuration,
+    } = inputs;
     let functions = serde_json::to_vec(
         &functions
             .iter()
@@ -82,6 +103,7 @@ pub(super) fn generation_fingerprint(
             ("resolved-inputs", resolved.as_bytes()),
             ("overlay", overlay),
             ("functions", functions.as_slice()),
+            ("ashe-package", package_name.as_bytes()),
             ("generator", generator.as_bytes()),
             ("profile", profile.as_bytes()),
             ("target", target.as_bytes()),
@@ -94,7 +116,7 @@ pub(super) fn generation_fingerprint(
 
 pub(super) fn generator_fingerprint() -> String {
     hash_fields(
-        "ashe-rust-g1-generator-v1",
+        "ashe-rust-g2-generator-v1",
         [
             ("schema", GENERATOR_SCHEMA.as_bytes()),
             ("version", GENERATOR_VERSION.as_bytes()),
@@ -106,6 +128,21 @@ pub(super) fn generator_fingerprint() -> String {
             ("recipe-source", GENERATOR_RECIPE_SOURCE.as_bytes()),
             ("discovery-source", GENERATOR_DISCOVERY_SOURCE.as_bytes()),
             ("normalizer-source", GENERATOR_NORMALIZER_SOURCE.as_bytes()),
+            ("generation-source", GENERATOR_CODE_SOURCE.as_bytes()),
+            (
+                "generation-files-source",
+                GENERATOR_FILE_WRITER_SOURCE.as_bytes(),
+            ),
+            ("generation-plan-source", GENERATOR_PLAN_SOURCE.as_bytes()),
+            (
+                "generation-render-source",
+                GENERATOR_RENDER_SOURCE.as_bytes(),
+            ),
+            (
+                "bridge-generator-source",
+                GENERATOR_BRIDGE_SOURCE.as_bytes(),
+            ),
+            ("recipe-v2-source", GENERATOR_RECIPE_V2_SOURCE.as_bytes()),
         ],
     )
 }

@@ -1,6 +1,7 @@
 //! Validation and deterministic planning for the opt-in C2 binding overlay.
 
 mod fingerprint;
+mod generation;
 mod recipe;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,8 +13,9 @@ use std::process::ExitCode;
 use serde_json::{Value, json};
 
 use self::fingerprint::{
-    cargo_build_rustflags, cargo_config_fingerprint, generation_fingerprint, generator_fingerprint,
-    linker_identity, normalized_dependency_graph, pinned_rustc_version, resolved_input_fingerprint,
+    GenerationFingerprintInputs, cargo_build_rustflags, cargo_config_fingerprint,
+    generation_fingerprint, generator_fingerprint, linker_identity, normalized_dependency_graph,
+    pinned_rustc_version, resolved_input_fingerprint,
 };
 use self::recipe::{BindingsRecipe, canonical_overlay};
 use crate::rust_api_recipe::RustApiRecipe;
@@ -46,13 +48,76 @@ struct PlannedError {
 }
 
 pub(super) fn run_plan(arguments: &[OsString]) -> ExitCode {
-    match plan_arguments(arguments).and_then(|(recipe_arg, bindings_arg, offline)| {
-        create_plan(
-            &PathBuf::from(recipe_arg),
-            &PathBuf::from(bindings_arg),
-            offline,
-        )
+    let result =
+        plan_arguments(arguments).and_then(|(recipe_arg, bindings_arg, offline, locked)| {
+            if locked {
+                return Err("`--locked` is valid only for `ashe bridge generate`".into());
+            }
+            create_plan(
+                &PathBuf::from(recipe_arg),
+                &PathBuf::from(bindings_arg),
+                offline,
+                false,
+            )
+        });
+    print_plan_result(result)
+}
+
+pub(super) fn run_generate(arguments: &[OsString]) -> ExitCode {
+    match plan_arguments(arguments).and_then(|(recipe_arg, bindings_arg, offline, locked)| {
+        let recipe_path = PathBuf::from(recipe_arg);
+        let bindings_path = PathBuf::from(bindings_arg);
+        let (package_root, recipe) = crate::rust_api_discovery::read_recipe(&recipe_path)?;
+        if locked {
+            require_discovery_lock(&package_root, &recipe)?;
+        }
+        let plan = create_plan(&recipe_path, &bindings_path, offline, true)?;
+        generation::generate(&package_root, &recipe, &plan, offline, locked)?;
+        Ok(json!({
+            "status": "built",
+            "generation_fingerprint": plan["generation_fingerprint"],
+            "generation_root": plan["outputs"]["generation_root"],
+            "artifact": generation::artifact_path(&package_root, &recipe, &plan)?,
+        }))
     }) {
+        Ok(output) => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&output).expect("JSON value serializes")
+            );
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("ashe bridge generate: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn require_discovery_lock(package_root: &Path, recipe: &RustApiRecipe) -> Result<(), String> {
+    let relative_lock_path = recipe.plan().cargo_lock;
+    if let Some(parent) = relative_lock_path.parent() {
+        validate_existing_path_chain(package_root, parent)?;
+    }
+    let lock_path = package_root.join(relative_lock_path);
+    match fs::symlink_metadata(&lock_path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => Err(format!(
+            "`--locked` requires the discovery Cargo.lock to be a regular file: {}",
+            lock_path.display()
+        )),
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(
+            "`--locked` requires an existing discovery Cargo.lock; run `ashe bridge discover` or `ashe bridge generate` without `--locked` first".into(),
+        ),
+        Err(error) => Err(format!(
+            "cannot inspect discovery Cargo.lock {}: {error}",
+            lock_path.display()
+        )),
+    }
+}
+
+fn print_plan_result(result: Result<Value, String>) -> ExitCode {
+    match result {
         Ok(plan) => match serde_json::to_string_pretty(&plan) {
             Ok(json) => {
                 println!("{json}");
@@ -72,10 +137,11 @@ pub(super) fn run_plan(arguments: &[OsString]) -> ExitCode {
 
 fn plan_arguments(
     arguments: &[OsString],
-) -> Result<(&std::ffi::OsStr, &std::ffi::OsStr, bool), String> {
+) -> Result<(&std::ffi::OsStr, &std::ffi::OsStr, bool, bool), String> {
     let recipe = arguments.first().ok_or("missing AsheBridge.toml path")?;
     let mut bindings = None;
     let mut offline = false;
+    let mut locked = false;
     let mut index = 1;
     while index < arguments.len() {
         match arguments[index].to_str() {
@@ -97,16 +163,27 @@ fn plan_arguments(
                 }
                 offline = true;
             }
+            Some("--locked") => {
+                if locked {
+                    return Err("option `--locked` was supplied more than once".into());
+                }
+                locked = true;
+            }
             Some(option) => return Err(format!("unknown option `{option}`")),
             None => return Err("options must be valid UTF-8".into()),
         }
         index += 1;
     }
     let bindings = bindings.ok_or("missing `--bindings AsheRustBindings.toml`")?;
-    Ok((recipe.as_os_str(), bindings, offline))
+    Ok((recipe.as_os_str(), bindings, offline, locked))
 }
 
-fn create_plan(recipe_path: &Path, bindings_path: &Path, offline: bool) -> Result<Value, String> {
+fn create_plan(
+    recipe_path: &Path,
+    bindings_path: &Path,
+    offline: bool,
+    allow_generation_directory: bool,
+) -> Result<Value, String> {
     let (package_root, recipe) = crate::rust_api_discovery::read_recipe(recipe_path)?;
     let bindings_recipe = read_bindings_recipe(&package_root, bindings_path)?;
     validate_bindings(&bindings_recipe, &recipe)?;
@@ -136,27 +213,33 @@ fn create_plan(recipe_path: &Path, bindings_path: &Path, offline: bool) -> Resul
         resolved_input_fingerprint(&recipe, &evidence, &graph, &rustc_version)?;
     let generator_fingerprint = generator_fingerprint();
     let overlay_canonical = canonical_overlay(&bindings_recipe)?;
+    let package_name = crate::module_loader::package_name(&package_root)?;
     let linker = linker_identity(&package_root, &recipe)?;
     let cargo_build_configuration = serde_json::to_vec(&json!({
         "config": cargo_config_fingerprint,
         "rustflags": cargo_build_rustflags,
     }))
     .map_err(|error| format!("cannot canonicalize Cargo build configuration: {error}"))?;
-    let generation_fingerprint = generation_fingerprint(
-        &resolved_fingerprint,
-        &overlay_canonical,
-        &functions,
-        &generator_fingerprint,
-        &recipe.target,
-        &linker,
-        &cargo_build_configuration,
-    )?;
+    let generation_fingerprint = generation_fingerprint(GenerationFingerprintInputs {
+        resolved: &resolved_fingerprint,
+        overlay: &overlay_canonical,
+        functions: &functions,
+        package_name: &package_name,
+        generator: &generator_fingerprint,
+        target: &recipe.target,
+        linker: &linker,
+        cargo_build_configuration: &cargo_build_configuration,
+    })?;
     let generation_root = recipe_plan
         .root
         .join("wrappers")
         .join(&generation_fingerprint);
     validate_existing_path_chain(&package_root, &generation_root)?;
-    reject_existing_generation(&package_root.join(&generation_root))?;
+    if allow_generation_directory {
+        validate_optional_generation_directory(&package_root.join(&generation_root))?;
+    } else {
+        reject_existing_generation(&package_root.join(&generation_root))?;
+    }
 
     Ok(json!({
         "format": "ashe-rust-binding-plan",
@@ -168,6 +251,7 @@ fn create_plan(recipe_path: &Path, bindings_path: &Path, offline: bool) -> Resul
         "linker": linker,
         "module": recipe.module,
         "target": recipe.target,
+        "dependency": inventory["crate"],
         "bindings": functions.iter().map(planned_function_value).collect::<Vec<_>>(),
         "throws_enums": errors.iter().map(|error| json!({
             "name": error.name,
@@ -184,6 +268,18 @@ fn create_plan(recipe_path: &Path, bindings_path: &Path, offline: bool) -> Resul
         "conflicts": [],
         "sidecar_dependency_graph": graph,
     }))
+}
+
+fn validate_optional_generation_directory(path: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => Err(format!(
+            "generated output path {} must be a regular directory",
+            path.display()
+        )),
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("cannot inspect generated output path: {error}")),
+    }
 }
 
 fn read_bindings_recipe(package_root: &Path, path: &Path) -> Result<BindingsRecipe, String> {
