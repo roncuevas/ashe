@@ -119,7 +119,8 @@ pub(super) fn emit_source(
         }
     };
     profile::record("ir_lowering", lowering_started);
-    if !super::string_adapter::inject_for_source(path, &mut ir, command, json_diagnostics) {
+    if !super::string_adapter::inject_for_source(path, &mut ir, command, json_diagnostics, profile)
+    {
         return None;
     }
     let c_module_exports = if emit_c_module {

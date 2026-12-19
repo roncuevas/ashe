@@ -6,8 +6,11 @@ use std::path::Path;
 
 use ashe_ir::{ForeignAbi, ForeignFunction, ForeignStatusError, ParameterOwnership, Type};
 
+use crate::BuildProfile;
+
 #[derive(Default)]
 struct AdapterManifest {
+    module: Option<String>,
     function: Option<String>,
     symbol: Option<String>,
     library: Option<String>,
@@ -21,59 +24,229 @@ pub(super) fn inject_for_source(
     ir: &mut ashe_ir::Program,
     command: &str,
     json_diagnostics: bool,
+    profile: BuildProfile,
 ) -> bool {
-    let manifest_path = if source_path.is_dir()
-        || source_path
-            .file_name()
-            .is_some_and(|name| name == "Package.ashe")
-    {
-        let root = if source_path.is_dir() {
-            source_path
-        } else {
-            source_path.parent().unwrap_or(source_path)
-        };
-        root.join("Sources/main.asheffi")
-    } else {
-        source_path.with_extension("asheffi")
-    };
-    if !manifest_path.is_file() {
-        return true;
-    }
-    let manifest_text = match fs::read_to_string(&manifest_path) {
-        Ok(text) => text,
-        Err(error) => {
-            crate::report_external_error(
-                source_path,
-                command,
-                json_diagnostics,
-                "ffi.adapter_manifest_read",
-                format!("cannot read generated adapter metadata: {error}"),
-            );
-            return false;
+    let package_root = crate::module_loader::project_root(source_path);
+    let mut manifests = Vec::new();
+    if let Some(root) = &package_root {
+        let legacy = root.join("Sources/main.asheffi");
+        if legacy.is_file() {
+            manifests.push((legacy, None));
         }
-    };
-    let manifest = match parse_manifest(&manifest_text) {
-        Ok(manifest) => manifest,
-        Err(message) => {
+        match crate::bridge_generator::discover_generated_modules(root) {
+            Ok(generated) => manifests.extend(
+                generated
+                    .into_iter()
+                    .map(|bridge| (bridge.metadata.clone(), Some(bridge))),
+            ),
+            Err(error) => {
+                crate::report_external_error(
+                    source_path,
+                    command,
+                    json_diagnostics,
+                    "bridge.generated_module_invalid",
+                    error,
+                );
+                return false;
+            }
+        }
+    } else {
+        let manifest_path = if source_path.is_dir()
+            || source_path
+                .file_name()
+                .is_some_and(|name| name == "Package.ashe")
+        {
+            let root = if source_path.is_dir() {
+                source_path
+            } else {
+                source_path.parent().unwrap_or(source_path)
+            };
+            root.join("Sources/main.asheffi")
+        } else {
+            source_path.with_extension("asheffi")
+        };
+        if manifest_path.is_file() {
+            manifests.push((manifest_path, None));
+        }
+    }
+    for (manifest_path, generated) in manifests {
+        let manifest_text = match fs::read_to_string(&manifest_path) {
+            Ok(text) => text,
+            Err(error) => {
+                crate::report_external_error(
+                    source_path,
+                    command,
+                    json_diagnostics,
+                    "ffi.adapter_manifest_read",
+                    format!("cannot read generated adapter metadata: {error}"),
+                );
+                return false;
+            }
+        };
+        let manifest = match parse_manifest(&manifest_text) {
+            Ok(manifest) => manifest,
+            Err(message) => {
+                crate::report_external_error(
+                    source_path,
+                    command,
+                    json_diagnostics,
+                    "ffi.adapter_manifest_invalid",
+                    message,
+                );
+                return false;
+            }
+        };
+        let library_override = if let Some(bridge) = generated {
+            if manifest.module.as_deref() != Some(bridge.module.as_str()) {
+                crate::report_external_error(
+                    source_path,
+                    command,
+                    json_diagnostics,
+                    "ffi.adapter_manifest_invalid",
+                    "generated adapter module identity does not match its source directory".into(),
+                );
+                return false;
+            }
+            if command == "check" {
+                None
+            } else {
+                let profile_directory = if matches!(profile, BuildProfile::Release) {
+                    "release"
+                } else {
+                    "debug"
+                };
+                let extension = if cfg!(target_os = "macos") {
+                    "dylib"
+                } else {
+                    "so"
+                };
+                let crate_name = format!("ashe_rust_adapter_{}", &bridge.identity[..24]);
+                let path = match generated_library_path(
+                    &bridge.root,
+                    &crate_name,
+                    profile_directory,
+                    extension,
+                ) {
+                    Ok(path) => path,
+                    Err(error) => {
+                        crate::report_external_error(
+                            source_path,
+                            command,
+                            json_diagnostics,
+                            "bridge.generated_sidecar_invalid",
+                            error,
+                        );
+                        return false;
+                    }
+                };
+                if !regular_file_without_symlink(&path) {
+                    crate::report_external_error(
+                        source_path,
+                        command,
+                        json_diagnostics,
+                        "bridge.generated_sidecar_missing",
+                        format!(
+                            "generated Rust sidecar is missing at {}; run `ashe bridge build` first",
+                            path.display()
+                        ),
+                    );
+                    return false;
+                }
+                Some(path.to_string_lossy().into_owned())
+            }
+        } else {
+            None
+        };
+        let exact_target = if let (Some(root), Some(module)) =
+            (package_root.as_deref(), manifest.module.as_deref())
+        {
+            let package_name = match crate::module_loader::package_name(root) {
+                Ok(name) => name,
+                Err(error) => {
+                    crate::report_external_error(
+                        source_path,
+                        command,
+                        json_diagnostics,
+                        "package.manifest_invalid",
+                        error,
+                    );
+                    return false;
+                }
+            };
+            Some(format!(
+                "__ashe.{package_name}.{module}.fn.{}",
+                manifest.function.as_deref().unwrap_or_default()
+            ))
+        } else {
+            None
+        };
+        if let Err(message) = apply_manifest(ir, manifest, library_override, exact_target) {
             crate::report_external_error(
                 source_path,
                 command,
                 json_diagnostics,
-                "ffi.adapter_manifest_invalid",
+                "ffi.adapter_signature_mismatch",
                 message,
             );
             return false;
         }
-    };
-    if let Err(message) = apply_manifest(ir, manifest) {
-        crate::report_external_error(
-            source_path,
-            command,
-            json_diagnostics,
-            "ffi.adapter_signature_mismatch",
-            message,
-        );
-        return false;
+    }
+    true
+}
+
+fn generated_library_path(
+    root: &Path,
+    crate_name: &str,
+    profile: &str,
+    extension: &str,
+) -> Result<std::path::PathBuf, String> {
+    let root = fs::canonicalize(root)
+        .map_err(|error| format!("cannot resolve generated sidecar root: {error}"))?;
+    let cargo_target = crate::bridge_generator::configured_cargo_target()?;
+    let mut path = root.clone();
+    let target_directory = cargo_target.as_deref();
+    for component in std::iter::once("target")
+        .chain(target_directory)
+        .chain(std::iter::once(profile))
+    {
+        path.push(component);
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+                return Err(format!(
+                    "generated sidecar path {} is not a regular directory",
+                    path.display()
+                ));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+            Err(error) => return Err(format!("cannot inspect generated sidecar path: {error}")),
+        }
+    }
+    let mut library_directory = root.join("target");
+    if let Some(target_directory) = target_directory {
+        library_directory.push(target_directory);
+    }
+    Ok(library_directory
+        .join(profile)
+        .join(format!("lib{crate_name}.{extension}")))
+}
+
+fn regular_file_without_symlink(path: &Path) -> bool {
+    let mut ancestors = path.ancestors().collect::<Vec<_>>();
+    ancestors.reverse();
+    for (index, ancestor) in ancestors.iter().enumerate() {
+        let Ok(metadata) = fs::symlink_metadata(ancestor) else {
+            return false;
+        };
+        if metadata.file_type().is_symlink()
+            || if index + 1 == ancestors.len() {
+                !metadata.is_file()
+            } else {
+                !metadata.is_dir()
+            }
+        {
+            return false;
+        }
     }
     true
 }
@@ -95,6 +268,9 @@ fn parse_manifest(text: &str) -> Result<AdapterManifest, String> {
         };
         match fields.as_slice() {
             ["ashe-string-adapter", "1"] if !version_seen => version_seen = true,
+            ["module", name] if manifest.module.is_none() && valid_identifier(name) => {
+                manifest.module = Some((*name).to_owned());
+            }
             ["function", name] if manifest.function.is_none() && valid_identifier(name) => {
                 manifest.function = Some((*name).to_owned());
             }
@@ -150,11 +326,24 @@ fn parse_manifest(text: &str) -> Result<AdapterManifest, String> {
     Ok(manifest)
 }
 
-fn apply_manifest(ir: &mut ashe_ir::Program, manifest: AdapterManifest) -> Result<(), String> {
+fn apply_manifest(
+    ir: &mut ashe_ir::Program,
+    manifest: AdapterManifest,
+    library_override: Option<String>,
+    exact_target: Option<String>,
+) -> Result<(), String> {
     let function_name = manifest.function.expect("required metadata field");
-    let function_suffix = format!(".fn.{function_name}");
+    let function_suffix = if let Some(module) = &manifest.module {
+        format!(".{module}.fn.{function_name}")
+    } else {
+        format!(".fn.{function_name}")
+    };
     let mut matches = ir.functions.iter().enumerate().filter(|(_, function)| {
-        function.name == function_name || function.name.ends_with(&function_suffix)
+        if let Some(exact_target) = exact_target.as_deref() {
+            function.name == exact_target
+        } else {
+            function.name == function_name || function.name.ends_with(&function_suffix)
+        }
     });
     let (index, function) = matches
         .next()
@@ -177,7 +366,11 @@ fn apply_manifest(ir: &mut ashe_ir::Program, manifest: AdapterManifest) -> Resul
     let short_error_name = qualified_error_name
         .rsplit_once(".enum.")
         .map_or(qualified_error_name.as_str(), |(_, name)| name);
-    let throws_matches = short_error_name == error_name;
+    let throws_matches = if let Some(module) = &manifest.module {
+        qualified_error_name.ends_with(&format!(".{module}.enum.{error_name}"))
+    } else {
+        short_error_name == error_name
+    };
     if function.parameters.len() != 1
         || function.parameters[0].type_ != Type::String
         || function.parameters[0].ownership != ParameterOwnership::Borrow
@@ -220,7 +413,8 @@ fn apply_manifest(ir: &mut ashe_ir::Program, manifest: AdapterManifest) -> Resul
         ));
     }
     let symbol = manifest.symbol.expect("required metadata field");
-    let library = manifest.library.expect("required metadata field");
+    let library =
+        library_override.unwrap_or_else(|| manifest.library.expect("required metadata field"));
     let foreign = ForeignFunction {
         name: function.name.clone(),
         span: function.span,

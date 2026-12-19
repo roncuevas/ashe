@@ -951,32 +951,6 @@ fn mangle_children_list<'a>(children: impl IntoIterator<Item = &'a Type>) -> Str
         .collect()
 }
 
-fn decode_string_literal(raw: &str) -> Option<String> {
-    if !raw.starts_with('"') {
-        return Some(raw.to_owned());
-    }
-    let content = raw.strip_prefix('"')?.strip_suffix('"')?;
-    let mut output = String::new();
-    let mut chars = content.chars();
-    while let Some(character) = chars.next() {
-        if character != '\\' {
-            output.push(character);
-            continue;
-        }
-        match chars.next()? {
-            'n' => output.push('\n'),
-            'r' => output.push('\r'),
-            't' => output.push('\t'),
-            '\\' => output.push('\\'),
-            '"' => output.push('"'),
-            // Interpolation must be parsed and type-checked before it can be emitted.
-            '(' => return None,
-            _ => return None,
-        }
-    }
-    Some(output)
-}
-
 fn llvm_bytes(bytes: &str) -> String {
     let mut output = String::new();
     for byte in bytes.bytes().chain(std::iter::once(0)) {

@@ -54,6 +54,25 @@ python3 benchmarks/measure_rust_string_adapter.py --repeats 30 --output benchmar
 
 The checked-in [macOS ARM64 run](results/rust-string-adapter-macos-arm64-2026-12-18.json) is a single-host Release workload. It records per-call latency, allocation operations for this exact fixture, and peak process RSS; it is not a general FFI performance guarantee. The Ashe path validates/copies/releases adapter output; direct Rust does not cross that boundary. Compare only matching host, architecture, compiler, profile, and fixture hashes.
 
+## Generated `serde_json` bridge
+
+`measure_serde_json_bridge.py` compares the generated Ashe String adapter's parse → `serde_json::Value` → compact serialization path with direct Rust using the same pinned `serde_json` crate, version, feature set, and lockfile. Each sample runs 5,000 calls after one warmup; monotonic timing is inside each process, so process startup is excluded. The harness verifies exact normalized stdout and empty stderr, counts Rust allocator operations in benchmark-only builds, records the two Ashe String return allocations, and records per-process peak RSS. It reports input/output sizes, raw samples, p50/p95, and CLI, sidecar, Ashe-program, and direct-Rust build times separately.
+
+```sh
+python3 benchmarks/measure_serde_json_bridge.py --repeats 10 --output benchmarks/results/<host>-serde-json-bridge.json
+```
+
+The [macOS ARM64 sample](results/serde-json-bridge-macos-arm64-2026-12-18.json) uses Release binaries and ten interleaved samples per size. It was recorded on macOS 27.2.1 ARM64 with Rust/Cargo 1.99.1 and Clang 22.1.8; the 5,000-call loop is timed inside each process, excluding startup. Input and verified output sizes match for these JSON string/null fixtures:
+
+| Payload | Ashe bridge p50 / p95 ns per call | Direct Rust p50 / p95 ns per call | Allocations per call, Ashe / Rust | Peak RSS, Ashe / Rust |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 B | 157.0 / 510.8 | 36.5 / 37.4 | 4 / 1 | 1.86 / 1.88 MiB |
+| 16 B | 212.0 / 234.2 | 94.6 / 96.5 | 5 / 2 | 1.88 / 1.89 MiB |
+| 1 KiB | 1,854.8 / 1,868.2 | 856.9 / 1,759.4 | 7 / 4 | 1.89 / 1.94 MiB |
+| 64 KiB | 96,645.3 / 97,739.6 | 38,537.8 / 38,927.1 | 7 / 4 | 2.47 / 2.75 MiB |
+
+In this workload, bridge time includes UTF-8 checks, ABI transfer, copying into Ashe storage, and the same JSON parse/serialization operation. The added boundary cost grows with payload size; this is a bounded measurement, not a general performance claim. This rerun's warm CLI Release build took 371 ms and sidecar resolution/build took 3.80 s. Ashe consumer builds took 271–331 ms, while direct Rust executable builds took 3.23–3.27 s; these build numbers are reported separately and are not part of per-call timing. The benchmark adapter has a benchmark-only counting allocator kept separate from the generated source. The measurement is one operation and one host/toolchain and does not imply a general performance budget or import capability.
+
 Before recording a CLI timing sample, the harness requires a sibling `.stdout` file, builds and runs the fixture, checks exact stdout, requires empty stderr, and confirms success. `run` also checks every warmup and measured execution; `check` and `build` validate fixture output before timing. The integration suite independently checks the checked-in fixtures with `cargo test --locked -p ashe-cli --test benchmark_fixtures`. Expected outputs are `core`: `sample`, `position: 12, 7`, `west`; `collections`: `count=4`, `selected=8`; `errors`: `success 7`, `failure divisionByZero`; `performance`: `4999950000`; async cold/await fixtures: `sync body ran`; taskgroup/task fixtures plus their synchronous baselines: `child`, `body`, `done` on separate lines; the 8-child and 32-child taskgroup fixtures plus baselines print `joined`; the group-return fixture and baseline: `child`, `returning`; group-break fixtures and baseline: `7`, `leaving`, `done`; group-continue fixtures and baseline: `0` through `11`, then `done`; handled async-error fixtures and baseline: `1`, `sibling completed`, `caught`, `group continues`; repeated-failure fixtures and baseline: `body once`, `caught first`, `caught second`, `group continues`; group-throw fixtures and baseline: `checkpoint`, `child after await`, `owned by child`, `caught`, `done`; join-error fixtures and baseline: `child failed`, `caught`, `done`. The cold pair measures unstarted future construction/destruction; `async_await` measures compilation of await lowering without executing it; taskgroup and task-block fixtures measure small normal-exit joining workloads in the supported CPU-only subset.
 
 After building the debug CLI binary, collect process-latency and peak-RSS samples with the Python 3.10+ standard-library harness. `check` measures frontend work, `build` includes Clang and linking and records executable size, and `run` records native startup/runtime after a separately measured build. `--release` selects the CLI's optimized build path for `build` and `run`. Pass the async fixture and its matching sync baseline together with repeated `--fixture` arguments to get paired output-validated reports.

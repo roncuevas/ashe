@@ -122,6 +122,21 @@ pub(super) fn project_root(path: &Path) -> Option<PathBuf> {
     None
 }
 
+pub(super) fn package_name(root: &Path) -> Result<String, String> {
+    let path = root.join("Package.ashe");
+    let source = fs::read_to_string(&path)
+        .map_err(|error| format!("cannot read package manifest {}: {error}", path.display()))?;
+    ashe_package::parse_manifest(&source)
+        .map(|manifest| manifest.name)
+        .map_err(|errors| {
+            errors
+                .into_iter()
+                .map(|error| error.message)
+                .collect::<Vec<_>>()
+                .join("; ")
+        })
+}
+
 fn load_project(
     root: &Path,
     command: &str,
@@ -137,6 +152,38 @@ fn load_project(
         })?;
     }
     let mut modules = load_graph_sources(&graph, command, json_diagnostics)?;
+    let generated_bridges =
+        crate::bridge_generator::discover_generated_modules(root).map_err(|error| {
+            crate::report_external_error(
+                root,
+                command,
+                json_diagnostics,
+                "bridge.generated_module_invalid",
+                error,
+            );
+        })?;
+    for bridge in generated_bridges {
+        let source = crate::read_source(&bridge.source).map_err(|error| {
+            crate::report_source_error(&bridge.source, &error, command, json_diagnostics);
+        })?;
+        let program = parse(&source).map_err(|error| {
+            crate::report_frontend_error(&bridge.source, &error, command, json_diagnostics);
+        })?;
+        modules.push(ModuleSource {
+            id: ModuleId {
+                package: graph.root_name.clone(),
+                logical_path: vec![bridge.module],
+            },
+            display_path: bridge
+                .source
+                .strip_prefix(root)
+                .unwrap_or(&bridge.source)
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/"),
+            source,
+            program,
+        });
+    }
     let requested_standard_modules = modules
         .iter()
         .flat_map(|module| &module.program.imports)
