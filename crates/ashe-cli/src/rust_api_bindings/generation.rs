@@ -208,16 +208,16 @@ fn materialize_and_build(request: GenerationRequest<'_>) -> Result<(), String> {
         ensure_directory_chain(&stage, Path::new("src"))?;
         ensure_directory_chain(&stage, Path::new("Sources"))?;
         let manifest = stage.join("Cargo.toml");
-        generate_lockfile(&manifest, &stage, recipe, offline)?;
+        generate_lockfile(package_root, &manifest, recipe, offline)?;
         let lock_path = stage.join("Cargo.lock");
         require_regular_file(&lock_path, "Cargo.lock")?;
-        let (metadata, selected) = sidecar_metadata(&stage, recipe, offline)?;
+        let (metadata, selected) = sidecar_metadata(package_root, &stage, recipe, offline)?;
         let lock = fs::read(&lock_path)
             .map_err(|error| format!("cannot read sidecar Cargo.lock: {error}"))?;
         verify_graph(package_root, plan, &metadata, &selected, &lock)?;
         let generation_record = render_generation_record(plan, &lock)?;
         write_new_file(&stage.join("generation.json"), &generation_record)?;
-        compile_sidecar(&stage, recipe, library_name, offline)?;
+        compile_sidecar(package_root, &stage, recipe, library_name, offline)?;
         let marker_files = generated_hashes(&stage, files, recipe, library_name)?;
         let marker = render_marker(plan_string(plan, "generation_fingerprint")?, &marker_files);
         write_new_file(&stage.join(".ashe-generated"), marker.as_bytes())?;
@@ -311,7 +311,7 @@ fn verify_sidecar_lock(
 ) -> Result<(), String> {
     let lock = fs::read(root.join("Cargo.lock"))
         .map_err(|error| format!("cannot read generated Cargo.lock: {error}"))?;
-    let (metadata, selected) = sidecar_metadata(root, recipe, offline)?;
+    let (metadata, selected) = sidecar_metadata(package_root, root, recipe, offline)?;
     verify_graph(package_root, plan, &metadata, &selected, &lock)
 }
 
@@ -331,12 +331,12 @@ fn verify_graph(
 }
 
 fn generate_lockfile(
+    package_root: &Path,
     manifest: &Path,
-    root: &Path,
     recipe: &RustApiRecipe,
     offline: bool,
 ) -> Result<(), String> {
-    let mut command = cargo_command(root, recipe, "generate-lockfile");
+    let mut command = cargo_command(package_root, recipe, "generate-lockfile");
     command.arg("--manifest-path").arg(manifest);
     if offline {
         command.arg("--offline");
@@ -346,11 +346,12 @@ fn generate_lockfile(
 }
 
 fn sidecar_metadata(
+    package_root: &Path,
     root: &Path,
     recipe: &RustApiRecipe,
     offline: bool,
 ) -> Result<(Value, Value), String> {
-    let mut command = cargo_command(root, recipe, "metadata");
+    let mut command = cargo_command(package_root, recipe, "metadata");
     command
         .args(["--format-version", "1", "--locked", "--filter-platform"])
         .arg(&recipe.target)
@@ -367,6 +368,7 @@ fn sidecar_metadata(
 }
 
 fn compile_sidecar(
+    package_root: &Path,
     root: &Path,
     recipe: &RustApiRecipe,
     library_name: &str,
@@ -376,7 +378,11 @@ fn compile_sidecar(
     let target_dir = root.join("target");
     crate::bridge_generator::reject_symlinks_recursively(&target_dir)?;
     let apple_target = recipe.target.contains("apple-darwin");
-    let mut command = cargo_command(root, recipe, if apple_target { "rustc" } else { "build" });
+    let mut command = cargo_command(
+        package_root,
+        recipe,
+        if apple_target { "rustc" } else { "build" },
+    );
     command
         .args(["--manifest-path"])
         .arg(root.join("Cargo.toml"))
@@ -424,6 +430,8 @@ fn artifact_path_for(
 fn cargo_command(root: &Path, recipe: &RustApiRecipe, subcommand: &str) -> Command {
     let mut command = Command::new("rustup");
     command.args(["run", recipe.toolchain.as_str(), "cargo", subcommand]);
+    // Cargo config is discovered from the working directory. Keep it aligned
+    // with the package root used to resolve and fingerprint Cargo settings.
     command.current_dir(root);
     command
 }

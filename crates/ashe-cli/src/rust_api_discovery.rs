@@ -125,6 +125,7 @@ pub(super) fn discover_evidence(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             let mut command = cargo_command(recipe, "generate-lockfile");
             command.arg("--manifest-path").arg(&manifest_path);
+            command.current_dir(package_root);
             if offline {
                 command.arg("--offline");
             }

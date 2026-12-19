@@ -228,6 +228,26 @@ fn generation_is_deterministic_locked_and_builds_real_scalar_and_string_abi() {
             .as_str()
             .expect("planned output path"),
     );
+    let recipe_root = generation_root
+        .parent()
+        .and_then(Path::parent)
+        .expect("generation root is under <recipe-root>/wrappers/<fingerprint>");
+    let intermediate_parent = recipe_root
+        .parent()
+        .and_then(Path::parent)
+        .expect("recipe root is below the package's .ashe directory");
+    let intermediate_config = intermediate_parent.join(".cargo/config.toml");
+    fs::create_dir_all(intermediate_config.parent().unwrap())
+        .expect("create intermediate Cargo config directory");
+    fs::write(
+        &intermediate_config,
+        "[build]\nrustflags = [\"--ashe-invalid-intermediate-config-flag\"]\n",
+    )
+    .expect("write Cargo config between package root and sidecar");
+    assert!(
+        generation_root.starts_with(intermediate_parent),
+        "the config is an ancestor of the generated sidecar, but below the package root"
+    );
     let snapshot = generated_tree(&generation_root);
     let sidecar_source = fs::read_to_string(generation_root.join("src/lib.rs"))
         .expect("read generated Rust sidecar");
@@ -329,6 +349,27 @@ fn generation_is_deterministic_locked_and_builds_real_scalar_and_string_abi() {
         "historical generation is preserved"
     );
     assert_eq!(generated_tree(&generation_root), historical);
+}
+
+#[test]
+fn locked_generation_does_not_create_missing_discovery_lock_or_other_files() {
+    let project = Project::new();
+    project.write_recipes(&project.recipe(false), &project.overlay());
+    let before = generated_tree(&project.0);
+
+    let output = project.generate(true);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("requires an existing discovery Cargo.lock"),
+        "unexpected diagnostic: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(generated_tree(&project.0), before);
+    assert!(
+        !project.0.join(".ashe").exists(),
+        "locked rejection must happen before discovery creates its workspace"
+    );
 }
 
 #[test]

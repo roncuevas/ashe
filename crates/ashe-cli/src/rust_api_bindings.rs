@@ -68,6 +68,9 @@ pub(super) fn run_generate(arguments: &[OsString]) -> ExitCode {
         let recipe_path = PathBuf::from(recipe_arg);
         let bindings_path = PathBuf::from(bindings_arg);
         let (package_root, recipe) = crate::rust_api_discovery::read_recipe(&recipe_path)?;
+        if locked {
+            require_discovery_lock(&package_root, &recipe)?;
+        }
         let plan = create_plan(&recipe_path, &bindings_path, offline, true)?;
         generation::generate(&package_root, &recipe, &plan, offline, locked)?;
         Ok(json!({
@@ -88,6 +91,28 @@ pub(super) fn run_generate(arguments: &[OsString]) -> ExitCode {
             eprintln!("ashe bridge generate: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+fn require_discovery_lock(package_root: &Path, recipe: &RustApiRecipe) -> Result<(), String> {
+    let relative_lock_path = recipe.plan().cargo_lock;
+    if let Some(parent) = relative_lock_path.parent() {
+        validate_existing_path_chain(package_root, parent)?;
+    }
+    let lock_path = package_root.join(relative_lock_path);
+    match fs::symlink_metadata(&lock_path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => Err(format!(
+            "`--locked` requires the discovery Cargo.lock to be a regular file: {}",
+            lock_path.display()
+        )),
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(
+            "`--locked` requires an existing discovery Cargo.lock; run `ashe bridge discover` or `ashe bridge generate` without `--locked` first".into(),
+        ),
+        Err(error) => Err(format!(
+            "cannot inspect discovery Cargo.lock {}: {error}",
+            lock_path.display()
+        )),
     }
 }
 
