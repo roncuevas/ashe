@@ -184,6 +184,38 @@ fn load_project(
             program,
         });
     }
+    let generated_rust_api =
+        crate::rust_api_bindings::discover_active_generation(root).map_err(|error| {
+            crate::report_external_error(
+                root,
+                command,
+                json_diagnostics,
+                "bridge.generated_module_invalid",
+                error,
+            );
+        })?;
+    if let Some(generated) = generated_rust_api {
+        let source = crate::read_source(&generated.source).map_err(|error| {
+            crate::report_source_error(&generated.source, &error, command, json_diagnostics);
+        })?;
+        let program = parse(&source).map_err(|error| {
+            crate::report_frontend_error(&generated.source, &error, command, json_diagnostics);
+        })?;
+        modules.push(ModuleSource {
+            id: ModuleId {
+                package: graph.root_name.clone(),
+                logical_path: vec![generated.module],
+            },
+            display_path: generated
+                .source
+                .strip_prefix(root)
+                .unwrap_or(&generated.source)
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/"),
+            source,
+            program,
+        });
+    }
     let requested_standard_modules = modules
         .iter()
         .flat_map(|module| &module.program.imports)

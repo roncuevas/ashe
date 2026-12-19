@@ -17,6 +17,9 @@ struct AdapterManifest {
     library: Option<String>,
     error_type: Option<String>,
     unknown_case: Option<String>,
+    qualified_function: Option<String>,
+    qualified_error_type: Option<String>,
+    signature: Option<String>,
     statuses: BTreeMap<i32, String>,
 }
 
@@ -198,7 +201,199 @@ pub(super) fn inject_for_source(
             return false;
         }
     }
+    if let Some(root) = package_root.as_deref() {
+        match crate::rust_api_bindings::discover_active_generation(root) {
+            Ok(Some(generated)) => {
+                if let Err(message) = inject_rust_api_generation(ir, command, profile, &generated) {
+                    crate::report_external_error(
+                        source_path,
+                        command,
+                        json_diagnostics,
+                        "ffi.adapter_signature_mismatch",
+                        message,
+                    );
+                    return false;
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                crate::report_external_error(
+                    source_path,
+                    command,
+                    json_diagnostics,
+                    "bridge.generated_module_invalid",
+                    error,
+                );
+                return false;
+            }
+        }
+    }
     true
+}
+
+fn inject_rust_api_generation(
+    ir: &mut ashe_ir::Program,
+    command: &str,
+    _profile: BuildProfile,
+    generated: &crate::rust_api_bindings::ActiveRustApiModule,
+) -> Result<(), String> {
+    let bytes = fs::read(&generated.metadata)
+        .map_err(|error| format!("cannot read G2 adapter metadata: {error}"))?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| "G2 adapter metadata must be UTF-8")?;
+    let document = text
+        .parse::<toml::Table>()
+        .map_err(|error| format!("invalid G2 adapter metadata: {error}"))?;
+    let functions = document
+        .get("functions")
+        .and_then(toml::Value::as_array)
+        .ok_or("G2 adapter metadata has no functions array")?;
+    for entry in functions {
+        let entry = entry
+            .as_table()
+            .ok_or("G2 adapter metadata function must be a table")?;
+        let manifest = rust_api_function_manifest(&document, entry)?;
+        let exact_target = manifest
+            .qualified_function
+            .clone()
+            .ok_or("G2 adapter metadata is missing its exact Ashe function identity")?;
+        let library_path = if command == "check" {
+            None
+        } else {
+            Some(rust_api_library_path(generated)?)
+        };
+        apply_manifest(ir, manifest, library_path, Some(exact_target))?;
+    }
+    Ok(())
+}
+
+fn rust_api_function_manifest(
+    document: &toml::Table,
+    entry: &toml::Table,
+) -> Result<AdapterManifest, String> {
+    let module = required_toml_text(document, "module")?.to_owned();
+    let abi = required_toml_text(entry, "abi")?;
+    let kind = match abi {
+        "RustScalarStatus" => AdapterKind::RustScalar,
+        "ashe.string.v1" => AdapterKind::String,
+        _ => return Err(format!("G2 adapter metadata has unsupported ABI `{abi}`")),
+    };
+    let qualified_error_type = required_toml_text(entry, "throws_type")?.to_owned();
+    let error_type = qualified_error_type
+        .rsplit_once(".enum.")
+        .map(|(_, name)| name)
+        .ok_or("G2 adapter metadata has an invalid qualified throws type")?
+        .to_owned();
+    let mut statuses = BTreeMap::new();
+    let mut unknown_case = None;
+    let mappings = entry
+        .get("status_to_error")
+        .and_then(toml::Value::as_array)
+        .ok_or("G2 adapter metadata has no status_to_error array")?;
+    for mapping in mappings {
+        let mapping = mapping
+            .as_table()
+            .ok_or("G2 adapter status mapping must be a table")?;
+        let case = required_toml_text(mapping, "case")?;
+        if !valid_identifier(case) {
+            return Err("G2 adapter status mapping has an invalid error case".into());
+        }
+        match mapping.get("status") {
+            Some(toml::Value::Integer(status)) => {
+                let status = i32::try_from(*status)
+                    .map_err(|_| "G2 adapter status is outside the i32 range")?;
+                if status == 0
+                    || (status > 3 && status < 256)
+                    || status < 0
+                    || statuses.insert(status, case.to_owned()).is_some()
+                {
+                    return Err("G2 adapter metadata has an invalid or duplicate status".into());
+                }
+            }
+            Some(toml::Value::String(status)) if status == "unknown_nonzero" => {
+                if unknown_case.replace(case.to_owned()).is_some() {
+                    return Err("G2 adapter metadata repeats its unknown status mapping".into());
+                }
+            }
+            _ => return Err("G2 adapter metadata has an unknown status form".into()),
+        }
+    }
+    let unknown_case = unknown_case.ok_or("G2 adapter metadata has no unknown status mapping")?;
+    let expected_statuses = match kind {
+        AdapterKind::RustScalar => [1, 256].as_slice(),
+        AdapterKind::String => [1, 2, 3, 256].as_slice(),
+    };
+    if statuses.keys().copied().collect::<Vec<_>>() != expected_statuses {
+        return Err("G2 adapter metadata has an incomplete status mapping".into());
+    }
+    let function = required_toml_text(entry, "ashe_name")?.to_owned();
+    if !valid_identifier(&module) || !valid_identifier(&function) {
+        return Err("G2 adapter metadata has an invalid module or function name".into());
+    }
+    Ok(AdapterManifest {
+        kind: Some(kind),
+        module: Some(module),
+        function: Some(function),
+        symbol: Some(required_toml_text(entry, "symbol")?.to_owned()),
+        library: Some(required_toml_text(document, "library")?.to_owned()),
+        error_type: Some(error_type),
+        unknown_case: Some(unknown_case),
+        qualified_function: Some(required_toml_text(entry, "qualified_ashe_name")?.to_owned()),
+        qualified_error_type: Some(qualified_error_type),
+        signature: Some(required_toml_text(entry, "signature")?.to_owned()),
+        statuses,
+    })
+}
+
+fn required_toml_text<'a>(table: &'a toml::Table, key: &str) -> Result<&'a str, String> {
+    table
+        .get(key)
+        .and_then(toml::Value::as_str)
+        .ok_or_else(|| format!("G2 adapter metadata field `{key}` must be a string"))
+}
+
+fn rust_api_library_path(
+    generated: &crate::rust_api_bindings::ActiveRustApiModule,
+) -> Result<String, String> {
+    let host_os = if cfg!(target_os = "macos") {
+        "apple-darwin"
+    } else if cfg!(target_os = "linux") {
+        "linux"
+    } else {
+        return Err("generated Rust adapters are supported only on macOS and Linux".into());
+    };
+    if !generated
+        .target
+        .starts_with(&format!("{}-", std::env::consts::ARCH))
+        || !generated.target.contains(host_os)
+    {
+        return Err(format!(
+            "generated Rust sidecar target `{}` does not match this host",
+            generated.target
+        ));
+    }
+    let extension = if generated.target.contains("apple-darwin") {
+        "dylib"
+    } else if generated.target.contains("linux") {
+        "so"
+    } else {
+        return Err(format!(
+            "unsupported generated Rust sidecar target `{}`",
+            generated.target
+        ));
+    };
+    let path = generated
+        .root
+        .join("target")
+        .join(&generated.target)
+        .join("debug")
+        .join(format!("lib{}.{extension}", generated.library));
+    if !regular_file_without_symlink(&path) {
+        return Err(format!(
+            "generated Rust sidecar is missing or invalid at {}; run `ashe bridge generate` first",
+            path.display()
+        ));
+    }
+    Ok(path.to_string_lossy().into_owned())
 }
 
 fn generated_library_path(
@@ -358,6 +553,7 @@ fn apply_manifest(
 ) -> Result<(), String> {
     let kind = manifest.kind.expect("required metadata version");
     let function_name = manifest.function.expect("required metadata field");
+    let exact_target = manifest.qualified_function.clone().or(exact_target);
     let function_suffix = if let Some(module) = &manifest.module {
         format!(".{module}.fn.{function_name}")
     } else {
@@ -390,7 +586,9 @@ fn apply_manifest(
     let short_error_name = qualified_error_name
         .rsplit_once(".enum.")
         .map_or(qualified_error_name.as_str(), |(_, name)| name);
-    let throws_matches = if exact_target.is_some() {
+    let throws_matches = if let Some(qualified_error_type) = &manifest.qualified_error_type {
+        qualified_error_type == qualified_error_name
+    } else if exact_target.is_some() {
         let function_suffix = format!(".fn.{function_name}");
         function
             .name
@@ -420,7 +618,13 @@ fn apply_manifest(
             )
         }
     };
-    if !signature_matches || !throws_matches {
+    if !signature_matches
+        || !throws_matches
+        || manifest
+            .signature
+            .as_deref()
+            .is_some_and(|signature| !metadata_signature_matches(function, kind, signature))
+    {
         return Err(format!(
             "generated adapter `{function_name}` signature does not match its declared ABI or exact `throws` type `{}`",
             manifest.error_type.as_deref().unwrap_or("<missing>")
@@ -491,6 +695,47 @@ fn apply_manifest(
     ir.functions.remove(index);
     ir.foreign_functions.push(foreign);
     Ok(())
+}
+
+fn metadata_signature_matches(
+    function: &ashe_ir::Function,
+    kind: AdapterKind,
+    signature: &str,
+) -> bool {
+    let expected = match kind {
+        AdapterKind::String => {
+            if function.parameters.len() != 1
+                || function.parameters[0].type_ != Type::String
+                || function.parameters[0].ownership != ParameterOwnership::Borrow
+                || function.return_type != Type::String
+            {
+                return false;
+            }
+            "fn(&str) -> String".to_owned()
+        }
+        AdapterKind::RustScalar => {
+            let Some(parameters) = function
+                .parameters
+                .iter()
+                .map(|parameter| match (&parameter.type_, parameter.ownership) {
+                    (Type::Int, ParameterOwnership::Borrow) => Some("i64"),
+                    (Type::Float64, ParameterOwnership::Borrow) => Some("f64"),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+            else {
+                return false;
+            };
+            let result = match &function.return_type {
+                Type::Int => "i64",
+                Type::Float64 => "f64",
+                Type::Unit => "()",
+                _ => return false,
+            };
+            format!("fn({}) -> {result}", parameters.join(", "))
+        }
+    };
+    signature == expected
 }
 
 fn valid_identifier(name: &str) -> bool {

@@ -70,6 +70,11 @@ pub(super) fn generate(
     offline: bool,
     locked: bool,
 ) -> Result<(), String> {
+    let selected_bindings_path = plan_string(plan, "bindings_path")?;
+    if super::normalized_bindings_path(Path::new(selected_bindings_path))? != selected_bindings_path
+    {
+        return Err("G1 plan bindings path is not normalized".into());
+    }
     let fingerprint = plan_string(plan, "generation_fingerprint")?;
     let _resolved_fingerprint = plan_string(plan, "resolved_input_fingerprint")?;
     let generation_root = plan_path(plan, "generation_root")?;
@@ -162,6 +167,19 @@ pub(super) fn artifact_path(
         .join(&recipe.target)
         .join(profile)
         .join(format!("lib{library_name}.{extension}")))
+}
+
+pub(super) fn verify_active_generation_outputs(
+    root: &Path,
+    recipe: &RustApiRecipe,
+    fingerprint: &str,
+    library_name: &str,
+) -> Result<(), String> {
+    files::verify_active_generation_outputs(root, recipe, fingerprint, library_name)
+}
+
+pub(super) fn validate_active_path_chain(root: &Path, relative: &Path) -> Result<(), String> {
+    validate_path_chain(root, relative)
 }
 
 fn materialize_and_build(request: GenerationRequest<'_>) -> Result<(), String> {
@@ -290,7 +308,8 @@ fn relative_dependency_path(generation_root: &Path, dependency: &Path) -> Result
 fn render_generation_record(plan: &Value, lock: &[u8]) -> Result<Vec<u8>, String> {
     let record = json!({
         "format": "ashe-rust-generated-binding",
-        "version": 1,
+        "version": 2,
+        "bindings_path": plan["bindings_path"],
         "generation_fingerprint": plan["generation_fingerprint"],
         "resolved_input_fingerprint": plan["resolved_input_fingerprint"],
         "recipe_id_v2": plan["recipe_id_v2"],
