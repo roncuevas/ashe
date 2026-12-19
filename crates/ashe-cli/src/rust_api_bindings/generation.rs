@@ -164,6 +164,19 @@ pub(super) fn artifact_path(
         .join(format!("lib{library_name}.{extension}")))
 }
 
+pub(super) fn verify_active_generation_outputs(
+    root: &Path,
+    recipe: &RustApiRecipe,
+    fingerprint: &str,
+    library_name: &str,
+) -> Result<(), String> {
+    files::verify_active_generation_outputs(root, recipe, fingerprint, library_name)
+}
+
+pub(super) fn validate_active_path_chain(root: &Path, relative: &Path) -> Result<(), String> {
+    validate_path_chain(root, relative)
+}
+
 fn materialize_and_build(request: GenerationRequest<'_>) -> Result<(), String> {
     let GenerationRequest {
         package_root,

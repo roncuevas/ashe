@@ -757,6 +757,69 @@ pub(super) fn normalized_dependency_graph(
     Ok(json!({ "packages": normalized_packages }))
 }
 
+pub(super) fn validate_local_dependency_graph(
+    package_root: &Path,
+    graph: &Value,
+) -> Result<(), String> {
+    let packages = graph
+        .get("packages")
+        .and_then(Value::as_array)
+        .ok_or("normalized Cargo graph has no package list")?;
+    for package in packages {
+        let identity = package
+            .get("identity")
+            .and_then(Value::as_str)
+            .ok_or("normalized Cargo package has no identity")?;
+        let identity: Value = serde_json::from_str(identity)
+            .map_err(|error| format!("normalized Cargo package identity is invalid: {error}"))?;
+        if identity.get("source").and_then(Value::as_str) != Some("path") {
+            continue;
+        }
+        let relative = identity
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or("local Cargo package identity has no path")?;
+        let expected_hash = identity
+            .get("local_content_sha256")
+            .and_then(Value::as_str)
+            .ok_or("local Cargo package identity has no content hash")?;
+        let relative_path = Path::new(relative);
+        if relative_path.is_absolute()
+            || relative_path
+                .components()
+                .any(|component| !matches!(component, Component::Normal(_)))
+        {
+            return Err("normalized local Cargo dependency path is not relative".into());
+        }
+        let mut dependency_root = package_root.to_path_buf();
+        for component in relative_path.components() {
+            let Component::Normal(component) = component else {
+                return Err("normalized local Cargo dependency path is invalid".into());
+            };
+            dependency_root.push(component);
+            let metadata = fs::symlink_metadata(&dependency_root)
+                .map_err(|error| format!("cannot inspect local Cargo dependency: {error}"))?;
+            if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                return Err("local Cargo dependency path is a symlink or not a directory".into());
+            }
+        }
+        if fs::canonicalize(&dependency_root)
+            .map_err(|error| format!("cannot resolve local Cargo dependency: {error}"))?
+            .strip_prefix(package_root)
+            .is_err()
+        {
+            return Err("local Cargo dependency path escaped the Ashe package".into());
+        }
+        let actual_hash = hash_local_tree(package_root, &dependency_root)?;
+        if actual_hash != expected_hash {
+            return Err(format!(
+                "active G2 generation is stale because local dependency `{relative}` changed; regenerate the Rust bindings"
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn hash_local_tree(project_root: &Path, dependency_root: &Path) -> Result<String, String> {
     let mut entries = Vec::new();
     collect_tree_entries(project_root, dependency_root, dependency_root, &mut entries)?;

@@ -1,5 +1,6 @@
 //! Validation and deterministic planning for the opt-in C2 binding overlay.
 
+mod consumer;
 mod fingerprint;
 mod generation;
 mod recipe;
@@ -73,6 +74,7 @@ pub(super) fn run_generate(arguments: &[OsString]) -> ExitCode {
         }
         let plan = create_plan(&recipe_path, &bindings_path, offline, true)?;
         generation::generate(&package_root, &recipe, &plan, offline, locked)?;
+        consumer::activate_generation(&package_root, &recipe, &plan)?;
         Ok(json!({
             "status": "built",
             "generation_fingerprint": plan["generation_fingerprint"],
@@ -93,6 +95,8 @@ pub(super) fn run_generate(arguments: &[OsString]) -> ExitCode {
         }
     }
 }
+
+pub(super) use consumer::{ActiveRustApiModule, discover_active_generation};
 
 fn require_discovery_lock(package_root: &Path, recipe: &RustApiRecipe) -> Result<(), String> {
     let relative_lock_path = recipe.plan().cargo_lock;

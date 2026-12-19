@@ -181,6 +181,56 @@ pub(super) fn verify_generated_directory(
     Ok(())
 }
 
+pub(super) fn verify_active_generation_outputs(
+    root: &Path,
+    recipe: &RustApiRecipe,
+    fingerprint: &str,
+    library_name: &str,
+) -> Result<(), String> {
+    let marker_path = root.join(".ashe-generated");
+    require_regular_file(&marker_path, "generated ownership marker")?;
+    let marker = fs::read_to_string(&marker_path)
+        .map_err(|error| format!("cannot read generated marker: {error}"))?;
+    let hashes = parse_marker(&marker, fingerprint)?;
+    let expected = BTreeSet::from([
+        PathBuf::from("Cargo.toml"),
+        PathBuf::from("Cargo.lock"),
+        PathBuf::from("generation.json"),
+        PathBuf::from("src/lib.rs"),
+        PathBuf::from("Sources").join(format!("{}.ashe", recipe.module)),
+        PathBuf::from("Sources").join(format!("{}.asheffi", recipe.module)),
+        artifact_relative_path(recipe, library_name)?,
+    ]);
+    if hashes.keys().cloned().collect::<BTreeSet<_>>() != expected {
+        return Err("generated marker does not describe the exact G2 output set".into());
+    }
+    for (relative, expected_hash) in &hashes {
+        require_generated_file(root, relative)?;
+        let bytes = fs::read(root.join(relative)).map_err(|error| {
+            format!("cannot read generated file {}: {error}", relative.display())
+        })?;
+        if sha256(&bytes) != *expected_hash {
+            return Err(format!(
+                "generated file {} was modified; refusing to use it",
+                relative.display()
+            ));
+        }
+    }
+    validate_exact_file_set(root, "src", [std::ffi::OsStr::new("lib.rs")].into_iter())?;
+    let generated_sources = [
+        std::ffi::OsString::from(format!("{}.ashe", recipe.module)),
+        std::ffi::OsString::from(format!("{}.asheffi", recipe.module)),
+    ];
+    validate_exact_file_set(
+        root,
+        "Sources",
+        generated_sources.iter().map(|name| name.as_os_str()),
+    )?;
+    validate_root_entries(root)?;
+    crate::bridge_generator::reject_symlinks_recursively(&root.join("target"))?;
+    Ok(())
+}
+
 pub(super) fn generated_hashes(
     root: &Path,
     files: &BTreeMap<PathBuf, Vec<u8>>,

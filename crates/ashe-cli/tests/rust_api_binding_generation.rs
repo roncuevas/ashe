@@ -124,6 +124,14 @@ impl Project {
             .output()
             .expect("run generated wrapper command")
     }
+
+    fn ashe(&self, arguments: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_ashe"))
+            .args(arguments)
+            .current_dir(&self.0)
+            .output()
+            .expect("run Ashe CLI consumer command")
+    }
 }
 
 impl Drop for Project {
@@ -370,6 +378,182 @@ fn locked_generation_does_not_create_missing_discovery_lock_or_other_files() {
         !project.0.join(".ashe").exists(),
         "locked rejection must happen before discovery creates its workspace"
     );
+}
+
+#[test]
+fn real_ashe_consumer_imports_active_generated_rust_module_and_links_sidecar() {
+    let project = Project::new();
+    project.write_recipes(&project.recipe(false), &project.overlay());
+    let plan = success_json(&project.plan(), "plan G3 consumer fixture");
+    success_json(&project.generate(false), "generate G3 consumer fixture");
+    let generation_root = project.0.join(
+        plan["outputs"]["generation_root"]
+            .as_str()
+            .expect("planned generation root"),
+    );
+    let active_record = generation_root
+        .parent()
+        .expect("generation root has wrapper parent")
+        .join("active.json");
+    let active_before_check = fs::read(&active_record).expect("read active G2 pointer");
+    let generated_source = generation_root.join("Sources/GeneratedRust.ashe");
+    let source_before_check = fs::read(&generated_source).expect("read generated Ashe source");
+    fs::write(
+        project.0.join("Sources/main.ashe"),
+        r#"import GeneratedRust
+fn main() {
+    do {
+        print(try add(20, 22))
+        print(try scale(1.5, 2.0))
+        try record()
+        print(try normalize("{\"key\":1}"))
+    } catch error {
+        print(error)
+    }
+}
+"#,
+    )
+    .expect("write real Ashe consumer");
+
+    let fake_path = project.0.join("no-cargo");
+    fs::create_dir(&fake_path).expect("create isolated PATH");
+    let cargo_called = project.0.join("cargo-was-called");
+    let fake_cargo = fake_path.join("cargo");
+    fs::write(
+        &fake_cargo,
+        format!(
+            "#!/bin/sh\nprintf called > '{}'\nexit 97\n",
+            cargo_called.display()
+        ),
+    )
+    .expect("write Cargo sentinel");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&fake_cargo, fs::Permissions::from_mode(0o755))
+            .expect("make Cargo sentinel executable");
+    }
+    let check = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .args(["check", "."])
+        .current_dir(&project.0)
+        .env("PATH", &fake_path)
+        .output()
+        .expect("check generated Ashe consumer without Cargo on PATH");
+    assert!(
+        check.status.success(),
+        "ashe check failed: {}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    assert!(!cargo_called.exists(), "ashe check must not execute Cargo");
+    assert!(!project.0.join("Package.lock").exists());
+    assert_eq!(fs::read(&active_record).unwrap(), active_before_check);
+    assert_eq!(fs::read(&generated_source).unwrap(), source_before_check);
+
+    let build = project.ashe(&["build", "."]);
+    assert!(
+        build.status.success(),
+        "ashe build failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = project.ashe(&["run", "."]);
+    assert!(
+        run.status.success(),
+        "ashe run failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n3\n{\"key\":1}\n");
+    assert!(run.stderr.is_empty());
+
+    fs::write(
+        project.0.join("Sources/main.ashe"),
+        r#"import GeneratedRust
+fn main() {
+    do { print(try panic_value()) }
+    catch error { print(error) }
+    do { print(try panic_text("input")) }
+    catch error { print(error) }
+}
+"#,
+    )
+    .expect("write typed adapter-error consumer");
+    let panics = project.ashe(&["run", "."]);
+    assert!(
+        panics.status.success(),
+        "typed panic handling failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&panics.stdout),
+        String::from_utf8_lossy(&panics.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&panics.stdout),
+        "RustBridgeError.panicked\nRustBridgeError.panicked\n"
+    );
+    assert!(String::from_utf8_lossy(&panics.stderr).contains("fixture panic"));
+
+    let conflicting_source = project.0.join("Sources/GeneratedRust.ashe");
+    let conflicting_contents = "public fn userModule() -> Int { return 42 }\n";
+    fs::write(&conflicting_source, conflicting_contents).expect("write conflicting user module");
+    let conflict = project.ashe(&["check", "."]);
+    assert!(!conflict.status.success());
+    assert!(
+        String::from_utf8_lossy(&conflict.stderr).contains("module"),
+        "missing generated-module conflict diagnostic: {}",
+        String::from_utf8_lossy(&conflict.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(&conflicting_source).unwrap(),
+        conflicting_contents
+    );
+    fs::remove_file(conflicting_source).expect("remove conflicting user module");
+
+    let old_fingerprint = plan["generation_fingerprint"]
+        .as_str()
+        .expect("old generation fingerprint")
+        .to_owned();
+    let altered_overlay = project
+        .overlay()
+        .replace("RustBridgeError", "AlternateError");
+    project.write_recipes(&project.recipe(false), &altered_overlay);
+    let stale_check = project.ashe(&["check", "."]);
+    assert!(!stale_check.status.success());
+    assert!(String::from_utf8_lossy(&stale_check.stderr).contains("active G2 generation is stale"));
+    assert!(
+        generation_root.is_dir(),
+        "historical generation is preserved"
+    );
+
+    let revised_plan = success_json(&project.plan(), "plan revised active generation");
+    assert_ne!(
+        revised_plan["generation_fingerprint"].as_str(),
+        Some(old_fingerprint.as_str())
+    );
+    success_json(&project.generate(false), "activate revised generation");
+    let revised_root = project.0.join(
+        revised_plan["outputs"]["generation_root"]
+            .as_str()
+            .expect("revised generation root"),
+    );
+    assert_ne!(revised_root, generation_root);
+    assert!(generation_root.is_dir());
+    assert!(project.ashe(&["check", "."]).status.success());
+    assert!(project.ashe(&["run", "."]).status.success());
+
+    let changed_recipe = project
+        .recipe(false)
+        .replace("module = \"GeneratedRust\"", "module = \"RenamedRust\"");
+    fs::write(project.0.join("AsheBridge.toml"), changed_recipe)
+        .expect("change recipe identity without removing historical output");
+    let changed_recipe_check = project.ashe(&["check", "."]);
+    assert!(!changed_recipe_check.status.success());
+    assert!(generation_root.is_dir());
+    assert!(revised_root.is_dir());
+
+    fs::remove_file(project.0.join("AsheBridge.toml")).expect("remove active recipe");
+    let removed_recipe_check = project.ashe(&["check", "."]);
+    assert!(!removed_recipe_check.status.success());
+    assert!(generation_root.is_dir());
+    assert!(revised_root.is_dir());
 }
 
 #[test]
