@@ -381,20 +381,126 @@ fn signature(function: &Value, paths: &serde_json::Map<String, Value>) -> Result
             .as_array()
             .and_then(|fields| fields.get(1))
             .ok_or("rustdoc function has malformed input parameter")?;
-        types.push(type_name(&parse_type(ty, paths)?));
+        types.push(signature_type(ty, paths)?);
     }
     let output = match function
         .get("sig")
         .and_then(|signature| signature.get("output"))
     {
-        None | Some(Value::Null) => AbiType::Unit,
-        Some(ty) => parse_type(ty, paths)?,
+        None | Some(Value::Null) => "()".to_owned(),
+        Some(ty) => signature_type(ty, paths)?,
     };
-    Ok(format!(
-        "fn({}) -> {}",
-        types.join(", "),
-        type_name(&output)
-    ))
+    Ok(format!("fn({}) -> {output}", types.join(", ")))
+}
+
+/// Render the supported rustdoc type shapes as Rust-like signatures. For
+/// shapes outside the scalar subset, retain the complete normalized rustdoc
+/// type node so lifetimes, mutability, generic arguments, and new type forms
+/// cannot collapse to the same lossy display name.
+fn signature_type(ty: &Value, paths: &serde_json::Map<String, Value>) -> Result<String, String> {
+    if let Some(primitive) = ty.get("primitive").and_then(Value::as_str) {
+        return Ok(primitive.to_owned());
+    }
+    if let Some(tuple) = ty.get("tuple").and_then(Value::as_array) {
+        let types = tuple
+            .iter()
+            .map(|item| signature_type(item, paths))
+            .collect::<Result<Vec<_>, _>>()?;
+        return Ok(match types.as_slice() {
+            [] => "()".to_owned(),
+            [single] => format!("({single},)"),
+            _ => format!("({})", types.join(", ")),
+        });
+    }
+    if let Some(reference) = ty.get("borrowed_ref") {
+        let inner = reference
+            .get("type")
+            .ok_or("rustdoc borrowed reference has no type")?;
+        let lifetime = match reference.get("lifetime") {
+            Some(Value::Null) => String::new(),
+            Some(Value::String(name)) => format!("{name} "),
+            Some(_) => return Err("rustdoc borrowed reference has invalid lifetime".into()),
+            None => return Err("rustdoc borrowed reference has no lifetime field".into()),
+        };
+        let mutability = match reference.get("is_mutable").and_then(Value::as_bool) {
+            Some(true) => "mut ",
+            Some(false) => "",
+            None => return Err("rustdoc borrowed reference has invalid mutability".into()),
+        };
+        return Ok(format!(
+            "&{lifetime}{mutability}{}",
+            signature_type(inner, paths)?
+        ));
+    }
+    if let Some(path) = ty.get("resolved_path") {
+        let id = path
+            .get("id")
+            .and_then(Value::as_u64)
+            .ok_or("rustdoc resolved path has no item identity")?;
+        let summary = paths
+            .get(&id.to_string())
+            .ok_or("rustdoc resolved path identity is absent from the path index")?;
+        let canonical = summary
+            .get("path")
+            .and_then(Value::as_array)
+            .ok_or("rustdoc resolved path has no canonical path")?
+            .iter()
+            .map(|part| {
+                part.as_str().ok_or_else(|| {
+                    "rustdoc canonical path contains a non-string component".to_owned()
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?
+            .join("::");
+        let display_path = match canonical.as_str() {
+            "std::string::String" | "alloc::string::String" => "String",
+            _ => canonical.as_str(),
+        };
+        return match path.get("args") {
+            None | Some(Value::Null) => Ok(display_path.to_owned()),
+            Some(args) => match args
+                .get("angle_bracketed")
+                .and_then(|args| args.get("args"))
+                .and_then(Value::as_array)
+            {
+                Some(arguments) => {
+                    let rendered = arguments
+                        .iter()
+                        .map(|argument| match argument.get("type") {
+                            Some(argument_type) => signature_type(argument_type, paths),
+                            None => Ok(format!("<rustdoc-arg:{}>", compact_json(argument)?)),
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let constraints = args
+                        .get("angle_bracketed")
+                        .and_then(|args| args.get("constraints"))
+                        .and_then(Value::as_array)
+                        .filter(|constraints| !constraints.is_empty());
+                    if constraints.is_some() {
+                        Ok(format!(
+                            "{display_path}<rustdoc-args:{}>",
+                            compact_json(args)?
+                        ))
+                    } else {
+                        Ok(format!("{display_path}<{}>", rendered.join(", ")))
+                    }
+                }
+                None => Ok(format!(
+                    "{display_path}<rustdoc-args:{}>",
+                    compact_json(args)?
+                )),
+            },
+        };
+    }
+    if let Some(generic) = ty.get("generic").and_then(Value::as_str) {
+        return Ok(generic.to_owned());
+    }
+    Ok(format!("<rustdoc-type:{}>", compact_json(ty)?))
+}
+
+fn compact_json(value: &Value) -> Result<String, String> {
+    serde_json::to_string(value)
+        .map_err(|error| format!("cannot normalize rustdoc type metadata: {error}"))
 }
 
 fn parse_type(ty: &Value, paths: &serde_json::Map<String, Value>) -> Result<AbiType, String> {
@@ -418,7 +524,8 @@ fn parse_type(ty: &Value, paths: &serde_json::Map<String, Value>) -> Result<AbiT
             .get("type")
             .ok_or("rustdoc borrowed reference has no type")?;
         return Ok(
-            if inner.get("primitive").and_then(Value::as_str) == Some("str")
+            if reference.get("lifetime").is_some_and(Value::is_null)
+                && inner.get("primitive").and_then(Value::as_str) == Some("str")
                 && reference.get("is_mutable").and_then(Value::as_bool) == Some(false)
             {
                 AbiType::BorrowedStr
@@ -467,17 +574,6 @@ fn parse_type(ty: &Value, paths: &serde_json::Map<String, Value>) -> Result<AbiT
     Ok(AbiType::Other("unknown rustdoc type".into()))
 }
 
-fn type_name(ty: &AbiType) -> String {
-    match ty {
-        AbiType::I64 => "i64".into(),
-        AbiType::F64 => "f64".into(),
-        AbiType::Unit => "()".into(),
-        AbiType::BorrowedStr => "&str".into(),
-        AbiType::OwnedString => "String".into(),
-        AbiType::Other(name) => format!("<{name}>"),
-    }
-}
-
 fn classification(
     binding: &Binding,
     signature: Option<String>,
@@ -511,5 +607,25 @@ mod tests {
                 .unwrap_err()
                 .contains("missing an integer format_version")
         );
+    }
+
+    #[test]
+    fn incomplete_reference_metadata_is_rejected() {
+        let empty_paths = serde_json::Map::new();
+        let missing_lifetime = json!({
+            "borrowed_ref": {
+                "is_mutable": false,
+                "type": {"primitive": "str"}
+            }
+        });
+        assert!(
+            signature_type(&missing_lifetime, &empty_paths)
+                .unwrap_err()
+                .contains("no lifetime field")
+        );
+        assert!(matches!(
+            parse_type(&missing_lifetime, &empty_paths).unwrap(),
+            AbiType::Other(_)
+        ));
     }
 }

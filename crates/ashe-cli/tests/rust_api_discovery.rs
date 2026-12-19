@@ -137,6 +137,8 @@ fn discovers_scalar_unit_and_explicit_string_candidates_deterministically() {
             ("scale", "scale", false),
             ("record", "record", false),
             ("normalize", "normalize", true),
+            ("static_text", "staticText", true),
+            ("nested_result", "nestedResult", false),
             ("generic", "generic", false),
             ("unsafe_value", "unsafeValue", false),
             ("async_value", "asyncValue", false),
@@ -178,6 +180,23 @@ fn discovers_scalar_unit_and_explicit_string_candidates_deterministically() {
     assert_eq!(
         binding(&first_inventory, "normalize")["signature"],
         "fn(&str) -> String"
+    );
+    assert_eq!(
+        binding(&first_inventory, "static_text")["signature"],
+        "fn(&'static str) -> &'static str"
+    );
+    assert_eq!(
+        binding(&first_inventory, "static_text")["classification"],
+        "rejected",
+        "explicit static lifetimes must not collapse into the supported borrowed String shape"
+    );
+    assert_eq!(
+        binding(&first_inventory, "nested_result")["signature"],
+        "fn() -> core::result::Result<i64, ()>"
+    );
+    assert_eq!(
+        binding(&first_inventory, "nested_result")["classification"],
+        "rejected"
     );
     for item in [
         "generic",

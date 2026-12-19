@@ -12,6 +12,14 @@ pub fn normalize(input: &str) -> String {
     input.trim().to_owned()
 }
 
+pub fn static_text(input: &'static str) -> &'static str {
+    input
+}
+
+pub fn nested_result() -> Result<i64, ()> {
+    Ok(1)
+}
+
 pub fn generic<T: Copy>(value: T) -> T {
     value
 }
