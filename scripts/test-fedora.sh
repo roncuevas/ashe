@@ -40,6 +40,7 @@ if ! command -v rustup >/dev/null 2>&1; then
 fi
 
 rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
+rustup toolchain install nightly --profile minimal
 
 printf '\n==> Formatting\n'
 cargo +1.100.1 fmt --all -- --check

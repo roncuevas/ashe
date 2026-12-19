@@ -15,6 +15,7 @@ ashe-package = { path = "../ashe-package", version = "0.1.0" }
 ashe-parser = { path = "../ashe-parser", version = "0.1.0" }
 ashe-semantics = { path = "../ashe-semantics", version = "0.1.0" }
 sha2 = { version = "=0.11.3", default-features = false }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 
 [[bin]]

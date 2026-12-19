@@ -14,6 +14,9 @@ mod module_loader;
 mod package_cli;
 mod profile;
 mod project_commands;
+mod rust_api_discovery;
+mod rust_api_normalizer;
+mod rust_api_recipe;
 
 use ashe_parser::FrontendError;
 
@@ -490,6 +493,7 @@ fn usage() {
     println!("       ashe test [--locked]");
     println!("       ashe bridge plan <AsheBridge.toml>");
     println!("       ashe bridge build <AsheBridge.toml> [--locked] [--offline] [--release]");
+    println!("       ashe bridge discover <AsheBridge.toml> [--offline]");
     println!("       ashe --version");
     println!("       ashe --help");
 }

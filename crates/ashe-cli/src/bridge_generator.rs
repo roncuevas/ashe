@@ -37,6 +37,18 @@ pub(super) fn discover_generated_modules(
     }
     let recipe_source = fs::read_to_string(&recipe_path)
         .map_err(|error| format!("cannot read AsheBridge.toml: {error}"))?;
+    let recipe_version = recipe_source
+        .parse::<toml::Table>()
+        .map_err(|error| format!("invalid AsheBridge.toml: {error}"))?
+        .get("version")
+        .and_then(toml::Value::as_integer)
+        .ok_or_else(|| "AsheBridge.toml is missing an integer version".to_owned())?;
+    if recipe_version == 2 {
+        // C2 discovery emits an inventory only. There is no generated Ashe
+        // module to resolve until the separately reviewed generation slice.
+        crate::rust_api_recipe::RustApiRecipe::parse(&recipe_source)?;
+        return Ok(Vec::new());
+    }
     let recipe = BridgeRecipe::parse(&recipe_source).map_err(|error| error.to_string())?;
     let plan = recipe.plan();
     let missing = || {
