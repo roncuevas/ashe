@@ -60,15 +60,30 @@ pub(super) fn resolved_input_fingerprint(
     ))
 }
 
+pub(super) struct GenerationFingerprintInputs<'a> {
+    pub(super) resolved: &'a str,
+    pub(super) overlay: &'a [u8],
+    pub(super) functions: &'a [PlannedFunction],
+    pub(super) package_name: &'a str,
+    pub(super) generator: &'a str,
+    pub(super) target: &'a str,
+    pub(super) linker: &'a Value,
+    pub(super) cargo_build_configuration: &'a [u8],
+}
+
 pub(super) fn generation_fingerprint(
-    resolved: &str,
-    overlay: &[u8],
-    functions: &[PlannedFunction],
-    generator: &str,
-    target: &str,
-    linker: &Value,
-    cargo_build_configuration: &[u8],
+    inputs: GenerationFingerprintInputs<'_>,
 ) -> Result<String, String> {
+    let GenerationFingerprintInputs {
+        resolved,
+        overlay,
+        functions,
+        package_name,
+        generator,
+        target,
+        linker,
+        cargo_build_configuration,
+    } = inputs;
     let functions = serde_json::to_vec(
         &functions
             .iter()
@@ -88,6 +103,7 @@ pub(super) fn generation_fingerprint(
             ("resolved-inputs", resolved.as_bytes()),
             ("overlay", overlay),
             ("functions", functions.as_slice()),
+            ("ashe-package", package_name.as_bytes()),
             ("generator", generator.as_bytes()),
             ("profile", profile.as_bytes()),
             ("target", target.as_bytes()),

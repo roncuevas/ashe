@@ -7,12 +7,26 @@ extern int32_t @@scale@@(double, double, double *);
 extern int32_t @@record@@(void);
 extern int32_t @@zero@@(int64_t *);
 extern int32_t @@panic_value@@(int64_t *);
+extern int32_t @@panic_value_drop@@(int64_t *);
 extern int32_t @@normalize@@(const uint8_t *, uint64_t, uint8_t **, uint64_t *);
 extern void @@normalize@@_release(uint8_t *, uint64_t);
 extern int32_t @@panic_text@@(const uint8_t *, uint64_t, uint8_t **, uint64_t *);
 extern void @@panic_text@@_release(uint8_t *, uint64_t);
+extern int32_t @@panic_text_drop@@(const uint8_t *, uint64_t, uint8_t **, uint64_t *);
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "--panic-drop") == 0) {
+        int64_t panic_value = 99;
+        if (@@panic_value_drop@@(&panic_value) != 256 || panic_value != 0) return 22;
+        const uint8_t panic_input[] = {'x'};
+        uint8_t *panic_output = (uint8_t *)1;
+        uint64_t panic_output_length = 1;
+        if (@@panic_text_drop@@(panic_input, sizeof(panic_input), &panic_output, &panic_output_length) != 256) return 23;
+        if (panic_output != NULL || panic_output_length != 0) return 24;
+        return 0;
+    }
+    if (argc != 1) return 25;
+
     int64_t integer = 99;
     if (@@add@@(20, 22, &integer) != 0 || integer != 42) return 1;
     double floating = 0.0;

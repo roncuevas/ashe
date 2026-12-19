@@ -94,7 +94,7 @@ fn render_rust_source(
         .ok_or("G1 plan has no discovered dependency library name")?;
     validate_rust_identifier(crate_root)?;
     let mut source = String::from(
-        "#![deny(unsafe_op_in_unsafe_fn)]\n\n#[cfg(panic = \"abort\")]\ncompile_error!(\"Ashe generated Rust adapters require panic=unwind\");\n\nuse std::{panic::catch_unwind, ptr, slice, str};\n\nconst STATUS_INVALID_ARGUMENT: i32 = 1;\nconst STATUS_INVALID_UTF8: i32 = 2;\nconst STATUS_LENGTH_OUT_OF_RANGE: i32 = 3;\nconst STATUS_PANICKED: i32 = 256;\nconst MAX_INPUT_BYTES: u64 = isize::MAX as u64;\n\n",
+        "#![deny(unsafe_op_in_unsafe_fn)]\n\n#[cfg(panic = \"abort\")]\ncompile_error!(\"Ashe generated Rust adapters require panic=unwind\");\n\nuse std::{panic::{catch_unwind, AssertUnwindSafe}, ptr, slice, str};\n\nconst STATUS_INVALID_ARGUMENT: i32 = 1;\nconst STATUS_INVALID_UTF8: i32 = 2;\nconst STATUS_LENGTH_OUT_OF_RANGE: i32 = 3;\nconst STATUS_PANICKED: i32 = 256;\nconst MAX_INPUT_BYTES: u64 = isize::MAX as u64;\n\nfn catch_adapter<T>(operation: impl FnOnce() -> T) -> Result<T, ()> {\n    match catch_unwind(AssertUnwindSafe(operation)) {\n        Ok(value) => Ok(value),\n        Err(payload) => {\n            if let Err(drop_panic) = catch_unwind(AssertUnwindSafe(|| drop(payload))) {\n                // The panicking destructor may leave its payload partially dropped; forget the secondary payload to prevent another unwind.\n                std::mem::forget(drop_panic);\n            }\n            Err(())\n        }\n    }\n}\n\n",
     );
     source.push_str(&format!(
         "const _: &str = {};\nconst _: &str = {};\n\n",
@@ -149,7 +149,7 @@ fn render_scalar_adapter(symbol: &str, target: &str, signature: &Signature) -> S
         .join(", ");
     match signature.result {
         Scalar::Unit => format!(
-            "#[unsafe(no_mangle)]\npub extern \"C\" fn {symbol}({}) -> i32 {{\n    match catch_unwind(|| {target}({call_args})) {{\n        Ok(()) => 0,\n        Err(_) => STATUS_PANICKED,\n    }}\n}}\n",
+            "#[unsafe(no_mangle)]\npub extern \"C\" fn {symbol}({}) -> i32 {{\n    match catch_adapter(|| {target}({call_args})) {{\n        Ok(()) => 0,\n        Err(()) => STATUS_PANICKED,\n    }}\n}}\n",
             args.join(", ")
         ),
         result => {
@@ -157,7 +157,7 @@ fn render_scalar_adapter(symbol: &str, target: &str, signature: &Signature) -> S
             let zero = result.zero();
             args.push(format!("output: *mut {output_type}"));
             format!(
-                "#[unsafe(no_mangle)]\npub unsafe extern \"C\" fn {symbol}({}) -> i32 {{\n    if output.is_null() {{ return STATUS_INVALID_ARGUMENT; }}\n    // SAFETY: the private adapter contract requires a live, aligned, writable output slot.\n    unsafe {{ output.write({zero}); }}\n    match catch_unwind(|| {target}({call_args})) {{\n        Ok(value) => {{\n            // SAFETY: this is the same output slot initialized above.\n            unsafe {{ output.write(value); }}\n            0\n        }}\n        Err(_) => STATUS_PANICKED,\n    }}\n}}\n",
+                "#[unsafe(no_mangle)]\npub unsafe extern \"C\" fn {symbol}({}) -> i32 {{\n    if output.is_null() {{ return STATUS_INVALID_ARGUMENT; }}\n    // SAFETY: the private adapter contract requires a live, aligned, writable output slot.\n    unsafe {{ output.write({zero}); }}\n    match catch_adapter(|| {target}({call_args})) {{\n        Ok(value) => {{\n            // SAFETY: this is the same output slot initialized above.\n            unsafe {{ output.write(value); }}\n            0\n        }}\n        Err(()) => STATUS_PANICKED,\n    }}\n}}\n",
                 args.join(", ")
             )
         }
@@ -187,7 +187,7 @@ pub unsafe extern "C" fn {symbol}(
     if input_length != 0 && input_data.is_null() {{ return STATUS_INVALID_ARGUMENT; }}
     let Ok(length) = usize::try_from(input_length) else {{ return STATUS_LENGTH_OUT_OF_RANGE; }};
 
-    let result = catch_unwind(|| -> Result<Option<(*mut u8, u64)>, i32> {{
+    let result = catch_adapter(|| -> Result<Option<(*mut u8, u64)>, i32> {{
         let bytes: &[u8] = if length == 0 {{
             &[]
         }} else {{
@@ -212,7 +212,7 @@ pub unsafe extern "C" fn {symbol}(
         }}
         Ok(Ok(None)) => 0,
         Ok(Err(status)) => status,
-        Err(_) => STATUS_PANICKED,
+        Err(()) => STATUS_PANICKED,
     }}
 }}
 

@@ -13,8 +13,9 @@ use std::process::ExitCode;
 use serde_json::{Value, json};
 
 use self::fingerprint::{
-    cargo_build_rustflags, cargo_config_fingerprint, generation_fingerprint, generator_fingerprint,
-    linker_identity, normalized_dependency_graph, pinned_rustc_version, resolved_input_fingerprint,
+    GenerationFingerprintInputs, cargo_build_rustflags, cargo_config_fingerprint,
+    generation_fingerprint, generator_fingerprint, linker_identity, normalized_dependency_graph,
+    pinned_rustc_version, resolved_input_fingerprint,
 };
 use self::recipe::{BindingsRecipe, canonical_overlay};
 use crate::rust_api_recipe::RustApiRecipe;
@@ -187,21 +188,23 @@ fn create_plan(
         resolved_input_fingerprint(&recipe, &evidence, &graph, &rustc_version)?;
     let generator_fingerprint = generator_fingerprint();
     let overlay_canonical = canonical_overlay(&bindings_recipe)?;
+    let package_name = crate::module_loader::package_name(&package_root)?;
     let linker = linker_identity(&package_root, &recipe)?;
     let cargo_build_configuration = serde_json::to_vec(&json!({
         "config": cargo_config_fingerprint,
         "rustflags": cargo_build_rustflags,
     }))
     .map_err(|error| format!("cannot canonicalize Cargo build configuration: {error}"))?;
-    let generation_fingerprint = generation_fingerprint(
-        &resolved_fingerprint,
-        &overlay_canonical,
-        &functions,
-        &generator_fingerprint,
-        &recipe.target,
-        &linker,
-        &cargo_build_configuration,
-    )?;
+    let generation_fingerprint = generation_fingerprint(GenerationFingerprintInputs {
+        resolved: &resolved_fingerprint,
+        overlay: &overlay_canonical,
+        functions: &functions,
+        package_name: &package_name,
+        generator: &generator_fingerprint,
+        target: &recipe.target,
+        linker: &linker,
+        cargo_build_configuration: &cargo_build_configuration,
+    })?;
     let generation_root = recipe_plan
         .root
         .join("wrappers")

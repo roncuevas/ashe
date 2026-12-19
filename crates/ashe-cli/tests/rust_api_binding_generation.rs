@@ -39,12 +39,19 @@ impl Project {
         let mut recipe = format!(
             "format = \"ashe-bridge\"\nversion = 2\nmodule = \"GeneratedRust\"\ntoolchain = {TOOLCHAIN:?}\ncargo_version = {CARGO_VERSION:?}\nrustdoc_version = {RUSTDOC_VERSION:?}\nrustdoc_format_version = 61\ntarget = {target:?}\n\n[dependency]\ncrate = \"ashe_c2_generation_fixture\"\nversion = \"=0.1.0\"\npath = \"vendor/api\"\ndefault_features = false\nfeatures = []\n\n[discovery]\nkind = \"rustdoc.functions.v1\"\n"
         );
-        for name in ["add", "scale", "record", "zero", "panic_value"] {
+        for name in [
+            "add",
+            "scale",
+            "record",
+            "zero",
+            "panic_value",
+            "panic_value_drop",
+        ] {
             recipe.push_str(&format!(
                 "\n[[bindings]]\nrust_item = \"ashe_c2_generation_fixture::{name}\"\nashe_name = \"{name}\"\n"
             ));
         }
-        for name in ["normalize", "panic_text"] {
+        for name in ["normalize", "panic_text", "panic_text_drop"] {
             recipe.push_str(&format!(
                 "\n[[bindings]]\nrust_item = \"ashe_c2_generation_fixture::{name}\"\nashe_name = \"{name}\"\nstring_abi = \"ashe.string.v1\"\n"
             ));
@@ -67,8 +74,10 @@ impl Project {
             "record",
             "zero",
             "panic_value",
+            "panic_value_drop",
             "normalize",
             "panic_text",
+            "panic_text_drop",
         ] {
             overlay.push_str(&format!(
                 "\n[[functions]]\nashe_name = \"{name}\"\nthrows = \"RustBridgeError\"\n"
@@ -223,8 +232,9 @@ fn generation_is_deterministic_locked_and_builds_real_scalar_and_string_abi() {
     let sidecar_source = fs::read_to_string(generation_root.join("src/lib.rs"))
         .expect("read generated Rust sidecar");
     assert!(sidecar_source.contains("ashe_api_dependency::add"));
-    assert!(sidecar_source.contains("catch_unwind(||"));
-    assert!(!sidecar_source.contains("AssertUnwindSafe"));
+    assert!(sidecar_source.contains("catch_adapter(||"));
+    assert!(sidecar_source.contains("mem::forget(drop_panic)"));
+    assert!(sidecar_source.contains("AssertUnwindSafe"));
     assert!(sidecar_source.contains("pub unsafe extern \"C\" fn ashe_rust_g2_"));
     assert!(
         fs::read_to_string(generation_root.join("Cargo.toml"))
@@ -244,7 +254,7 @@ fn generation_is_deterministic_locked_and_builds_real_scalar_and_string_abi() {
     )
     .expect("metadata is valid TOML");
     assert_eq!(metadata["format"].as_str(), Some("ashe-rust-adapter"));
-    assert_eq!(metadata["functions"].as_array().unwrap().len(), 7);
+    assert_eq!(metadata["functions"].as_array().unwrap().len(), 9);
     let normalize = metadata["functions"]
         .as_array()
         .unwrap()
@@ -399,6 +409,57 @@ fn generation_fails_closed_for_rejected_api_and_preserves_modified_outputs() {
     assert_eq!(fs::read(artifact).unwrap(), tampered_binary);
 }
 
+#[test]
+fn package_rename_changes_generation_identity_and_preserves_history() {
+    let project = Project::new();
+    let recipe = project.recipe(false);
+    let overlay = project.overlay();
+    project.write_recipes(&recipe, &overlay);
+
+    let original_plan = success_json(&project.plan(), "original package plan");
+    success_json(&project.generate(false), "original package generation");
+    let original_root = project.0.join(
+        original_plan["outputs"]["generation_root"]
+            .as_str()
+            .expect("original output path"),
+    );
+    let historical_tree = generated_tree(&original_root);
+    let original_manifest = fs::read_to_string(project.0.join("Package.ashe"))
+        .expect("read original Ashe package manifest");
+    assert!(original_manifest.contains("GeneratedBindingsFixture"));
+    fs::write(
+        project.0.join("Package.ashe"),
+        original_manifest.replace("GeneratedBindingsFixture", "RenamedBindingsFixture"),
+    )
+    .expect("rename only Ashe package identity");
+
+    let renamed_plan = success_json(&project.plan(), "renamed package plan");
+    assert_eq!(renamed_plan["recipe_id_v2"], original_plan["recipe_id_v2"]);
+    assert_eq!(
+        renamed_plan["resolved_input_fingerprint"],
+        original_plan["resolved_input_fingerprint"]
+    );
+    assert_ne!(
+        renamed_plan["generation_fingerprint"],
+        original_plan["generation_fingerprint"]
+    );
+    success_json(&project.generate(false), "renamed package generation");
+    let renamed_root = project.0.join(
+        renamed_plan["outputs"]["generation_root"]
+            .as_str()
+            .expect("renamed output path"),
+    );
+    assert_ne!(renamed_root, original_root);
+    assert_eq!(generated_tree(&original_root), historical_tree);
+
+    let original_metadata = fs::read_to_string(original_root.join("Sources/GeneratedRust.asheffi"))
+        .expect("read historical metadata");
+    let renamed_metadata = fs::read_to_string(renamed_root.join("Sources/GeneratedRust.asheffi"))
+        .expect("read renamed metadata");
+    assert!(original_metadata.contains("__ashe.GeneratedBindingsFixture."));
+    assert!(renamed_metadata.contains("__ashe.RenamedBindingsFixture."));
+}
+
 #[cfg(unix)]
 #[test]
 fn generation_rejects_symlinked_existing_artifacts() {
@@ -458,8 +519,10 @@ fn run_c_abi_harness(package_root: &Path, generation_root: &Path, plan: &serde_j
         "record",
         "zero",
         "panic_value",
+        "panic_value_drop",
         "normalize",
         "panic_text",
+        "panic_text_drop",
     ] {
         harness = harness.replace(&format!("@@{name}@@"), &symbol(name));
     }
@@ -495,5 +558,38 @@ fn run_c_abi_harness(package_root: &Path, generation_root: &Path, plan: &serde_j
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("fixture panic"),
         "panic hook output was not observed as specified"
+    );
+
+    let panic_executable = package_root.join("abi_harness_panic_drop");
+    let panic_build = Command::new("clang")
+        .arg(&source)
+        .arg("-o")
+        .arg(&panic_executable)
+        .arg("-fsanitize=undefined")
+        .arg("-fno-omit-frame-pointer")
+        .arg("-L")
+        .arg(library_directory)
+        .arg(format!("-l{library_name}"))
+        .arg(format!("-Wl,-rpath,{}", library_directory.display()))
+        .output()
+        .expect("compile panic-payload regression harness");
+    assert!(
+        panic_build.status.success(),
+        "panic-payload harness compilation failed: {}",
+        String::from_utf8_lossy(&panic_build.stderr)
+    );
+    let panic_output = Command::new(&panic_executable)
+        .arg("--panic-drop")
+        .output()
+        .expect("run panicking payload destructor regression");
+    assert!(
+        panic_output.status.success(),
+        "panicking payload destructor crossed the C boundary: stdout={} stderr={}",
+        String::from_utf8_lossy(&panic_output.stdout),
+        String::from_utf8_lossy(&panic_output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&panic_output.stderr).contains("while dropping panic_any payload"),
+        "panic_any payload destructor regression did not execute"
     );
 }
