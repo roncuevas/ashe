@@ -1,4 +1,4 @@
-//! Generated synchronous foreign String adapter calls.
+//! Generated synchronous foreign adapter calls.
 
 use super::*;
 
@@ -12,6 +12,151 @@ pub(super) struct ForeignFunctionSignature {
 }
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+    pub(super) fn call_rust_scalar_adapter(
+        &mut self,
+        expression: &Expression,
+        arguments: &[Expression],
+        foreign: &ForeignFunctionSignature,
+    ) -> Value {
+        let valid_scalar = |type_: &Type| matches!(type_, Type::Int | Type::Float64);
+        let signature = &foreign.signature;
+        if arguments.len() != signature.parameters.len()
+            || signature
+                .parameters
+                .iter()
+                .any(|type_| !valid_scalar(type_))
+            || signature
+                .parameter_ownership
+                .iter()
+                .any(|ownership| *ownership != ParameterOwnership::Borrow)
+            || !(valid_scalar(&signature.return_type) || signature.return_type == Type::Unit)
+            || !matches!(signature.throws_type, Some(Type::Enum(_)))
+        {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression(
+                    "Rust scalar adapter requires concrete Int/Float64 parameters and an Int, Float64, or Void result with a typed error enum",
+                ),
+                expression.span,
+            );
+            return Value {
+                type_: expression.type_.clone(),
+                operand: "undef".to_owned(),
+            };
+        }
+        let Type::Enum(error_name) = signature.throws_type.as_ref().expect("checked error type")
+        else {
+            unreachable!("checked adapter error enum")
+        };
+        let fallback = foreign
+            .unknown_status_error
+            .as_deref()
+            .unwrap_or("adapterFailure");
+        let valid_error_case = |name: &str| {
+            self.module.enums.get(error_name).is_some_and(|enum_| {
+                enum_
+                    .cases
+                    .iter()
+                    .any(|case| case.name == name && case.payload_types.is_empty())
+            })
+        };
+        let mut statuses = std::collections::HashSet::new();
+        if !valid_error_case(fallback)
+            || fallback != "adapterFailure"
+            || !foreign
+                .status_errors
+                .iter()
+                .any(|mapping| mapping.status == 1 && mapping.case == "invalidArgument")
+            || !foreign
+                .status_errors
+                .iter()
+                .any(|mapping| mapping.status == 256 && mapping.case == "panicked")
+            || foreign.status_errors.iter().any(|mapping| {
+                (mapping.status != 1 && mapping.status < 256)
+                    || mapping.status == 0
+                    || !statuses.insert(mapping.status)
+                    || !valid_error_case(&mapping.case)
+            })
+        {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression(
+                    "Rust scalar adapter has invalid status-to-error metadata",
+                ),
+                expression.span,
+            );
+            return Value {
+                type_: expression.type_.clone(),
+                operand: "undef".to_owned(),
+            };
+        }
+
+        self.temporary_cleanup_scopes
+            .push(TemporaryCleanupScope::default());
+        let mut call_arguments = Vec::with_capacity(arguments.len() + 1);
+        for (argument, expected) in arguments.iter().zip(&signature.parameters) {
+            let value = self.expression(argument);
+            let Some(value) = self.coerce(value, expected, argument.span) else {
+                self.finish_temporary_cleanup_scope();
+                return Value {
+                    type_: expression.type_.clone(),
+                    operand: "undef".to_owned(),
+                };
+            };
+            let llvm_type = llvm_type(expected).expect("validated scalar parameter type");
+            call_arguments.push(format!("{llvm_type} {}", value.operand));
+        }
+
+        let output_slot = if signature.return_type == Type::Unit {
+            None
+        } else {
+            let output_type = llvm_type(&signature.return_type).expect("validated scalar result");
+            let slot = self.stack_slot(&output_type);
+            let zero = if signature.return_type == Type::Float64 {
+                "0.000000e+00"
+            } else {
+                "0"
+            };
+            let _ = writeln!(self.output, "  store {output_type} {zero}, ptr {slot}");
+            call_arguments.push(format!("ptr {slot}"));
+            Some((output_type, slot))
+        };
+        let status = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {status} = call i32 @{}({})",
+            foreign.symbol,
+            call_arguments.join(", ")
+        );
+        self.release_call_argument_temporaries();
+
+        let succeeded = self.temp();
+        let _ = writeln!(self.output, "  {succeeded} = icmp eq i32 {status}, 0");
+        let error_label = self.label("ffi.scalar.error");
+        let success_label = self.label("ffi.scalar.ok");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {succeeded}, label %{success_label}, label %{error_label}"
+        );
+        self.terminated = true;
+        self.start_block(&error_label);
+        let error = self.adapter_error_value(foreign, &status);
+        self.route_error(&error, expression.span);
+
+        self.start_block(&success_label);
+        if let Some((output_type, slot)) = output_slot {
+            let result = self.temp();
+            let _ = writeln!(self.output, "  {result} = load {output_type}, ptr {slot}");
+            Value {
+                type_: expression.type_.clone(),
+                operand: result,
+            }
+        } else {
+            Value {
+                type_: Type::Unit,
+                operand: "0".to_owned(),
+            }
+        }
+    }
+
     pub(super) fn call_string_adapter(
         &mut self,
         expression: &Expression,

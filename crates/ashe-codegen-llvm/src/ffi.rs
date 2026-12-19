@@ -21,6 +21,23 @@ pub(super) fn append_foreign_declarations(output: &mut String, functions: &[Fore
             );
             continue;
         }
+        if function.abi == ForeignAbi::RustScalarStatus {
+            let mut parameters = function
+                .parameters
+                .iter()
+                .filter_map(|parameter| llvm_type(&parameter.type_))
+                .collect::<Vec<_>>();
+            if function.return_type != Type::Unit {
+                parameters.push("ptr".to_owned());
+            }
+            let _ = writeln!(
+                output,
+                "declare i32 @{}({})",
+                function.symbol,
+                parameters.join(", ")
+            );
+            continue;
+        }
         let parameters = function
             .parameters
             .iter()
@@ -78,9 +95,7 @@ pub(super) fn uses_string_bridge(program: &Program) -> bool {
 }
 
 pub(super) fn symbol_conflict(program: &Program) -> Option<super::CodegenError> {
-    if !uses_string_bridge(program) {
-        return None;
-    }
+    let string_bridge = uses_string_bridge(program);
     const RUNTIME_SYMBOLS: &[&str] = &[
         "abort",
         "ashe_array_release",
@@ -124,7 +139,7 @@ pub(super) fn symbol_conflict(program: &Program) -> Option<super::CodegenError> 
             vec![export.symbol.as_str()]
         };
         for symbol in generated_symbols {
-            if RUNTIME_SYMBOLS.contains(&symbol)
+            if (string_bridge && RUNTIME_SYMBOLS.contains(&symbol))
                 || program
                     .foreign_functions
                     .iter()
@@ -141,14 +156,20 @@ pub(super) fn symbol_conflict(program: &Program) -> Option<super::CodegenError> 
             }
         }
     }
-    for adapter in program
-        .foreign_functions
-        .iter()
-        .filter(|function| function.abi == ForeignAbi::AsheString)
-    {
+    for adapter in program.foreign_functions.iter().filter(|function| {
+        matches!(
+            function.abi,
+            ForeignAbi::AsheString | ForeignAbi::RustScalarStatus
+        )
+    }) {
         let release_symbol = format!("{}_release", adapter.symbol);
-        for symbol in [&adapter.symbol, release_symbol.as_str()] {
-            if RUNTIME_SYMBOLS.contains(&symbol)
+        let symbols = if adapter.abi == ForeignAbi::AsheString {
+            vec![adapter.symbol.as_str(), release_symbol.as_str()]
+        } else {
+            vec![adapter.symbol.as_str()]
+        };
+        for symbol in symbols {
+            if (string_bridge && RUNTIME_SYMBOLS.contains(&symbol))
                 || program.foreign_functions.iter().any(|function| {
                     function.name != adapter.name
                         && (function.symbol == symbol

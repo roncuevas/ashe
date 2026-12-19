@@ -1,4 +1,4 @@
-//! Controlled injection point for generated synchronous Rust String adapters.
+//! Controlled injection point for generated synchronous Rust adapters.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -10,6 +10,7 @@ use crate::BuildProfile;
 
 #[derive(Default)]
 struct AdapterManifest {
+    kind: Option<AdapterKind>,
     module: Option<String>,
     function: Option<String>,
     symbol: Option<String>,
@@ -17,6 +18,12 @@ struct AdapterManifest {
     error_type: Option<String>,
     unknown_case: Option<String>,
     statuses: BTreeMap<i32, String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum AdapterKind {
+    String,
+    RustScalar,
 }
 
 pub(super) fn inject_for_source(
@@ -267,7 +274,14 @@ fn parse_manifest(text: &str) -> Result<AdapterManifest, String> {
             )
         };
         match fields.as_slice() {
-            ["ashe-string-adapter", "1"] if !version_seen => version_seen = true,
+            ["ashe-string-adapter", "1"] if !version_seen => {
+                version_seen = true;
+                manifest.kind = Some(AdapterKind::String);
+            }
+            ["ashe-rust-scalar-adapter", "1"] if !version_seen => {
+                version_seen = true;
+                manifest.kind = Some(AdapterKind::RustScalar);
+            }
             ["module", name] if manifest.module.is_none() && valid_identifier(name) => {
                 manifest.module = Some((*name).to_owned());
             }
@@ -312,14 +326,24 @@ fn parse_manifest(text: &str) -> Result<AdapterManifest, String> {
         }
     }
     if !version_seen
+        || manifest.kind.is_none()
         || manifest.function.is_none()
         || manifest.symbol.is_none()
         || manifest.library.is_none()
         || manifest.error_type.is_none()
         || manifest.unknown_case.is_none()
-        || ![1, 2, 3]
-            .iter()
-            .all(|status| manifest.statuses.contains_key(status))
+        || match manifest.kind {
+            Some(AdapterKind::String) => ![1, 2, 3]
+                .iter()
+                .all(|status| manifest.statuses.contains_key(status)),
+            Some(AdapterKind::RustScalar) => {
+                !manifest.statuses.contains_key(&1)
+                    || !manifest.statuses.contains_key(&256)
+                    || manifest.statuses.contains_key(&2)
+                    || manifest.statuses.contains_key(&3)
+            }
+            None => true,
+        }
     {
         return Err("generated adapter metadata is incomplete".to_owned());
     }
@@ -332,6 +356,7 @@ fn apply_manifest(
     library_override: Option<String>,
     exact_target: Option<String>,
 ) -> Result<(), String> {
+    let kind = manifest.kind.expect("required metadata version");
     let function_name = manifest.function.expect("required metadata field");
     let function_suffix = if let Some(module) = &manifest.module {
         format!(".{module}.fn.{function_name}")
@@ -359,26 +384,45 @@ fn apply_manifest(
     let error_name = manifest.error_type.as_deref().expect("required error type");
     let Some(Type::Enum(qualified_error_name)) = function.throws_type.as_ref() else {
         return Err(format!(
-            "generated adapter `{function_name}` must match `(borrow String) throws {} -> String`",
-            error_name
+            "generated adapter `{function_name}` must declare `throws {error_name}`"
         ));
     };
     let short_error_name = qualified_error_name
         .rsplit_once(".enum.")
         .map_or(qualified_error_name.as_str(), |(_, name)| name);
-    let throws_matches = if let Some(module) = &manifest.module {
+    let throws_matches = if exact_target.is_some() {
+        let function_suffix = format!(".fn.{function_name}");
+        function
+            .name
+            .strip_suffix(&function_suffix)
+            .is_some_and(|module_identity| {
+                qualified_error_name == &format!("{module_identity}.enum.{error_name}")
+            })
+    } else if let Some(module) = &manifest.module {
         qualified_error_name.ends_with(&format!(".{module}.enum.{error_name}"))
     } else {
         short_error_name == error_name
     };
-    if function.parameters.len() != 1
-        || function.parameters[0].type_ != Type::String
-        || function.parameters[0].ownership != ParameterOwnership::Borrow
-        || function.return_type != Type::String
-        || !throws_matches
-    {
+    let signature_matches = match kind {
+        AdapterKind::String => {
+            function.parameters.len() == 1
+                && function.parameters[0].type_ == Type::String
+                && function.parameters[0].ownership == ParameterOwnership::Borrow
+                && function.return_type == Type::String
+        }
+        AdapterKind::RustScalar => {
+            function.parameters.iter().all(|parameter| {
+                matches!(&parameter.type_, Type::Int | Type::Float64)
+                    && parameter.ownership == ParameterOwnership::Borrow
+            }) && matches!(
+                &function.return_type,
+                Type::Int | Type::Float64 | Type::Unit
+            )
+        }
+    };
+    if !signature_matches || !throws_matches {
         return Err(format!(
-            "generated adapter `{function_name}` must match `(borrow String) throws {} -> String",
+            "generated adapter `{function_name}` signature does not match its declared ABI or exact `throws` type `{}`",
             manifest.error_type.as_deref().unwrap_or("<missing>")
         ));
     }
@@ -412,17 +456,30 @@ fn apply_manifest(
             "generated adapter `{function_name}` maps to an unknown or payload-bearing `{error_type}` case"
         ));
     }
+    if kind == AdapterKind::RustScalar
+        && (manifest.statuses.get(&1).map(String::as_str) != Some("invalidArgument")
+            || manifest.statuses.get(&256).map(String::as_str) != Some("panicked")
+            || unknown_case != "adapterFailure")
+    {
+        return Err(format!(
+            "Rust scalar adapter `{function_name}` must map statuses 1, 256, and unknown to `invalidArgument`, `panicked`, and `adapterFailure`"
+        ));
+    }
     let symbol = manifest.symbol.expect("required metadata field");
     let library =
         library_override.unwrap_or_else(|| manifest.library.expect("required metadata field"));
+    let (abi, return_type) = match kind {
+        AdapterKind::String => (ForeignAbi::AsheString, Type::String),
+        AdapterKind::RustScalar => (ForeignAbi::RustScalarStatus, function.return_type.clone()),
+    };
     let foreign = ForeignFunction {
         name: function.name.clone(),
         span: function.span,
         symbol,
         library,
         parameters: function.parameters.clone(),
-        return_type: Type::String,
-        abi: ForeignAbi::AsheString,
+        return_type,
+        abi,
         throws_type: function.throws_type.clone(),
         status_errors: manifest
             .statuses
