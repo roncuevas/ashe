@@ -93,6 +93,8 @@ fn discover(package_root: &Path, recipe: &RustApiRecipe, offline: bool) -> Resul
 
     let manifest = render_manifest(package_root, recipe, &plan)?;
     let manifest_path = package_root.join(&plan.cargo_manifest);
+    ensure_directory_chain(package_root, &plan.cargo_target)?;
+    validate_cargo_target(package_root, &plan)?;
     write_or_verify(&manifest_path, manifest.as_bytes())?;
     ensure_directory_chain(package_root, &plan.root.join("src"))?;
     write_or_verify(
@@ -135,6 +137,19 @@ fn discover(package_root: &Path, recipe: &RustApiRecipe, offline: bool) -> Resul
         &rustdoc_json,
         &sha256(&lock),
     )
+}
+
+fn validate_cargo_target(
+    package_root: &Path,
+    plan: &crate::rust_api_recipe::DiscoveryPlan,
+) -> Result<(), String> {
+    let target = package_root.join(&plan.cargo_target);
+    let metadata = fs::symlink_metadata(&target)
+        .map_err(|error| format!("cannot inspect Cargo target directory: {error}"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err("Cargo target path must be a regular directory".into());
+    }
+    crate::bridge_generator::reject_symlinks_recursively(&target)
 }
 
 fn verify_tool_version(recipe: &RustApiRecipe, tool: &str, expected: &str) -> Result<(), String> {
@@ -228,6 +243,7 @@ fn rustdoc_json(
     package: &Value,
     offline: bool,
 ) -> Result<Value, String> {
+    validate_cargo_target(package_root, plan)?;
     let mut command = cargo_command(recipe, "rustdoc");
     if offline {
         command.arg("--offline");
@@ -388,7 +404,7 @@ fn ensure_directory_chain(root: &Path, relative: &Path) -> Result<(), String> {
         match fs::symlink_metadata(&current) {
             Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
                 return Err(format!(
-                    "generated path {} is not a regular directory",
+                    "generated path {} is a symlink or not a regular directory",
                     current.display()
                 ));
             }
@@ -494,12 +510,21 @@ fn sha256(bytes: &[u8]) -> String {
 }
 
 pub(super) fn is_library_target(target: &Value) -> bool {
-    target
+    let kinds = target
         .get("kind")
         .and_then(Value::as_array)
-        .is_some_and(|kinds| kinds.iter().any(|kind| kind.as_str() == Some("lib")))
-        && target
-            .get("crate_types")
-            .and_then(Value::as_array)
-            .is_some_and(|types| types.iter().any(|kind| kind.as_str() == Some("lib")))
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect::<std::collections::BTreeSet<_>>();
+    let crate_types = target
+        .get("crate_types")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect::<std::collections::BTreeSet<_>>();
+    kinds
+        .intersection(&crate_types)
+        .any(|kind| matches!(*kind, "lib" | "rlib" | "dylib"))
 }

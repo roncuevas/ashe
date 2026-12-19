@@ -895,7 +895,7 @@ fn portable_relative(path: &Path) -> String {
         .join("/")
 }
 
-fn reject_symlinks_recursively(directory: &Path) -> Result<(), String> {
+pub(super) fn reject_symlinks_recursively(directory: &Path) -> Result<(), String> {
     for entry in fs::read_dir(directory)
         .map_err(|error| format!("cannot inspect Cargo target directory: {error}"))?
     {

@@ -290,6 +290,54 @@ fn cfg_and_features_are_applied_by_cargo_and_missing_items_fail_closed() {
     assert_eq!(binding(&inventory, inactive)["classification"], "rejected");
 }
 
+#[cfg(unix)]
+#[test]
+fn discovery_rejects_cargo_target_symlinks_before_writing_outside_generation() {
+    use std::os::unix::fs::symlink;
+
+    for nested in [false, true] {
+        let project = Project::new();
+        let recipe = project.recipe(&[], &[("add", "add", false)]);
+        let inventory = json(&project.discover(&recipe, true));
+        let generated = project
+            .0
+            .join("Generated/AsheRust/RustFixture")
+            .join(inventory["identity"].as_str().expect("recipe identity"));
+        let target = generated.join("target");
+        let outside = project.0.join(if nested {
+            "outside-nested-target"
+        } else {
+            "outside-target"
+        });
+        fs::create_dir(&outside).expect("create external target destination");
+        fs::remove_dir_all(&target).expect("remove generated Cargo target");
+        if nested {
+            fs::create_dir(&target).expect("recreate generated Cargo target");
+            symlink(&outside, target.join(rustc_host())).expect("symlink nested target path");
+        } else {
+            symlink(&outside, &target).expect("symlink Cargo target root");
+        }
+
+        let output = project.discover(&recipe, true);
+        assert!(
+            !output.status.success(),
+            "symlinked target unexpectedly passed"
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("symlink"),
+            "unexpected diagnostic: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            fs::read_dir(&outside)
+                .expect("read external destination")
+                .count(),
+            0,
+            "Cargo wrote outside the generated directory"
+        );
+    }
+}
+
 #[test]
 fn v2_discovery_recipe_does_not_make_ashe_check_run_cargo_or_generate_modules() {
     let project = Project::new();
