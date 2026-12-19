@@ -241,6 +241,19 @@ impl Project {
             .output()
             .expect("check Ashe adapter metadata")
     }
+
+    fn build(&self, output_path: &Path) -> Output {
+        let library_directory = self.0.join("Generated/ScalarAdapter/target/debug");
+        Command::new(env!("CARGO_BIN_EXE_ashe"))
+            .arg("build")
+            .arg(self.0.join("Sources/main.ashe"))
+            .arg("-o")
+            .arg(output_path)
+            .env("LIBRARY_PATH", &library_directory)
+            .env(runtime_library_path_variable(), library_directory)
+            .output()
+            .expect("build Ashe scalar adapter consumer")
+    }
 }
 
 impl Drop for Project {
@@ -336,6 +349,31 @@ fn cli_calls_rust_scalar_sidecar_with_typed_errors_and_contained_panics() {
             );
         }
     }
+
+    let forward_source = "import RustApi\nfn forward() throws RustBridgeError = try record()\nfn main() { do { try forward()\n print(\"forward-ok\") } catch error { print(error) } }\n";
+    let run = project.run_consumer("record", "adapter_record", forward_source);
+    assert_success(&run, "Ashe run for unit expression-body forwarding");
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "forward-ok\n");
+    assert!(run.stderr.is_empty());
+    let check = project.check();
+    assert_success(&check, "Ashe check for unit expression-body forwarding");
+    let executable = project.0.join("Generated/forward-unit");
+    let build = project.build(&executable);
+    assert_success(&build, "Ashe build for unit expression-body forwarding");
+    let built_run = Command::new(&executable)
+        .env(
+            "LIBRARY_PATH",
+            project.0.join("Generated/ScalarAdapter/target/debug"),
+        )
+        .env(
+            runtime_library_path_variable(),
+            project.0.join("Generated/ScalarAdapter/target/debug"),
+        )
+        .output()
+        .expect("run built Ashe unit expression-body consumer");
+    assert_success(&built_run, "built Ashe unit expression-body consumer");
+    assert_eq!(String::from_utf8_lossy(&built_run.stdout), "forward-ok\n");
+    assert!(built_run.stderr.is_empty());
 
     fs::write(
         project.0.join("Sources/main.ashe"),

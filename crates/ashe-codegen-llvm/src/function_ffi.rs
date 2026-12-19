@@ -152,7 +152,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         } else {
             Value {
                 type_: Type::Unit,
-                operand: String::new(),
+                operand: "0".to_owned(),
             }
         }
     }
