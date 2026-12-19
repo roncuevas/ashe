@@ -1,0 +1,14 @@
+[package]
+name = "ashe_c2_api_fixture"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+default = []
+extra_api = []
+
+[workspace]

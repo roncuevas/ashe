@@ -239,8 +239,9 @@ pub(super) fn run(arguments: &[OsString]) -> ExitCode {
     match arguments.first().and_then(|command| command.to_str()) {
         Some("plan") => run_plan(&arguments[1..]),
         Some("build") => crate::bridge_generator::run_build(&arguments[1..]),
+        Some("discover") => crate::rust_api_discovery::run(&arguments[1..]),
         _ => {
-            eprintln!("usage: ashe bridge <plan|build> <AsheBridge.toml> [options]");
+            eprintln!("usage: ashe bridge <plan|build|discover> <AsheBridge.toml> [options]");
             ExitCode::from(2)
         }
     }
@@ -393,7 +394,7 @@ fn strings<'a>(table: &'a Table, key: &str) -> Result<Vec<&'a str>, RecipeError>
         .collect()
 }
 
-fn require_identifier(field: &str, value: &str) -> Result<(), RecipeError> {
+pub(crate) fn require_identifier(field: &str, value: &str) -> Result<(), RecipeError> {
     let is_ascii_identifier = !value.is_empty()
         && value.is_ascii()
         && value.bytes().enumerate().all(|(index, byte)| {
