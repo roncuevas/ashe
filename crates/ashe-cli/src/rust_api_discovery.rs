@@ -12,6 +12,13 @@ use crate::rust_api_recipe::{Dependency, RustApiRecipe};
 
 const CARGO_DEPENDENCY_ALIAS: &str = "ashe_api_dependency";
 
+pub(super) struct DiscoveryEvidence {
+    pub(super) inventory: String,
+    pub(super) metadata: Value,
+    pub(super) selected_package: Value,
+    pub(super) cargo_lock: Vec<u8>,
+}
+
 pub(super) fn run(arguments: &[OsString]) -> ExitCode {
     let (recipe_argument, offline) = match parse_arguments(arguments) {
         Ok(parsed) => parsed,
@@ -56,7 +63,7 @@ fn parse_arguments(arguments: &[OsString]) -> Result<(&std::ffi::OsStr, bool), S
     Ok((recipe.as_os_str(), offline))
 }
 
-fn read_recipe(recipe_path: &Path) -> Result<(PathBuf, RustApiRecipe), String> {
+pub(super) fn read_recipe(recipe_path: &Path) -> Result<(PathBuf, RustApiRecipe), String> {
     if recipe_path.file_name().and_then(|name| name.to_str()) != Some("AsheBridge.toml") {
         return Err("recipe path must end in `AsheBridge.toml`".into());
     }
@@ -84,6 +91,14 @@ fn read_recipe(recipe_path: &Path) -> Result<(PathBuf, RustApiRecipe), String> {
 }
 
 fn discover(package_root: &Path, recipe: &RustApiRecipe, offline: bool) -> Result<String, String> {
+    Ok(discover_evidence(package_root, recipe, offline)?.inventory)
+}
+
+pub(super) fn discover_evidence(
+    package_root: &Path,
+    recipe: &RustApiRecipe,
+    offline: bool,
+) -> Result<DiscoveryEvidence, String> {
     let plan = recipe.plan();
     ensure_directory_chain(package_root, &plan.root)?;
     validate_dependency_path(package_root, &recipe.dependency)?;
@@ -119,24 +134,30 @@ fn discover(package_root: &Path, recipe: &RustApiRecipe, offline: bool) -> Resul
     }
 
     let metadata_json = cargo_metadata(package_root, recipe, &manifest_path, offline)?;
-    let package = selected_package(&metadata_json, recipe)?;
+    let package = selected_package(&metadata_json, recipe)?.clone();
     let rustdoc_json = rustdoc_json(
         package_root,
         recipe,
         &plan,
         &manifest_path,
-        package,
+        &package,
         offline,
     )?;
     let lock = fs::read(package_root.join(&plan.cargo_lock))
         .map_err(|error| format!("cannot read resolved Cargo.lock: {error}"))?;
-    crate::rust_api_normalizer::normalize_inventory(
+    let inventory = crate::rust_api_normalizer::normalize_inventory(
         recipe,
-        package,
+        &package,
         &metadata_json,
         &rustdoc_json,
         &sha256(&lock),
-    )
+    )?;
+    Ok(DiscoveryEvidence {
+        inventory,
+        metadata: metadata_json,
+        selected_package: package,
+        cargo_lock: lock,
+    })
 }
 
 fn validate_cargo_target(
