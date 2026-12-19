@@ -107,49 +107,53 @@ pub(super) fn inject_for_source(
                 );
                 return false;
             }
-            let profile_directory = if matches!(profile, BuildProfile::Release) {
-                "release"
+            if command == "check" {
+                None
             } else {
-                "debug"
-            };
-            let extension = if cfg!(target_os = "macos") {
-                "dylib"
-            } else {
-                "so"
-            };
-            let crate_name = format!("ashe_rust_adapter_{}", &bridge.identity[..24]);
-            let path = match generated_library_path(
-                &bridge.root,
-                &crate_name,
-                profile_directory,
-                extension,
-            ) {
-                Ok(path) => path,
-                Err(error) => {
+                let profile_directory = if matches!(profile, BuildProfile::Release) {
+                    "release"
+                } else {
+                    "debug"
+                };
+                let extension = if cfg!(target_os = "macos") {
+                    "dylib"
+                } else {
+                    "so"
+                };
+                let crate_name = format!("ashe_rust_adapter_{}", &bridge.identity[..24]);
+                let path = match generated_library_path(
+                    &bridge.root,
+                    &crate_name,
+                    profile_directory,
+                    extension,
+                ) {
+                    Ok(path) => path,
+                    Err(error) => {
+                        crate::report_external_error(
+                            source_path,
+                            command,
+                            json_diagnostics,
+                            "bridge.generated_sidecar_invalid",
+                            error,
+                        );
+                        return false;
+                    }
+                };
+                if !regular_file_without_symlink(&path) {
                     crate::report_external_error(
                         source_path,
                         command,
                         json_diagnostics,
-                        "bridge.generated_sidecar_invalid",
-                        error,
+                        "bridge.generated_sidecar_missing",
+                        format!(
+                            "generated Rust sidecar is missing at {}; run `ashe bridge build` first",
+                            path.display()
+                        ),
                     );
                     return false;
                 }
-            };
-            if command != "check" && !regular_file_without_symlink(&path) {
-                crate::report_external_error(
-                    source_path,
-                    command,
-                    json_diagnostics,
-                    "bridge.generated_sidecar_missing",
-                    format!(
-                        "generated Rust sidecar is missing at {}; run `ashe bridge build` first",
-                        path.display()
-                    ),
-                );
-                return false;
+                Some(path.to_string_lossy().into_owned())
             }
-            Some(path.to_string_lossy().into_owned())
         } else {
             None
         };
@@ -198,8 +202,13 @@ fn generated_library_path(
 ) -> Result<std::path::PathBuf, String> {
     let root = fs::canonicalize(root)
         .map_err(|error| format!("cannot resolve generated sidecar root: {error}"))?;
+    let cargo_target = crate::bridge_generator::configured_cargo_target()?;
     let mut path = root.clone();
-    for component in ["target", profile] {
+    let target_directory = cargo_target.as_deref();
+    for component in std::iter::once("target")
+        .chain(target_directory)
+        .chain(std::iter::once(profile))
+    {
         path.push(component);
         match fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
@@ -213,11 +222,13 @@ fn generated_library_path(
             Err(error) => return Err(format!("cannot inspect generated sidecar path: {error}")),
         }
     }
-    let path = root
-        .join("target")
+    let mut library_directory = root.join("target");
+    if let Some(target_directory) = target_directory {
+        library_directory.push(target_directory);
+    }
+    Ok(library_directory
         .join(profile)
-        .join(format!("lib{crate_name}.{extension}"));
-    Ok(path)
+        .join(format!("lib{crate_name}.{extension}")))
 }
 
 fn regular_file_without_symlink(path: &Path) -> bool {

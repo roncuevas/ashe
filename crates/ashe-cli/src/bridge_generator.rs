@@ -25,109 +25,112 @@ pub(super) struct GeneratedBridgeModule {
 pub(super) fn discover_generated_modules(
     package_root: &Path,
 ) -> Result<Vec<GeneratedBridgeModule>, String> {
-    let generated_root = package_root.join("Generated/AsheRust");
-    let metadata = match fs::symlink_metadata(&generated_root) {
-        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
-            return Err("Generated/AsheRust must be a regular directory".into());
+    let recipe_path = package_root.join("AsheBridge.toml");
+    match fs::symlink_metadata(&recipe_path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            return Err("AsheBridge.toml must be a regular file".into());
         }
-        Ok(metadata) => metadata,
+        Ok(_) => {}
+        // Historical output is intentionally ignored when its source recipe is removed.
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(format!("cannot inspect Generated/AsheRust: {error}")),
+        Err(error) => return Err(format!("cannot inspect AsheBridge.toml: {error}")),
+    }
+    let recipe_source = fs::read_to_string(&recipe_path)
+        .map_err(|error| format!("cannot read AsheBridge.toml: {error}"))?;
+    let recipe = BridgeRecipe::parse(&recipe_source).map_err(|error| error.to_string())?;
+    let plan = recipe.plan();
+    let missing = || {
+        format!(
+            "generated bridge for the active recipe `{}` is missing or incomplete; run `ashe bridge build AsheBridge.toml`",
+            recipe.module
+        )
     };
-    let _ = metadata;
-    let mut modules = Vec::new();
-    let mut module_dirs = fs::read_dir(&generated_root)
-        .map_err(|error| format!("cannot inspect Generated/AsheRust: {error}"))?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("cannot inspect generated module entry: {error}"))?;
-    module_dirs.sort_by_key(|entry| entry.file_name());
-    for module_entry in module_dirs {
-        let module_name = module_entry
-            .file_name()
-            .to_str()
-            .map(ToOwned::to_owned)
-            .ok_or_else(|| "generated module directory name is not UTF-8".to_owned())?;
-        let module_metadata = fs::symlink_metadata(module_entry.path())
-            .map_err(|error| format!("cannot inspect generated module directory: {error}"))?;
-        if module_metadata.file_type().is_symlink() || !module_metadata.is_dir() {
-            return Err("generated module entries must be regular directories".into());
-        }
-        let mut versions = fs::read_dir(module_entry.path())
-            .map_err(|error| format!("cannot inspect generated module versions: {error}"))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| format!("cannot inspect generated version entry: {error}"))?;
-        versions.sort_by_key(|entry| entry.file_name());
-        for version in versions {
-            let identity = version
-                .file_name()
-                .to_str()
-                .map(ToOwned::to_owned)
-                .ok_or_else(|| "generated identity directory name is not UTF-8".to_owned())?;
-            if identity.len() != 64 || !identity.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                return Err("generated identity directory must be a SHA-256 digest".into());
+
+    for relative in [Path::new("Generated"), Path::new("Generated/AsheRust")] {
+        let path = package_root.join(relative);
+        let metadata = fs::symlink_metadata(&path).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                missing()
+            } else {
+                format!("cannot inspect generated bridge directory: {error}")
             }
-            let root = version.path();
-            let root_metadata = fs::symlink_metadata(&root)
-                .map_err(|error| format!("cannot inspect generated identity directory: {error}"))?;
-            if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
-                return Err("generated identity entries must be regular directories".into());
-            }
-            let marker = root.join(".ashe-generated");
-            let marker_metadata = fs::symlink_metadata(&marker)
-                .map_err(|error| format!("generated module marker is missing: {error}"))?;
-            if marker_metadata.file_type().is_symlink() || !marker_metadata.is_file() {
-                return Err("generated module marker must be a regular file".into());
-            }
-            let marker_text = fs::read_to_string(&marker)
-                .map_err(|error| format!("cannot read generated module marker: {error}"))?;
-            let (marked_identity, hashes) = parse_generation_marker(&marker_text)?;
-            if marked_identity != identity {
-                return Err("generated module marker identity does not match its directory".into());
-            }
-            let ashe_relative = PathBuf::from("Sources").join(format!("{module_name}.ashe"));
-            let metadata_relative = PathBuf::from("Sources").join(format!("{module_name}.asheffi"));
-            if hashes.len() != 4
-                || !hashes.contains_key(&ashe_relative)
-                || !hashes.contains_key(&metadata_relative)
-                || !hashes.contains_key(Path::new("Cargo.toml"))
-                || !hashes.contains_key(Path::new("src/lib.rs"))
-            {
-                return Err("generated module marker does not describe the expected files".into());
-            }
-            for (relative, expected_hash) in &hashes {
-                if relative
-                    .components()
-                    .any(|component| !matches!(component, Component::Normal(_)))
-                {
-                    return Err("generated module marker contains an invalid path".into());
-                }
-                let path = root.join(relative);
-                let file_metadata = fs::symlink_metadata(&path).map_err(|error| {
-                    format!("generated file {} is missing: {error}", path.display())
-                })?;
-                if file_metadata.file_type().is_symlink() || !file_metadata.is_file() {
-                    return Err(format!("generated file {} is not regular", path.display()));
-                }
-                let bytes = fs::read(&path).map_err(|error| {
-                    format!("cannot read generated file {}: {error}", path.display())
-                })?;
-                if sha256(&bytes) != *expected_hash {
-                    return Err(format!(
-                        "generated file {} does not match its marker",
-                        path.display()
-                    ));
-                }
-            }
-            modules.push(GeneratedBridgeModule {
-                module: module_name.clone(),
-                source: root.join(ashe_relative),
-                metadata: root.join(metadata_relative),
-                root,
-                identity,
-            });
+        })?;
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err(format!("{} must be a regular directory", path.display()));
         }
     }
-    Ok(modules)
+    let module_root = package_root.join("Generated/AsheRust").join(&recipe.module);
+    let root = package_root.join(&plan.root);
+    for path in [&module_root, &root] {
+        let metadata = fs::symlink_metadata(path).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                missing()
+            } else {
+                format!("cannot inspect active generated bridge directory: {error}")
+            }
+        })?;
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err(format!("{} must be a regular directory", path.display()));
+        }
+    }
+
+    let marker = root.join(".ashe-generated");
+    let marker_metadata = fs::symlink_metadata(&marker).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            missing()
+        } else {
+            format!("cannot inspect generated module marker: {error}")
+        }
+    })?;
+    if marker_metadata.file_type().is_symlink() || !marker_metadata.is_file() {
+        return Err("generated module marker must be a regular file".into());
+    }
+    let marker_text = fs::read_to_string(&marker)
+        .map_err(|error| format!("cannot read generated module marker: {error}"))?;
+    let (marked_identity, hashes) = parse_generation_marker(&marker_text)?;
+    if marked_identity != plan.identity {
+        return Err("generated module marker identity does not match the active recipe".into());
+    }
+    let ashe_relative = PathBuf::from("Sources").join(format!("{}.ashe", recipe.module));
+    let metadata_relative = PathBuf::from("Sources").join(format!("{}.asheffi", recipe.module));
+    if hashes.len() != 4
+        || !hashes.contains_key(&ashe_relative)
+        || !hashes.contains_key(&metadata_relative)
+        || !hashes.contains_key(Path::new("Cargo.toml"))
+        || !hashes.contains_key(Path::new("src/lib.rs"))
+    {
+        return Err("generated module marker does not describe the expected files".into());
+    }
+    for (relative, expected_hash) in &hashes {
+        if relative
+            .components()
+            .any(|component| !matches!(component, Component::Normal(_)))
+        {
+            return Err("generated module marker contains an invalid path".into());
+        }
+        let path = root.join(relative);
+        let file_metadata = fs::symlink_metadata(&path)
+            .map_err(|error| format!("generated file {} is missing: {error}", path.display()))?;
+        if file_metadata.file_type().is_symlink() || !file_metadata.is_file() {
+            return Err(format!("generated file {} is not regular", path.display()));
+        }
+        let bytes = fs::read(&path)
+            .map_err(|error| format!("cannot read generated file {}: {error}", path.display()))?;
+        if sha256(&bytes) != *expected_hash {
+            return Err(format!(
+                "generated file {} does not match its marker",
+                path.display()
+            ));
+        }
+    }
+
+    Ok(vec![GeneratedBridgeModule {
+        module: recipe.module,
+        source: root.join(ashe_relative),
+        metadata: root.join(metadata_relative),
+        root,
+        identity: plan.identity,
+    }])
 }
 
 fn parse_generation_marker(marker: &str) -> Result<(String, BTreeMap<PathBuf, String>), String> {
@@ -816,7 +819,7 @@ fn compile_sidecar(
     Ok(())
 }
 
-fn configured_cargo_target() -> Result<Option<String>, String> {
+pub(super) fn configured_cargo_target() -> Result<Option<String>, String> {
     let Some(value) = std::env::var_os("CARGO_BUILD_TARGET") else {
         return Ok(None);
     };

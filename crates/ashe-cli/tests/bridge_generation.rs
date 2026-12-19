@@ -63,6 +63,15 @@ impl Project {
             .expect("run bridge CLI")
     }
 
+    fn command_with_target(&self, args: &[&str], target: &str) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_ashe"))
+            .args(args)
+            .env("CARGO_BUILD_TARGET", target)
+            .current_dir(&self.0)
+            .output()
+            .expect("run bridge CLI with configured Cargo target")
+    }
+
     fn command_with_cargo_home(&self, args: &[&str], cargo_home: &Path) -> Output {
         Command::new(env!("CARGO_BIN_EXE_ashe"))
             .args(args)
@@ -85,6 +94,12 @@ impl Project {
         let mut arguments = vec!["bridge", "build", "AsheBridge.toml"];
         arguments.extend_from_slice(options);
         self.command(&arguments)
+    }
+
+    fn build_with_target(&self, options: &[&str], target: &str) -> Output {
+        let mut arguments = vec!["bridge", "build", "AsheBridge.toml"];
+        arguments.extend_from_slice(options);
+        self.command_with_target(&arguments, target)
     }
 
     fn generated_root(&self) -> PathBuf {
@@ -273,7 +288,7 @@ fn native_cargo_build_target_sidecar_is_found_and_linked() {
     let generated = project.generated_root();
     let library = sidecar_library_for_target(&generated, false, Some(&target));
     assert!(library.is_file(), "sidecar is in target/<triple>/debug");
-    let metadata = fs::read_to_string(generated.join("Sources/JsonTools.asheffi"))
+    let metadata = fs::read_to_string(generated.join("Sources/JSON.asheffi"))
         .expect("read generated adapter metadata");
     let symbol = metadata
         .lines()
@@ -380,7 +395,8 @@ fn generation_rejects_symlinked_generated_root_without_writing_outside_it() {
 #[test]
 fn real_ashe_package_imports_generated_json_and_links_the_cargo_sidecar() {
     let project = Project::new();
-    let generated = project.build(&[]);
+    let target = host_target_triple();
+    let generated = project.build_with_target(&[], &target);
     assert_success(&generated, "generate and compile serde_json adapter");
 
     fs::write(
@@ -455,7 +471,7 @@ public fn normalize(document: borrow String) throws JsonError -> String {
         marker_before_check
     );
 
-    let output = project.command(&["run", "."]);
+    let output = project.command_with_target(&["run", "."], &target);
     assert_success(&output, "run actual Ashe JSON consumer");
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
@@ -470,7 +486,7 @@ public fn normalize(document: borrow String) throws JsonError -> String {
         .find_map(|line| line.strip_prefix("symbol "))
         .expect("generated call symbol");
     let release_symbol = format!("{symbol}_release");
-    let library = sidecar_library(&generated_root, false);
+    let library = sidecar_library_for_target(&generated_root, false, Some(&target));
     let harness = project.0.join("adapter_contract.c");
     let c_source = format!(
         r#"#include <stdint.h>
@@ -694,7 +710,7 @@ int main(void) {{
         .expect("run panic and allocation failure harness");
     assert_success(&fault_result, "panic and allocation failure containment");
 
-    let consumer_library = sidecar_library(&generated_root, false);
+    let consumer_library = sidecar_library_for_target(&generated_root, false, Some(&target));
     fs::copy(&probe_library, &consumer_library).expect("install test adapter for status mapping");
     fs::write(
         project.0.join("Sources/main.ashe"),
@@ -706,7 +722,7 @@ fn main() {
 "#,
     )
     .expect("write typed unknown-status consumer");
-    let mapped = project.command(&["run", "."]);
+    let mapped = project.command_with_target(&["run", "."], &target);
     assert_success(&mapped, "map unknown adapter status to typed Ashe error");
     assert_eq!(
         String::from_utf8_lossy(&mapped.stdout),
@@ -735,4 +751,78 @@ fn generated_module_conflict_is_reported_without_replacing_user_source() {
         fs::read_to_string(user_module).unwrap(),
         "public fn userModule() -> Int { return 42 }\n"
     );
+}
+
+#[test]
+fn only_the_active_recipe_generation_is_imported_and_history_is_preserved() {
+    let project = Project::new();
+    fs::write(
+        project.0.join("Sources/main.ashe"),
+        r#"import JSON
+fn main() {
+    do { print(try normalize("null")) }
+    catch error { print(error) }
+}
+"#,
+    )
+    .expect("write real Ashe consumer");
+
+    let first_build = project.build(&[]);
+    assert_success(&first_build, "build first JSON recipe generation");
+    let first_root = project.generated_root();
+    let old_marker =
+        fs::read(first_root.join(".ashe-generated")).expect("read first generation marker");
+    let old_lock = fs::read(first_root.join("Cargo.lock")).expect("read first generation lock");
+    let old_manifest =
+        fs::read(first_root.join("Cargo.toml")).expect("read first generation manifest");
+
+    let active_source = project.command(&["run", "."]);
+    assert_success(&active_source, "run consumer using the first generation");
+    assert_eq!(String::from_utf8_lossy(&active_source.stdout), "null\n");
+
+    let changed_recipe = RECIPE.replace(
+        "max_payload_bytes = 16777216",
+        "max_payload_bytes = 8388608",
+    );
+    fs::write(project.0.join("AsheBridge.toml"), changed_recipe)
+        .expect("change active recipe without deleting previous output");
+    let stale_only_check = project.command(&["check", "."]);
+    assert!(!stale_only_check.status.success());
+    assert!(
+        String::from_utf8_lossy(&stale_only_check.stderr)
+            .contains("generated bridge for the active recipe `JSON` is missing")
+    );
+    assert!(first_root.join(".ashe-generated").is_file());
+
+    let second_build = project.build(&[]);
+    assert_success(&second_build, "build changed JSON recipe generation");
+    let second_root = project.generated_root();
+    assert_ne!(
+        first_root, second_root,
+        "recipe identity selects a new path"
+    );
+    assert_eq!(
+        fs::read(first_root.join(".ashe-generated")).unwrap(),
+        old_marker
+    );
+    assert_eq!(fs::read(first_root.join("Cargo.lock")).unwrap(), old_lock);
+    assert_eq!(
+        fs::read(first_root.join("Cargo.toml")).unwrap(),
+        old_manifest
+    );
+    assert!(second_root.join(".ashe-generated").is_file());
+
+    let active_source = project.command(&["run", "."]);
+    assert_success(
+        &active_source,
+        "run consumer using only the changed active generation",
+    );
+    assert_eq!(String::from_utf8_lossy(&active_source.stdout), "null\n");
+
+    fs::remove_file(project.0.join("AsheBridge.toml")).expect("remove active recipe");
+    let removed_recipe_check = project.command(&["check", "."]);
+    assert!(!removed_recipe_check.status.success());
+    assert!(String::from_utf8_lossy(&removed_recipe_check.stderr).contains("JSON"));
+    assert!(first_root.join(".ashe-generated").is_file());
+    assert!(second_root.join(".ashe-generated").is_file());
 }
