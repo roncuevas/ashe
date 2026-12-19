@@ -33,6 +33,7 @@ Apply the gates that match the declared version scope. A failed gate blocks that
 ## v0.4–v0.9
 
 - Gate each release against that checklist's concrete runtime, concurrency, ecosystem, package, tooling, or interoperability deliverables. Require platform and ABI tests only for targets/interfaces claimed by that version. Do not inherit v1.0 stability guarantees early.
+- For the authorized v0.8-C scalar Rust adapter prototype, require the approved internal status ABI and typed error mapping, `catch_unwind` under verified `panic=unwind`, an unmodified Rust fixture called by a real CLI-built Ashe consumer, and regression coverage preserving `foreign "C"` and the v0.8-A/B String path. Keep Cargo metadata/rustdoc JSON discovery in its separate checklist slice. This prototype alone does not satisfy overall v0.8 acceptance or authorize GO.
 
 ## v1.0 release candidate and stable release
 

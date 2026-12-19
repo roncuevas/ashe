@@ -36,6 +36,8 @@ pub enum ForeignAbi {
     C,
     /// Internal generated adapter ABI for one borrowed String to one String.
     AsheString,
+    /// Internal status-returning adapter ABI for concrete scalar Rust calls.
+    RustScalarStatus,
 }
 
 /// Maps one nonzero status from a generated adapter to a case in its declared
