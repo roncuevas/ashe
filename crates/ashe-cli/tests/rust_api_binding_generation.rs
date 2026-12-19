@@ -1,0 +1,499 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static NEXT_PROJECT: AtomicUsize = AtomicUsize::new(0);
+const TOOLCHAIN: &str = "nightly-2026-12-16";
+const CARGO_VERSION: &str = "cargo 1.102.0-nightly (7eba9fe95 2026-12-11)";
+const RUSTDOC_VERSION: &str = "rustdoc 1.102.0-nightly (2c3183f9c 2026-12-15)";
+
+struct Project(PathBuf);
+
+impl Project {
+    fn new() -> Self {
+        let id = NEXT_PROJECT.fetch_add(1, Ordering::Relaxed);
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!(
+                "ashe-rust-api-generation-{}-{id}",
+                std::process::id()
+            ));
+        fs::create_dir_all(root.join("Sources")).expect("create project sources");
+        fs::write(
+            root.join("Package.ashe"),
+            "package \"GeneratedBindingsFixture\" { version \"0.1.0\" }\n",
+        )
+        .expect("write Ashe package manifest");
+        fs::write(root.join("Sources/main.ashe"), "fn main() {}\n")
+            .expect("write Ashe entry point");
+        copy_fixture(
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rust_api_generation"),
+            &root.join("vendor/api"),
+        );
+        Self(root)
+    }
+
+    fn recipe(&self, include_rejected_generic: bool) -> String {
+        let target = rustc_host();
+        let mut recipe = format!(
+            "format = \"ashe-bridge\"\nversion = 2\nmodule = \"GeneratedRust\"\ntoolchain = {TOOLCHAIN:?}\ncargo_version = {CARGO_VERSION:?}\nrustdoc_version = {RUSTDOC_VERSION:?}\nrustdoc_format_version = 61\ntarget = {target:?}\n\n[dependency]\ncrate = \"ashe_c2_generation_fixture\"\nversion = \"=0.1.0\"\npath = \"vendor/api\"\ndefault_features = false\nfeatures = []\n\n[discovery]\nkind = \"rustdoc.functions.v1\"\n"
+        );
+        for name in ["add", "scale", "record", "zero", "panic_value"] {
+            recipe.push_str(&format!(
+                "\n[[bindings]]\nrust_item = \"ashe_c2_generation_fixture::{name}\"\nashe_name = \"{name}\"\n"
+            ));
+        }
+        for name in ["normalize", "panic_text"] {
+            recipe.push_str(&format!(
+                "\n[[bindings]]\nrust_item = \"ashe_c2_generation_fixture::{name}\"\nashe_name = \"{name}\"\nstring_abi = \"ashe.string.v1\"\n"
+            ));
+        }
+        if include_rejected_generic {
+            recipe.push_str(
+                "\n[[bindings]]\nrust_item = \"ashe_c2_generation_fixture::generic\"\nashe_name = \"generic\"\n",
+            );
+        }
+        recipe
+    }
+
+    fn overlay(&self) -> String {
+        let mut overlay = String::from(
+            "format = \"ashe-rust-bindings\"\nversion = 1\ndiscovery_recipe = \"AsheBridge.toml\"\n",
+        );
+        for name in [
+            "add",
+            "scale",
+            "record",
+            "zero",
+            "panic_value",
+            "normalize",
+            "panic_text",
+        ] {
+            overlay.push_str(&format!(
+                "\n[[functions]]\nashe_name = \"{name}\"\nthrows = \"RustBridgeError\"\n"
+            ));
+        }
+        overlay
+    }
+
+    fn write_recipes(&self, recipe: &str, overlay: &str) {
+        fs::write(self.0.join("AsheBridge.toml"), recipe).expect("write discovery recipe");
+        fs::write(self.0.join("AsheRustBindings.toml"), overlay).expect("write binding overlay");
+    }
+
+    fn plan(&self) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_ashe"))
+            .args([
+                "bridge",
+                "plan",
+                "AsheBridge.toml",
+                "--bindings",
+                "AsheRustBindings.toml",
+                "--offline",
+            ])
+            .current_dir(&self.0)
+            .output()
+            .expect("run binding plan")
+    }
+
+    fn generate(&self, locked: bool) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ashe"));
+        command.args([
+            "bridge",
+            "generate",
+            "AsheBridge.toml",
+            "--bindings",
+            "AsheRustBindings.toml",
+            "--offline",
+        ]);
+        if locked {
+            command.arg("--locked");
+        }
+        command
+            .current_dir(&self.0)
+            .output()
+            .expect("run generated wrapper command")
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn copy_fixture(source: &Path, destination: &Path) {
+    fs::create_dir_all(destination).expect("create copied fixture directory");
+    for entry in fs::read_dir(source).expect("read fixture directory") {
+        let entry = entry.expect("read fixture entry");
+        let source_path = entry.path();
+        let destination_path = destination.join(entry.file_name());
+        if source_path.is_dir() {
+            copy_fixture(&source_path, &destination_path);
+        } else {
+            fs::copy(source_path, destination_path).expect("copy fixture file");
+        }
+    }
+}
+
+fn rustc_host() -> String {
+    let output = Command::new("rustup")
+        .args(["run", TOOLCHAIN, "rustc", "-vV"])
+        .output()
+        .expect("run pinned rustc version query");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .expect("rustc output is UTF-8")
+        .lines()
+        .find_map(|line| line.strip_prefix("host: ").map(str::to_owned))
+        .expect("rustc reports its host triple")
+}
+
+fn success_json(output: &Output, action: &str) -> serde_json::Value {
+    assert!(
+        output.status.success(),
+        "{action} failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).expect("command emits JSON")
+}
+
+fn generated_tree(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut entries = Vec::new();
+    collect_files(root, root, &mut entries);
+    entries.sort_by(|left, right| left.0.cmp(&right.0));
+    entries
+}
+
+fn collect_files(root: &Path, path: &Path, output: &mut Vec<(PathBuf, Vec<u8>)>) {
+    for entry in fs::read_dir(path).expect("read generated tree") {
+        let entry = entry.expect("read generated entry");
+        if path == root && entry.file_name().to_str() == Some("target") {
+            continue;
+        }
+        let path = entry.path();
+        let metadata = fs::symlink_metadata(&path).expect("inspect generated entry");
+        assert!(
+            !metadata.file_type().is_symlink(),
+            "unexpected symlink: {}",
+            path.display()
+        );
+        if metadata.is_dir() {
+            collect_files(root, &path, output);
+        } else if metadata.is_file() {
+            output.push((
+                path.strip_prefix(root).unwrap().to_path_buf(),
+                fs::read(path).expect("read generated file"),
+            ));
+        }
+    }
+}
+
+#[test]
+fn generation_is_deterministic_locked_and_builds_real_scalar_and_string_abi() {
+    let project = Project::new();
+    let recipe = project.recipe(false);
+    let overlay = project.overlay();
+    project.write_recipes(&recipe, &overlay);
+
+    let plan = success_json(&project.plan(), "bridge plan");
+    let locked_first = project.generate(true);
+    assert!(!locked_first.status.success());
+    assert!(
+        String::from_utf8_lossy(&locked_first.stderr)
+            .contains("requires an existing generated sidecar Cargo.lock")
+    );
+    let generated = success_json(&project.generate(false), "initial bridge generate");
+    assert_eq!(
+        generated["generation_fingerprint"],
+        plan["generation_fingerprint"]
+    );
+    let generation_root = project.0.join(
+        plan["outputs"]["generation_root"]
+            .as_str()
+            .expect("planned output path"),
+    );
+    let snapshot = generated_tree(&generation_root);
+    let sidecar_source = fs::read_to_string(generation_root.join("src/lib.rs"))
+        .expect("read generated Rust sidecar");
+    assert!(sidecar_source.contains("ashe_api_dependency::add"));
+    assert!(sidecar_source.contains("catch_unwind(||"));
+    assert!(!sidecar_source.contains("AssertUnwindSafe"));
+    assert!(sidecar_source.contains("pub unsafe extern \"C\" fn ashe_rust_g2_"));
+    assert!(
+        fs::read_to_string(generation_root.join("Cargo.toml"))
+            .expect("sidecar manifest")
+            .contains("[workspace]")
+    );
+    let module = fs::read_to_string(generation_root.join("Sources/GeneratedRust.ashe"))
+        .expect("generated typed module");
+    assert!(module.contains("public enum RustBridgeError"));
+    assert!(
+        module
+            .contains("public fn normalize(input: borrow String) throws RustBridgeError -> String")
+    );
+    let metadata: toml::Value = toml::from_str(
+        &fs::read_to_string(generation_root.join("Sources/GeneratedRust.asheffi"))
+            .expect("generated metadata"),
+    )
+    .expect("metadata is valid TOML");
+    assert_eq!(metadata["format"].as_str(), Some("ashe-rust-adapter"));
+    assert_eq!(metadata["functions"].as_array().unwrap().len(), 7);
+    let normalize = metadata["functions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|function| function["ashe_name"].as_str() == Some("normalize"))
+        .expect("String binding metadata");
+    let statuses = normalize["status_to_error"].as_array().unwrap();
+    assert_eq!(statuses.len(), 5);
+    assert!(statuses.iter().any(|entry| {
+        entry["status"].as_integer() == Some(2) && entry["case"].as_str() == Some("invalidUtf8")
+    }));
+    assert!(statuses.iter().any(|entry| {
+        entry["status"].as_str() == Some("unknown_nonzero")
+            && entry["case"].as_str() == Some("adapterFailure")
+    }));
+    assert_eq!(
+        metadata["functions"][0]["qualified_ashe_name"].as_str(),
+        Some("__ashe.GeneratedBindingsFixture.GeneratedRust.fn.add")
+    );
+    assert_eq!(
+        metadata["functions"][0]["throws_type"].as_str(),
+        Some("__ashe.GeneratedBindingsFixture.GeneratedRust.enum.RustBridgeError")
+    );
+    assert!(
+        !String::from_utf8_lossy(&fs::read(generation_root.join("Cargo.toml")).unwrap())
+            .contains(&project.0.to_string_lossy().to_string())
+    );
+    let check_source = project.0.join("GeneratedModuleSyntaxCheck.ashe");
+    fs::write(&check_source, format!("{}\nfn main() {{}}\n", module))
+        .expect("write standalone syntax check source");
+    let check = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .args(["check", check_source.to_str().expect("check path is UTF-8")])
+        .current_dir(&project.0)
+        .output()
+        .expect("check generated Ashe module");
+    assert!(
+        check.status.success(),
+        "generated module check failed: {}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+
+    let run = project.generate(true);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(generated_tree(&generation_root), snapshot);
+    let locked_output = success_json(&run, "locked bridge regeneration");
+    assert_eq!(
+        locked_output["generation_fingerprint"],
+        generated["generation_fingerprint"]
+    );
+
+    run_c_abi_harness(&project.0, &generation_root, &plan);
+
+    let historical = generated_tree(&generation_root);
+    let revised_overlay = overlay.replace("RustBridgeError", "AlternateRustError");
+    project.write_recipes(&recipe, &revised_overlay);
+    let revised_plan = success_json(&project.plan(), "revised overlay plan");
+    assert_ne!(
+        revised_plan["generation_fingerprint"],
+        plan["generation_fingerprint"]
+    );
+    let revised = success_json(&project.generate(false), "revised overlay generation");
+    assert_eq!(
+        revised["generation_fingerprint"],
+        revised_plan["generation_fingerprint"]
+    );
+    assert!(
+        generation_root.is_dir(),
+        "historical generation is preserved"
+    );
+    assert_eq!(generated_tree(&generation_root), historical);
+}
+
+#[test]
+fn generation_fails_closed_for_rejected_api_and_preserves_modified_outputs() {
+    let project = Project::new();
+    let recipe = project.recipe(true);
+    let overlay = format!(
+        "{}\n[[functions]]\nashe_name = \"generic\"\nthrows = \"RustBridgeError\"\n",
+        project.overlay()
+    );
+    project.write_recipes(&recipe, &overlay);
+    let rejected = project.plan();
+    assert!(!rejected.status.success());
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr).contains("ashe_c2_generation_fixture::generic")
+    );
+
+    let recipe = project.recipe(false);
+    let missing_string_opt_in = recipe.replace("string_abi = \"ashe.string.v1\"\n", "");
+    project.write_recipes(&missing_string_opt_in, &project.overlay());
+    let rejected_string = project.plan();
+    assert!(!rejected_string.status.success());
+    assert!(
+        String::from_utf8_lossy(&rejected_string.stderr)
+            .contains("String ABI metadata is required")
+    );
+
+    project.write_recipes(&recipe, &project.overlay());
+    let plan = success_json(&project.plan(), "valid plan");
+    success_json(&project.generate(false), "valid generation");
+    let generation_root = project.0.join(
+        plan["outputs"]["generation_root"]
+            .as_str()
+            .expect("planned output path"),
+    );
+    let source_path = generation_root.join("src/lib.rs");
+    let original_source = fs::read(&source_path).expect("read generated source before edit");
+    fs::write(&source_path, b"user edit\n").expect("modify generated source sentinel");
+    let rerun = project.generate(true);
+    assert!(
+        !rerun.status.success(),
+        "unexpected success: stdout={} stderr={}",
+        String::from_utf8_lossy(&rerun.stdout),
+        String::from_utf8_lossy(&rerun.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&rerun.stderr).contains("was modified; refusing to overwrite it")
+    );
+    assert_eq!(
+        fs::read(source_path).expect("preserved edited file"),
+        b"user edit\n"
+    );
+
+    let source_path = generation_root.join("src/lib.rs");
+    fs::write(&source_path, original_source).expect("restore source for artifact tamper check");
+    let fingerprint = plan["generation_fingerprint"].as_str().unwrap();
+    let library_name = format!("ashe_rust_adapter_{}", &fingerprint[..24]);
+    let artifact = generation_root
+        .join("target")
+        .join(rustc_host())
+        .join("debug")
+        .join(format!(
+            "lib{library_name}.{}",
+            if cfg!(target_os = "macos") {
+                "dylib"
+            } else {
+                "so"
+            }
+        ));
+    let mut tampered_binary = fs::read(&artifact).expect("read generated sidecar artifact");
+    tampered_binary.extend_from_slice(b"tamper");
+    fs::write(&artifact, &tampered_binary).expect("modify generated sidecar artifact");
+    let rerun = project.generate(true);
+    assert!(!rerun.status.success());
+    assert!(
+        String::from_utf8_lossy(&rerun.stderr).contains("generated sidecar library was modified")
+    );
+    assert_eq!(fs::read(artifact).unwrap(), tampered_binary);
+}
+
+#[cfg(unix)]
+#[test]
+fn generation_rejects_symlinked_existing_artifacts() {
+    use std::os::unix::fs::symlink;
+
+    let project = Project::new();
+    let recipe = project.recipe(false);
+    project.write_recipes(&recipe, &project.overlay());
+    let plan = success_json(&project.plan(), "valid plan");
+    success_json(&project.generate(false), "valid generation");
+    let generation_root = project.0.join(
+        plan["outputs"]["generation_root"]
+            .as_str()
+            .expect("planned output path"),
+    );
+    let source = generation_root.join("src/lib.rs");
+    let outside = project.0.join("outside.rs");
+    let original = fs::read(&source).expect("read generated sidecar before symlink test");
+    fs::rename(&source, &outside).expect("move generated file to symlink target");
+    symlink(&outside, &source).expect("replace generated file with symlink");
+    let rerun = project.generate(true);
+    assert!(!rerun.status.success());
+    assert!(String::from_utf8_lossy(&rerun.stderr).contains("symlink"));
+    assert_eq!(
+        fs::read(outside).expect("preserved outside target"),
+        original
+    );
+}
+
+fn run_c_abi_harness(package_root: &Path, generation_root: &Path, plan: &serde_json::Value) {
+    let fingerprint = plan["generation_fingerprint"]
+        .as_str()
+        .expect("generation fingerprint");
+    let library_name = format!("ashe_rust_adapter_{}", &fingerprint[..24]);
+    let library_path = generation_root
+        .join("target")
+        .join(rustc_host())
+        .join("debug")
+        .join(format!(
+            "lib{library_name}.{}",
+            if cfg!(target_os = "macos") {
+                "dylib"
+            } else {
+                "so"
+            }
+        ));
+    assert!(
+        library_path.is_file(),
+        "sidecar library missing at {}",
+        library_path.display()
+    );
+    let symbol = |name: &str| format!("ashe_rust_g2_{}_{}", &fingerprint[..24], name);
+    let mut harness = include_str!("fixtures/rust_api_generation/abi_harness.c").to_owned();
+    for name in [
+        "add",
+        "scale",
+        "record",
+        "zero",
+        "panic_value",
+        "normalize",
+        "panic_text",
+    ] {
+        harness = harness.replace(&format!("@@{name}@@"), &symbol(name));
+    }
+    let source = package_root.join("abi_harness.c");
+    let executable = package_root.join("abi_harness");
+    fs::write(&source, harness).expect("write C ABI harness");
+    let library_directory = library_path.parent().expect("library directory");
+    let output = Command::new("clang")
+        .arg(&source)
+        .arg("-o")
+        .arg(&executable)
+        .args(["-fsanitize=address,undefined", "-fno-omit-frame-pointer"])
+        .arg("-L")
+        .arg(library_directory)
+        .arg(format!("-l{library_name}"))
+        .arg(format!("-Wl,-rpath,{}", library_directory.display()))
+        .output()
+        .expect("compile C ABI harness with Clang");
+    assert!(
+        output.status.success(),
+        "C ABI harness compilation failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let output = Command::new(&executable)
+        .output()
+        .expect("run C ABI harness against generated cdylib");
+    assert!(
+        output.status.success(),
+        "C ABI harness failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("fixture panic"),
+        "panic hook output was not observed as specified"
+    );
+}

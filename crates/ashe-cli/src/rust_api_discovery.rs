@@ -225,7 +225,10 @@ fn cargo_metadata(
         .map_err(|error| format!("Cargo metadata returned invalid JSON: {error}"))
 }
 
-fn selected_package<'a>(metadata: &'a Value, recipe: &RustApiRecipe) -> Result<&'a Value, String> {
+pub(super) fn selected_package<'a>(
+    metadata: &'a Value,
+    recipe: &RustApiRecipe,
+) -> Result<&'a Value, String> {
     let packages = metadata
         .get("packages")
         .and_then(Value::as_array)

@@ -240,13 +240,21 @@ pub(super) fn run(arguments: &[OsString]) -> ExitCode {
         Some("plan") if arguments.iter().any(|argument| argument == "--bindings") => {
             crate::rust_api_bindings::run_plan(&arguments[1..])
         }
+        Some("generate") if arguments.iter().any(|argument| argument == "--bindings") => {
+            crate::rust_api_bindings::run_generate(&arguments[1..])
+        }
         Some("plan") => run_plan(&arguments[1..]),
         Some("build") => crate::bridge_generator::run_build(&arguments[1..]),
         Some("discover") => crate::rust_api_discovery::run(&arguments[1..]),
         _ => {
-            eprintln!("usage: ashe bridge <plan|build|discover> <AsheBridge.toml> [options]");
+            eprintln!(
+                "usage: ashe bridge <plan|generate|build|discover> <AsheBridge.toml> [options]"
+            );
             eprintln!(
                 "       ashe bridge plan <AsheBridge.toml> --bindings AsheRustBindings.toml [--offline]"
+            );
+            eprintln!(
+                "       ashe bridge generate <AsheBridge.toml> --bindings AsheRustBindings.toml [--locked] [--offline]"
             );
             ExitCode::from(2)
         }
