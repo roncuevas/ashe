@@ -359,11 +359,22 @@ fn rustc_default_linker(recipe: &RustApiRecipe) -> Result<(PathBuf, String), Str
         .get("linker-flavor")
         .and_then(Value::as_str)
         .ok_or_else(|| format!("rustc target `{}` has no linker-flavor", recipe.target))?;
+    Ok((
+        default_linker_for_flavor(&recipe.target, flavor)?,
+        flavor.to_owned(),
+    ))
+}
+
+fn default_linker_for_flavor(target: &str, flavor: &str) -> Result<PathBuf, String> {
     match flavor {
-        "gnu-cc" | "darwin-cc" => Ok((PathBuf::from("cc"), flavor.to_owned())),
+        // The `-cc` suffix is rustc's explicit indication that it invokes a
+        // compiler-driver executable. For `gnu-lld-cc`, rustc also selects
+        // the LLD linker flavor through that driver; do not infer this case
+        // from the host OS or silently apply it to unknown flavors.
+        "gnu-cc" | "gnu-lld-cc" | "darwin-cc" => Ok(PathBuf::from("cc")),
         other => Err(format!(
             "cannot identify the default linker for rustc target `{}` with linker-flavor `{other}`; configure exact `target.{}.linker`",
-            recipe.target, recipe.target
+            target, target
         )),
     }
 }
@@ -836,4 +847,23 @@ fn hash_field(hasher: &mut Sha256, kind: &[u8], value: &[u8]) {
 
 fn hex(digest: &[u8]) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::default_linker_for_flavor;
+
+    #[test]
+    fn uses_rustc_cc_driver_flavors_and_rejects_unknown_flavors() {
+        for flavor in ["gnu-cc", "gnu-lld-cc", "darwin-cc"] {
+            assert_eq!(
+                default_linker_for_flavor("test-target", flavor).expect("known cc flavor"),
+                std::path::PathBuf::from("cc")
+            );
+        }
+        let error = default_linker_for_flavor("test-target", "unknown-linker")
+            .expect_err("unknown linker flavor must not assume cc");
+        assert!(error.contains("unknown-linker"));
+        assert!(error.contains("configure exact `target.test-target.linker`"));
+    }
 }
