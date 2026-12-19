@@ -237,11 +237,17 @@ impl BridgeRecipe {
 
 pub(super) fn run(arguments: &[OsString]) -> ExitCode {
     match arguments.first().and_then(|command| command.to_str()) {
+        Some("plan") if arguments.iter().any(|argument| argument == "--bindings") => {
+            crate::rust_api_bindings::run_plan(&arguments[1..])
+        }
         Some("plan") => run_plan(&arguments[1..]),
         Some("build") => crate::bridge_generator::run_build(&arguments[1..]),
         Some("discover") => crate::rust_api_discovery::run(&arguments[1..]),
         _ => {
             eprintln!("usage: ashe bridge <plan|build|discover> <AsheBridge.toml> [options]");
+            eprintln!(
+                "       ashe bridge plan <AsheBridge.toml> --bindings AsheRustBindings.toml [--offline]"
+            );
             ExitCode::from(2)
         }
     }

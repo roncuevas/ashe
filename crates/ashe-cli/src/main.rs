@@ -14,6 +14,7 @@ mod module_loader;
 mod package_cli;
 mod profile;
 mod project_commands;
+mod rust_api_bindings;
 mod rust_api_discovery;
 mod rust_api_normalizer;
 mod rust_api_recipe;
