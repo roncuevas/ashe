@@ -12,8 +12,8 @@ use std::process::ExitCode;
 use serde_json::{Value, json};
 
 use self::fingerprint::{
-    cargo_config_fingerprint, generation_fingerprint, generator_fingerprint, linker_identity,
-    normalized_dependency_graph, pinned_rustc_version, resolved_input_fingerprint,
+    cargo_build_rustflags, cargo_config_fingerprint, generation_fingerprint, generator_fingerprint,
+    linker_identity, normalized_dependency_graph, pinned_rustc_version, resolved_input_fingerprint,
 };
 use self::recipe::{BindingsRecipe, canonical_overlay};
 use crate::rust_api_recipe::RustApiRecipe;
@@ -131,18 +131,25 @@ fn create_plan(recipe_path: &Path, bindings_path: &Path, offline: bool) -> Resul
     )?;
     let rustc_version = pinned_rustc_version(&recipe)?;
     let cargo_config_fingerprint = cargo_config_fingerprint(&package_root)?;
+    let cargo_build_rustflags = cargo_build_rustflags(&package_root, &recipe)?;
     let resolved_fingerprint =
         resolved_input_fingerprint(&recipe, &evidence, &graph, &rustc_version)?;
     let generator_fingerprint = generator_fingerprint();
     let overlay_canonical = canonical_overlay(&bindings_recipe)?;
+    let linker = linker_identity(&package_root, &recipe)?;
+    let cargo_build_configuration = serde_json::to_vec(&json!({
+        "config": cargo_config_fingerprint,
+        "rustflags": cargo_build_rustflags,
+    }))
+    .map_err(|error| format!("cannot canonicalize Cargo build configuration: {error}"))?;
     let generation_fingerprint = generation_fingerprint(
         &resolved_fingerprint,
         &overlay_canonical,
         &functions,
         &generator_fingerprint,
         &recipe.target,
-        &linker_identity(&recipe.target)?,
-        &cargo_config_fingerprint,
+        &linker,
+        &cargo_build_configuration,
     )?;
     let generation_root = recipe_plan
         .root
@@ -158,6 +165,7 @@ fn create_plan(recipe_path: &Path, bindings_path: &Path, offline: bool) -> Resul
         "resolved_input_fingerprint": resolved_fingerprint,
         "generation_fingerprint": generation_fingerprint,
         "generator_fingerprint": generator_fingerprint,
+        "linker": linker,
         "module": recipe.module,
         "target": recipe.target,
         "bindings": functions.iter().map(planned_function_value).collect::<Vec<_>>(),

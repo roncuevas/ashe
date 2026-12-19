@@ -60,8 +60,8 @@ pub(super) fn generation_fingerprint(
     functions: &[PlannedFunction],
     generator: &str,
     target: &str,
-    linker: &str,
-    cargo_config: &str,
+    linker: &Value,
+    cargo_build_configuration: &[u8],
 ) -> Result<String, String> {
     let functions = serde_json::to_vec(
         &functions
@@ -74,6 +74,8 @@ pub(super) fn generation_fingerprint(
     // selection and include it in the same fingerprint contract.
     let profile = "dev";
     let env_inputs = relevant_build_environment()?;
+    let linker = serde_json::to_vec(linker)
+        .map_err(|error| format!("cannot canonicalize linker identity: {error}"))?;
     Ok(hash_fields(
         "ashe-rust-generation-v1",
         [
@@ -83,8 +85,8 @@ pub(super) fn generation_fingerprint(
             ("generator", generator.as_bytes()),
             ("profile", profile.as_bytes()),
             ("target", target.as_bytes()),
-            ("linker", linker.as_bytes()),
-            ("cargo-config", cargo_config.as_bytes()),
+            ("linker", linker.as_slice()),
+            ("cargo-build-configuration", cargo_build_configuration),
             ("build-environment", env_inputs.as_bytes()),
         ],
     ))
@@ -135,6 +137,7 @@ fn is_build_environment_input(name: &str) -> bool {
     matches!(
         name,
         "CARGO_BUILD_TARGET"
+            | "CARGO_BUILD_RUSTFLAGS"
             | "CARGO_ENCODED_RUSTFLAGS"
             | "RUSTFLAGS"
             | "RUSTC"
@@ -155,7 +158,64 @@ fn is_build_environment_input(name: &str) -> bool {
         || name.starts_with("AR_")
 }
 
-pub(super) fn linker_identity(target: &str) -> Result<String, String> {
+pub(super) fn cargo_build_rustflags(
+    package_root: &Path,
+    recipe: &RustApiRecipe,
+) -> Result<String, String> {
+    let build = cargo_config_value(package_root, recipe, "build.rustflags")?;
+    let target = cargo_config_value(
+        package_root,
+        recipe,
+        &format!("target.{}.rustflags", recipe.target),
+    )?;
+    serde_json::to_string(&json!({
+        "build.rustflags": build,
+        "target.rustflags": target,
+    }))
+    .map_err(|error| format!("cannot canonicalize effective Cargo rustflags: {error}"))
+}
+
+fn cargo_config_value(
+    package_root: &Path,
+    recipe: &RustApiRecipe,
+    key: &str,
+) -> Result<Option<Value>, String> {
+    let output = Command::new("rustup")
+        .args([
+            "run",
+            recipe.toolchain.as_str(),
+            "cargo",
+            "-Z",
+            "unstable-options",
+            "config",
+            "get",
+            "--format=json",
+            key,
+        ])
+        .current_dir(package_root)
+        .output()
+        .map_err(|error| format!("cannot inspect effective Cargo config `{key}`: {error}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if stderr.contains(&format!("config value `{key}` is not set")) {
+            return Ok(None);
+        }
+        return Err(format!(
+            "cannot inspect effective Cargo config `{key}` using pinned toolchain `{}`: {}",
+            recipe.toolchain,
+            stderr.trim()
+        ));
+    }
+    serde_json::from_slice(&output.stdout)
+        .map(Some)
+        .map_err(|error| format!("Cargo returned invalid JSON for config `{key}`: {error}"))
+}
+
+pub(super) fn linker_identity(
+    package_root: &Path,
+    recipe: &RustApiRecipe,
+) -> Result<Value, String> {
+    let target = &recipe.target;
     let target_key = target
         .chars()
         .map(|character| match character {
@@ -164,29 +224,184 @@ pub(super) fn linker_identity(target: &str) -> Result<String, String> {
         })
         .collect::<String>();
     let variable = format!("CARGO_TARGET_{target_key}_LINKER");
-    let configured = std::env::var_os(&variable);
-    let linker = configured
-        .as_deref()
-        .unwrap_or_else(|| std::ffi::OsStr::new("cc"));
-    let output = Command::new(linker)
+    let configured = cargo_config_value(package_root, recipe, &format!("target.{target}.linker"))?;
+    let environment_override = std::env::var_os(&variable).is_some();
+    let target_config = if environment_override {
+        None
+    } else {
+        cargo_config_value(package_root, recipe, "target")?
+    };
+    if !environment_override && has_cfg_linker(target_config.as_ref()) {
+        return Err(format!(
+            "cannot identify the effective linker for target `{target}`: Cargo config contains a cfg-specific target linker; set exact `target.{target}.linker` or `{variable}`"
+        ));
+    }
+
+    let (linker, source, linker_flavor) = if let Some(configured) = configured {
+        let linker = configured_linker(&configured, target)?;
+        (linker, "cargo-config-or-environment", None)
+    } else {
+        let (linker, flavor) = rustc_default_linker(recipe)?;
+        (linker, "rustc-target-default", Some(flavor))
+    };
+    let resolved = resolve_executable(&linker, package_root)?;
+    let output = Command::new(&resolved)
         .arg("--version")
+        .current_dir(package_root)
         .output()
         .map_err(|error| {
             format!(
                 "cannot identify target linker `{}`: {error}",
-                linker.to_string_lossy()
+                resolved.display()
             )
         })?;
     if !output.status.success() {
         return Err(format!(
             "target linker `{}` --version failed: {}",
-            linker.to_string_lossy(),
+            resolved.display(),
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
-    let version = String::from_utf8(output.stdout)
+    let mut version = String::from_utf8(output.stdout)
         .map_err(|_| "target linker version output is not UTF-8".to_owned())?;
-    Ok(format!("{}\n{}", linker.to_string_lossy(), version.trim()))
+    let stderr = String::from_utf8(output.stderr)
+        .map_err(|_| "target linker version stderr is not UTF-8".to_owned())?;
+    version.push_str(&stderr);
+    if version.trim().is_empty() {
+        return Err(format!(
+            "target linker `{}` returned no version identity",
+            resolved.display()
+        ));
+    }
+    Ok(json!({
+        "target": target,
+        "source": source,
+        "configured_linker": linker,
+        "resolved_executable": resolved.to_string_lossy(),
+        "target_linker_flavor": linker_flavor,
+        "version": version.trim(),
+    }))
+}
+
+fn configured_linker(configured: &Value, target: &str) -> Result<PathBuf, String> {
+    let linker = configured
+        .get("target")
+        .and_then(|target_config| target_config.get(target))
+        .and_then(|settings| settings.get("linker"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            format!("Cargo config `target.{target}.linker` must resolve to a string linker path")
+        })?;
+    if linker.is_empty() {
+        return Err(format!("Cargo linker configured for `{target}` is empty"));
+    }
+    Ok(PathBuf::from(linker))
+}
+
+fn has_cfg_linker(target_config: Option<&Value>) -> bool {
+    target_config
+        .and_then(|value| value.get("target"))
+        .and_then(Value::as_object)
+        .is_some_and(|targets| {
+            targets.iter().any(|(selector, settings)| {
+                selector.starts_with("cfg(")
+                    && settings
+                        .as_object()
+                        .is_some_and(|settings| settings.contains_key("linker"))
+            })
+        })
+}
+
+fn rustc_default_linker(recipe: &RustApiRecipe) -> Result<(PathBuf, String), String> {
+    let output = Command::new("rustup")
+        .args([
+            "run",
+            recipe.toolchain.as_str(),
+            "rustc",
+            "-Z",
+            "unstable-options",
+            "--print",
+            "target-spec-json",
+            "--target",
+            recipe.target.as_str(),
+        ])
+        .output()
+        .map_err(|error| {
+            format!(
+                "cannot inspect rustc linker default for `{}`: {error}",
+                recipe.target
+            )
+        })?;
+    if !output.status.success() {
+        return Err(format!(
+            "cannot inspect rustc linker default for `{}`: {}",
+            recipe.target,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let target_spec: Value = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("rustc returned invalid target specification JSON: {error}"))?;
+    if let Some(linker) = target_spec.get("linker").and_then(Value::as_str) {
+        if linker.is_empty() {
+            return Err(format!(
+                "rustc target `{}` declares an empty linker",
+                recipe.target
+            ));
+        }
+        let flavor = target_spec
+            .get("linker-flavor")
+            .and_then(Value::as_str)
+            .unwrap_or("unspecified")
+            .to_owned();
+        return Ok((PathBuf::from(linker), flavor));
+    }
+    let flavor = target_spec
+        .get("linker-flavor")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("rustc target `{}` has no linker-flavor", recipe.target))?;
+    match flavor {
+        "gnu-cc" | "darwin-cc" => Ok((PathBuf::from("cc"), flavor.to_owned())),
+        other => Err(format!(
+            "cannot identify the default linker for rustc target `{}` with linker-flavor `{other}`; configure exact `target.{}.linker`",
+            recipe.target, recipe.target
+        )),
+    }
+}
+
+fn resolve_executable(executable: &Path, package_root: &Path) -> Result<PathBuf, String> {
+    let candidate = if executable.is_absolute() {
+        executable.to_path_buf()
+    } else if executable.components().count() > 1 {
+        package_root.join(executable)
+    } else {
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .map(|directory| directory.join(executable))
+            .find(|path| path.is_file())
+            .ok_or_else(|| {
+                format!(
+                    "linker executable `{}` was not found on PATH",
+                    executable.display()
+                )
+            })?
+    };
+    let metadata = fs::metadata(&candidate).map_err(|error| {
+        format!(
+            "cannot inspect linker executable {}: {error}",
+            candidate.display()
+        )
+    })?;
+    if !metadata.is_file() {
+        return Err(format!(
+            "linker executable {} is not a regular file",
+            candidate.display()
+        ));
+    }
+    fs::canonicalize(&candidate).map_err(|error| {
+        format!(
+            "cannot resolve linker executable {}: {error}",
+            candidate.display()
+        )
+    })
 }
 
 pub(super) fn cargo_config_fingerprint(package_root: &Path) -> Result<String, String> {

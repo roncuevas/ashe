@@ -74,6 +74,10 @@ impl Project {
     }
 
     fn plan(&self) -> Output {
+        self.plan_with_env(&[])
+    }
+
+    fn plan_with_env(&self, environment: &[(&str, &str)]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_ashe"))
             .args([
                 "bridge",
@@ -84,6 +88,7 @@ impl Project {
                 "--offline",
             ])
             .current_dir(&self.0)
+            .envs(environment.iter().copied())
             .output()
             .expect("run binding plan")
     }
@@ -413,4 +418,131 @@ fn plan_refuses_an_existing_generation_without_touching_its_files() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("refusing to overwrite"));
     assert_eq!(fs::read(sentinel).expect("read sentinel"), b"preserve");
+}
+
+#[test]
+fn cargo_rustflags_aliases_change_only_the_generation_fingerprint() {
+    let project = Project::new();
+    let recipe = project.recipe();
+    project.write_recipes(&recipe, &overlay("RustBridgeError", "RustBridgeError"));
+    let baseline = json(&project.plan());
+    assert_eq!(baseline["linker"]["source"], "rustc-target-default");
+    assert!(baseline["linker"]["resolved_executable"].is_string());
+    let target_key = rustc_host()
+        .chars()
+        .map(|character| match character {
+            '-' | '.' => '_',
+            other => other.to_ascii_uppercase(),
+        })
+        .collect::<String>();
+    let target_rustflags = format!("CARGO_TARGET_{target_key}_RUSTFLAGS");
+
+    for (name, value) in [
+        ("CARGO_BUILD_RUSTFLAGS", "-C opt-level=2"),
+        ("CARGO_ENCODED_RUSTFLAGS", "-C\u{1f}debuginfo=0"),
+        (target_rustflags.as_str(), "-C debuginfo=1"),
+    ] {
+        let changed = json(&project.plan_with_env(&[(name, value)]));
+        assert_eq!(
+            changed["resolved_input_fingerprint"],
+            baseline["resolved_input_fingerprint"]
+        );
+        assert_ne!(
+            changed["generation_fingerprint"],
+            baseline["generation_fingerprint"]
+        );
+    }
+}
+
+#[test]
+fn linker_identity_uses_cargo_exact_target_config_and_environment_override() {
+    let project = Project::new();
+    let recipe = project.recipe();
+    project.write_recipes(&recipe, &overlay("RustBridgeError", "RustBridgeError"));
+    let target = rustc_host();
+    let config_path = project.0.join(".cargo/config.toml");
+    fs::create_dir_all(config_path.parent().expect("config parent"))
+        .expect("create project Cargo config");
+    fs::write(
+        &config_path,
+        format!("[target.{target:?}]\nlinker = \"cc\"\n"),
+    )
+    .expect("write exact target linker config");
+    let configured = json(&project.plan());
+    assert_eq!(configured["linker"]["configured_linker"], "cc");
+    assert_eq!(
+        configured["linker"]["source"],
+        "cargo-config-or-environment"
+    );
+    assert!(
+        configured["linker"]["version"]
+            .as_str()
+            .is_some_and(|version| !version.is_empty())
+    );
+
+    fs::write(
+        &config_path,
+        format!("[target.{target:?}]\nlinker = \"clang\"\n"),
+    )
+    .expect("change exact target linker");
+    let changed = json(&project.plan());
+    assert_eq!(changed["linker"]["configured_linker"], "clang");
+    assert_eq!(
+        changed["resolved_input_fingerprint"],
+        configured["resolved_input_fingerprint"]
+    );
+    assert_ne!(
+        changed["generation_fingerprint"],
+        configured["generation_fingerprint"]
+    );
+
+    let target_key = target
+        .chars()
+        .map(|character| match character {
+            '-' | '.' => '_',
+            other => other.to_ascii_uppercase(),
+        })
+        .collect::<String>();
+    let linker_override = format!("CARGO_TARGET_{target_key}_LINKER");
+
+    fs::write(
+        &config_path,
+        format!("[target.{target:?}]\nlinker = \"ashe-linker-missing\"\n"),
+    )
+    .expect("write an unresolvable configured linker");
+    let unresolved = project.plan();
+    assert!(!unresolved.status.success());
+    assert!(String::from_utf8_lossy(&unresolved.stderr).contains("not found on PATH"));
+
+    let overridden = json(&project.plan_with_env(&[(linker_override.as_str(), "cc")]));
+    assert_eq!(overridden["linker"]["configured_linker"], "cc");
+    assert_eq!(
+        overridden["resolved_input_fingerprint"],
+        configured["resolved_input_fingerprint"]
+    );
+    assert_ne!(
+        overridden["generation_fingerprint"],
+        configured["generation_fingerprint"]
+    );
+
+    let unresolved_override =
+        project.plan_with_env(&[(linker_override.as_str(), "ashe-linker-missing")]);
+    assert!(!unresolved_override.status.success());
+    assert!(String::from_utf8_lossy(&unresolved_override.stderr).contains("not found on PATH"));
+}
+
+#[test]
+fn cfg_specific_linker_without_an_exact_override_fails_closed() {
+    let project = Project::new();
+    let recipe = project.recipe();
+    project.write_recipes(&recipe, &overlay("RustBridgeError", "RustBridgeError"));
+    fs::create_dir_all(project.0.join(".cargo")).expect("create project Cargo config");
+    fs::write(
+        project.0.join(".cargo/config.toml"),
+        "[target.\"cfg(unix)\"]\nlinker = \"cc\"\n",
+    )
+    .expect("write cfg linker config");
+    let output = project.plan();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("cfg-specific target linker"));
 }
