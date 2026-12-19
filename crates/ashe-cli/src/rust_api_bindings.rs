@@ -74,7 +74,7 @@ pub(super) fn run_generate(arguments: &[OsString]) -> ExitCode {
         }
         let plan = create_plan(&recipe_path, &bindings_path, offline, true)?;
         generation::generate(&package_root, &recipe, &plan, offline, locked)?;
-        consumer::activate_generation(&package_root, &recipe, &plan)?;
+        consumer::activate_generation(&package_root, &recipe, &plan, &bindings_path)?;
         Ok(json!({
             "status": "built",
             "generation_fingerprint": plan["generation_fingerprint"],
@@ -189,6 +189,7 @@ fn create_plan(
     allow_generation_directory: bool,
 ) -> Result<Value, String> {
     let (package_root, recipe) = crate::rust_api_discovery::read_recipe(recipe_path)?;
+    let bindings_path_string = normalized_bindings_path(bindings_path)?;
     let bindings_recipe = read_bindings_recipe(&package_root, bindings_path)?;
     validate_bindings(&bindings_recipe, &recipe)?;
     validate_source_module_slot(&package_root, &recipe.module)?;
@@ -217,6 +218,13 @@ fn create_plan(
         resolved_input_fingerprint(&recipe, &evidence, &graph, &rustc_version)?;
     let generator_fingerprint = generator_fingerprint();
     let overlay_canonical = canonical_overlay(&bindings_recipe)?;
+    let overlay_value: Value = serde_json::from_slice(&overlay_canonical)
+        .map_err(|error| format!("canonical bindings recipe is invalid JSON: {error}"))?;
+    let overlay_identity = serde_json::to_vec(&json!({
+        "path": bindings_path_string,
+        "recipe": overlay_value,
+    }))
+    .map_err(|error| format!("cannot canonicalize overlay identity: {error}"))?;
     let package_name = crate::module_loader::package_name(&package_root)?;
     let linker = linker_identity(&package_root, &recipe)?;
     let cargo_build_configuration = serde_json::to_vec(&json!({
@@ -226,7 +234,7 @@ fn create_plan(
     .map_err(|error| format!("cannot canonicalize Cargo build configuration: {error}"))?;
     let generation_fingerprint = generation_fingerprint(GenerationFingerprintInputs {
         resolved: &resolved_fingerprint,
-        overlay: &overlay_canonical,
+        overlay: &overlay_identity,
         functions: &functions,
         package_name: &package_name,
         generator: &generator_fingerprint,
@@ -249,6 +257,7 @@ fn create_plan(
         "format": "ashe-rust-binding-plan",
         "version": PLAN_VERSION,
         "recipe_id_v2": recipe_plan.identity,
+        "bindings_path": bindings_path_string,
         "resolved_input_fingerprint": resolved_fingerprint,
         "generation_fingerprint": generation_fingerprint,
         "generator_fingerprint": generator_fingerprint,
@@ -287,16 +296,7 @@ fn validate_optional_generation_directory(path: &Path) -> Result<(), String> {
 }
 
 fn read_bindings_recipe(package_root: &Path, path: &Path) -> Result<BindingsRecipe, String> {
-    if path.file_name().and_then(|name| name.to_str()) != Some("AsheRustBindings.toml") {
-        return Err("bindings path must end in `AsheRustBindings.toml`".into());
-    }
-    if path.is_absolute()
-        || path
-            .components()
-            .any(|component| !matches!(component, Component::Normal(_)))
-    {
-        return Err("bindings path must be a normalized relative path".into());
-    }
+    normalized_bindings_path(path)?;
     let absolute = package_root.join(path);
     reject_symlink_chain(package_root, path)?;
     let metadata = fs::symlink_metadata(&absolute)
@@ -307,6 +307,28 @@ fn read_bindings_recipe(package_root: &Path, path: &Path) -> Result<BindingsReci
     let source = fs::read_to_string(&absolute)
         .map_err(|error| format!("cannot read AsheRustBindings.toml: {error}"))?;
     BindingsRecipe::parse(&source)
+}
+
+pub(super) fn normalized_bindings_path(path: &Path) -> Result<String, String> {
+    let value = path.to_str().ok_or("bindings path must be valid UTF-8")?;
+    if value.is_empty()
+        || value.starts_with('/')
+        || value.contains('\\')
+        || value.contains('\0')
+        || value
+            .split('/')
+            .any(|component| component.is_empty() || component == "." || component == "..")
+        || path.is_absolute()
+        || path
+            .components()
+            .any(|component| !matches!(component, Component::Normal(_)))
+    {
+        return Err("bindings path must be a normalized relative path".into());
+    }
+    if value.rsplit('/').next() != Some("AsheRustBindings.toml") {
+        return Err("bindings path must end in `AsheRustBindings.toml`".into());
+    }
+    Ok(value.to_owned())
 }
 
 fn validate_bindings(recipe: &BindingsRecipe, discovery: &RustApiRecipe) -> Result<(), String> {

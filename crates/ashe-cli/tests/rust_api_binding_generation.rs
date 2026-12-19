@@ -92,13 +92,17 @@ impl Project {
     }
 
     fn plan(&self) -> Output {
+        self.plan_with_bindings("AsheRustBindings.toml")
+    }
+
+    fn plan_with_bindings(&self, bindings_path: &str) -> Output {
         Command::new(env!("CARGO_BIN_EXE_ashe"))
             .args([
                 "bridge",
                 "plan",
                 "AsheBridge.toml",
                 "--bindings",
-                "AsheRustBindings.toml",
+                bindings_path,
                 "--offline",
             ])
             .current_dir(&self.0)
@@ -107,13 +111,17 @@ impl Project {
     }
 
     fn generate(&self, locked: bool) -> Output {
+        self.generate_with_bindings("AsheRustBindings.toml", locked)
+    }
+
+    fn generate_with_bindings(&self, bindings_path: &str, locked: bool) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_ashe"));
         command.args([
             "bridge",
             "generate",
             "AsheBridge.toml",
             "--bindings",
-            "AsheRustBindings.toml",
+            bindings_path,
             "--offline",
         ]);
         if locked {
@@ -554,6 +562,115 @@ fn main() {
     assert!(!removed_recipe_check.status.success());
     assert!(generation_root.is_dir());
     assert!(revised_root.is_dir());
+}
+
+#[test]
+fn nested_overlay_path_is_preserved_when_a_different_root_overlay_exists() {
+    let project = Project::new();
+    let recipe = project.recipe(false);
+    let selected_overlay = project.overlay();
+    let root_overlay = selected_overlay.replace("RustBridgeError", "RootOverlayError");
+    fs::write(project.0.join("AsheBridge.toml"), &recipe).expect("write discovery recipe");
+    fs::write(project.0.join("AsheRustBindings.toml"), &root_overlay)
+        .expect("write distinct root overlay");
+    fs::create_dir(project.0.join("config")).expect("create overlay subdirectory");
+    let selected_path = "config/AsheRustBindings.toml";
+    fs::write(project.0.join(selected_path), &selected_overlay).expect("write selected overlay");
+
+    let nested_plan = success_json(
+        &project.plan_with_bindings(selected_path),
+        "plan using nested overlay",
+    );
+    let root_plan = success_json(
+        &project.plan_with_bindings("AsheRustBindings.toml"),
+        "plan using root overlay",
+    );
+    assert_eq!(nested_plan["bindings_path"], selected_path);
+    assert_ne!(
+        nested_plan["generation_fingerprint"], root_plan["generation_fingerprint"],
+        "overlay path and content participate in generation identity"
+    );
+
+    success_json(
+        &project.generate_with_bindings(selected_path, false),
+        "generate using nested overlay",
+    );
+    let generation_root = project.0.join(
+        nested_plan["outputs"]["generation_root"]
+            .as_str()
+            .expect("generation root"),
+    );
+    let active_path = generation_root
+        .parent()
+        .expect("wrapper directory")
+        .join("active.json");
+    let active: serde_json::Value =
+        serde_json::from_slice(&fs::read(&active_path).expect("read active record"))
+            .expect("parse active record");
+    assert_eq!(active["bindings_path"], selected_path);
+    let generated: serde_json::Value = serde_json::from_slice(
+        &fs::read(generation_root.join("generation.json")).expect("read generation record"),
+    )
+    .expect("parse generation record");
+    assert_eq!(generated["bindings_path"], selected_path);
+
+    fs::write(
+        project.0.join("Sources/main.ashe"),
+        r#"import GeneratedRust
+fn main() {
+    do { print(try add(20, 22)) }
+    catch error { print(error) }
+}
+"#,
+    )
+    .expect("write nested-overlay consumer");
+    let run = project.ashe(&["run", "."]);
+    assert!(
+        run.status.success(),
+        "consumer did not resolve selected nested overlay: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
+    assert_eq!(
+        fs::read(project.0.join("AsheRustBindings.toml")).unwrap(),
+        root_overlay.as_bytes(),
+        "the distinct root overlay must remain untouched"
+    );
+
+    fs::remove_file(project.0.join(selected_path)).expect("remove selected nested overlay");
+    let stale = project.ashe(&["check", "."]);
+    assert!(!stale.status.success());
+    assert!(
+        String::from_utf8_lossy(&stale.stderr).contains("config/AsheRustBindings.toml"),
+        "must not fall back to the different root overlay: {}",
+        String::from_utf8_lossy(&stale.stderr)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn nested_overlay_rejects_a_symlinked_parent_directory() {
+    use std::os::unix::fs::symlink;
+
+    let project = Project::new();
+    fs::write(project.0.join("AsheBridge.toml"), project.recipe(false))
+        .expect("write discovery recipe");
+    let outside = project.0.join("outside");
+    fs::create_dir(&outside).expect("create external overlay directory");
+    fs::write(outside.join("AsheRustBindings.toml"), project.overlay())
+        .expect("write external overlay");
+    symlink(&outside, project.0.join("config")).expect("symlink overlay parent directory");
+
+    let plan = project.plan_with_bindings("config/AsheRustBindings.toml");
+    assert!(!plan.status.success());
+    assert!(
+        String::from_utf8_lossy(&plan.stderr).contains("symlink"),
+        "unexpected symlink diagnostic: {}",
+        String::from_utf8_lossy(&plan.stderr)
+    );
+    let traversal = project.plan_with_bindings("../AsheRustBindings.toml");
+    assert!(!traversal.status.success());
+    assert!(String::from_utf8_lossy(&traversal.stderr).contains("normalized relative path"));
 }
 
 #[test]

@@ -32,15 +32,21 @@ pub(super) fn activate_generation(
     package_root: &Path,
     recipe: &RustApiRecipe,
     plan: &Value,
+    bindings_path: &Path,
 ) -> Result<(), String> {
     let recipe_path = package_root.join("AsheBridge.toml");
-    let bindings_path = Path::new("AsheRustBindings.toml");
+    let bindings_path_string = super::normalized_bindings_path(bindings_path)?;
+    if plan_string(plan, "bindings_path")? != bindings_path_string {
+        return Err("selected bindings path differs from the generation plan".into());
+    }
     let bindings = read_bindings_recipe(package_root, bindings_path)?;
     validate_bindings(&bindings, recipe)?;
 
     let recipe_bytes = read_regular_file(&recipe_path, "AsheBridge.toml")?;
-    let bindings_bytes =
-        read_regular_file(&package_root.join(bindings_path), "AsheRustBindings.toml")?;
+    let bindings_bytes = read_regular_file(
+        &package_root.join(bindings_path),
+        "selected AsheRustBindings.toml",
+    )?;
     let manifest_bytes = read_regular_file(&package_root.join("Package.ashe"), "Package.ashe")?;
     let discovery_lock = package_root.join(&recipe.plan().cargo_lock);
     let lock_bytes = read_regular_file(&discovery_lock, "discovery Cargo.lock")?;
@@ -63,8 +69,9 @@ pub(super) fn activate_generation(
     validate_parent_chain(package_root, &active_relative)?;
     let active = json!({
         "format": ACTIVE_FORMAT,
-        "version": 1,
+        "version": 2,
         "recipe_id_v2": recipe_id,
+        "bindings_path": bindings_path_string,
         "generation_fingerprint": fingerprint,
         "resolved_input_fingerprint": resolved,
         "target": target,
@@ -132,9 +139,20 @@ pub fn discover_active_generation(
         .map_err(|error| format!("cannot read active G2 generation record: {error}"))?;
     let active = parse_active_record(&active_bytes)?;
 
-    let bindings_recipe = read_bindings_recipe(&package_root, Path::new("AsheRustBindings.toml"))?;
+    let bindings_path = PathBuf::from(required_string(&active, "bindings_path")?);
+    let bindings_path_string = super::normalized_bindings_path(&bindings_path)?;
+    if required_string(&active, "bindings_path")? != bindings_path_string {
+        return Err("active G2 bindings path is not normalized".into());
+    }
+    let bindings_recipe = read_bindings_recipe(&package_root, &bindings_path)?;
     validate_bindings(&bindings_recipe, &recipe)?;
-    validate_active_inputs(&package_root, &recipe, &recipe_bytes, &active)?;
+    validate_active_inputs(
+        &package_root,
+        &recipe,
+        &recipe_bytes,
+        &bindings_path,
+        &active,
+    )?;
 
     let fingerprint = required_string(&active, "generation_fingerprint")?;
     let generation_root = package_root
@@ -147,7 +165,8 @@ pub fn discover_active_generation(
     let record_path = generation_root.join("generation.json");
     let generation_record = read_json_file(&record_path, "G2 generation record")?;
     if required_string(&generation_record, "format")? != "ashe-rust-generated-binding"
-        || required_integer(&generation_record, "version")? != 1
+        || required_integer(&generation_record, "version")? != 2
+        || required_string(&generation_record, "bindings_path")? != bindings_path_string
         || required_string(&generation_record, "generation_fingerprint")? != fingerprint
         || required_string(&generation_record, "recipe_id_v2")? != plan.identity
         || required_string(&generation_record, "resolved_input_fingerprint")?
@@ -191,11 +210,13 @@ fn validate_active_inputs(
     package_root: &Path,
     recipe: &RustApiRecipe,
     recipe_bytes: &[u8],
+    bindings_path: &Path,
     active: &Value,
 ) -> Result<(), String> {
+    let bindings_path_string = super::normalized_bindings_path(bindings_path)?;
     let bindings_bytes = read_regular_file(
-        &package_root.join("AsheRustBindings.toml"),
-        "AsheRustBindings.toml",
+        &package_root.join(bindings_path),
+        "selected AsheRustBindings.toml",
     )?;
     let manifest_bytes = read_regular_file(&package_root.join("Package.ashe"), "Package.ashe")?;
     let lock_bytes = read_regular_file(
@@ -209,6 +230,7 @@ fn validate_active_inputs(
     let lock_hash = sha256(&lock_bytes);
     let expected = [
         ("recipe_id_v2", recipe_id.as_str()),
+        ("bindings_path", bindings_path_string.as_str()),
         ("target", recipe.target.as_str()),
         ("recipe_sha256", recipe_hash.as_str()),
         ("bindings_sha256", bindings_hash.as_str()),
@@ -341,22 +363,28 @@ fn write_active_record(path: &Path, bytes: &[u8]) -> Result<(), String> {
     }
     let counter = NEXT_ACTIVE_TEMP.fetch_add(1, Ordering::Relaxed);
     let temporary = path.with_extension(format!("active-{}-{counter}.tmp", std::process::id()));
+    write_active_record_at_temp(path, bytes, &temporary)
+}
+
+fn write_active_record_at_temp(path: &Path, bytes: &[u8], temporary: &Path) -> Result<(), String> {
+    let mut created = false;
     let result = (|| {
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&temporary)
+            .open(temporary)
             .map_err(|error| format!("cannot create active generation staging file: {error}"))?;
+        created = true;
         file.write_all(bytes)
             .map_err(|error| format!("cannot write active generation staging file: {error}"))?;
         file.sync_all()
             .map_err(|error| format!("cannot sync active generation staging file: {error}"))?;
-        fs::rename(&temporary, path)
+        fs::rename(temporary, path)
             .map_err(|error| format!("cannot activate generated Rust bindings: {error}"))?;
         Ok(())
     })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
+    if result.is_err() && created {
+        let _ = fs::remove_file(temporary);
     }
     result
 }
@@ -371,6 +399,7 @@ fn parse_active_record(bytes: &[u8]) -> Result<Value, String> {
         "format",
         "version",
         "recipe_id_v2",
+        "bindings_path",
         "generation_fingerprint",
         "resolved_input_fingerprint",
         "target",
@@ -383,8 +412,11 @@ fn parse_active_record(bytes: &[u8]) -> Result<Value, String> {
     {
         return Err("active G2 generation record contains unknown or missing fields".into());
     }
+    let bindings_path =
+        super::normalized_bindings_path(Path::new(required_string(&record, "bindings_path")?))?;
     if required_string(&record, "format")? != ACTIVE_FORMAT
-        || required_integer(&record, "version")? != 1
+        || required_integer(&record, "version")? != 2
+        || required_string(&record, "bindings_path")? != bindings_path
     {
         return Err("unsupported active G2 generation record version".into());
     }
@@ -488,4 +520,39 @@ fn plan_string<'a>(plan: &'a Value, key: &str) -> Result<&'a str, String> {
     plan.get(key)
         .and_then(Value::as_str)
         .ok_or_else(|| format!("G1 plan field `{key}` must be a string"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_temp_creation_never_removes_a_preexisting_file() {
+        let unique = NEXT_ACTIVE_TEMP.fetch_add(1, Ordering::Relaxed);
+        let directory = std::env::temp_dir().join(format!(
+            "ashe-active-temp-test-{}-{unique}",
+            std::process::id()
+        ));
+        fs::create_dir(&directory).expect("create temporary test directory");
+        let active_path = directory.join("active.json");
+        let temporary_path = directory.join("active-collision.tmp");
+        let preexisting = b"owned by another process";
+        fs::write(&temporary_path, preexisting).expect("create preexisting temp collision");
+
+        let result =
+            write_active_record_at_temp(&active_path, b"new active record", &temporary_path);
+        assert!(
+            result.is_err(),
+            "create_new must reject the existing temp file"
+        );
+        assert_eq!(
+            fs::read(&temporary_path).expect("preexisting file must remain"),
+            preexisting
+        );
+        assert!(
+            !active_path.exists(),
+            "failed activation must not create active.json"
+        );
+        fs::remove_dir_all(directory).expect("remove test directory");
+    }
 }
