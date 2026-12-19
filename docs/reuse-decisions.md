@@ -2,6 +2,8 @@
 
 This file records implementation choices and the evidence needed before replacing them. The v0.8-B recipe parser and canonical identity add the TOML parser and SHA-256 crates; the generated sidecar will separately resolve `serde_json` through its own locked Cargo project. No upstream code is vendored or modified.
 
+The v0.8-C2 G2 reuse audit is proposal-only: retain Cargo/rustdoc and Ashe's existing adapter pipeline for the narrow Rust wrapper slice; do not add Clang, CXX, Crubit, UniFFI, Diplomat, or SWIG to G2. The full alternatives, current tool/build-system fit, limits, and future C/C++ investigation gates are recorded in [`V0.8_C2_G2_TOOL_REUSE_ADR.md`](V0.8_C2_G2_TOOL_REUSE_ADR.md). No implementation dependency or public contract change is authorized by that ADR.
+
 The user approved MIT OR Apache-2.0 for Ashe-authored work. This does not cover third-party packages or benchmark assets; their license compatibility and required notices are tracked separately in [`LICENSES.md`](LICENSES.md) and remain part of the v0.1 release audit.
 
 ## Current components
