@@ -29,6 +29,10 @@ static size_t job_count;
 static pthread_t owner;
 static int owner_set;
 static int cancellation_count;
+static pthread_mutex_t fixture_gate_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t fixture_gate_changed = PTHREAD_COND_INITIALIZER;
+static int sibling_woke;
+static int owner_state_before_own_wake = -1;
 static uint64_t root_wait_calls_observed;
 static AsheIoQueue *previous_queues[8];
 static uint64_t previous_tokens[8];
@@ -55,6 +59,8 @@ static void *wake_job(void *opaque) {
                 ? queue->root_wait_calls == 0
                 : job->mode == 4 ? !queue->slots[job->slot].park_requested
                                  : !queue->slots[job->slot].parked)) {
+        if (job->mode == 7 && queue->slots[0].parked &&
+            queue->slots[0].operation_owned) break;
         pthread_cond_wait(&queue->changed, &queue->mutex);
     }
     if (job->mode == 3) {
@@ -63,7 +69,41 @@ static void *wake_job(void *opaque) {
             pthread_cond_wait(&queue->changed, &queue->mutex);
         }
     }
+    if (job->mode == 8) {
+        while (queue->slots[job->slot].state != ASHE_IO_CANCEL_REQUESTED &&
+               queue->slots[job->slot].state != ASHE_IO_COMPLETE) {
+            pthread_cond_wait(&queue->changed, &queue->mutex);
+        }
+    }
     int cancelled = queue->slots[job->slot].state == ASHE_IO_CANCEL_REQUESTED;
+    if (job->mode == 7) {
+        pthread_mutex_unlock(&queue->mutex);
+        ashe_io_wake_complete(job->queue, job->token);
+        pthread_mutex_lock(&fixture_gate_mutex);
+        sibling_woke = 1;
+        pthread_cond_broadcast(&fixture_gate_changed);
+        pthread_mutex_unlock(&fixture_gate_mutex);
+        ashe_io_retire(job->queue, job->token);
+        return NULL;
+    }
+    if (job->mode == 6) {
+        pthread_mutex_unlock(&queue->mutex);
+        pthread_mutex_lock(&fixture_gate_mutex);
+        while (!sibling_woke) pthread_cond_wait(&fixture_gate_changed, &fixture_gate_mutex);
+        pthread_mutex_unlock(&fixture_gate_mutex);
+        pthread_mutex_lock(&queue->mutex);
+        owner_state_before_own_wake = queue->slots[0].state;
+        pthread_mutex_unlock(&queue->mutex);
+        ashe_io_wake_complete(job->queue, job->token);
+        ashe_io_retire(job->queue, job->token);
+        return NULL;
+    }
+    if (job->mode == 8) {
+        pthread_mutex_unlock(&queue->mutex);
+        if (cancelled) ashe_io_wake_complete(job->queue, job->token);
+        ashe_io_retire(job->queue, job->token);
+        return NULL;
+    }
     if (job->mode == 5) {
         job->observed_root_wait_calls = queue->root_wait_calls;
         root_wait_calls_observed = queue->root_wait_calls;
@@ -135,6 +175,9 @@ int64_t fixture_cancelled(void) {
 }
 
 int64_t fixture_root_wait_calls(void) { return (int64_t)root_wait_calls_observed; }
+int64_t fixture_owner_wait_preserved(void) {
+    return owner_state_before_own_wake == ASHE_IO_WAITING ? 1 : 0;
+}
 int64_t fixture_live_queues(void) { return (int64_t)ashe_io_test_live_queues; }
 "#;
 
@@ -402,6 +445,7 @@ foreign "C" from "fixture" {
     fn fixture_arm_timeout() -> Int
     fn fixture_live_queues() -> Int
 }
+
 async fn ready() -> Int { return 1 }
 async fn waiting() {
     const token = unsafe { fixture_begin(3) }
@@ -417,6 +461,35 @@ fn main() {
     do {
         taskgroup {
             async const pending = nested()
+            async const failed = fail()
+        }
+    } catch error { print("caught") }
+    print(unsafe { fixture_cancelled() })
+    print(unsafe { fixture_live_queues() })
+}
+"#;
+    assert_ffi_sanitized_execution(&compile_ashe(source), C_FIXTURE, "caught\n1\n0\n");
+}
+
+#[test]
+fn completion_after_cancel_request_releases_the_operation_once() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+    fn fixture_cancelled() -> Int
+    fn fixture_live_queues() -> Int
+}
+async fn waiting() {
+    const token = unsafe { fixture_begin(8) }
+    const value = await ready()
+}
+async fn ready() -> Int { return 1 }
+enum Failure { case failed }
+async fn fail() throws Failure -> Int { throw Failure.failed() }
+fn main() {
+    do {
+        taskgroup {
+            async const pending = waiting()
             async const failed = fail()
         }
     } catch error { print("caught") }
@@ -544,6 +617,59 @@ fn main() {
 }
 "#;
     assert_ffi_sanitized_execution(&compile_ashe(source), C_FIXTURE, "caught\n1\n0\n");
+}
+
+#[test]
+fn sibling_wakeup_does_not_complete_owner_operation() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+    fn fixture_owner_wait_preserved() -> Int
+}
+async fn ready() -> Int { return 7 }
+async fn sibling() {
+    const token = unsafe { fixture_begin(7) }
+    const value = await ready()
+}
+async fn owner_operation() -> Int {
+    const token = unsafe { fixture_begin(6) }
+    return await ready()
+}
+fn main() {
+    taskgroup {
+        async const child = sibling()
+        print(await owner_operation())
+    }
+    print(unsafe { fixture_owner_wait_preserved() })
+}
+"#;
+    assert_ffi_sanitized_execution(&compile_ashe(source), C_FIXTURE, "7\n1\n");
+}
+
+#[test]
+fn root_await_preserves_nested_dispatcher_ready_work() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+    fn fixture_join() -> Int
+    fn fixture_arm_timeout() -> Int
+}
+async fn waiting() -> Int {
+    const token = unsafe { fixture_begin(1) }
+    return await ready()
+}
+async fn ready() -> Int { return 23 }
+async fn nested() -> Int {
+    taskgroup { async const child = waiting() }
+    return 23
+}
+fn main() {
+    const armed = unsafe { fixture_arm_timeout() }
+    taskgroup { print(await nested()) }
+    print(unsafe { fixture_join() })
+}
+"#;
+    assert_ffi_sanitized_execution(&compile_ashe(source), C_FIXTURE, "23\n1\n");
 }
 
 fn compile_ashe(source: &str) -> String {
