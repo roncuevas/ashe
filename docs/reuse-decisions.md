@@ -85,3 +85,15 @@ Tokenizer measurement is also not implemented. For that work, use existing pinne
 ## Fixtures
 
 `benchmarks/fixtures/ashe/` contains representative, currently supported Ashe sources for later lexer, frontend, compile, and tokenizer measurements. Keep fixtures deterministic and validate them with `ashe check` before recording results. Cross-language token comparisons and an automated counting harness remain separate roadmap work; do not infer token savings from source length.
+
+## v0.9 I/O provider proposal — 2026-12-19 (America/Mexico_City; 2026-12-20 UTC)
+
+| Component | Reuse decision | What remains Ashe-specific / not adopted |
+|---|---|---|
+| Async language/runtime | Keep Ashe's `Future` semantics, LLVM stackless coroutine frames, typed error flow, taskgroup join/cancellation and drop glue. Extend the current taskgroup/executor path with external readiness only after a deterministic wakeup proof. | No second scheduler and no Tokio types in the language IR. The current executor polls CPU-only children and has no external wake source. |
+| First I/O provider | Propose Tokio for I/O readiness, task driving and wake notification because Reqwest already fits the Rust sidecar ecosystem. Start `current_thread`; measure and gate `multi_thread` separately. | Tokio does not define Ashe task semantics, ownership, typed errors or public APIs. No runtime dependency for synchronous-only programs and no runtime per call. This is a proposal, not a selected dependency. |
+| Wake notification | Reuse Tokio's Waker only inside Rust. Send generation-checked opaque operation tokens through a synchronized wake queue; resume Ashe frames only on the executor owner thread. | Do not pass Rust `Waker` or `Future` layout across C. Do not atomically convert all Ashe managed values. Queue/host callbacks and their ABI remain to be designed and approved. |
+| HTTP | Propose existing Reqwest after IO1/IO2 and reuse a local test server. | Do not write an Ashe HTTP/TLS stack. Request/body ownership and typed error mapping remain Ashe adapter work; no implementation is authorized here. |
+| Alternatives | Zig `std.Io` and Swift Concurrency are semantic/architecture references for provider/executor separation; libuv remains a possible later C provider. Rayon is for CPU parallelism, not I/O. | No upstream runtime source or ABI is copied. Swift/Rust compiler coroutine internals do not fit Ashe IR. No new dependency is added in IO0. |
+
+The full state machine, ownership, runtime ownership, panic, cancellation, test and benchmark proposal is in [`V0.9_IO0_PROVIDER_CONTRACT.md`](V0.9_IO0_PROVIDER_CONTRACT.md). The decision remains pending owner approval and measurements; do not treat this record as dependency selection or implementation authorization.
