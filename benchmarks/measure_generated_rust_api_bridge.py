@@ -108,6 +108,10 @@ string_abi = "ashe.string.v1"
 [[bindings]]
 rust_item = "ashe_c2_generation_fixture::add"
 ashe_name = "add"
+
+[[bindings]]
+rust_item = "ashe_c2_generation_fixture::scale"
+ashe_name = "scale"
 '''
 
 
@@ -123,22 +127,40 @@ throws = "RustBridgeError"
 [[functions]]
 ashe_name = "add"
 throws = "RustBridgeError"
+
+[[functions]]
+ashe_name = "scale"
+throws = "RustBridgeError"
 '''
 
 
-def ashe_source(payload: str) -> str:
-    literal = json.dumps(payload, ensure_ascii=True)
+def ashe_source(operation: str, payload: str = "") -> tuple[str, bytes]:
+    if operation == "normalize":
+        literal = json.dumps(payload, ensure_ascii=True)
+        setup = f'''const input = {literal}
+        var result = try normalize(input)'''
+        call = "result = try normalize(input)"
+        expected = payload.encode()
+    elif operation == "add":
+        setup = "var result = try add(20, 22)"
+        call = "result = try add(20, 22)"
+        expected = b"42"
+    elif operation == "scale":
+        setup = "var result = try scale(21.5, 2.0)"
+        call = "result = try scale(21.5, 2.0)"
+        expected = b"43"
+    else:
+        raise ValueError(f"unsupported benchmark operation: {operation}")
     return f'''import GeneratedRust
 foreign "C" from "benchclock" {{
     fn bench_clock_ns() -> Int
 }}
 fn main() {{
     do {{
-        const input = {literal}
-        var result = ""
+        {setup}
         const start = unsafe {{ bench_clock_ns() }}
         for iteration in 0..<{ITERATIONS} {{
-            result = try normalize(input)
+            {call}
         }}
         const elapsed = unsafe {{ bench_clock_ns() }} - start
         print(result)
@@ -147,7 +169,7 @@ fn main() {{
         print(error)
     }}
 }}
-'''
+''', expected
 
 
 def direct_manifest() -> str:
@@ -163,27 +185,46 @@ ashe_c2_generation_fixture = { path = "../package/vendor/api" }
 '''
 
 
-def direct_source(payload: str) -> str:
-    literal = json.dumps(payload, ensure_ascii=True)
-    return f'''use ashe_c2_generation_fixture::normalize;
+def direct_source(operation: str, payload: str = "") -> tuple[str, bytes]:
+    if operation == "normalize":
+        literal = json.dumps(payload, ensure_ascii=True)
+        setup = f"let mut output = black_box(normalize(black_box({literal})));"
+        call = "output = black_box(normalize(black_box(INPUT)));"
+        expected = payload.encode()
+        import_line = "use ashe_c2_generation_fixture::normalize;"
+        consts = f'const INPUT: &str = {literal};'
+    elif operation == "add":
+        setup = "let mut output = black_box(add(black_box(20), black_box(22)));"
+        call = "output = black_box(add(black_box(20), black_box(22)));"
+        expected = b"42"
+        import_line = "use ashe_c2_generation_fixture::add;"
+        consts = ""
+    elif operation == "scale":
+        setup = "let mut output = black_box(scale(black_box(21.5), black_box(2.0)));"
+        call = "output = black_box(scale(black_box(21.5), black_box(2.0)));"
+        expected = b"43"
+        import_line = "use ashe_c2_generation_fixture::scale;"
+        consts = ""
+    else:
+        raise ValueError(f"unsupported benchmark operation: {operation}")
+    return f'''{import_line}
 use std::hint::black_box;
 use std::time::Instant;
 
 const ITERATIONS: usize = {ITERATIONS};
-const INPUT: &str = {literal};
+{consts}
 
 fn main() {{
-    black_box(normalize(black_box(INPUT)));
+    {setup}
     let started = Instant::now();
-    let mut output = String::new();
     for _ in 0..ITERATIONS {{
-        output = black_box(normalize(black_box(INPUT)));
+        {call}
     }}
     let elapsed = started.elapsed().as_nanos();
     println!("{{output}}");
     println!("{{elapsed}}");
 }}
-'''
+''', expected
 
 
 def run_sample(binary: Path, env: dict[str, str], expected: bytes) -> tuple[float, int]:
@@ -204,7 +245,7 @@ def run_sample(binary: Path, env: dict[str, str], expected: bytes) -> tuple[floa
         raise RuntimeError(f"invalid run of {binary}: wait_status={status}, stderr={stderr[:512]!r}")
     expected_prefix = expected + b"\n"
     if not stdout.startswith(expected_prefix):
-        raise RuntimeError(f"unexpected normalized output from {binary}: {stdout[:256]!r}")
+        raise RuntimeError(f"unexpected benchmark output from {binary}: {stdout[:256]!r}")
     timing = stdout[len(expected_prefix):].splitlines()
     if len(timing) != 1 or not timing[0].isdigit():
         raise RuntimeError(f"missing in-process timing from {binary}: {timing!r}")
@@ -212,6 +253,44 @@ def run_sample(binary: Path, env: dict[str, str], expected: bytes) -> tuple[floa
     if platform.system() == "Linux":
         peak_rss *= 1024
     return int(timing[0]) / ITERATIONS, peak_rss
+
+
+def trace_loaded_library(binary: Path, env: dict[str, str], expected: bytes, library: Path) -> str:
+    trace_env = env.copy()
+    variable = "DYLD_PRINT_LIBRARIES" if platform.system() == "Darwin" else "LD_DEBUG"
+    trace_env[variable] = "1" if platform.system() == "Darwin" else "libs"
+    result = subprocess.run(
+        [str(binary)], env=trace_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False
+    )
+    if result.returncode or not result.stdout.startswith(expected + b"\n"):
+        raise RuntimeError(
+            f"library-load probe failed for {binary}: status={result.returncode}, "
+            f"stderr={result.stderr.decode(errors='replace')[:1024]}"
+        )
+    loaded_path = str(library.resolve())
+    trace = result.stderr.decode(errors="replace")
+    if loaded_path not in trace:
+        raise RuntimeError(
+            f"runtime loader did not confirm expected library {loaded_path}; "
+            f"loader output was {trace[:1024]!r}"
+        )
+    return loaded_path
+
+
+def linked_rlib(cargo_output: bytes, crate: str) -> Path:
+    matches: list[Path] = []
+    for line in cargo_output.splitlines():
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        target = message.get("target", {})
+        if message.get("reason") != "compiler-artifact" or target.get("name") != crate:
+            continue
+        matches.extend(Path(filename) for filename in message.get("filenames", []) if filename.endswith(".rlib"))
+    if len(matches) != 1:
+        raise RuntimeError(f"Cargo did not identify exactly one linked {crate} rlib, found {len(matches)}")
+    return matches[0]
 
 
 def main() -> None:
@@ -240,7 +319,8 @@ def main() -> None:
         copy_tree(API_FIXTURE, package / "vendor/api")
         (package / "Package.ashe").write_text('package "GeneratedRustBench" { version "0.1.0" }\n')
         (sources / "main.ashe").write_text("fn main() {}\n")
-        recipe = recipe_text(run(rust_command("rustc", "-vV")).stdout.decode().split("host: ", 1)[1].splitlines()[0])
+        host_target = run(rust_command("rustc", "-vV")).stdout.decode().split("host: ", 1)[1].splitlines()[0]
+        recipe = recipe_text(host_target)
         (package / "AsheBridge.toml").write_text(recipe)
         (package / "AsheRustBindings.toml").write_text(overlay_text())
         env = os.environ.copy()
@@ -253,29 +333,56 @@ def main() -> None:
         _, cli_release_build_ms = timed_run(
             ["rustup", "run", ASHE_TOOLCHAIN, "cargo", "build", "--locked", "--offline", "--release", "-p", "ashe-cli"], cwd=ROOT, env=env
         )
-        plan_output, plan_ms = timed_run(
-            [str(ashe_cli), "bridge", "plan", "AsheBridge.toml", "--bindings", "AsheRustBindings.toml", "--offline"],
+        fixture_manifest = package / "vendor/api/Cargo.toml"
+        run(
+            rust_command("cargo", "generate-lockfile", "--offline", "--manifest-path", str(fixture_manifest)),
             cwd=package,
             env=env,
         )
+        metadata_command = rust_command(
+            "cargo", "metadata", "--format-version", "1", "--locked", "--offline", "--filter-platform",
+            host_target,
+            "--manifest-path", str(fixture_manifest), "--no-default-features",
+        )
+        _, metadata_cold_ms = timed_run(metadata_command, cwd=package, env=env)
+        _, metadata_warm_ms = timed_run(metadata_command, cwd=package, env=env)
+        rustdoc_target = root / "rustdoc-target"
+        rustdoc_command = rust_command(
+            "cargo", "rustdoc", "--quiet", "--locked", "--offline", "--manifest-path", str(fixture_manifest),
+            "--package", "ashe_c2_generation_fixture@0.1.0", "--lib", "--no-default-features",
+            "--target", host_target, "--target-dir", str(rustdoc_target), "--",
+            "-Z", "unstable-options", "--output-format", "json",
+        )
+        _, rustdoc_cold_ms = timed_run(rustdoc_command, cwd=package, env=env)
+        _, rustdoc_warm_ms = timed_run(rustdoc_command, cwd=package, env=env)
+        plan_command = [
+            str(ashe_cli), "bridge", "plan", "AsheBridge.toml", "--bindings", "AsheRustBindings.toml", "--offline"
+        ]
+        plan_output, plan_cold_ms = timed_run(plan_command, cwd=package, env=env)
+        plan_warm_output, plan_warm_ms = timed_run(plan_command, cwd=package, env=env)
         plan = json.loads(plan_output.stdout)
-        generation_output, generate_ms = timed_run(
-            [str(ashe_cli), "bridge", "generate", "AsheBridge.toml", "--bindings", "AsheRustBindings.toml", "--offline"],
-            cwd=package,
-            env=env,
-        )
+        if json.loads(plan_warm_output.stdout) != plan:
+            raise RuntimeError("cold and warm discovery/normalization plans differ")
+
+        generate_command = [
+            str(ashe_cli), "bridge", "generate", "AsheBridge.toml", "--bindings", "AsheRustBindings.toml", "--offline"
+        ]
+        generation_output, generate_cold_ms = timed_run(generate_command, cwd=package, env=env)
+        warm_generate_command = [*generate_command, "--locked"]
+        warm_generation_output, generate_warm_ms = timed_run(warm_generate_command, cwd=package, env=env)
         generated = json.loads(generation_output.stdout)
+        if json.loads(warm_generation_output.stdout) != generated:
+            raise RuntimeError("cold and warm generation outputs differ")
         generated_root = package / generated["generation_root"]
         target_triple = plan["target"]
         manifest = (generated_root / "Cargo.toml").read_text()
         crate_name = next(line.split('"')[1] for line in manifest.splitlines() if line.startswith("name = "))
         library_extension = "dylib" if platform.system() == "Darwin" else "so"
-        generated_library = generated_root / "target" / target_triple / "release" / f"lib{crate_name}.{library_extension}"
-        _, sidecar_release_build_ms = timed_run(
-            rust_command("cargo", "build", "--locked", "--offline", "--release", "--target", target_triple, "--target-dir", str(generated_root / "target"), "--manifest-path", str(generated_root / "Cargo.toml")),
-            cwd=package,
-            env=env,
-        )
+        loaded_sidecar = generated_root / "target" / target_triple / "debug" / f"lib{crate_name}.{library_extension}"
+        if not loaded_sidecar.is_file():
+            raise RuntimeError(f"generated Debug sidecar missing: {loaded_sidecar}")
+
+        cargo_manifest = generated_root / "Cargo.toml"
 
         clock_source = root / "benchclock.c"
         clock_source.write_text(
@@ -296,12 +403,35 @@ def main() -> None:
         run(rust_command("cargo", "generate-lockfile", "--offline", "--manifest-path", str(direct / "Cargo.toml")), cwd=root, env=env)
 
         search_variable = "DYLD_LIBRARY_PATH" if platform.system() == "Darwin" else "LD_LIBRARY_PATH"
-        env[search_variable] = os.pathsep.join([str(generated_library.parent), str(root), env.get(search_variable, "")])
-        env["LIBRARY_PATH"] = os.pathsep.join([str(generated_library.parent), str(root), env.get("LIBRARY_PATH", "")])
+        env[search_variable] = os.pathsep.join([str(loaded_sidecar.parent), str(root), env.get(search_variable, "")])
+        env["LIBRARY_PATH"] = os.pathsep.join([str(loaded_sidecar.parent), str(root), env.get("LIBRARY_PATH", "")])
+
+        sidecar_builds: dict[str, dict[str, object]] = {}
+        for sidecar_profile in ("debug", "release"):
+            target_dir = root / f"sidecar-{sidecar_profile}-target"
+            cargo_args = [
+                "cargo", "build", "--locked", "--offline", "--target", target_triple,
+                "--target-dir", str(target_dir), "--manifest-path", str(cargo_manifest),
+            ]
+            if sidecar_profile == "release":
+                cargo_args.insert(3, "--release")
+            _, cold_build_ms = timed_run(rust_command(*cargo_args), cwd=package, env=env)
+            _, warm_build_ms = timed_run(rust_command(*cargo_args), cwd=package, env=env)
+            profile_library = target_dir / target_triple / sidecar_profile / f"lib{crate_name}.{library_extension}"
+            sidecar_builds[sidecar_profile] = {
+                "cold_build_ms": cold_build_ms,
+                "warm_build_ms": warm_build_ms,
+                "path": str(profile_library),
+                "sha256": sha256(profile_library),
+                "size_bytes": profile_library.stat().st_size,
+                "profile": sidecar_profile,
+                "loaded_by_ashe_consumer": False,
+            }
         randomizer = random.Random(20261219)
-        samples: dict[str, dict[str, dict[str, list[dict[str, int | float]]]]] = {}
-        build_ms: dict[str, dict[str, float]] = {}
-        binary_sizes: dict[str, dict[str, int]] = {}
+        samples: dict[str, dict[str, dict[str, dict[str, list[dict[str, int | float]]]]]] = {}
+        build_ms: dict[str, dict[str, dict[str, dict[str, float]]]] = {}
+        binary_sizes: dict[str, dict[str, dict[str, dict[str, int]]]] = {}
+        artifacts: dict[str, dict[str, dict[str, dict[str, object]]]] = {}
         hashes: dict[str, str] = {
             "benchmark_script": sha256(Path(__file__).resolve()),
             "fixture_tree": hashlib.sha256(json.dumps(tree_sha256(API_FIXTURE), sort_keys=True).encode()).hexdigest(),
@@ -311,85 +441,130 @@ def main() -> None:
             "generated_ashe_source": sha256(generated_root / "Sources/GeneratedRust.ashe"),
             "generated_metadata": sha256(generated_root / "Sources/GeneratedRust.asheffi"),
         }
+        cases = [("normalize", str(size), "x" * size) for size in PAYLOAD_SIZES]
+        cases.extend([("add", "scalar", ""), ("scale", "scalar", "")])
         for profile in ("debug", "release"):
             release_args = ["--release"] if profile == "release" else []
-            direct_manifest_path = direct / "src/main.rs"
-            for size in PAYLOAD_SIZES:
-                payload = "x" * size
-                expected = payload.encode()
-                source = ashe_source(payload)
-                (sources / "main.ashe").write_text(source)
-                ashe_binary = root / f"ashe-{profile}-{size}"
-                _, ashe_build_ms = timed_run(
-                    [str(ashe_cli), "build", ".", *release_args, "-o", str(ashe_binary)], cwd=package, env=env
-                )
-                direct_manifest_path.write_text(direct_source(payload))
-                direct_binary = direct / "target" / ("release" if profile == "release" else "debug") / "ashe_generated_api_direct_bench"
-                cargo_args = ["build", "--locked", "--offline", "--manifest-path", str(direct / "Cargo.toml"), "--target-dir", str(direct / "target")]
-                cargo_args.extend(["--release"] if profile == "release" else [])
-                _, direct_build_ms = timed_run(rust_command("cargo", *cargo_args), cwd=root, env=env)
-                samples.setdefault(profile, {})[str(size)] = {"ashe_generated": [], "rust_direct": []}
-                build_ms.setdefault(profile, {})[str(size)] = {
-                    "ashe_consumer_compile_link": ashe_build_ms,
-                    "rust_direct_compile_link": direct_build_ms,
+            for operation, case_key, payload in cases:
+                ashe_text, expected = ashe_source(operation, payload)
+                (sources / "main.ashe").write_text(ashe_text)
+                ashe_binary = root / f"ashe-{profile}-{operation}-{case_key}"
+                ashe_command = [str(ashe_cli), "build", ".", *release_args, "-o", str(ashe_binary)]
+                _, ashe_cold_build_ms = timed_run(ashe_command, cwd=package, env=env)
+                _, ashe_warm_build_ms = timed_run(ashe_command, cwd=package, env=env)
+
+                direct_source_text, direct_expected = direct_source(operation, payload)
+                if direct_expected != expected:
+                    raise RuntimeError(f"Rust and Ashe expected-output mismatch for {operation}/{case_key}")
+                direct_manifest_path = direct / "src/main.rs"
+                direct_manifest_path.write_text(direct_source_text)
+                direct_binary = direct / "target" / profile / "ashe_generated_api_direct_bench"
+                cargo_args = [
+                    "cargo", "build", "--locked", "--offline", "--manifest-path", str(direct / "Cargo.toml"),
+                    "--target-dir", str(direct / "target"), "--message-format=json", *release_args,
+                ]
+                rust_build_output, rust_cold_build_ms = timed_run(rust_command(*cargo_args), cwd=root, env=env)
+                _, rust_warm_build_ms = timed_run(rust_command(*cargo_args), cwd=root, env=env)
+
+                samples.setdefault(profile, {}).setdefault(operation, {})[case_key] = {
+                    "ashe_generated": [], "rust_direct": []
                 }
-                sidecar_profile = "release" if profile == "release" else "debug"
-                sidecar_library = generated_root / "target" / target_triple / sidecar_profile / f"lib{crate_name}.{library_extension}"
-                binary_sizes.setdefault(profile, {})[str(size)] = {
+                build_ms.setdefault(profile, {}).setdefault(operation, {})[case_key] = {
+                    "ashe_consumer_cold_compile_link": ashe_cold_build_ms,
+                    "ashe_consumer_warm_compile_link": ashe_warm_build_ms,
+                    "rust_direct_cold_compile_link": rust_cold_build_ms,
+                    "rust_direct_warm_compile_link": rust_warm_build_ms,
+                }
+                rlib = linked_rlib(rust_build_output.stdout, "ashe_c2_generation_fixture")
+                loaded_sidecar_path = trace_loaded_library(ashe_binary, env, expected, loaded_sidecar)
+                loaded_clock_path = trace_loaded_library(ashe_binary, env, expected, clock_library)
+                binary_sizes.setdefault(profile, {}).setdefault(operation, {})[case_key] = {
                     "ashe_consumer": ashe_binary.stat().st_size,
                     "rust_direct": direct_binary.stat().st_size,
-                    "generated_sidecar": sidecar_library.stat().st_size,
+                    "loaded_sidecar_debug": loaded_sidecar.stat().st_size,
+                    "rust_direct_linked_rlib": rlib.stat().st_size,
                 }
-                hashes[f"ashe_source_{profile}_{size}"] = hashlib.sha256(source.encode()).hexdigest()
-                hashes[f"rust_source_{profile}_{size}"] = sha256(direct_manifest_path)
-                for index in range(args.repeats):
+                artifacts.setdefault(profile, {}).setdefault(operation, {})[case_key] = {
+                    "ashe_executable": {"path": str(ashe_binary), "profile": profile, "sha256": sha256(ashe_binary)},
+                    "rust_direct_executable": {"path": str(direct_binary), "profile": profile, "sha256": sha256(direct_binary)},
+                    "ashe_loaded_libraries": [
+                        {"kind": "generated Rust sidecar", "path": loaded_sidecar_path, "profile": "debug", "sha256": sha256(loaded_sidecar)},
+                        {"kind": "benchmark C clock", "path": loaded_clock_path, "profile": "O2", "sha256": sha256(clock_library)},
+                    ],
+                    "rust_direct_linked_library": {
+                        "kind": "statically linked Rust rlib", "path": str(rlib), "profile": profile, "sha256": sha256(rlib)
+                    },
+                }
+                source_key = f"{profile}_{operation}_{case_key}"
+                hashes[f"ashe_source_{source_key}"] = hashlib.sha256(ashe_text.encode()).hexdigest()
+                hashes[f"rust_source_{source_key}"] = sha256(direct_manifest_path)
+                for _index in range(args.repeats):
                     variants = ["ashe_generated", "rust_direct"]
                     randomizer.shuffle(variants)
                     for variant in variants:
                         executable = ashe_binary if variant == "ashe_generated" else direct_binary
                         ns_per_call, peak_rss = run_sample(executable, env, expected)
-                        samples[profile][str(size)][variant].append(
+                        samples[profile][operation][case_key][variant].append(
                             {"ns_per_call": ns_per_call, "peak_rss_bytes": peak_rss}
                         )
 
         summary = {
             profile: {
-                size: {
-                    variant: {
-                        "p50_ns_per_call": statistics.median(float(sample["ns_per_call"]) for sample in values),
-                        "p95_ns_per_call": percentile([float(sample["ns_per_call"]) for sample in values], 0.95),
-                        "peak_rss_max_bytes": max(int(sample["peak_rss_bytes"]) for sample in values),
+                operation: {
+                    case_key: {
+                        variant: {
+                            "p50_ns_per_call": statistics.median(float(sample["ns_per_call"]) for sample in values),
+                            "p95_ns_per_call": percentile([float(sample["ns_per_call"]) for sample in values], 0.95),
+                            "peak_rss_max_bytes": max(int(sample["peak_rss_bytes"]) for sample in values),
+                        }
+                        for variant, values in by_variant.items()
                     }
-                    for variant, values in by_variant.items()
+                    for case_key, by_variant in by_case.items()
                 }
-                for size, by_variant in by_size.items()
+                for operation, by_case in by_operation.items()
             }
-            for profile, by_size in samples.items()
+            for profile, by_operation in samples.items()
         }
         report = {
             "schema_version": 1,
-            "benchmark": "v0.8-C2 G3-generated synchronous &str -> String adapter vs direct Rust normalize",
+            "benchmark": "v0.8-C2 generated Rust scalar and synchronous &str -> String adapter calls vs direct Rust",
             "merge_base": "0adf9ddfa7e1e77802b5af1eb217e158a1ce4b72",
             "iterations_per_process": ITERATIONS,
             "warmup_calls": 1,
             "payload_sizes_utf8_bytes": list(PAYLOAD_SIZES),
+            "scalar_operations": ["add(i64, i64) -> i64", "scale(f64, f64) -> f64"],
             "repeats": args.repeats,
             "measurement": "Monotonic timer is inside each process around only the call loop; process startup and compilation are excluded. Each sample validates exact output, empty stderr and successful exit.",
             "host": {"platform": platform.platform(), "system": platform.system(), "architecture": platform.machine(), "cpu_count": os.cpu_count()},
             "toolchain": versions,
             "generator": {"recipe_id_v2": plan.get("recipe_id_v2"), "generation_fingerprint": generated.get("generation_fingerprint"), "generated_library": generated.get("artifact")},
-            "setup_times_ms": {"ashe_cli_release_build": cli_release_build_ms, "discovery_plan": plan_ms, "generation_and_debug_sidecar_build": generate_ms, "generated_sidecar_release_build": sidecar_release_build_ms},
+            "setup_times_ms": {
+                "ashe_cli_release_build": cli_release_build_ms,
+                "discovery_plan_and_normalization_first_invocation": plan_cold_ms,
+                "discovery_plan_and_normalization_warm_invocation": plan_warm_ms,
+                "generation_first_invocation": generate_cold_ms,
+                "generation_warm_locked_invocation": generate_warm_ms,
+                "cargo_metadata_cold_process_invocation": metadata_cold_ms,
+                "cargo_metadata_warm_process_invocation": metadata_warm_ms,
+                "rustdoc_json_cold_target_invocation": rustdoc_cold_ms,
+                "rustdoc_json_warm_target_invocation": rustdoc_warm_ms,
+                "sidecar_cold_warm_builds": sidecar_builds,
+                "cache_state": "First invocation is cold only relative to this harness sequence; existing host Cargo registry/toolchain caches are reused. Warm is an immediate identical repeat. Rustdoc uses a new target directory for its first call and repeats in that directory.",
+            },
             "consumer_build_times_ms": build_ms,
             "binary_sizes_bytes": binary_sizes,
+            "measured_artifacts": artifacts,
             "samples": samples,
             "summary": summary,
             "hashes": hashes,
             "limitations": [
-                "One small fixture crate, one synchronous normalize function and four ASCII payload sizes; this does not represent general Rust imports.",
-                "The G3 CLI build resolves profile-specific libraries, so both generated sidecar profiles are built; the benchmark does not use the v0.8-B serde_json path.",
-                "Debug and Release values are separate. Ashe Release uses the existing Clang -O2 profile; Cargo Release uses rustc's optimized profile.",
-                "Peak RSS is process-level and includes loader/runtime overhead; allocation counts were not collected and peak aggregate memory across compiler and child processes is not measured.",
-                "Generation timing includes its discovery and debug sidecar compile; the standalone plan timing and manual release sidecar build are separately reported.",
+                "One fixture crate covers two scalar calls and one synchronous String call; the String payloads are ASCII and this does not represent general Rust imports.",
+                "Runtime loader tracing confirms that both Ashe executable profiles load the generated Debug sidecar. The CLI currently hardcodes that profile; generated Release sidecar hashes/build times are recorded but those artifacts are not used by the consumer. No compiler behavior was changed for this benchmark.",
+                "Rust direct consumers statically link the profile-matched fixture rlib; the artifact manifest records its path and hash. Ashe consumers dynamically load the generated sidecar and benchmark clock library, with actual paths verified via DYLD_PRINT_LIBRARIES/LD_DEBUG.",
+                "Debug and Release executable values are separate. Ashe Release uses existing Clang -O2 but still loads the Debug Rust sidecar; Cargo Release uses rustc's optimized profile.",
+                "Allocation counts were not collected: macOS xctrace Allocations could not connect to DTServiceHub on this host, and neither Valgrind nor Heaptrack is installed. The counting allocator in direct Rust would not observe allocations inside the generated Rust cdylib; a custom shim would change the measured sidecar and is not treated as equivalent. Approval is requested to accept this limitation or rerun with a supported external profiler.",
+                "The plan command includes discovery normalization; this CLI exposes no independent normalizer timing. Cargo metadata and rustdoc are measured separately, and plan cold/warm values are end-to-end. Isolating normalization requires compiler instrumentation and is not inferred by subtraction.",
+                "Peak RSS is per process and includes loader/runtime overhead; peak aggregate compiler-plus-consumer memory is not measured.",
             ],
         }
         args.output.parent.mkdir(parents=True, exist_ok=True)
