@@ -1,0 +1,237 @@
+mod common;
+
+use common::assert_ffi_sanitized_execution;
+
+const C_FIXTURE: &str = r#"
+#include <pthread.h>
+#include <stdint.h>
+#include <stdlib.h>
+
+extern uint64_t ashe_io_register_current(void (*cancel)(void *, uint64_t), void *context);
+extern void ashe_io_wake_complete(void *queue, uint64_t token);
+extern void ashe_io_wake_cancelled(void *queue, uint64_t token);
+extern void ashe_io_retire(void *queue, uint64_t token);
+extern void *ashe_io_current_queue(void);
+
+typedef struct {
+    void *queue;
+    uint64_t token;
+    uint32_t slot;
+    int mode;
+    int joined;
+    pthread_t thread;
+} FixtureJob;
+
+static FixtureJob jobs[8];
+static size_t job_count;
+static pthread_t owner;
+static int owner_set;
+static int cancellation_count;
+static AsheIoQueue *previous_queues[8];
+static uint64_t previous_tokens[8];
+
+static void cancel_job(void *opaque, uint64_t token) {
+    FixtureJob *job = opaque;
+    cancellation_count++;
+    AsheIoQueue *queue = job->queue;
+    pthread_mutex_lock(&queue->mutex);
+    pthread_cond_broadcast(&queue->changed);
+    pthread_mutex_unlock(&queue->mutex);
+    if (pthread_join(job->thread, NULL) != 0) abort();
+    job->joined = 1;
+    ashe_io_wake_cancelled(job->queue, token);
+    ashe_io_retire(job->queue, token);
+}
+
+static void *wake_job(void *opaque) {
+    FixtureJob *job = opaque;
+    AsheIoQueue *queue = job->queue;
+    pthread_mutex_lock(&queue->mutex);
+    while (queue->slots[job->slot].state == ASHE_IO_WAITING &&
+           !(job->mode == 4 ? queue->slots[job->slot].park_requested
+                            : queue->slots[job->slot].parked)) {
+        pthread_cond_wait(&queue->changed, &queue->mutex);
+    }
+    if (job->mode == 3) {
+        while (queue->slots[job->slot].state != ASHE_IO_CANCEL_REQUESTED &&
+               queue->slots[job->slot].state != ASHE_IO_COMPLETE) {
+            pthread_cond_wait(&queue->changed, &queue->mutex);
+        }
+    }
+    int cancelled = queue->slots[job->slot].state == ASHE_IO_CANCEL_REQUESTED;
+    pthread_mutex_unlock(&queue->mutex);
+    if (cancelled) return NULL;
+    ashe_io_wake_complete(job->queue, job->token);
+    ashe_io_wake_complete(job->queue, job->token);
+    ashe_io_wake_complete(job->queue, job->token - (UINT64_C(1) << 32));
+    ashe_io_retire(job->queue, job->token);
+    return NULL;
+}
+
+int64_t fixture_begin(int64_t mode) {
+    if (!owner_set) {
+        owner = pthread_self();
+        owner_set = 1;
+    }
+    AsheIoQueue *queue = ashe_io_current_queue();
+    uint64_t token = ashe_io_register_current(cancel_job, NULL);
+    uint32_t slot = (uint32_t)token;
+    if (previous_tokens[slot] != 0) {
+        ashe_io_wake_complete(previous_queues[slot], previous_tokens[slot]);
+    }
+    previous_queues[slot] = queue;
+    previous_tokens[slot] = token;
+    if (mode == 2) {
+        ashe_io_wake_complete(queue, token);
+        ashe_io_wake_complete(queue, token);
+        ashe_io_wake_complete(queue, token - (UINT64_C(1) << 32));
+        ashe_io_retire(queue, token);
+        return (int64_t)token;
+    }
+    if (job_count == sizeof(jobs) / sizeof(jobs[0])) abort();
+    FixtureJob *job = &jobs[job_count++];
+    job->queue = queue;
+    job->token = token;
+    job->slot = (uint32_t)token;
+    job->mode = (int)mode;
+    job->joined = 0;
+    // The callback context is stable until fixture_join joins every controller.
+    if (pthread_mutex_lock(&queue->mutex) != 0) abort();
+    queue->slots[job->slot].cancel_context = job;
+    if (pthread_mutex_unlock(&queue->mutex) != 0) abort();
+    if (pthread_create(&job->thread, NULL, wake_job, job) != 0) abort();
+    return (int64_t)token;
+}
+
+int64_t fixture_join(void) {
+    for (size_t index = 0; index < job_count; ++index) {
+        if (!jobs[index].joined) pthread_join(jobs[index].thread, NULL);
+    }
+    return owner_set && pthread_equal(owner, pthread_self()) &&
+                   cancellation_count == 0
+               ? 1
+               : 0;
+}
+
+int64_t fixture_cancelled(void) {
+    for (size_t index = 0; index < job_count; ++index) {
+        if (!jobs[index].joined) pthread_join(jobs[index].thread, NULL);
+    }
+    return owner_set && pthread_equal(owner, pthread_self()) && cancellation_count == 1 ? 1 : 0;
+}
+"#;
+
+#[test]
+fn external_wakeup_resumes_nested_awaits_on_owner_thread() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+    fn fixture_join() -> Int
+}
+async fn ready() -> Int { return 1 }
+async fn waiting(mode: copy Int) -> Int {
+    const token = unsafe { fixture_begin(mode) }
+    return await ready()
+}
+async fn outer() {
+    const first = await waiting(1)
+    const after_park = await waiting(1)
+    const before_park = await waiting(2)
+    const during_park = await waiting(4)
+    print(first + after_park + before_park + during_park)
+}
+async fn cpu_only() { print("cpu") }
+fn main() {
+    taskgroup {
+        async const cpu = cpu_only()
+        async const child = outer()
+    }
+    print(unsafe { fixture_join() })
+}
+"#;
+    let ast = ashe_parser::parse(source).expect("IO1 consumer parses");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("IO1 consumer type-checks");
+    let program = ashe_ir::lower(&ast, &analysis).expect("IO1 consumer lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("IO1 consumer emits native coroutines and taskgroup");
+    assert!(llvm_ir.contains("call i1 @ashe_io_prepare_park_current()"));
+    assert!(llvm_ir.contains("ashe_io_queue_next"));
+    assert_ffi_sanitized_execution(&llvm_ir, C_FIXTURE, "cpu\n4\n1\n");
+}
+
+#[test]
+fn external_wakeup_preserves_typed_error_propagation() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+}
+async fn ready() -> Int { return 1 }
+enum Failure { case failed }
+async fn fail_after_wake() throws Failure -> Int {
+    const token = unsafe { fixture_begin(2) }
+    const value = await ready()
+    throw Failure.failed()
+}
+fn main() {
+    do {
+        taskgroup { async const child = fail_after_wake() }
+    } catch error {
+        print("caught")
+    }
+}
+"#;
+    let ast = ashe_parser::parse(source).expect("typed wake consumer parses");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("typed wake consumer checks");
+    let program = ashe_ir::lower(&ast, &analysis).expect("typed wake consumer lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("typed wake consumer emits");
+    assert_ffi_sanitized_execution(&llvm_ir, C_FIXTURE, "caught\n");
+}
+
+#[test]
+fn cancellation_waits_for_external_acknowledgement_before_cleanup() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+    fn fixture_cancelled() -> Int
+}
+async fn ready() -> Int { return 1 }
+async fn waiting(value: own String) {
+    const token = unsafe { fixture_begin(3) }
+    const result = await ready()
+    print(value)
+    print(result)
+}
+async fn complete_before_error() {
+    const token = unsafe { fixture_begin(2) }
+    const result = await ready()
+    print("completed but not awaited")
+}
+enum Failure { case failed }
+async fn fail() throws Failure -> Int { throw Failure.failed() }
+fn main() {
+    do {
+        taskgroup {
+            async const pending = waiting("must be cleaned")
+            async const completed = complete_before_error()
+            async const failed = fail()
+        }
+    } catch error {
+        print("caught")
+    }
+    print(unsafe { fixture_cancelled() })
+}
+"#;
+    let ast = ashe_parser::parse(source).expect("cancel consumer parses");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("cancel consumer type-checks");
+    let program = ashe_ir::lower(&ast, &analysis).expect("cancel consumer lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("cancel consumer emits cleanup paths");
+    assert!(llvm_ir.contains("call void @ashe_io_request_cancel_current()"));
+    assert!(llvm_ir.contains("call i32 @ashe_io_queue_wait_current()"));
+    assert_ffi_sanitized_execution(
+        &llvm_ir,
+        C_FIXTURE,
+        "completed but not awaited\ncaught\n1\n",
+    );
+}

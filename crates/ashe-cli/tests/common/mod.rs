@@ -9,6 +9,8 @@ pub(crate) use std::sync::atomic::Ordering;
 
 pub(crate) static NEXT_FILE_ID: AtomicUsize = AtomicUsize::new(0);
 
+const ASYNC_RUNTIME_C: &str = include_str!("../../src/commands/io_runtime.c");
+
 pub(crate) const LIVE_ALLOCATIONS_PROBE: &str = r#"
 @.ashe_test_live_format = private unnamed_addr constant [24 x i8] c"live allocations: %lld\0A\00"
 define internal void @ashe_test_assert_no_live_allocations() {
@@ -58,7 +60,13 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
     let stem =
         std::env::temp_dir().join(format!("ashe-sanitizer-{}-{file_id}", std::process::id()));
     let llvm_path = stem.with_extension("ll");
+    let c_path = stem.with_extension("c");
     fs::write(&llvm_path, instrumented_ir).expect("write sanitizer LLVM IR");
+    let uses_async_runtime = llvm_ir.contains("call ptr @ashe_io_queue_create")
+        || llvm_ir.contains("call i1 @ashe_io_prepare_park_current");
+    if uses_async_runtime {
+        fs::write(&c_path, ASYNC_RUNTIME_C).expect("write async runtime support source");
+    }
 
     for (profile, optimization_flag) in [("debug", "-O0"), ("release", "-O2")] {
         let executable_path =
@@ -72,6 +80,10 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
             .arg("-x")
             .arg("ir")
             .arg(&llvm_path)
+            .args(uses_async_runtime.then_some("-x"))
+            .args(uses_async_runtime.then_some("c"))
+            .args(uses_async_runtime.then_some(c_path.as_os_str()))
+            .args(uses_async_runtime.then_some("-pthread"))
             .arg("-o")
             .arg(&executable_path)
             .output()
@@ -104,6 +116,9 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
         assert!(output.stderr.is_empty());
     }
     let _ = fs::remove_file(&llvm_path);
+    if uses_async_runtime {
+        let _ = fs::remove_file(&c_path);
+    }
 }
 
 pub(crate) fn assert_ffi_sanitized_execution(llvm_ir: &str, c_source: &str, expected_stdout: &str) {
@@ -126,7 +141,14 @@ pub(crate) fn assert_ffi_sanitized_execution(llvm_ir: &str, c_source: &str, expe
         llvm_ir.to_owned()
     };
     fs::write(&llvm_path, instrumented_ir).expect("write FFI sanitizer LLVM IR");
-    fs::write(&c_path, c_source).expect("write FFI sanitizer C source");
+    let full_c_source = if llvm_ir.contains("call ptr @ashe_io_queue_create")
+        || llvm_ir.contains("call i1 @ashe_io_prepare_park_current")
+    {
+        format!("{ASYNC_RUNTIME_C}\n{c_source}")
+    } else {
+        c_source.to_owned()
+    };
+    fs::write(&c_path, full_c_source).expect("write FFI sanitizer C source");
 
     for (profile, optimization_flag) in [("debug", "-O0"), ("release", "-O2")] {
         let executable_path =
@@ -143,6 +165,7 @@ pub(crate) fn assert_ffi_sanitized_execution(llvm_ir: &str, c_source: &str, expe
             .arg("-x")
             .arg("c")
             .arg(&c_path)
+            .arg("-pthread")
             .arg("-o")
             .arg(&executable_path)
             .output()

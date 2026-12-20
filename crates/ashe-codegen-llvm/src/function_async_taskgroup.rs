@@ -14,8 +14,22 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 _ => None,
             })
             .collect::<Vec<_>>();
+        let queue = if children.is_empty() {
+            None
+        } else {
+            let queue = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {queue} = call ptr @ashe_io_queue_create(i32 {})",
+                children.len()
+            );
+            Some(queue)
+        };
         self.async_group_children.extend(children.iter().cloned());
-        self.active_taskgroups.push(children.clone());
+        self.active_taskgroups.push(ActiveTaskGroup {
+            children: children.clone(),
+            queue: queue.clone(),
+        });
         let child_names = children
             .iter()
             .map(|(name, _)| name.as_str())
@@ -34,7 +48,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             return;
         }
 
-        let primary_error = self.emit_taskgroup_join(&children);
+        let primary_error = self.emit_taskgroup_join(&children, queue.as_deref());
         self.active_taskgroups.pop();
 
         for statement in body {
@@ -42,6 +56,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             {
                 self.statement(statement);
             }
+        }
+        if let Some(queue) = &queue {
+            let _ = writeln!(
+                self.output,
+                "  call void @ashe_io_queue_destroy(ptr {queue})"
+            );
         }
 
         if let Some(error_slot) = primary_error {
@@ -79,10 +99,21 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
     }
 
-    fn emit_taskgroup_join(&mut self, children: &[(String, Span)]) -> Option<String> {
+    fn emit_taskgroup_join(
+        &mut self,
+        children: &[(String, Span)],
+        queue: Option<&str>,
+    ) -> Option<String> {
         if children.is_empty() {
             return None;
         }
+        let Some(queue) = queue else {
+            self.report(
+                CodegenErrorKind::OwnershipInvariant("taskgroup with children has no I/O queue"),
+                children[0].1,
+            );
+            return None;
+        };
 
         let fallible_children = children
             .iter()
@@ -104,7 +135,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
         let primary_error_slot = self.stack_slot("ptr");
         let _ = writeln!(self.output, "  store ptr null, ptr {primary_error_slot}");
-        let pending_slot = self.stack_slot("i1");
         let poll_label = self.label("taskgroup.poll");
         let check_error_label = self.label("taskgroup.check.error");
         let poll_children_label = self.label("taskgroup.poll.children");
@@ -198,9 +228,35 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
 
         self.start_block(&poll_children_label);
-        let _ = writeln!(self.output, "  store i1 false, ptr {pending_slot}");
-
-        for (name, span) in children {
+        let next_slot = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {next_slot} = call i32 @ashe_io_queue_next(ptr {queue})"
+        );
+        let no_ready = self.temp();
+        let _ = writeln!(self.output, "  {no_ready} = icmp slt i32 {next_slot}, 0");
+        let dispatch_label = self.label("taskgroup.dispatch");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {no_ready}, label %{normal_done_label}, label %{dispatch_label}"
+        );
+        self.terminated = true;
+        self.start_block(&dispatch_label);
+        let invalid_label = self.label("taskgroup.invalid_child");
+        let mut cases = String::new();
+        let mut poll_labels = Vec::new();
+        for (index, (name, span)) in children.iter().enumerate() {
+            let label = self.label("taskgroup.poll.child");
+            let _ = write!(cases, " i32 {index}, label %{label}");
+            poll_labels.push((label, name, span, index));
+        }
+        let _ = writeln!(
+            self.output,
+            "  switch i32 {next_slot}, label %{invalid_label} [{cases} ]"
+        );
+        self.terminated = true;
+        for (label, name, span, index) in poll_labels {
+            self.start_block(&label);
             let Some(local) = self.binding_locals.get(&(name.clone(), *span)).cloned() else {
                 self.report(
                     CodegenErrorKind::OwnershipInvariant(
@@ -208,27 +264,22 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     ),
                     *span,
                 );
+                let _ = writeln!(self.output, "  call void @abort()\n  unreachable");
+                self.terminated = true;
                 continue;
             };
             let frame = self.temp();
-            let next_label = self.label("taskgroup.next");
             let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
             let _ = writeln!(
                 self.output,
-                "  call void {FUTURE_POLL_ONCE}(ptr {frame}, ptr {pending_slot})"
+                "  call void {FUTURE_POLL_ONCE}(ptr {frame}, ptr {queue}, i32 {index})"
             );
-            let _ = writeln!(self.output, "  br label %{next_label}");
+            let _ = writeln!(self.output, "  br label %{poll_label}");
             self.terminated = true;
-
-            self.start_block(&next_label);
         }
-
-        let pending = self.temp();
-        let _ = writeln!(self.output, "  {pending} = load i1, ptr {pending_slot}");
-        let _ = writeln!(
-            self.output,
-            "  br i1 {pending}, label %{poll_label}, label %{normal_done_label}"
-        );
+        self.start_block(&invalid_label);
+        self.output
+            .push_str("  call void @abort()\n  unreachable\n");
         self.terminated = true;
         self.start_block(&normal_done_label);
         let _ = writeln!(self.output, "  br label %{joined_label}");
@@ -241,6 +292,14 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             };
             let frame = self.temp();
             let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
+            let _ = writeln!(
+                self.output,
+                "  call void @ashe_io_queue_enter(ptr {queue}, i32 {})",
+                children
+                    .iter()
+                    .position(|child| child == &(name.clone(), *span))
+                    .unwrap_or(0)
+            );
             self.emit_cancel_future_frame(&frame, &local.type_, *span);
         }
         let _ = writeln!(self.output, "  br label %{joined_label}");
@@ -251,14 +310,45 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     fn emit_taskgroup_success_join(&mut self, children: &[(String, Span)]) {
-        let pending_slot = self.stack_slot("i1");
         let poll_label = self.label("taskgroup.poll");
         let joined_label = self.label("taskgroup.joined");
         let _ = writeln!(self.output, "  br label %{poll_label}");
         self.terminated = true;
         self.start_block(&poll_label);
-        let _ = writeln!(self.output, "  store i1 false, ptr {pending_slot}");
-        for (name, span) in children {
+        let queue = self
+            .active_taskgroups
+            .last()
+            .and_then(|group| group.queue.clone())
+            .expect("taskgroup with children has a wake queue");
+        let next_slot = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {next_slot} = call i32 @ashe_io_queue_next(ptr {queue})"
+        );
+        let no_ready = self.temp();
+        let _ = writeln!(self.output, "  {no_ready} = icmp slt i32 {next_slot}, 0");
+        let dispatch_label = self.label("taskgroup.dispatch");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {no_ready}, label %{joined_label}, label %{dispatch_label}"
+        );
+        self.terminated = true;
+        self.start_block(&dispatch_label);
+        let invalid_label = self.label("taskgroup.invalid_child");
+        let mut cases = String::new();
+        let mut poll_labels = Vec::new();
+        for (index, (name, span)) in children.iter().enumerate() {
+            let label = self.label("taskgroup.poll.child");
+            let _ = write!(cases, " i32 {index}, label %{label}");
+            poll_labels.push((label, name, span, index));
+        }
+        let _ = writeln!(
+            self.output,
+            "  switch i32 {next_slot}, label %{invalid_label} [{cases} ]"
+        );
+        self.terminated = true;
+        for (label, name, span, index) in poll_labels {
+            self.start_block(&label);
             let Some(local) = self.binding_locals.get(&(name.clone(), *span)).cloned() else {
                 self.report(
                     CodegenErrorKind::OwnershipInvariant(
@@ -266,25 +356,22 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     ),
                     *span,
                 );
+                let _ = writeln!(self.output, "  call void @abort()\n  unreachable");
+                self.terminated = true;
                 continue;
             };
             let frame = self.temp();
-            let next_label = self.label("taskgroup.next");
             let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
             let _ = writeln!(
                 self.output,
-                "  call void {FUTURE_POLL_ONCE}(ptr {frame}, ptr {pending_slot})"
+                "  call void {FUTURE_POLL_ONCE}(ptr {frame}, ptr {queue}, i32 {index})"
             );
-            let _ = writeln!(self.output, "  br label %{next_label}");
+            let _ = writeln!(self.output, "  br label %{poll_label}");
             self.terminated = true;
-            self.start_block(&next_label);
         }
-        let pending = self.temp();
-        let _ = writeln!(self.output, "  {pending} = load i1, ptr {pending_slot}");
-        let _ = writeln!(
-            self.output,
-            "  br i1 {pending}, label %{poll_label}, label %{joined_label}"
-        );
+        self.start_block(&invalid_label);
+        self.output
+            .push_str("  call void @abort()\n  unreachable\n");
         self.terminated = true;
         self.start_block(&joined_label);
     }

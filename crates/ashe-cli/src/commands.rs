@@ -199,10 +199,13 @@ fn build_file_inner(path: &Path, output: &Path, settings: BuildSettings<'_>) -> 
         &llvm_file,
         &staged_output,
         &staging_directory,
-        settings.profile,
-        settings.library_mode,
-        &emitted.foreign_libraries,
-        &emitted.exported_symbols,
+        native::NativeOutputSettings {
+            profile: settings.profile,
+            library_mode: settings.library_mode,
+            uses_async_runtime: emitted.uses_async_runtime,
+            libraries: &emitted.foreign_libraries,
+            exported_symbols: &emitted.exported_symbols,
+        },
     );
     crate::profile::record("clang_compile_link", native_compile_started);
     if let Err(error) = native_compile {

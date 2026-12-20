@@ -754,6 +754,12 @@ struct LoopTarget {
     taskgroup_depth: usize,
 }
 
+#[derive(Clone)]
+struct ActiveTaskGroup {
+    children: Vec<(String, Span)>,
+    queue: Option<String>,
+}
+
 struct FunctionEmitter<'function, 'module, 'debug> {
     function: &'function Function,
     module: &'module mut ModuleEmitter,
@@ -773,7 +779,7 @@ struct FunctionEmitter<'function, 'module, 'debug> {
     loop_targets: Vec<LoopTarget>,
     current_error_drops: Vec<DropBinding>,
     temporary_cleanup_scopes: Vec<TemporaryCleanupScope>,
-    active_taskgroups: Vec<Vec<(String, Span)>>,
+    active_taskgroups: Vec<ActiveTaskGroup>,
     owned_flags: HashMap<(String, Span), String>,
     owned_binding_order: Vec<(String, Span)>,
     requires_drop_flags: HashSet<String>,

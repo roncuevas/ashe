@@ -13,6 +13,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let done = self.temp();
         let request_label = self.label("taskgroup.cancel.request");
         let poll_label = self.label("taskgroup.cancel.poll");
+        let wait_label = self.label("taskgroup.cancel.wait");
         let resume_label = self.label("taskgroup.cancel.resume");
         let done_label = self.label("taskgroup.cancel.done");
         let _ = writeln!(
@@ -26,6 +27,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
 
         self.start_block(&request_label);
+        self.output
+            .push_str("  call void @ashe_io_request_cancel_current()\n");
         let promise = self.temp();
         let _ = writeln!(
             self.output,
@@ -48,7 +51,21 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         );
         let _ = writeln!(
             self.output,
-            "  br i1 {done}, label %{done_label}, label %{resume_label}"
+            "  br i1 {done}, label %{done_label}, label %{wait_label}"
+        );
+        self.terminated = true;
+
+        self.start_block(&wait_label);
+        let ready = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {ready} = call i32 @ashe_io_queue_wait_current()"
+        );
+        let available = self.temp();
+        let _ = writeln!(self.output, "  {available} = icmp ne i32 {ready}, 0");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {available}, label %{resume_label}, label %{done_label}"
         );
         self.terminated = true;
 
@@ -58,27 +75,43 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
 
         self.start_block(&done_label);
+        self.output
+            .push_str("  call void @ashe_io_queue_finish_current(i32 1)\n");
     }
 
     pub(super) fn emit_taskgroup_exit_cleanup(&mut self, target_depth: usize) {
-        let children = self
+        let groups = self
             .active_taskgroups
             .iter()
             .skip(target_depth)
             .rev()
-            .flat_map(|group| group.iter().rev())
             .cloned()
             .collect::<Vec<_>>();
-        for (name, span) in children {
-            let Some(local) = self.binding_locals.get(&(name.clone(), span)).cloned() else {
-                continue;
-            };
-            self.emit_drop_binding(&DropBinding {
-                name,
-                type_: local.type_,
-                span,
-                path: Vec::new(),
-            });
+        for group in groups {
+            for (reverse_index, (name, span)) in group.children.iter().rev().enumerate() {
+                let Some(local) = self.binding_locals.get(&(name.clone(), *span)).cloned() else {
+                    continue;
+                };
+                if let Some(queue) = &group.queue {
+                    let slot = group.children.len() - reverse_index - 1;
+                    let _ = writeln!(
+                        self.output,
+                        "  call void @ashe_io_queue_enter(ptr {queue}, i32 {slot})"
+                    );
+                }
+                self.emit_drop_binding(&DropBinding {
+                    name: name.clone(),
+                    type_: local.type_,
+                    span: *span,
+                    path: Vec::new(),
+                });
+            }
+            if let Some(queue) = &group.queue {
+                let _ = writeln!(
+                    self.output,
+                    "  call void @ashe_io_queue_destroy(ptr {queue})"
+                );
+            }
         }
     }
 
@@ -146,6 +179,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             };
         };
         let cancellation_label = self.label("await.cancel");
+        let external_wait_label = self.label("await.external.wait");
         let poll_label = self.label("await.poll");
         let future_poll_label = self.label("await.future.poll");
         let resume_label = self.label("await.resume");
@@ -172,7 +206,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         );
         let _ = writeln!(
             self.output,
-            "  br i1 {cancellation_requested}, label %{cancellation_label}, label %{future_poll_label}"
+            "  br i1 {cancellation_requested}, label %{cancellation_label}, label %{external_wait_label}"
         );
         self.terminated = true;
 
@@ -180,6 +214,18 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.emit_cancel_future_frame(&future.operand, &future.type_, expression.span);
         self.emit_async_owned_cleanup();
         self.emit_async_final_suspend();
+
+        self.start_block(&external_wait_label);
+        let external_waiting = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {external_waiting} = call i1 @ashe_io_prepare_park_current()"
+        );
+        let _ = writeln!(
+            self.output,
+            "  br i1 {external_waiting}, label %{suspend_label}, label %{future_poll_label}"
+        );
+        self.terminated = true;
 
         self.start_block(&future_poll_label);
         let done = self.temp();

@@ -11,13 +11,16 @@ pub(super) const FUTURE_DESTROY: &str = "@ashe_runtime_future_destroy";
 
 pub(super) fn emit_interface(output: &mut String) {
     output.push_str(
+        "declare ptr @ashe_io_queue_create(i32)\ndeclare void @ashe_io_queue_destroy(ptr)\ndeclare void @ashe_io_queue_start(ptr, i32)\ndeclare void @ashe_io_queue_enter(ptr, i32)\ndeclare i32 @ashe_io_queue_next(ptr)\ndeclare void @ashe_io_queue_finish(ptr, i32, i32)\ndeclare void @ashe_io_queue_finish_current(i32)\ndeclare void @ashe_io_request_cancel_current()\ndeclare i32 @ashe_io_queue_wait_current()\ndeclare i1 @ashe_io_prepare_park_current()\ndeclare ptr @ashe_io_current_queue()\n\n",
+    );
+    output.push_str(
         "define internal i1 @ashe_runtime_future_is_complete(ptr %future) alwaysinline {\nentry:\n  %complete = call i1 @llvm.coro.done(ptr %future)\n  ret i1 %complete\n}\n\n",
     );
     output.push_str(
         "define internal void @ashe_runtime_future_resume(ptr %future) alwaysinline {\nentry:\n  call void @llvm.coro.resume(ptr %future)\n  ret void\n}\n\n",
     );
     output.push_str(
-        "define internal void @ashe_runtime_future_poll_once(ptr %future, ptr %group_pending) alwaysinline {\nentry:\n  %complete = call i1 @ashe_runtime_future_is_complete(ptr %future)\n  br i1 %complete, label %finished, label %resume\nresume:\n  call void @ashe_runtime_future_resume(ptr %future)\n  store i1 true, ptr %group_pending\n  ret void\nfinished:\n  ret void\n}\n\n",
+        "define internal void @ashe_runtime_future_poll_once(ptr %future, ptr %queue, i32 %slot) alwaysinline {\nentry:\n  %complete = call i1 @ashe_runtime_future_is_complete(ptr %future)\n  br i1 %complete, label %finished, label %resume\nresume:\n  call void @ashe_runtime_future_resume(ptr %future)\n  %resumed.complete = call i1 @ashe_runtime_future_is_complete(ptr %future)\n  %complete.status = zext i1 %resumed.complete to i32\n  call void @ashe_io_queue_finish(ptr %queue, i32 %slot, i32 %complete.status)\n  ret void\nfinished:\n  call void @ashe_io_queue_finish(ptr %queue, i32 %slot, i32 1)\n  ret void\n}\n\n",
     );
     output.push_str(
         "define internal void @ashe_runtime_future_destroy(ptr %future) alwaysinline {\nentry:\n  call void @llvm.coro.destroy(ptr %future)\n  ret void\n}\n\n",
