@@ -1,9 +1,11 @@
 mod common;
 
 use common::assert_ffi_sanitized_execution;
+use std::process::Command;
 
 const C_FIXTURE: &str = r#"
 #include <pthread.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -13,6 +15,8 @@ extern void ashe_io_wake_complete(void *queue, uint64_t token);
 extern void ashe_io_wake_cancelled(void *queue, uint64_t token);
 extern void ashe_io_retire(void *queue, uint64_t token);
 extern void *ashe_io_current_queue(void);
+extern void ashe_io_test_set_wakeup_hooks(void (*prepare_await)(void *, void *, uint32_t),
+                                          void (*finish_operation)(void *, uint32_t));
 
 typedef struct {
     void *queue;
@@ -36,6 +40,58 @@ static int owner_state_before_own_wake = -1;
 static uint64_t root_wait_calls_observed;
 static AsheIoQueue *previous_queues[8];
 static uint64_t previous_tokens[8];
+static pthread_mutex_t race_gate_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t race_gate_changed = PTHREAD_COND_INITIALIZER;
+static void *race_target_queue;
+static uint32_t race_target_slot;
+static int race_waiter_arrived;
+static int race_producer_arrived;
+static int race_prepare_classified;
+static int race_prepare_holds_awaited;
+
+static void race_gate(void *queue, uint32_t slot) {
+    if (queue != race_target_queue || slot != race_target_slot) return;
+    pthread_mutex_lock(&race_gate_mutex);
+    int *arrived = pthread_equal(owner, pthread_self())
+        ? &race_waiter_arrived : &race_producer_arrived;
+    if (*arrived) {
+        pthread_mutex_unlock(&race_gate_mutex);
+        return;
+    }
+    *arrived = 1;
+    pthread_cond_broadcast(&race_gate_changed);
+    while (!race_waiter_arrived || !race_producer_arrived)
+        pthread_cond_wait(&race_gate_changed, &race_gate_mutex);
+    pthread_mutex_unlock(&race_gate_mutex);
+}
+
+static void race_prepare_gate(void *waiter_group, void *queue, uint32_t slot) {
+    if (queue == race_target_queue && slot == race_target_slot && waiter_group == queue) abort();
+    if (queue != race_target_queue || slot != race_target_slot) return;
+    int locked = pthread_mutex_trylock(&((AsheIoQueue *)queue)->mutex);
+    if (locked == 0) pthread_mutex_unlock(&((AsheIoQueue *)queue)->mutex);
+    else if (locked != EBUSY) abort();
+    pthread_mutex_lock(&race_gate_mutex);
+    race_prepare_holds_awaited = locked == EBUSY;
+    race_prepare_classified = 1;
+    pthread_cond_broadcast(&race_gate_changed);
+    pthread_mutex_unlock(&race_gate_mutex);
+    if (!race_prepare_holds_awaited) {
+        race_gate(queue, slot);
+        volatile enum AsheIoState observed = ((AsheIoQueue *)queue)->slots[slot].state;
+        (void)observed;
+    }
+}
+
+static void race_finish_gate(void *queue, uint32_t slot) {
+    if (queue != race_target_queue || slot != race_target_slot) return;
+    pthread_mutex_lock(&race_gate_mutex);
+    while (!race_prepare_classified)
+        pthread_cond_wait(&race_gate_changed, &race_gate_mutex);
+    int prepare_holds_awaited = race_prepare_holds_awaited;
+    pthread_mutex_unlock(&race_gate_mutex);
+    if (!prepare_holds_awaited) race_gate(queue, slot);
+}
 
 static void cancel_job(void *opaque, uint64_t token) {
     FixtureJob *job = opaque;
@@ -179,6 +235,59 @@ int64_t fixture_owner_wait_preserved(void) {
     return owner_state_before_own_wake == ASHE_IO_WAITING ? 1 : 0;
 }
 int64_t fixture_live_queues(void) { return (int64_t)ashe_io_test_live_queues; }
+
+static void *complete_direct_operation(void *opaque) {
+    FixtureJob *job = opaque;
+    ashe_io_wake_complete(job->queue, job->token);
+    ashe_io_retire(job->queue, job->token);
+    return NULL;
+}
+
+int64_t fixture_cross_group_wakeup(void) {
+    owner = pthread_self();
+    owner_set = 1;
+    AsheIoTaskId saved_task = current_task;
+    int outer_frame = 0;
+    int awaited_frame = 0;
+    int waiter_frame = 0;
+    AsheIoQueue *outer = ashe_io_queue_create(2);
+    ashe_io_queue_start(outer, 0, &outer_frame);
+    ashe_io_queue_start(outer, 1, &awaited_frame);
+    AsheIoSlot *awaited = &outer->slots[1];
+    awaited->generation = 1;
+    awaited->state = ASHE_IO_WAITING;
+    awaited->operation_owned = true;
+    awaited->operation_pending = true;
+    AsheIoQueue *inner = ashe_io_queue_create(1);
+    ashe_io_queue_start(inner, 0, &waiter_frame);
+
+    FixtureJob producer = {.queue = outer, .token = (UINT64_C(1) << 32) | 1};
+    race_target_queue = outer;
+    race_target_slot = 1;
+    race_waiter_arrived = 0;
+    race_producer_arrived = 0;
+    race_prepare_classified = 0;
+    race_prepare_holds_awaited = 0;
+    ashe_io_test_set_wakeup_hooks(race_prepare_gate, race_finish_gate);
+    if (pthread_create(&producer.thread, NULL, complete_direct_operation, &producer) != 0)
+        abort();
+    (void)ashe_io_prepare_park(&waiter_frame, &awaited_frame);
+    if (pthread_join(producer.thread, NULL) != 0) abort();
+    ashe_io_test_set_wakeup_hooks(NULL, NULL);
+
+    bool race_exercised = race_prepare_classified &&
+        (race_prepare_holds_awaited || (race_waiter_arrived && race_producer_arrived));
+    bool resumed = race_exercised &&
+                   (inner->slots[0].state == ASHE_IO_READY ||
+                    inner->slots[0].state == ASHE_IO_RUNNING);
+    ashe_io_queue_finish(outer, 1, 1);
+    ashe_io_queue_finish(inner, 0, 1);
+    ashe_io_queue_destroy(inner);
+    ashe_io_queue_finish(outer, 0, 1);
+    ashe_io_queue_destroy(outer);
+    current_task = saved_task;
+    return resumed ? 1 : 0;
+}
 "#;
 
 #[test]
@@ -403,7 +512,7 @@ foreign "C" from "fixture" {
 }
 async fn ready() -> Int { return 12 }
 async fn waiting() -> Int {
-    const token = unsafe { fixture_begin(1) }
+    const token = unsafe { fixture_begin(9) }
     return await ready()
 }
 fn main() {
@@ -670,6 +779,149 @@ fn main() {
 }
 "#;
     assert_ffi_sanitized_execution(&compile_ashe(source), C_FIXTURE, "23\n1\n");
+}
+
+#[test]
+fn nested_group_await_completion_is_thread_sanitizer_clean() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+    fn fixture_join() -> Int
+    fn fixture_arm_timeout() -> Int
+    fn fixture_cross_group_wakeup() -> Int
+}
+async fn ready() -> Int { return 29 }
+async fn waiting() -> Int {
+    const token = unsafe { fixture_begin(1) }
+    return await ready()
+}
+fn main() {
+    const armed = unsafe { fixture_arm_timeout() }
+    taskgroup {
+        async const child = waiting()
+        taskgroup { print(await child) }
+    }
+    print(unsafe { fixture_cross_group_wakeup() })
+    print(unsafe { fixture_join() })
+}
+"#;
+    let llvm_ir = compile_ashe(source);
+    assert_ffi_sanitized_execution(&llvm_ir, C_FIXTURE, "29\n1\n1\n");
+    assert_ffi_thread_sanitized_execution(&llvm_ir, C_FIXTURE, "29\n1\n1\n");
+}
+
+fn assert_ffi_thread_sanitized_execution(llvm_ir: &str, c_source: &str, expected_stdout: &str) {
+    let id = common::NEXT_FILE_ID.fetch_add(1, common::Ordering::Relaxed);
+    let stem = std::env::temp_dir().join(format!("ashe-tsan-{}-{id}", std::process::id()));
+    let llvm_path = stem.with_extension("ll");
+    let c_path = stem.with_extension("c");
+    let executable_path = stem.with_extension(std::env::consts::EXE_EXTENSION);
+    let use_docker = std::env::var_os("ASHE_TSAN_DOCKER").is_some();
+    let tsan_ir = if use_docker {
+        llvm_ir.replace("@__stdoutp", "@stdout")
+    } else {
+        llvm_ir.to_owned()
+    };
+    std::fs::write(&llvm_path, tsan_ir).expect("write ThreadSanitizer LLVM IR");
+    std::fs::write(
+        &c_path,
+        format!(
+            "{}\n{c_source}",
+            include_str!("../src/commands/io_runtime.c")
+        ),
+    )
+    .expect("write ThreadSanitizer C fixture");
+
+    let compile = if use_docker {
+        let mount = format!("{}:/work", std::env::temp_dir().display());
+        Command::new("docker")
+            .args([
+                "run",
+                "--rm",
+                "-v",
+                &mount,
+                "ashe-v05-fedora45-v05",
+                "clang",
+            ])
+            .args(["-g", "-DASHE_IO_TESTING", "-O1", "-fsanitize=thread"])
+            .args([
+                "-fno-omit-frame-pointer",
+                "-Wno-override-module",
+                "-x",
+                "ir",
+            ])
+            .arg(format!(
+                "/work/{}",
+                llvm_path.file_name().unwrap().to_string_lossy()
+            ))
+            .args(["-x", "c"])
+            .arg(format!(
+                "/work/{}",
+                c_path.file_name().unwrap().to_string_lossy()
+            ))
+            .args(["-pthread", "-o"])
+            .arg(format!(
+                "/work/{}",
+                executable_path.file_name().unwrap().to_string_lossy()
+            ))
+            .output()
+            .expect("run container Clang with ThreadSanitizer")
+    } else {
+        Command::new("clang")
+            .arg("-g")
+            .arg("-DASHE_IO_TESTING")
+            .arg("-O1")
+            .arg("-fsanitize=thread")
+            .arg("-fno-omit-frame-pointer")
+            .arg("-Wno-override-module")
+            .arg("-x")
+            .arg("ir")
+            .arg(&llvm_path)
+            .arg("-x")
+            .arg("c")
+            .arg(&c_path)
+            .arg("-pthread")
+            .arg("-o")
+            .arg(&executable_path)
+            .output()
+            .expect("run Clang with ThreadSanitizer")
+    };
+    assert!(
+        compile.status.success(),
+        "ThreadSanitizer build failed:\n{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+
+    for iteration in 0..1 {
+        let output = if use_docker {
+            let mount = format!("{}:/work", std::env::temp_dir().display());
+            Command::new("docker")
+                .args(["run", "--rm", "-v", &mount, "ashe-v05-fedora45-v05", "env"])
+                .arg("TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1")
+                .arg(format!(
+                    "/work/{}",
+                    executable_path.file_name().unwrap().to_string_lossy()
+                ))
+                .output()
+                .expect("run container ThreadSanitizer-instrumented Ashe consumer")
+        } else {
+            Command::new(&executable_path)
+                .env("TSAN_OPTIONS", "halt_on_error=1:second_deadlock_stack=1")
+                .output()
+                .expect("run ThreadSanitizer-instrumented Ashe consumer")
+        };
+        assert!(
+            output.status.success(),
+            "ThreadSanitizer run {iteration} failed:\nstderr: {}\nstdout: {}",
+            String::from_utf8_lossy(&output.stderr),
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected_stdout);
+        assert!(output.stderr.is_empty());
+    }
+    let _ = std::fs::remove_file(executable_path);
+    let _ = std::fs::remove_file(llvm_path);
+    let _ = std::fs::remove_file(c_path);
 }
 
 fn compile_ashe(source: &str) -> String {

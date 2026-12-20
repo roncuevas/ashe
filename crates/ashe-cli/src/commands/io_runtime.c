@@ -74,6 +74,16 @@ static _Thread_local bool root_wait_for_group;
 static _Thread_local AsheIoResumeContext *current_resume_context;
 #ifdef ASHE_IO_TESTING
 static uint64_t ashe_io_test_live_queues;
+typedef void (*AsheIoTestPrepareHook)(void *, void *, uint32_t);
+typedef void (*AsheIoTestFinishHook)(void *, uint32_t);
+static AsheIoTestPrepareHook test_prepare_await_hook;
+static AsheIoTestFinishHook test_finish_operation_hook;
+
+void ashe_io_test_set_wakeup_hooks(AsheIoTestPrepareHook prepare_await,
+                                   AsheIoTestFinishHook finish_operation) {
+    test_prepare_await_hook = prepare_await;
+    test_finish_operation_hook = finish_operation;
+}
 #endif
 
 static void fail(void) { abort(); }
@@ -463,6 +473,9 @@ static bool finish_operation(AsheIoQueue *queue, uint64_t token, bool cancelled)
     uint32_t slot = (uint32_t)token;
     uint32_t generation = (uint32_t)(token >> 32);
     bool progressed = false;
+#ifdef ASHE_IO_TESTING
+    if (test_finish_operation_hook != NULL) test_finish_operation_hook(queue, slot);
+#endif
     if (pthread_mutex_lock(&queue->mutex) != 0) fail();
     if (slot < queue->count) {
         AsheIoSlot *entry = &queue->slots[slot];
@@ -624,45 +637,81 @@ bool ashe_io_prepare_park(void *waiter_frame, void *awaited_frame) {
     if (!waiter.valid || waiter.slot >= waiter.group->count) return false;
     AsheIoQueue *group = waiter.group;
     require_owner(group);
-    if (pthread_mutex_lock(&group->mutex) != 0) fail();
-    AsheIoSlot *entry = &group->slots[waiter.slot];
-    bool awaited_waiting = awaited.valid && !same_task(waiter, awaited) &&
-        (awaited.group->slots[awaited.slot].state == ASHE_IO_WAITING ||
-         awaited.group->slots[awaited.slot].state == ASHE_IO_CANCEL_REQUESTED);
     bool waiting = false;
-    if (awaited_waiting) {
+    if (awaited.valid && !same_task(waiter, awaited) && awaited.slot < awaited.group->count) {
+        if (pthread_mutex_lock(&group->mutex) != 0) fail();
+        AsheIoSlot *entry = &group->slots[waiter.slot];
+        bool cancellation_pending = entry->state == ASHE_IO_CANCEL_REQUESTED;
         entry->state = ASHE_IO_WAITING;
         entry->wait_kind = ASHE_IO_WAIT_TASK;
         entry->waiting_on = awaited;
-        if (awaited.group == group) awaited.group->slots[awaited.slot].waiter = waiter;
-        else {
-            if (pthread_mutex_lock(&awaited.group->mutex) != 0) fail();
-            awaited.group->slots[awaited.slot].waiter = waiter;
-            if (pthread_mutex_unlock(&awaited.group->mutex) != 0) fail();
+        if (pthread_cond_broadcast(&group->changed) != 0) fail();
+        if (pthread_mutex_unlock(&group->mutex) != 0) fail();
+
+        require_owner(awaited.group);
+        if (pthread_mutex_lock(&awaited.group->mutex) != 0) fail();
+        AsheIoSlot *awaited_entry = &awaited.group->slots[awaited.slot];
+#ifdef ASHE_IO_TESTING
+        if (test_prepare_await_hook != NULL)
+            test_prepare_await_hook(group, awaited.group, awaited.slot);
+#endif
+        bool awaited_waiting = awaited_entry->state == ASHE_IO_WAITING ||
+                               awaited_entry->state == ASHE_IO_CANCEL_REQUESTED;
+        if (awaited_waiting) {
+            awaited_entry->waiter = waiter;
         }
-        entry->park_requested = true;
-        if (waiter.slot == 0) park_parent_group(group);
-        root_wait_task = awaited;
+        if (pthread_mutex_unlock(&awaited.group->mutex) != 0) fail();
+
+        if (pthread_mutex_lock(&group->mutex) != 0) fail();
+        entry = &group->slots[waiter.slot];
+        if (awaited_waiting && entry->state == ASHE_IO_WAITING &&
+            entry->wait_kind == ASHE_IO_WAIT_TASK && same_task(entry->waiting_on, awaited)) {
+            entry->park_requested = true;
+            waiting = true;
+        } else if (entry->state == ASHE_IO_READY) {
+            remove_ready_locked(group, waiter.slot);
+            entry->state = ASHE_IO_RUNNING;
+            entry->wait_kind = ASHE_IO_WAIT_NONE;
+            entry->waiting_on = (AsheIoTaskId){0};
+        } else if (entry->operation_pending) {
+            entry->state = cancellation_pending ? ASHE_IO_CANCEL_REQUESTED : ASHE_IO_WAITING;
+            entry->wait_kind = ASHE_IO_WAIT_OPERATION;
+            entry->waiting_on = (AsheIoTaskId){0};
+            entry->park_requested = true;
+            waiting = true;
+        } else {
+            entry->state = ASHE_IO_RUNNING;
+            entry->wait_kind = ASHE_IO_WAIT_NONE;
+            entry->waiting_on = (AsheIoTaskId){0};
+            entry->park_requested = false;
+        }
+        if (waiting && waiter.slot == 0) park_parent_group(group);
+        if (pthread_cond_broadcast(&group->changed) != 0) fail();
+        if (pthread_mutex_unlock(&group->mutex) != 0) fail();
+        root_wait_task = waiting ? (awaited_waiting ? awaited : waiter) : (AsheIoTaskId){0};
         root_wait_group = NULL;
         root_wait_for_group = false;
-        waiting = true;
-    } else if (entry->operation_pending) {
-        entry->state = entry->state == ASHE_IO_CANCEL_REQUESTED
-            ? ASHE_IO_CANCEL_REQUESTED : ASHE_IO_WAITING;
-        entry->wait_kind = ASHE_IO_WAIT_OPERATION;
-        entry->park_requested = true;
-        if (waiter.slot == 0) park_parent_group(group);
-        root_wait_task = waiter;
-        root_wait_group = NULL;
-        root_wait_for_group = false;
-        waiting = true;
     } else {
-        root_wait_task = (AsheIoTaskId){0};
-        root_wait_group = NULL;
-        root_wait_for_group = false;
+        if (pthread_mutex_lock(&group->mutex) != 0) fail();
+        AsheIoSlot *entry = &group->slots[waiter.slot];
+        if (entry->operation_pending) {
+            entry->state = entry->state == ASHE_IO_CANCEL_REQUESTED
+                ? ASHE_IO_CANCEL_REQUESTED : ASHE_IO_WAITING;
+            entry->wait_kind = ASHE_IO_WAIT_OPERATION;
+            entry->park_requested = true;
+            if (waiter.slot == 0) park_parent_group(group);
+            root_wait_task = waiter;
+            root_wait_group = NULL;
+            root_wait_for_group = false;
+            waiting = true;
+        } else {
+            root_wait_task = (AsheIoTaskId){0};
+            root_wait_group = NULL;
+            root_wait_for_group = false;
+        }
+        if (pthread_cond_broadcast(&group->changed) != 0) fail();
+        if (pthread_mutex_unlock(&group->mutex) != 0) fail();
     }
-    if (pthread_cond_broadcast(&group->changed) != 0) fail();
-    if (pthread_mutex_unlock(&group->mutex) != 0) fail();
     return waiting;
 }
 
