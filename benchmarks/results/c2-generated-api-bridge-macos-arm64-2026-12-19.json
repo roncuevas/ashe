@@ -1,0 +1,2387 @@
+{
+  "schema_version": 1,
+  "benchmark": "v0.8-C2 generated Rust scalar and synchronous &str -> String adapter calls vs direct Rust",
+  "merge_base": "0adf9ddfa7e1e77802b5af1eb217e158a1ce4b72",
+  "iterations_per_process": 5000,
+  "warmup_calls": 1,
+  "payload_sizes_utf8_bytes": [
+    0,
+    16,
+    1024,
+    65536
+  ],
+  "scalar_operations": [
+    "add(i64, i64) -> i64",
+    "scale(f64, f64) -> f64"
+  ],
+  "repeats": 15,
+  "measurement": "Monotonic timer is inside each process around only the call loop; process startup and compilation are excluded. Each sample validates exact output, empty stderr and successful exit.",
+  "host": {
+    "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "system": "Darwin",
+    "architecture": "arm64",
+    "cpu_count": 8
+  },
+  "toolchain": {
+    "rustc": "rustc 1.102.0-nightly (2c3183f9c 2026-12-15)",
+    "cargo": "cargo 1.102.0-nightly (7eba9fe95 2026-12-11)",
+    "rustdoc": "rustdoc 1.102.0-nightly (2c3183f9c 2026-12-15)",
+    "ashe_build_rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "ashe_build_cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "clang": "Homebrew clang version 22.1.8"
+  },
+  "generator": {
+    "recipe_id_v2": "58a12b351f46e136164b235cee99a33ebabf8bff95f3126376050053ade856f9",
+    "generation_fingerprint": "a453585166c39cdac7dfb8f2da8a6e3f93ec6feea6016ff2ec75b2393c3ff5b2",
+    "generated_library": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/package/Generated/AsheRust/GeneratedRust/58a12b351f46e136164b235cee99a33ebabf8bff95f3126376050053ade856f9/wrappers/a453585166c39cdac7dfb8f2da8a6e3f93ec6feea6016ff2ec75b2393c3ff5b2/target/aarch64-apple-darwin/debug/libashe_rust_adapter_a453585166c39cdac7dfb8f2.dylib"
+  },
+  "setup_times_ms": {
+    "ashe_cli_release_build": 187.86575,
+    "discovery_plan_and_normalization_first_invocation": 1512.281458,
+    "discovery_plan_and_normalization_warm_invocation": 553.895167,
+    "generation_first_invocation": 1688.805083,
+    "generation_warm_locked_invocation": 595.508667,
+    "cargo_metadata_cold_process_invocation": 261.970042,
+    "cargo_metadata_warm_process_invocation": 217.442084,
+    "rustdoc_json_cold_target_invocation": 958.14425,
+    "rustdoc_json_warm_target_invocation": 158.91675,
+    "sidecar_cold_warm_builds": {
+      "debug": {
+        "cold_build_ms": 630.199375,
+        "warm_build_ms": 40.04425,
+        "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/sidecar-debug-target/aarch64-apple-darwin/debug/libashe_rust_adapter_a453585166c39cdac7dfb8f2.dylib",
+        "sha256": "5aebf4619e4360b4f27024c94501271b0f35cc75a2a51c751bcd7f7a43be1c53",
+        "size_bytes": 517280,
+        "profile": "debug",
+        "loaded_by_ashe_consumer": false
+      },
+      "release": {
+        "cold_build_ms": 650.365417,
+        "warm_build_ms": 40.340458,
+        "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/sidecar-release-target/aarch64-apple-darwin/release/libashe_rust_adapter_a453585166c39cdac7dfb8f2.dylib",
+        "sha256": "2d1edc691a386aa91e808c80bce95a2ed2bc2ed4e8e5329eefc8dbbe072f57d6",
+        "size_bytes": 406752,
+        "profile": "release",
+        "loaded_by_ashe_consumer": false
+      }
+    },
+    "cache_state": "First invocation is cold only relative to this harness sequence; existing host Cargo registry/toolchain caches are reused. Warm is an immediate identical repeat. Rustdoc uses a new target directory for its first call and repeats in that directory."
+  },
+  "consumer_build_times_ms": {
+    "debug": {
+      "normalize": {
+        "0": {
+          "ashe_consumer_cold_compile_link": 354.037334,
+          "ashe_consumer_warm_compile_link": 279.953209,
+          "rust_direct_cold_compile_link": 527.198875,
+          "rust_direct_warm_compile_link": 41.18875
+        },
+        "16": {
+          "ashe_consumer_cold_compile_link": 272.33175,
+          "ashe_consumer_warm_compile_link": 274.185958,
+          "rust_direct_cold_compile_link": 221.145083,
+          "rust_direct_warm_compile_link": 40.954416
+        },
+        "1024": {
+          "ashe_consumer_cold_compile_link": 265.181833,
+          "ashe_consumer_warm_compile_link": 285.277625,
+          "rust_direct_cold_compile_link": 201.295458,
+          "rust_direct_warm_compile_link": 38.422375
+        },
+        "65536": {
+          "ashe_consumer_cold_compile_link": 266.972417,
+          "ashe_consumer_warm_compile_link": 270.118917,
+          "rust_direct_cold_compile_link": 192.685083,
+          "rust_direct_warm_compile_link": 39.892333
+        }
+      },
+      "add": {
+        "scalar": {
+          "ashe_consumer_cold_compile_link": 470.105458,
+          "ashe_consumer_warm_compile_link": 271.97175,
+          "rust_direct_cold_compile_link": 725.602292,
+          "rust_direct_warm_compile_link": 38.672833
+        }
+      },
+      "scale": {
+        "scalar": {
+          "ashe_consumer_cold_compile_link": 272.615,
+          "ashe_consumer_warm_compile_link": 275.425291,
+          "rust_direct_cold_compile_link": 212.646625,
+          "rust_direct_warm_compile_link": 39.767709
+        }
+      }
+    },
+    "release": {
+      "normalize": {
+        "0": {
+          "ashe_consumer_cold_compile_link": 352.89625,
+          "ashe_consumer_warm_compile_link": 297.893417,
+          "rust_direct_cold_compile_link": 483.277583,
+          "rust_direct_warm_compile_link": 44.027666
+        },
+        "16": {
+          "ashe_consumer_cold_compile_link": 305.6655,
+          "ashe_consumer_warm_compile_link": 302.51925,
+          "rust_direct_cold_compile_link": 239.369125,
+          "rust_direct_warm_compile_link": 37.501375
+        },
+        "1024": {
+          "ashe_consumer_cold_compile_link": 299.267667,
+          "ashe_consumer_warm_compile_link": 303.885291,
+          "rust_direct_cold_compile_link": 239.111792,
+          "rust_direct_warm_compile_link": 40.627166
+        },
+        "65536": {
+          "ashe_consumer_cold_compile_link": 299.005042,
+          "ashe_consumer_warm_compile_link": 294.168917,
+          "rust_direct_cold_compile_link": 227.5105,
+          "rust_direct_warm_compile_link": 39.542375
+        }
+      },
+      "add": {
+        "scalar": {
+          "ashe_consumer_cold_compile_link": 314.509625,
+          "ashe_consumer_warm_compile_link": 297.95325,
+          "rust_direct_cold_compile_link": 243.706833,
+          "rust_direct_warm_compile_link": 45.747916
+        }
+      },
+      "scale": {
+        "scalar": {
+          "ashe_consumer_cold_compile_link": 282.973292,
+          "ashe_consumer_warm_compile_link": 273.616916,
+          "rust_direct_cold_compile_link": 222.702333,
+          "rust_direct_warm_compile_link": 44.184917
+        }
+      }
+    }
+  },
+  "binary_sizes_bytes": {
+    "debug": {
+      "normalize": {
+        "0": {
+          "ashe_consumer": 34760,
+          "rust_direct": 523328,
+          "loaded_sidecar_debug": 527216,
+          "rust_direct_linked_rlib": 170816
+        },
+        "16": {
+          "ashe_consumer": 34760,
+          "rust_direct": 523328,
+          "loaded_sidecar_debug": 527216,
+          "rust_direct_linked_rlib": 170816
+        },
+        "1024": {
+          "ashe_consumer": 34760,
+          "rust_direct": 523328,
+          "loaded_sidecar_debug": 527216,
+          "rust_direct_linked_rlib": 170816
+        },
+        "65536": {
+          "ashe_consumer": 100808,
+          "rust_direct": 589376,
+          "loaded_sidecar_debug": 527216,
+          "rust_direct_linked_rlib": 170816
+        }
+      },
+      "add": {
+        "scalar": {
+          "ashe_consumer": 34584,
+          "rust_direct": 501328,
+          "loaded_sidecar_debug": 527216,
+          "rust_direct_linked_rlib": 170816
+        }
+      },
+      "scale": {
+        "scalar": {
+          "ashe_consumer": 34584,
+          "rust_direct": 521952,
+          "loaded_sidecar_debug": 527216,
+          "rust_direct_linked_rlib": 170816
+        }
+      }
+    },
+    "release": {
+      "normalize": {
+        "0": {
+          "ashe_consumer": 34216,
+          "rust_direct": 454832,
+          "loaded_sidecar_debug": 527216,
+          "rust_direct_linked_rlib": 10200
+        },
+        "16": {
+          "ashe_consumer": 34216,
+          "rust_direct": 454832,
+          "loaded_sidecar_debug": 527216,
+          "rust_direct_linked_rlib": 10200
+        },
+        "1024": {
+          "ashe_consumer": 34216,
+          "rust_direct": 454832,
+          "loaded_sidecar_debug": 527216,
+          "rust_direct_linked_rlib": 10200
+        },
+        "65536": {
+          "ashe_consumer": 100272,
+          "rust_direct": 520880,
+          "loaded_sidecar_debug": 527216,
+          "rust_direct_linked_rlib": 10200
+        }
+      },
+      "add": {
+        "scalar": {
+          "ashe_consumer": 33928,
+          "rust_direct": 454880,
+          "loaded_sidecar_debug": 527216,
+          "rust_direct_linked_rlib": 10200
+        }
+      },
+      "scale": {
+        "scalar": {
+          "ashe_consumer": 33928,
+          "rust_direct": 473728,
+          "loaded_sidecar_debug": 527216,
+          "rust_direct_linked_rlib": 10200
+        }
+      }
+    }
+  },
+  "measured_artifacts": {
+    "debug": {
+      "normalize": {
+        "0": {
+          "ashe_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/ashe-debug-normalize-0",
+            "profile": "debug",
+            "sha256": "13088a724c64035733b68f3528bdabe0de172ff0c5120f1c70636d1fb7f0a2ad"
+          },
+          "rust_direct_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/debug/ashe_generated_api_direct_bench",
+            "profile": "debug",
+            "sha256": "b8ca04382d06f9add0dbf4dc2f08be22ed8fa7d8829a32fcf86725e5f697febd"
+          },
+          "ashe_loaded_libraries": [
+            {
+              "kind": "generated Rust sidecar",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/package/Generated/AsheRust/GeneratedRust/58a12b351f46e136164b235cee99a33ebabf8bff95f3126376050053ade856f9/wrappers/a453585166c39cdac7dfb8f2da8a6e3f93ec6feea6016ff2ec75b2393c3ff5b2/target/aarch64-apple-darwin/debug/libashe_rust_adapter_a453585166c39cdac7dfb8f2.dylib",
+              "profile": "debug",
+              "sha256": "3d9d5aa5e6b6eb44c69f94bfdf014010432b17dbf5edabdad891a799e09cfa88"
+            },
+            {
+              "kind": "benchmark C clock",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/libbenchclock.dylib",
+              "profile": "O2",
+              "sha256": "f48af78278042b0aaeab713baf5953f66c5bcd12d466403f22e473bc7e6760d6"
+            }
+          ],
+          "rust_direct_linked_library": {
+            "kind": "statically linked Rust rlib",
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/debug/build/ashe_c2_generation_fixture/94e1523ffe77b132/out/libashe_c2_generation_fixture-94e1523ffe77b132.rlib",
+            "profile": "debug",
+            "sha256": "7f1d1bc7ac6766e1edec0d1f4c6ee592183de0175ca9461f87610551c14cfadf"
+          }
+        },
+        "16": {
+          "ashe_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/ashe-debug-normalize-16",
+            "profile": "debug",
+            "sha256": "a15137e72830abbdf2eaca0c20ce0634708c8914e1ba4b5bd1e2e67580fb36a1"
+          },
+          "rust_direct_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/debug/ashe_generated_api_direct_bench",
+            "profile": "debug",
+            "sha256": "98d11532c9cdaf4c2d3602b5616e28f7a8e37b8f76c5b19bbaa057209088f12a"
+          },
+          "ashe_loaded_libraries": [
+            {
+              "kind": "generated Rust sidecar",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/package/Generated/AsheRust/GeneratedRust/58a12b351f46e136164b235cee99a33ebabf8bff95f3126376050053ade856f9/wrappers/a453585166c39cdac7dfb8f2da8a6e3f93ec6feea6016ff2ec75b2393c3ff5b2/target/aarch64-apple-darwin/debug/libashe_rust_adapter_a453585166c39cdac7dfb8f2.dylib",
+              "profile": "debug",
+              "sha256": "3d9d5aa5e6b6eb44c69f94bfdf014010432b17dbf5edabdad891a799e09cfa88"
+            },
+            {
+              "kind": "benchmark C clock",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/libbenchclock.dylib",
+              "profile": "O2",
+              "sha256": "f48af78278042b0aaeab713baf5953f66c5bcd12d466403f22e473bc7e6760d6"
+            }
+          ],
+          "rust_direct_linked_library": {
+            "kind": "statically linked Rust rlib",
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/debug/build/ashe_c2_generation_fixture/94e1523ffe77b132/out/libashe_c2_generation_fixture-94e1523ffe77b132.rlib",
+            "profile": "debug",
+            "sha256": "7f1d1bc7ac6766e1edec0d1f4c6ee592183de0175ca9461f87610551c14cfadf"
+          }
+        },
+        "1024": {
+          "ashe_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/ashe-debug-normalize-1024",
+            "profile": "debug",
+            "sha256": "34a82fc86fe0a2aba09fed324ab5199f483b6751354507da2108e80d8c1b6a2d"
+          },
+          "rust_direct_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/debug/ashe_generated_api_direct_bench",
+            "profile": "debug",
+            "sha256": "2a7a604006aa93681799f3e251c8dfabde4ccff9181b464e4d0a9c1ab52cf439"
+          },
+          "ashe_loaded_libraries": [
+            {
+              "kind": "generated Rust sidecar",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/package/Generated/AsheRust/GeneratedRust/58a12b351f46e136164b235cee99a33ebabf8bff95f3126376050053ade856f9/wrappers/a453585166c39cdac7dfb8f2da8a6e3f93ec6feea6016ff2ec75b2393c3ff5b2/target/aarch64-apple-darwin/debug/libashe_rust_adapter_a453585166c39cdac7dfb8f2.dylib",
+              "profile": "debug",
+              "sha256": "3d9d5aa5e6b6eb44c69f94bfdf014010432b17dbf5edabdad891a799e09cfa88"
+            },
+            {
+              "kind": "benchmark C clock",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/libbenchclock.dylib",
+              "profile": "O2",
+              "sha256": "f48af78278042b0aaeab713baf5953f66c5bcd12d466403f22e473bc7e6760d6"
+            }
+          ],
+          "rust_direct_linked_library": {
+            "kind": "statically linked Rust rlib",
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/debug/build/ashe_c2_generation_fixture/94e1523ffe77b132/out/libashe_c2_generation_fixture-94e1523ffe77b132.rlib",
+            "profile": "debug",
+            "sha256": "7f1d1bc7ac6766e1edec0d1f4c6ee592183de0175ca9461f87610551c14cfadf"
+          }
+        },
+        "65536": {
+          "ashe_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/ashe-debug-normalize-65536",
+            "profile": "debug",
+            "sha256": "7c23bb6d243d4e07864524e276d5cbe0a1caa1ec1a8a85b1a0985504affebd16"
+          },
+          "rust_direct_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/debug/ashe_generated_api_direct_bench",
+            "profile": "debug",
+            "sha256": "6eebe51ba2445efde9a3bc08ff840910d30f2d260a63c6f65f63116c62de46f6"
+          },
+          "ashe_loaded_libraries": [
+            {
+              "kind": "generated Rust sidecar",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/package/Generated/AsheRust/GeneratedRust/58a12b351f46e136164b235cee99a33ebabf8bff95f3126376050053ade856f9/wrappers/a453585166c39cdac7dfb8f2da8a6e3f93ec6feea6016ff2ec75b2393c3ff5b2/target/aarch64-apple-darwin/debug/libashe_rust_adapter_a453585166c39cdac7dfb8f2.dylib",
+              "profile": "debug",
+              "sha256": "3d9d5aa5e6b6eb44c69f94bfdf014010432b17dbf5edabdad891a799e09cfa88"
+            },
+            {
+              "kind": "benchmark C clock",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/libbenchclock.dylib",
+              "profile": "O2",
+              "sha256": "f48af78278042b0aaeab713baf5953f66c5bcd12d466403f22e473bc7e6760d6"
+            }
+          ],
+          "rust_direct_linked_library": {
+            "kind": "statically linked Rust rlib",
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/debug/build/ashe_c2_generation_fixture/94e1523ffe77b132/out/libashe_c2_generation_fixture-94e1523ffe77b132.rlib",
+            "profile": "debug",
+            "sha256": "7f1d1bc7ac6766e1edec0d1f4c6ee592183de0175ca9461f87610551c14cfadf"
+          }
+        }
+      },
+      "add": {
+        "scalar": {
+          "ashe_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/ashe-debug-add-scalar",
+            "profile": "debug",
+            "sha256": "0a41d49106743d0c8c22fc7f2f6c1dfd0a3e56d3cb5decbc017995582eff3879"
+          },
+          "rust_direct_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/debug/ashe_generated_api_direct_bench",
+            "profile": "debug",
+            "sha256": "911aff66452b1d803178cac171cd5fd705fbeb089dee98cc96c6b4619e4a0f05"
+          },
+          "ashe_loaded_libraries": [
+            {
+              "kind": "generated Rust sidecar",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/package/Generated/AsheRust/GeneratedRust/58a12b351f46e136164b235cee99a33ebabf8bff95f3126376050053ade856f9/wrappers/a453585166c39cdac7dfb8f2da8a6e3f93ec6feea6016ff2ec75b2393c3ff5b2/target/aarch64-apple-darwin/debug/libashe_rust_adapter_a453585166c39cdac7dfb8f2.dylib",
+              "profile": "debug",
+              "sha256": "3d9d5aa5e6b6eb44c69f94bfdf014010432b17dbf5edabdad891a799e09cfa88"
+            },
+            {
+              "kind": "benchmark C clock",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/libbenchclock.dylib",
+              "profile": "O2",
+              "sha256": "f48af78278042b0aaeab713baf5953f66c5bcd12d466403f22e473bc7e6760d6"
+            }
+          ],
+          "rust_direct_linked_library": {
+            "kind": "statically linked Rust rlib",
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/debug/build/ashe_c2_generation_fixture/94e1523ffe77b132/out/libashe_c2_generation_fixture-94e1523ffe77b132.rlib",
+            "profile": "debug",
+            "sha256": "7f1d1bc7ac6766e1edec0d1f4c6ee592183de0175ca9461f87610551c14cfadf"
+          }
+        }
+      },
+      "scale": {
+        "scalar": {
+          "ashe_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/ashe-debug-scale-scalar",
+            "profile": "debug",
+            "sha256": "433e404b6f60e524bb645a5730777dcf07130fb2ee8f8bbf158ca8d5078dd685"
+          },
+          "rust_direct_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/debug/ashe_generated_api_direct_bench",
+            "profile": "debug",
+            "sha256": "9aafa96c9d28733f9ad62427e8fcccc17bd22c582591eceabc6bc0c72d69cf68"
+          },
+          "ashe_loaded_libraries": [
+            {
+              "kind": "generated Rust sidecar",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/package/Generated/AsheRust/GeneratedRust/58a12b351f46e136164b235cee99a33ebabf8bff95f3126376050053ade856f9/wrappers/a453585166c39cdac7dfb8f2da8a6e3f93ec6feea6016ff2ec75b2393c3ff5b2/target/aarch64-apple-darwin/debug/libashe_rust_adapter_a453585166c39cdac7dfb8f2.dylib",
+              "profile": "debug",
+              "sha256": "3d9d5aa5e6b6eb44c69f94bfdf014010432b17dbf5edabdad891a799e09cfa88"
+            },
+            {
+              "kind": "benchmark C clock",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/libbenchclock.dylib",
+              "profile": "O2",
+              "sha256": "f48af78278042b0aaeab713baf5953f66c5bcd12d466403f22e473bc7e6760d6"
+            }
+          ],
+          "rust_direct_linked_library": {
+            "kind": "statically linked Rust rlib",
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/debug/build/ashe_c2_generation_fixture/94e1523ffe77b132/out/libashe_c2_generation_fixture-94e1523ffe77b132.rlib",
+            "profile": "debug",
+            "sha256": "7f1d1bc7ac6766e1edec0d1f4c6ee592183de0175ca9461f87610551c14cfadf"
+          }
+        }
+      }
+    },
+    "release": {
+      "normalize": {
+        "0": {
+          "ashe_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/ashe-release-normalize-0",
+            "profile": "release",
+            "sha256": "9220b1132e4e2316cb697f8324476ca7bdc5bcac78746594d585a60766aa6208"
+          },
+          "rust_direct_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/release/ashe_generated_api_direct_bench",
+            "profile": "release",
+            "sha256": "6ccff6df365b10aa9bec850778739c746d1b410b794ded5e50e594e92fe458c7"
+          },
+          "ashe_loaded_libraries": [
+            {
+              "kind": "generated Rust sidecar",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/package/Generated/AsheRust/GeneratedRust/58a12b351f46e136164b235cee99a33ebabf8bff95f3126376050053ade856f9/wrappers/a453585166c39cdac7dfb8f2da8a6e3f93ec6feea6016ff2ec75b2393c3ff5b2/target/aarch64-apple-darwin/debug/libashe_rust_adapter_a453585166c39cdac7dfb8f2.dylib",
+              "profile": "debug",
+              "sha256": "3d9d5aa5e6b6eb44c69f94bfdf014010432b17dbf5edabdad891a799e09cfa88"
+            },
+            {
+              "kind": "benchmark C clock",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/libbenchclock.dylib",
+              "profile": "O2",
+              "sha256": "f48af78278042b0aaeab713baf5953f66c5bcd12d466403f22e473bc7e6760d6"
+            }
+          ],
+          "rust_direct_linked_library": {
+            "kind": "statically linked Rust rlib",
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/release/build/ashe_c2_generation_fixture/a3bb9f2d6c17fa7c/out/libashe_c2_generation_fixture-a3bb9f2d6c17fa7c.rlib",
+            "profile": "release",
+            "sha256": "1e3009d8ea5bad827f752633b6ff5f0f530215608bd2fdee868e02d20ca4dac2"
+          }
+        },
+        "16": {
+          "ashe_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/ashe-release-normalize-16",
+            "profile": "release",
+            "sha256": "b9e7e506fd491dcf815f8085efcbfe842c015b8ee9c582e796378c4e530a61b5"
+          },
+          "rust_direct_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/release/ashe_generated_api_direct_bench",
+            "profile": "release",
+            "sha256": "7229afbb5b74e5e50ce9224ee2fe61bcd7959659ac4364d482fdd769c6211b79"
+          },
+          "ashe_loaded_libraries": [
+            {
+              "kind": "generated Rust sidecar",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/package/Generated/AsheRust/GeneratedRust/58a12b351f46e136164b235cee99a33ebabf8bff95f3126376050053ade856f9/wrappers/a453585166c39cdac7dfb8f2da8a6e3f93ec6feea6016ff2ec75b2393c3ff5b2/target/aarch64-apple-darwin/debug/libashe_rust_adapter_a453585166c39cdac7dfb8f2.dylib",
+              "profile": "debug",
+              "sha256": "3d9d5aa5e6b6eb44c69f94bfdf014010432b17dbf5edabdad891a799e09cfa88"
+            },
+            {
+              "kind": "benchmark C clock",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/libbenchclock.dylib",
+              "profile": "O2",
+              "sha256": "f48af78278042b0aaeab713baf5953f66c5bcd12d466403f22e473bc7e6760d6"
+            }
+          ],
+          "rust_direct_linked_library": {
+            "kind": "statically linked Rust rlib",
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/release/build/ashe_c2_generation_fixture/a3bb9f2d6c17fa7c/out/libashe_c2_generation_fixture-a3bb9f2d6c17fa7c.rlib",
+            "profile": "release",
+            "sha256": "1e3009d8ea5bad827f752633b6ff5f0f530215608bd2fdee868e02d20ca4dac2"
+          }
+        },
+        "1024": {
+          "ashe_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/ashe-release-normalize-1024",
+            "profile": "release",
+            "sha256": "d0bda5cf6147d9b44419a98a36e0399789abf63a58bcf07c74042dd467c80f4e"
+          },
+          "rust_direct_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/release/ashe_generated_api_direct_bench",
+            "profile": "release",
+            "sha256": "64e50c08b6be0de5c3b50ad6e9eb1bac72c34af1d582ed0db9cfb57f7aa8f49e"
+          },
+          "ashe_loaded_libraries": [
+            {
+              "kind": "generated Rust sidecar",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/package/Generated/AsheRust/GeneratedRust/58a12b351f46e136164b235cee99a33ebabf8bff95f3126376050053ade856f9/wrappers/a453585166c39cdac7dfb8f2da8a6e3f93ec6feea6016ff2ec75b2393c3ff5b2/target/aarch64-apple-darwin/debug/libashe_rust_adapter_a453585166c39cdac7dfb8f2.dylib",
+              "profile": "debug",
+              "sha256": "3d9d5aa5e6b6eb44c69f94bfdf014010432b17dbf5edabdad891a799e09cfa88"
+            },
+            {
+              "kind": "benchmark C clock",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/libbenchclock.dylib",
+              "profile": "O2",
+              "sha256": "f48af78278042b0aaeab713baf5953f66c5bcd12d466403f22e473bc7e6760d6"
+            }
+          ],
+          "rust_direct_linked_library": {
+            "kind": "statically linked Rust rlib",
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/release/build/ashe_c2_generation_fixture/a3bb9f2d6c17fa7c/out/libashe_c2_generation_fixture-a3bb9f2d6c17fa7c.rlib",
+            "profile": "release",
+            "sha256": "1e3009d8ea5bad827f752633b6ff5f0f530215608bd2fdee868e02d20ca4dac2"
+          }
+        },
+        "65536": {
+          "ashe_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/ashe-release-normalize-65536",
+            "profile": "release",
+            "sha256": "7cc49fa4c56e658b683eea3ee3153da644b0d95f3b97f055010c91e7fd315a1b"
+          },
+          "rust_direct_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/release/ashe_generated_api_direct_bench",
+            "profile": "release",
+            "sha256": "d7f91f7c85cd6e47218b43d284a59f440567bac71947fc3cf25beb4c932d3978"
+          },
+          "ashe_loaded_libraries": [
+            {
+              "kind": "generated Rust sidecar",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/package/Generated/AsheRust/GeneratedRust/58a12b351f46e136164b235cee99a33ebabf8bff95f3126376050053ade856f9/wrappers/a453585166c39cdac7dfb8f2da8a6e3f93ec6feea6016ff2ec75b2393c3ff5b2/target/aarch64-apple-darwin/debug/libashe_rust_adapter_a453585166c39cdac7dfb8f2.dylib",
+              "profile": "debug",
+              "sha256": "3d9d5aa5e6b6eb44c69f94bfdf014010432b17dbf5edabdad891a799e09cfa88"
+            },
+            {
+              "kind": "benchmark C clock",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/libbenchclock.dylib",
+              "profile": "O2",
+              "sha256": "f48af78278042b0aaeab713baf5953f66c5bcd12d466403f22e473bc7e6760d6"
+            }
+          ],
+          "rust_direct_linked_library": {
+            "kind": "statically linked Rust rlib",
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/release/build/ashe_c2_generation_fixture/a3bb9f2d6c17fa7c/out/libashe_c2_generation_fixture-a3bb9f2d6c17fa7c.rlib",
+            "profile": "release",
+            "sha256": "1e3009d8ea5bad827f752633b6ff5f0f530215608bd2fdee868e02d20ca4dac2"
+          }
+        }
+      },
+      "add": {
+        "scalar": {
+          "ashe_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/ashe-release-add-scalar",
+            "profile": "release",
+            "sha256": "f9aac6866fd38e4b7f4259b0da4b94402b0b2c8bb8f70dc12e038cca4b714dd2"
+          },
+          "rust_direct_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/release/ashe_generated_api_direct_bench",
+            "profile": "release",
+            "sha256": "6792fbdb0f94574fdc5eeac1af4089529d7dd1494bb7e8f7ba4af51dea41d967"
+          },
+          "ashe_loaded_libraries": [
+            {
+              "kind": "generated Rust sidecar",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/package/Generated/AsheRust/GeneratedRust/58a12b351f46e136164b235cee99a33ebabf8bff95f3126376050053ade856f9/wrappers/a453585166c39cdac7dfb8f2da8a6e3f93ec6feea6016ff2ec75b2393c3ff5b2/target/aarch64-apple-darwin/debug/libashe_rust_adapter_a453585166c39cdac7dfb8f2.dylib",
+              "profile": "debug",
+              "sha256": "3d9d5aa5e6b6eb44c69f94bfdf014010432b17dbf5edabdad891a799e09cfa88"
+            },
+            {
+              "kind": "benchmark C clock",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/libbenchclock.dylib",
+              "profile": "O2",
+              "sha256": "f48af78278042b0aaeab713baf5953f66c5bcd12d466403f22e473bc7e6760d6"
+            }
+          ],
+          "rust_direct_linked_library": {
+            "kind": "statically linked Rust rlib",
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/release/build/ashe_c2_generation_fixture/a3bb9f2d6c17fa7c/out/libashe_c2_generation_fixture-a3bb9f2d6c17fa7c.rlib",
+            "profile": "release",
+            "sha256": "1e3009d8ea5bad827f752633b6ff5f0f530215608bd2fdee868e02d20ca4dac2"
+          }
+        }
+      },
+      "scale": {
+        "scalar": {
+          "ashe_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/ashe-release-scale-scalar",
+            "profile": "release",
+            "sha256": "8f4c64c9d343c8bb2dd3fad34ce0ef10143417fdd56407357ee1839eaad922af"
+          },
+          "rust_direct_executable": {
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/release/ashe_generated_api_direct_bench",
+            "profile": "release",
+            "sha256": "12de1e92f41e1c64eb780255ae2a5307db6ffbee928ffbeb22a61cff108064ea"
+          },
+          "ashe_loaded_libraries": [
+            {
+              "kind": "generated Rust sidecar",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/package/Generated/AsheRust/GeneratedRust/58a12b351f46e136164b235cee99a33ebabf8bff95f3126376050053ade856f9/wrappers/a453585166c39cdac7dfb8f2da8a6e3f93ec6feea6016ff2ec75b2393c3ff5b2/target/aarch64-apple-darwin/debug/libashe_rust_adapter_a453585166c39cdac7dfb8f2.dylib",
+              "profile": "debug",
+              "sha256": "3d9d5aa5e6b6eb44c69f94bfdf014010432b17dbf5edabdad891a799e09cfa88"
+            },
+            {
+              "kind": "benchmark C clock",
+              "path": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/libbenchclock.dylib",
+              "profile": "O2",
+              "sha256": "f48af78278042b0aaeab713baf5953f66c5bcd12d466403f22e473bc7e6760d6"
+            }
+          ],
+          "rust_direct_linked_library": {
+            "kind": "statically linked Rust rlib",
+            "path": "/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-dil5kb_z/direct/target/release/build/ashe_c2_generation_fixture/a3bb9f2d6c17fa7c/out/libashe_c2_generation_fixture-a3bb9f2d6c17fa7c.rlib",
+            "profile": "release",
+            "sha256": "1e3009d8ea5bad827f752633b6ff5f0f530215608bd2fdee868e02d20ca4dac2"
+          }
+        }
+      }
+    }
+  },
+  "samples": {
+    "debug": {
+      "normalize": {
+        "0": {
+          "ashe_generated": [
+            {
+              "ns_per_call": 158.6,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 152.2,
+              "peak_rss_bytes": 1900544
+            },
+            {
+              "ns_per_call": 157.6,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 144.8,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 143.2,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 142.2,
+              "peak_rss_bytes": 1900544
+            },
+            {
+              "ns_per_call": 143.6,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 145.4,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 144.8,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 146.0,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 143.0,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 150.8,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 145.2,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 143.8,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 154.0,
+              "peak_rss_bytes": 1916928
+            }
+          ],
+          "rust_direct": [
+            {
+              "ns_per_call": 293.8668,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 69.6166,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 69.5584,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 70.125,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 69.5332,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 69.9416,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 69.55,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 70.8832,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 69.575,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 69.5666,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 69.525,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 70.8084,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 69.5,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 73.95,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 69.675,
+              "peak_rss_bytes": 1966080
+            }
+          ]
+        },
+        "16": {
+          "ashe_generated": [
+            {
+              "ns_per_call": 609.0,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 583.6,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 423.6,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 311.0,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 316.0,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 308.8,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 309.6,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 308.4,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 315.0,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 310.4,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 308.8,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 311.0,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 310.6,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 308.8,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 309.2,
+              "peak_rss_bytes": 1916928
+            }
+          ],
+          "rust_direct": [
+            {
+              "ns_per_call": 620.4416,
+              "peak_rss_bytes": 1982464
+            },
+            {
+              "ns_per_call": 138.5916,
+              "peak_rss_bytes": 1982464
+            },
+            {
+              "ns_per_call": 139.2666,
+              "peak_rss_bytes": 1982464
+            },
+            {
+              "ns_per_call": 139.5,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 145.1666,
+              "peak_rss_bytes": 1982464
+            },
+            {
+              "ns_per_call": 138.475,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 138.5584,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 139.875,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 139.4666,
+              "peak_rss_bytes": 1982464
+            },
+            {
+              "ns_per_call": 138.55,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 137.925,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 138.175,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 138.1166,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 139.0166,
+              "peak_rss_bytes": 1982464
+            },
+            {
+              "ns_per_call": 138.3168,
+              "peak_rss_bytes": 1966080
+            }
+          ]
+        },
+        "1024": {
+          "ashe_generated": [
+            {
+              "ns_per_call": 2452.4,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 2865.4,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 2471.4,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 2445.2,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 2478.6,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 2509.8,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 2467.2,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 2463.4,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 2439.4,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 2444.6,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 2464.8,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 2452.4,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 2455.8,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 2447.2,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 2458.4,
+              "peak_rss_bytes": 1916928
+            }
+          ],
+          "rust_direct": [
+            {
+              "ns_per_call": 276.7334,
+              "peak_rss_bytes": 1998848
+            },
+            {
+              "ns_per_call": 170.0332,
+              "peak_rss_bytes": 1982464
+            },
+            {
+              "ns_per_call": 185.075,
+              "peak_rss_bytes": 1998848
+            },
+            {
+              "ns_per_call": 170.4332,
+              "peak_rss_bytes": 1982464
+            },
+            {
+              "ns_per_call": 173.3666,
+              "peak_rss_bytes": 1982464
+            },
+            {
+              "ns_per_call": 171.3332,
+              "peak_rss_bytes": 1982464
+            },
+            {
+              "ns_per_call": 181.4834,
+              "peak_rss_bytes": 1982464
+            },
+            {
+              "ns_per_call": 171.1916,
+              "peak_rss_bytes": 1982464
+            },
+            {
+              "ns_per_call": 170.55,
+              "peak_rss_bytes": 1982464
+            },
+            {
+              "ns_per_call": 171.1416,
+              "peak_rss_bytes": 1982464
+            },
+            {
+              "ns_per_call": 172.4334,
+              "peak_rss_bytes": 1982464
+            },
+            {
+              "ns_per_call": 190.25,
+              "peak_rss_bytes": 1966080
+            },
+            {
+              "ns_per_call": 173.1166,
+              "peak_rss_bytes": 1982464
+            },
+            {
+              "ns_per_call": 170.6666,
+              "peak_rss_bytes": 1982464
+            },
+            {
+              "ns_per_call": 180.4834,
+              "peak_rss_bytes": 1982464
+            }
+          ]
+        },
+        "65536": {
+          "ashe_generated": [
+            {
+              "ns_per_call": 141507.6,
+              "peak_rss_bytes": 2605056
+            },
+            {
+              "ns_per_call": 123045.8,
+              "peak_rss_bytes": 2621440
+            },
+            {
+              "ns_per_call": 122825.2,
+              "peak_rss_bytes": 2539520
+            },
+            {
+              "ns_per_call": 125868.8,
+              "peak_rss_bytes": 2408448
+            },
+            {
+              "ns_per_call": 123261.2,
+              "peak_rss_bytes": 2490368
+            },
+            {
+              "ns_per_call": 129671.8,
+              "peak_rss_bytes": 2588672
+            },
+            {
+              "ns_per_call": 110114.2,
+              "peak_rss_bytes": 2473984
+            },
+            {
+              "ns_per_call": 125154.0,
+              "peak_rss_bytes": 2392064
+            },
+            {
+              "ns_per_call": 127903.0,
+              "peak_rss_bytes": 2408448
+            },
+            {
+              "ns_per_call": 131046.2,
+              "peak_rss_bytes": 2392064
+            },
+            {
+              "ns_per_call": 109256.6,
+              "peak_rss_bytes": 2392064
+            },
+            {
+              "ns_per_call": 119419.2,
+              "peak_rss_bytes": 2539520
+            },
+            {
+              "ns_per_call": 125094.0,
+              "peak_rss_bytes": 2555904
+            },
+            {
+              "ns_per_call": 127512.2,
+              "peak_rss_bytes": 2392064
+            },
+            {
+              "ns_per_call": 124287.2,
+              "peak_rss_bytes": 2408448
+            }
+          ],
+          "rust_direct": [
+            {
+              "ns_per_call": 3215.9418,
+              "peak_rss_bytes": 2195456
+            },
+            {
+              "ns_per_call": 6081.4082,
+              "peak_rss_bytes": 2490368
+            },
+            {
+              "ns_per_call": 1589.575,
+              "peak_rss_bytes": 2195456
+            },
+            {
+              "ns_per_call": 1646.4166,
+              "peak_rss_bytes": 2195456
+            },
+            {
+              "ns_per_call": 1621.0416,
+              "peak_rss_bytes": 2342912
+            },
+            {
+              "ns_per_call": 1620.3166,
+              "peak_rss_bytes": 2195456
+            },
+            {
+              "ns_per_call": 1425.5582,
+              "peak_rss_bytes": 2195456
+            },
+            {
+              "ns_per_call": 1630.7,
+              "peak_rss_bytes": 2195456
+            },
+            {
+              "ns_per_call": 1409.075,
+              "peak_rss_bytes": 2195456
+            },
+            {
+              "ns_per_call": 1421.125,
+              "peak_rss_bytes": 2195456
+            },
+            {
+              "ns_per_call": 1945.0418,
+              "peak_rss_bytes": 2195456
+            },
+            {
+              "ns_per_call": 1485.0582,
+              "peak_rss_bytes": 2195456
+            },
+            {
+              "ns_per_call": 1657.2416,
+              "peak_rss_bytes": 2195456
+            },
+            {
+              "ns_per_call": 1693.7916,
+              "peak_rss_bytes": 2195456
+            },
+            {
+              "ns_per_call": 1450.65,
+              "peak_rss_bytes": 2195456
+            }
+          ]
+        }
+      },
+      "add": {
+        "scalar": {
+          "ashe_generated": [
+            {
+              "ns_per_call": 15.4,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 13.8,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 14.0,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 14.0,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 15.4,
+              "peak_rss_bytes": 1802240
+            },
+            {
+              "ns_per_call": 14.0,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 13.8,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 13.8,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 14.0,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 13.8,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 14.0,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 14.0,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 14.0,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 14.2,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 14.2,
+              "peak_rss_bytes": 1818624
+            }
+          ],
+          "rust_direct": [
+            {
+              "ns_per_call": 25.475,
+              "peak_rss_bytes": 1900544
+            },
+            {
+              "ns_per_call": 17.9584,
+              "peak_rss_bytes": 1900544
+            },
+            {
+              "ns_per_call": 16.3,
+              "peak_rss_bytes": 1900544
+            },
+            {
+              "ns_per_call": 10.4166,
+              "peak_rss_bytes": 1900544
+            },
+            {
+              "ns_per_call": 9.8332,
+              "peak_rss_bytes": 1900544
+            },
+            {
+              "ns_per_call": 9.8418,
+              "peak_rss_bytes": 1900544
+            },
+            {
+              "ns_per_call": 9.85,
+              "peak_rss_bytes": 1900544
+            },
+            {
+              "ns_per_call": 9.8416,
+              "peak_rss_bytes": 1900544
+            },
+            {
+              "ns_per_call": 9.8416,
+              "peak_rss_bytes": 1900544
+            },
+            {
+              "ns_per_call": 9.8334,
+              "peak_rss_bytes": 1900544
+            },
+            {
+              "ns_per_call": 9.8334,
+              "peak_rss_bytes": 1900544
+            },
+            {
+              "ns_per_call": 9.8334,
+              "peak_rss_bytes": 1900544
+            },
+            {
+              "ns_per_call": 10.0584,
+              "peak_rss_bytes": 1900544
+            },
+            {
+              "ns_per_call": 9.8584,
+              "peak_rss_bytes": 1900544
+            },
+            {
+              "ns_per_call": 9.8334,
+              "peak_rss_bytes": 1900544
+            }
+          ]
+        }
+      },
+      "scale": {
+        "scalar": {
+          "ashe_generated": [
+            {
+              "ns_per_call": 13.6,
+              "peak_rss_bytes": 1835008
+            },
+            {
+              "ns_per_call": 17.0,
+              "peak_rss_bytes": 1835008
+            },
+            {
+              "ns_per_call": 13.6,
+              "peak_rss_bytes": 1835008
+            },
+            {
+              "ns_per_call": 13.4,
+              "peak_rss_bytes": 1835008
+            },
+            {
+              "ns_per_call": 13.6,
+              "peak_rss_bytes": 1835008
+            },
+            {
+              "ns_per_call": 13.6,
+              "peak_rss_bytes": 1835008
+            },
+            {
+              "ns_per_call": 13.6,
+              "peak_rss_bytes": 1835008
+            },
+            {
+              "ns_per_call": 18.8,
+              "peak_rss_bytes": 1835008
+            },
+            {
+              "ns_per_call": 13.4,
+              "peak_rss_bytes": 1835008
+            },
+            {
+              "ns_per_call": 17.2,
+              "peak_rss_bytes": 1835008
+            },
+            {
+              "ns_per_call": 13.6,
+              "peak_rss_bytes": 1835008
+            },
+            {
+              "ns_per_call": 13.4,
+              "peak_rss_bytes": 1835008
+            },
+            {
+              "ns_per_call": 13.6,
+              "peak_rss_bytes": 1835008
+            },
+            {
+              "ns_per_call": 16.4,
+              "peak_rss_bytes": 1835008
+            },
+            {
+              "ns_per_call": 19.4,
+              "peak_rss_bytes": 1835008
+            }
+          ],
+          "rust_direct": [
+            {
+              "ns_per_call": 16.4082,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 9.4082,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 9.4334,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 9.4416,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 9.4334,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 9.5166,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 9.775,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 9.4416,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 9.4,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 9.425,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 9.4084,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 9.425,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 9.4166,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 9.4832,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 22.0832,
+              "peak_rss_bytes": 1933312
+            }
+          ]
+        }
+      }
+    },
+    "release": {
+      "normalize": {
+        "0": {
+          "ashe_generated": [
+            {
+              "ns_per_call": 154.4,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 213.6,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 186.4,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 133.8,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 154.0,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 133.8,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 133.8,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 134.4,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 136.0,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 134.2,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 135.0,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 134.0,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 133.8,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 135.8,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 133.8,
+              "peak_rss_bytes": 1916928
+            }
+          ],
+          "rust_direct": [
+            {
+              "ns_per_call": 9.675,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 3.075,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 3.0668,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 3.0666,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 3.0832,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 3.0584,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 3.0418,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 3.075,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 3.0584,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 3.0832,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 3.05,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 3.0582,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 3.0582,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 3.0834,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 3.0584,
+              "peak_rss_bytes": 1916928
+            }
+          ]
+        },
+        "16": {
+          "ashe_generated": [
+            {
+              "ns_per_call": 563.6,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 286.6,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 287.4,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 289.0,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 322.4,
+              "peak_rss_bytes": 1949696
+            },
+            {
+              "ns_per_call": 297.4,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 287.4,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 287.4,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 323.4,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 284.8,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 287.4,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 283.6,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 288.2,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 284.6,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 284.4,
+              "peak_rss_bytes": 1933312
+            }
+          ],
+          "rust_direct": [
+            {
+              "ns_per_call": 86.1168,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 30.275,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 30.225,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 29.8082,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 31.1334,
+              "peak_rss_bytes": 1949696
+            },
+            {
+              "ns_per_call": 29.8168,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 30.0,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 29.6416,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 30.0418,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 32.2082,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 30.2,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 29.6582,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 29.625,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 29.6584,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 29.625,
+              "peak_rss_bytes": 1933312
+            }
+          ]
+        },
+        "1024": {
+          "ashe_generated": [
+            {
+              "ns_per_call": 1119.6,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 824.2,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 858.6,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 845.8,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 816.8,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 815.6,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 848.6,
+              "peak_rss_bytes": 1949696
+            },
+            {
+              "ns_per_call": 843.4,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 817.4,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 815.0,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 821.4,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 811.6,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 815.4,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 819.8,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 812.8,
+              "peak_rss_bytes": 1933312
+            }
+          ],
+          "rust_direct": [
+            {
+              "ns_per_call": 144.6582,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 80.725,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 64.575,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 65.2832,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 64.3916,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 71.3,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 65.1416,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 65.0334,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 64.8832,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 64.6084,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 64.8584,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 65.0584,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 79.9082,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 65.45,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 64.3334,
+              "peak_rss_bytes": 1916928
+            }
+          ]
+        },
+        "65536": {
+          "ashe_generated": [
+            {
+              "ns_per_call": 36393.6,
+              "peak_rss_bytes": 2392064
+            },
+            {
+              "ns_per_call": 35146.2,
+              "peak_rss_bytes": 2392064
+            },
+            {
+              "ns_per_call": 35020.2,
+              "peak_rss_bytes": 2392064
+            },
+            {
+              "ns_per_call": 35036.4,
+              "peak_rss_bytes": 2179072
+            },
+            {
+              "ns_per_call": 35088.2,
+              "peak_rss_bytes": 2179072
+            },
+            {
+              "ns_per_call": 37158.6,
+              "peak_rss_bytes": 2539520
+            },
+            {
+              "ns_per_call": 35442.4,
+              "peak_rss_bytes": 2392064
+            },
+            {
+              "ns_per_call": 35490.8,
+              "peak_rss_bytes": 2392064
+            },
+            {
+              "ns_per_call": 35525.2,
+              "peak_rss_bytes": 2392064
+            },
+            {
+              "ns_per_call": 35334.8,
+              "peak_rss_bytes": 2408448
+            },
+            {
+              "ns_per_call": 35364.4,
+              "peak_rss_bytes": 2392064
+            },
+            {
+              "ns_per_call": 35158.8,
+              "peak_rss_bytes": 2392064
+            },
+            {
+              "ns_per_call": 37954.4,
+              "peak_rss_bytes": 2605056
+            },
+            {
+              "ns_per_call": 34932.0,
+              "peak_rss_bytes": 2392064
+            },
+            {
+              "ns_per_call": 35490.0,
+              "peak_rss_bytes": 2392064
+            }
+          ],
+          "rust_direct": [
+            {
+              "ns_per_call": 1680.825,
+              "peak_rss_bytes": 2129920
+            },
+            {
+              "ns_per_call": 1613.8416,
+              "peak_rss_bytes": 2129920
+            },
+            {
+              "ns_per_call": 1303.9834,
+              "peak_rss_bytes": 2277376
+            },
+            {
+              "ns_per_call": 1425.1,
+              "peak_rss_bytes": 2129920
+            },
+            {
+              "ns_per_call": 1278.8082,
+              "peak_rss_bytes": 2146304
+            },
+            {
+              "ns_per_call": 1484.6666,
+              "peak_rss_bytes": 2342912
+            },
+            {
+              "ns_per_call": 1540.775,
+              "peak_rss_bytes": 2424832
+            },
+            {
+              "ns_per_call": 1288.5668,
+              "peak_rss_bytes": 2129920
+            },
+            {
+              "ns_per_call": 1309.1916,
+              "peak_rss_bytes": 2277376
+            },
+            {
+              "ns_per_call": 1288.575,
+              "peak_rss_bytes": 2129920
+            },
+            {
+              "ns_per_call": 1276.4084,
+              "peak_rss_bytes": 2129920
+            },
+            {
+              "ns_per_call": 1572.8918,
+              "peak_rss_bytes": 2424832
+            },
+            {
+              "ns_per_call": 1285.075,
+              "peak_rss_bytes": 2129920
+            },
+            {
+              "ns_per_call": 1276.825,
+              "peak_rss_bytes": 2129920
+            },
+            {
+              "ns_per_call": 1298.7916,
+              "peak_rss_bytes": 2277376
+            }
+          ]
+        }
+      },
+      "add": {
+        "scalar": {
+          "ashe_generated": [
+            {
+              "ns_per_call": 24.8,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.2,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.4,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.4,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.4,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.2,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.4,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.4,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.4,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.4,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.8,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.4,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.2,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.2,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.4,
+              "peak_rss_bytes": 1818624
+            }
+          ],
+          "rust_direct": [
+            {
+              "ns_per_call": 5.25,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 0.9332,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 1.4916,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 0.975,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 0.925,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 0.9418,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 0.9584,
+              "peak_rss_bytes": 1933312
+            },
+            {
+              "ns_per_call": 0.9334,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 0.925,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 0.9416,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 0.9416,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 0.9334,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 0.9416,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 0.9334,
+              "peak_rss_bytes": 1916928
+            },
+            {
+              "ns_per_call": 0.9418,
+              "peak_rss_bytes": 1916928
+            }
+          ]
+        }
+      },
+      "scale": {
+        "scalar": {
+          "ashe_generated": [
+            {
+              "ns_per_call": 13.2,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 19.0,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 14.6,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 13.2,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.0,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 11.8,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 11.8,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 11.8,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.0,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.0,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 12.0,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 11.8,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 11.8,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 11.8,
+              "peak_rss_bytes": 1818624
+            },
+            {
+              "ns_per_call": 11.8,
+              "peak_rss_bytes": 1818624
+            }
+          ],
+          "rust_direct": [
+            {
+              "ns_per_call": 3.5418,
+              "peak_rss_bytes": 1949696
+            },
+            {
+              "ns_per_call": 2.5334,
+              "peak_rss_bytes": 1949696
+            },
+            {
+              "ns_per_call": 1.525,
+              "peak_rss_bytes": 1949696
+            },
+            {
+              "ns_per_call": 1.1,
+              "peak_rss_bytes": 1949696
+            },
+            {
+              "ns_per_call": 1.4334,
+              "peak_rss_bytes": 1949696
+            },
+            {
+              "ns_per_call": 1.1,
+              "peak_rss_bytes": 1949696
+            },
+            {
+              "ns_per_call": 1.0916,
+              "peak_rss_bytes": 1949696
+            },
+            {
+              "ns_per_call": 1.15,
+              "peak_rss_bytes": 1949696
+            },
+            {
+              "ns_per_call": 1.1,
+              "peak_rss_bytes": 1949696
+            },
+            {
+              "ns_per_call": 1.1,
+              "peak_rss_bytes": 1949696
+            },
+            {
+              "ns_per_call": 1.125,
+              "peak_rss_bytes": 1949696
+            },
+            {
+              "ns_per_call": 1.0918,
+              "peak_rss_bytes": 1949696
+            },
+            {
+              "ns_per_call": 1.1082,
+              "peak_rss_bytes": 1949696
+            },
+            {
+              "ns_per_call": 1.375,
+              "peak_rss_bytes": 1949696
+            },
+            {
+              "ns_per_call": 1.1,
+              "peak_rss_bytes": 1949696
+            }
+          ]
+        }
+      }
+    }
+  },
+  "summary": {
+    "debug": {
+      "normalize": {
+        "0": {
+          "ashe_generated": {
+            "p50_ns_per_call": 145.2,
+            "p95_ns_per_call": 158.6,
+            "peak_rss_max_bytes": 1933312
+          },
+          "rust_direct": {
+            "p50_ns_per_call": 69.6166,
+            "p95_ns_per_call": 293.8668,
+            "peak_rss_max_bytes": 1966080
+          }
+        },
+        "16": {
+          "ashe_generated": {
+            "p50_ns_per_call": 310.6,
+            "p95_ns_per_call": 609.0,
+            "peak_rss_max_bytes": 1933312
+          },
+          "rust_direct": {
+            "p50_ns_per_call": 138.5916,
+            "p95_ns_per_call": 620.4416,
+            "peak_rss_max_bytes": 1982464
+          }
+        },
+        "1024": {
+          "ashe_generated": {
+            "p50_ns_per_call": 2458.4,
+            "p95_ns_per_call": 2865.4,
+            "peak_rss_max_bytes": 1933312
+          },
+          "rust_direct": {
+            "p50_ns_per_call": 172.4334,
+            "p95_ns_per_call": 276.7334,
+            "peak_rss_max_bytes": 1998848
+          }
+        },
+        "65536": {
+          "ashe_generated": {
+            "p50_ns_per_call": 125094.0,
+            "p95_ns_per_call": 141507.6,
+            "peak_rss_max_bytes": 2621440
+          },
+          "rust_direct": {
+            "p50_ns_per_call": 1621.0416,
+            "p95_ns_per_call": 6081.4082,
+            "peak_rss_max_bytes": 2490368
+          }
+        }
+      },
+      "add": {
+        "scalar": {
+          "ashe_generated": {
+            "p50_ns_per_call": 14.0,
+            "p95_ns_per_call": 15.4,
+            "peak_rss_max_bytes": 1818624
+          },
+          "rust_direct": {
+            "p50_ns_per_call": 9.8418,
+            "p95_ns_per_call": 25.475,
+            "peak_rss_max_bytes": 1900544
+          }
+        }
+      },
+      "scale": {
+        "scalar": {
+          "ashe_generated": {
+            "p50_ns_per_call": 13.6,
+            "p95_ns_per_call": 19.4,
+            "peak_rss_max_bytes": 1835008
+          },
+          "rust_direct": {
+            "p50_ns_per_call": 9.4334,
+            "p95_ns_per_call": 22.0832,
+            "peak_rss_max_bytes": 1933312
+          }
+        }
+      }
+    },
+    "release": {
+      "normalize": {
+        "0": {
+          "ashe_generated": {
+            "p50_ns_per_call": 134.4,
+            "p95_ns_per_call": 213.6,
+            "peak_rss_max_bytes": 1916928
+          },
+          "rust_direct": {
+            "p50_ns_per_call": 3.0666,
+            "p95_ns_per_call": 9.675,
+            "peak_rss_max_bytes": 1933312
+          }
+        },
+        "16": {
+          "ashe_generated": {
+            "p50_ns_per_call": 287.4,
+            "p95_ns_per_call": 563.6,
+            "peak_rss_max_bytes": 1949696
+          },
+          "rust_direct": {
+            "p50_ns_per_call": 30.0,
+            "p95_ns_per_call": 86.1168,
+            "peak_rss_max_bytes": 1949696
+          }
+        },
+        "1024": {
+          "ashe_generated": {
+            "p50_ns_per_call": 819.8,
+            "p95_ns_per_call": 1119.6,
+            "peak_rss_max_bytes": 1949696
+          },
+          "rust_direct": {
+            "p50_ns_per_call": 65.0584,
+            "p95_ns_per_call": 144.6582,
+            "peak_rss_max_bytes": 1933312
+          }
+        },
+        "65536": {
+          "ashe_generated": {
+            "p50_ns_per_call": 35364.4,
+            "p95_ns_per_call": 37954.4,
+            "peak_rss_max_bytes": 2605056
+          },
+          "rust_direct": {
+            "p50_ns_per_call": 1303.9834,
+            "p95_ns_per_call": 1680.825,
+            "peak_rss_max_bytes": 2424832
+          }
+        }
+      },
+      "add": {
+        "scalar": {
+          "ashe_generated": {
+            "p50_ns_per_call": 12.4,
+            "p95_ns_per_call": 24.8,
+            "peak_rss_max_bytes": 1818624
+          },
+          "rust_direct": {
+            "p50_ns_per_call": 0.9416,
+            "p95_ns_per_call": 5.25,
+            "peak_rss_max_bytes": 1933312
+          }
+        }
+      },
+      "scale": {
+        "scalar": {
+          "ashe_generated": {
+            "p50_ns_per_call": 12.0,
+            "p95_ns_per_call": 19.0,
+            "peak_rss_max_bytes": 1818624
+          },
+          "rust_direct": {
+            "p50_ns_per_call": 1.1082,
+            "p95_ns_per_call": 3.5418,
+            "peak_rss_max_bytes": 1949696
+          }
+        }
+      }
+    }
+  },
+  "hashes": {
+    "benchmark_script": "c8de60718bc25f602cf1cb184a42cf7e9f08136469fe4ec84ca4e8c01c95dc59",
+    "fixture_tree": "303493a079e7893b48a45c5aa001b972b61c477b4ae93d3bbb59579cd0048fe2",
+    "recipe": "219af9993b9afb33c39abcc5b538995759940ae2d036573d598db8fc3bbeb7a9",
+    "overlay": "be9f38458d9474f88d4be774a4a97cafd73addd9f430372a1e83bf597b183619",
+    "generated_sidecar_source": "1fb9b13502c3935eeb21621ae4ab2e286d7e0bef4d4ab42fa17e9231e821b116",
+    "generated_ashe_source": "fea10a2019b69354bc49419c565362503fd8dc7fd7b1cec0969eb1750560416b",
+    "generated_metadata": "ab67ab3445dcc5822e2ce3f6e91988c759cf21b16fc085642f9b05ca78c04c6a",
+    "ashe_source_debug_normalize_0": "2977f10b4d2fefd4ce7ad851609ce81739986bf6c7f61a9289c6eff2728d6c9e",
+    "rust_source_debug_normalize_0": "eb81db4c3bb367b33d41b14305533985fe68085d643dcf25bd852a2901dc3156",
+    "ashe_source_debug_normalize_16": "96dbd9369183b35871486fe0f8e46a9e5de7626f0bd7e1b512d50ff0693e73b5",
+    "rust_source_debug_normalize_16": "6ea78b548ea1961ae6ca2826b251c6caa069f56b77da5c860d3f5b0fb2c33fb6",
+    "ashe_source_debug_normalize_1024": "6ef1a7519a356101fd520487e8bf57f87b701209345a4121a9fbd7e67503e673",
+    "rust_source_debug_normalize_1024": "e73e7e0b85763510cada03a8f093954783daf93823f61407eea7f9a935918315",
+    "ashe_source_debug_normalize_65536": "c4ec3b2dbeefb8bf6020ef3c2512a7ec3081e4079ee507f4528d3325472caa71",
+    "rust_source_debug_normalize_65536": "ffc3d1a582dd1f20c968852d7f08a61f834674d39b901f201571af76b68939f8",
+    "ashe_source_debug_add_scalar": "703c373dc3b5f1e0a2736a672b25823cd49572e048580812b3def4b1304420f1",
+    "rust_source_debug_add_scalar": "e9918bd0b6c92e5207810f300c305eb8fb3e221692dc95faed663f5cf7107dc6",
+    "ashe_source_debug_scale_scalar": "721c3e852bcb548a3e22477cf3eb37f1905abca5f124939d866d8d3eb03a72de",
+    "rust_source_debug_scale_scalar": "381560267625e624f3d3f3239307c73adc4a02a00725a2f39e3dc26642f3cff0",
+    "ashe_source_release_normalize_0": "2977f10b4d2fefd4ce7ad851609ce81739986bf6c7f61a9289c6eff2728d6c9e",
+    "rust_source_release_normalize_0": "eb81db4c3bb367b33d41b14305533985fe68085d643dcf25bd852a2901dc3156",
+    "ashe_source_release_normalize_16": "96dbd9369183b35871486fe0f8e46a9e5de7626f0bd7e1b512d50ff0693e73b5",
+    "rust_source_release_normalize_16": "6ea78b548ea1961ae6ca2826b251c6caa069f56b77da5c860d3f5b0fb2c33fb6",
+    "ashe_source_release_normalize_1024": "6ef1a7519a356101fd520487e8bf57f87b701209345a4121a9fbd7e67503e673",
+    "rust_source_release_normalize_1024": "e73e7e0b85763510cada03a8f093954783daf93823f61407eea7f9a935918315",
+    "ashe_source_release_normalize_65536": "c4ec3b2dbeefb8bf6020ef3c2512a7ec3081e4079ee507f4528d3325472caa71",
+    "rust_source_release_normalize_65536": "ffc3d1a582dd1f20c968852d7f08a61f834674d39b901f201571af76b68939f8",
+    "ashe_source_release_add_scalar": "703c373dc3b5f1e0a2736a672b25823cd49572e048580812b3def4b1304420f1",
+    "rust_source_release_add_scalar": "e9918bd0b6c92e5207810f300c305eb8fb3e221692dc95faed663f5cf7107dc6",
+    "ashe_source_release_scale_scalar": "721c3e852bcb548a3e22477cf3eb37f1905abca5f124939d866d8d3eb03a72de",
+    "rust_source_release_scale_scalar": "381560267625e624f3d3f3239307c73adc4a02a00725a2f39e3dc26642f3cff0"
+  },
+  "limitations": [
+    "One fixture crate covers two scalar calls and one synchronous String call; the String payloads are ASCII and this does not represent general Rust imports.",
+    "Runtime loader tracing confirms that both Ashe executable profiles load the generated Debug sidecar. The CLI currently hardcodes that profile; generated Release sidecar hashes/build times are recorded but those artifacts are not used by the consumer. No compiler behavior was changed for this benchmark.",
+    "Rust direct consumers statically link the profile-matched fixture rlib; the artifact manifest records its path and hash. Ashe consumers dynamically load the generated sidecar and benchmark clock library, with actual paths verified via DYLD_PRINT_LIBRARIES/LD_DEBUG.",
+    "Debug and Release executable values are separate. Ashe Release uses existing Clang -O2 but still loads the Debug Rust sidecar; Cargo Release uses rustc's optimized profile.",
+    "Allocation counts are N/A for this bounded G4 and were formally accepted by the user. macOS xctrace Allocations could not connect to DTServiceHub, and neither Valgrind nor Heaptrack is installed. A Rust counting allocator would not observe allocations inside the generated cdylib; a custom shim would change the measured sidecar. Measuring allocations remains an independent follow-up.",
+    "An isolated normalizer timing is N/A for this bounded G4 and was formally accepted by the user. The plan command includes discovery normalization; Cargo metadata and rustdoc are separate timings, and subtracting them would not isolate normalization. A suitable timing boundary remains an independent follow-up.",
+    "Correct Release sidecar selection remains an independent follow-up. Both Ashe executable profiles load the generated Debug sidecar, so the Ashe Release result is not a fully optimized Release bridge measurement.",
+    "Peak RSS is per process and includes loader/runtime overhead; peak aggregate compiler-plus-consumer memory is not measured."
+  ]
+}
