@@ -74,6 +74,15 @@ static void enqueue_locked(AsheIoQueue *queue, uint32_t slot) {
     queue->ready[queue->ready_count++] = slot;
 }
 
+static bool wake_owner_locked(AsheIoQueue *queue) {
+    AsheIoSlot *owner = &queue->slots[0];
+    if (owner->state != ASHE_IO_WAITING) return false;
+    owner->state = ASHE_IO_READY;
+    enqueue_locked(queue, 0);
+    if (pthread_cond_signal(&queue->changed) != 0) fail();
+    return true;
+}
+
 static void remove_ready_locked(AsheIoQueue *queue, uint32_t slot) {
     for (size_t index = 0; index < queue->ready_count; ++index) {
         if (queue->ready[index] != slot) continue;
@@ -238,6 +247,13 @@ int32_t ashe_io_queue_next(void *opaque) {
         // The owner is already executing the join and is never dispatched as a child.
         remove_ready_locked(queue, 0);
         if (queue->ready_count != 0 || all_complete_locked(queue)) break;
+        if (queue->previous_slot_valid) {
+            queue->slots[0].state = ASHE_IO_WAITING;
+            queue->slots[0].parked = true;
+            park_parent_queues(queue);
+            if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
+            return -2;
+        }
         if (pthread_cond_wait(&queue->changed, &queue->mutex) != 0) fail();
     }
     if (queue->ready_count == 0) {
@@ -315,6 +331,7 @@ void ashe_io_wake_complete(void *opaque, uint64_t token) {
             entry->state = ASHE_IO_READY;
             entry->cancel = NULL;
             entry->cancel_context = NULL;
+            (void)wake_owner_locked(queue);
             enqueue_locked(queue, slot);
             wake_parent = queue->previous_slot_valid;
             if (pthread_cond_signal(&queue->changed) != 0) fail();
@@ -336,6 +353,7 @@ void ashe_io_wake_cancelled(void *opaque, uint64_t token) {
             entry->state = ASHE_IO_READY;
             entry->cancel = NULL;
             entry->cancel_context = NULL;
+            (void)wake_owner_locked(queue);
             enqueue_locked(queue, slot);
             wake_parent = queue->previous_slot_valid;
             if (pthread_cond_signal(&queue->changed) != 0) fail();
@@ -368,7 +386,7 @@ void ashe_io_queue_finish(void *opaque, uint32_t slot, int32_t complete) {
             }
             entry->parked_waiter_slot = UINT32_MAX;
         }
-        wake_parent = slot == 0 || wakes_owner;
+        wake_parent = slot == 0 || wakes_owner || (slot != 0 && wake_owner_locked(queue));
         if (pthread_cond_broadcast(&queue->changed) != 0) fail();
     } else if (entry->state == ASHE_IO_WAITING) {
         entry->parked = true;
@@ -394,17 +412,27 @@ void ashe_io_request_cancel_current(void) {
     AsheCancelFn cancel = NULL;
     void *context = NULL;
     uint64_t token = 0;
+    bool wake_parent = false;
     if (pthread_mutex_lock(&queue->mutex) != 0) fail();
     AsheIoSlot *entry = &queue->slots[current_slot];
     if (entry->state == ASHE_IO_WAITING) {
-        entry->state = ASHE_IO_CANCEL_REQUESTED;
-        cancel = entry->cancel;
-        context = entry->cancel_context;
-        token = ((uint64_t)entry->generation << 32) | current_slot;
+        if (entry->cancel != NULL) {
+            entry->state = ASHE_IO_CANCEL_REQUESTED;
+            cancel = entry->cancel;
+            context = entry->cancel_context;
+            token = ((uint64_t)entry->generation << 32) | current_slot;
+        } else {
+            // A waiter without an external operation must run its structured cleanup.
+            entry->state = ASHE_IO_READY;
+            enqueue_locked(queue, current_slot);
+            wake_parent = queue->previous_slot_valid;
+            if (pthread_cond_broadcast(&queue->changed) != 0) fail();
+        }
     }
     if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
     // The callback acknowledges only after the producer can no longer access this queue.
     if (cancel != NULL) cancel(context, token);
+    if (wake_parent) wake_parent_queues(queue);
 }
 
 int32_t ashe_io_queue_wait_current(void) {
@@ -438,6 +466,19 @@ static int32_t frame_slot_locked(AsheIoQueue *queue, const void *frame) {
         if (queue->slots[index].frame == frame) return (int32_t)index;
     }
     return -1;
+}
+
+void ashe_io_select_frame_current(void *frame) {
+    AsheIoQueue *queue = current_queue;
+    if (queue == NULL) return;
+    require_owner(queue);
+    if (pthread_mutex_lock(&queue->mutex) != 0) fail();
+    int32_t slot = frame_slot_locked(queue, frame);
+    if (slot >= 0) {
+        current_slot = (uint32_t)slot;
+        active_slot_valid = true;
+    }
+    if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
 }
 
 void ashe_io_resume_begin(void *frame, AsheIoResumeContext *context) {
@@ -476,8 +517,6 @@ void ashe_io_resume_begin(void *frame, AsheIoResumeContext *context) {
     if (slot >= 0) {
         current_slot = (uint32_t)slot;
         active_slot_valid = true;
-    } else if (resume_depth == 0) {
-        active_slot_valid = false;
     }
     if (resume_depth == UINT32_MAX) fail();
     resume_depth++;
@@ -503,6 +542,10 @@ bool ashe_io_prepare_park(void *waiter, void *awaited) {
     int32_t awaited_slot = frame_slot_locked(queue, awaited);
     if (waiter_slot < 0 && active_slot_valid && current_slot < queue->count)
         waiter_slot = (int32_t)current_slot;
+    if (waiter_slot >= 0) {
+        current_slot = (uint32_t)waiter_slot;
+        active_slot_valid = true;
+    }
     bool waiter_waiting = waiter_slot >= 0 &&
         (queue->slots[waiter_slot].state == ASHE_IO_WAITING ||
          queue->slots[waiter_slot].state == ASHE_IO_CANCEL_REQUESTED);
@@ -588,7 +631,7 @@ void ashe_io_queue_finish_frame(void *opaque, void *frame, int32_t complete) {
                 }
                 entry->parked_waiter_slot = UINT32_MAX;
             }
-            wake_parent = slot == 0 || wakes_owner;
+            wake_parent = slot == 0 || wakes_owner || (slot != 0 && wake_owner_locked(queue));
             if (pthread_cond_broadcast(&queue->changed) != 0) fail();
         } else if (entry->state == ASHE_IO_WAITING) {
             entry->parked = true;

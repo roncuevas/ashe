@@ -373,6 +373,61 @@ fn main() {
 }
 
 #[test]
+fn cold_future_await_uses_owner_slot_after_completed_sibling() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+}
+async fn ready() -> Int { return 18 }
+async fn waiting() -> Int {
+    const token = unsafe { fixture_begin(2) }
+    return await ready()
+}
+fn main() {
+    taskgroup {
+        async const completed = ready()
+        print(await waiting())
+    }
+}
+"#;
+    assert_ffi_sanitized_execution(&compile_ashe(source), C_FIXTURE, "18\n");
+}
+
+#[test]
+fn cancel_nested_waiter_cancels_inner_external_operation() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+    fn fixture_cancelled() -> Int
+    fn fixture_arm_timeout() -> Int
+    fn fixture_live_queues() -> Int
+}
+async fn ready() -> Int { return 1 }
+async fn waiting() {
+    const token = unsafe { fixture_begin(3) }
+    const value = await ready()
+}
+async fn nested() {
+    taskgroup { async const child = waiting() }
+}
+enum Failure { case failed }
+async fn fail() throws Failure -> Int { throw Failure.failed() }
+fn main() {
+    const armed = unsafe { fixture_arm_timeout() }
+    do {
+        taskgroup {
+            async const pending = nested()
+            async const failed = fail()
+        }
+    } catch error { print("caught") }
+    print(unsafe { fixture_cancelled() })
+    print(unsafe { fixture_live_queues() })
+}
+"#;
+    assert_ffi_sanitized_execution(&compile_ashe(source), C_FIXTURE, "caught\n1\n0\n");
+}
+
+#[test]
 fn nested_taskgroup_wakeup_resumes_outer_owner() {
     let source = r#"
 foreign "C" from "fixture" {

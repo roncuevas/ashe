@@ -11,7 +11,7 @@ pub(super) const FUTURE_DESTROY: &str = "@ashe_runtime_future_destroy";
 
 pub(super) fn emit_interface(output: &mut String) {
     output.push_str(
-        "declare ptr @ashe_io_queue_create(i32)\ndeclare void @ashe_io_queue_destroy(ptr)\ndeclare void @ashe_io_queue_start(ptr, i32, ptr)\ndeclare void @ashe_io_queue_enter(ptr, i32)\ndeclare i32 @ashe_io_queue_next(ptr)\ndeclare void @ashe_io_queue_finish(ptr, i32, i32)\ndeclare void @ashe_io_queue_finish_current(i32)\ndeclare void @ashe_io_request_cancel_current()\ndeclare i32 @ashe_io_queue_wait_current()\ndeclare i1 @ashe_io_prepare_park(ptr, ptr)\ndeclare i32 @ashe_io_wait_root()\ndeclare void @ashe_io_queue_finish_frame(ptr, ptr, i32)\ndeclare void @ashe_io_resume_begin(ptr, ptr)\ndeclare void @ashe_io_resume_end(ptr)\ndeclare ptr @ashe_io_current_queue()\n\n",
+        "declare ptr @ashe_io_queue_create(i32)\ndeclare void @ashe_io_queue_destroy(ptr)\ndeclare void @ashe_io_queue_start(ptr, i32, ptr)\ndeclare void @ashe_io_queue_enter(ptr, i32)\ndeclare i32 @ashe_io_queue_next(ptr)\ndeclare void @ashe_io_queue_finish(ptr, i32, i32)\ndeclare void @ashe_io_queue_finish_current(i32)\ndeclare void @ashe_io_request_cancel_current()\ndeclare void @ashe_io_select_frame_current(ptr)\ndeclare i32 @ashe_io_queue_wait_current()\ndeclare i1 @ashe_io_prepare_park(ptr, ptr)\ndeclare i32 @ashe_io_wait_root()\ndeclare void @ashe_io_queue_finish_frame(ptr, ptr, i32)\ndeclare void @ashe_io_resume_begin(ptr, ptr)\ndeclare void @ashe_io_resume_end(ptr)\ndeclare ptr @ashe_io_current_queue()\n\n",
     );
     output.push_str(
         "define internal i1 @ashe_runtime_future_is_complete(ptr %future) alwaysinline {\nentry:\n  %complete = call i1 @llvm.coro.done(ptr %future)\n  ret i1 %complete\n}\n\n",

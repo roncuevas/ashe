@@ -27,8 +27,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
 
         self.start_block(&request_label);
-        self.output
-            .push_str("  call void @ashe_io_request_cancel_current()\n");
         let promise = self.temp();
         let _ = writeln!(
             self.output,
@@ -40,6 +38,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             "  {cancellation_slot} = getelementptr {promise_type}, ptr {promise}, i32 0, i32 5"
         );
         let _ = writeln!(self.output, "  store i1 true, ptr {cancellation_slot}");
+        let _ = writeln!(
+            self.output,
+            "  call void @ashe_io_select_frame_current(ptr {frame})"
+        );
+        self.output
+            .push_str("  call void @ashe_io_request_cancel_current()\n");
         let _ = writeln!(self.output, "  br label %{poll_label}");
         self.terminated = true;
 
@@ -220,6 +224,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
         self.start_block(&cancellation_label);
         self.emit_cancel_future_frame(&future.operand, &future.type_, expression.span);
+        self.emit_taskgroup_exit_cleanup(0);
         self.emit_async_owned_cleanup();
         self.emit_async_final_suspend();
 
@@ -543,7 +548,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
     }
 
-    fn emit_async_owned_cleanup(&mut self) {
+    pub(super) fn emit_async_owned_cleanup(&mut self) {
         for (name, span) in self.owned_binding_order.clone().into_iter().rev() {
             let Some(local) = self.binding_locals.get(&(name.clone(), span)).cloned() else {
                 self.report(

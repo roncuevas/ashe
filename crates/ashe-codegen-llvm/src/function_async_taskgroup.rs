@@ -162,6 +162,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let _ = writeln!(self.output, "  br label %{poll_label}");
         self.terminated = true;
         self.start_block(&poll_label);
+        let active_label = self.label("taskgroup.poll.active");
+        self.emit_taskgroup_cancellation_check(&active_label);
         let _ = writeln!(self.output, "  br label %{check_error_label}");
         self.terminated = true;
 
@@ -251,14 +253,26 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.output,
             "  {next_slot} = call i32 @ashe_io_queue_next(ptr {queue})"
         );
-        let no_ready = self.temp();
-        let _ = writeln!(self.output, "  {no_ready} = icmp slt i32 {next_slot}, 0");
         let dispatch_label = self.label("taskgroup.dispatch");
+        let result_label = self.label("taskgroup.result");
+        let suspend_label = self.label("taskgroup.suspend");
+        let has_ready = self.temp();
+        let _ = writeln!(self.output, "  {has_ready} = icmp sge i32 {next_slot}, 0");
         let _ = writeln!(
             self.output,
-            "  br i1 {no_ready}, label %{normal_done_label}, label %{dispatch_label}"
+            "  br i1 {has_ready}, label %{dispatch_label}, label %{result_label}"
         );
         self.terminated = true;
+        self.start_block(&result_label);
+        let complete = self.temp();
+        let _ = writeln!(self.output, "  {complete} = icmp eq i32 {next_slot}, -1");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {complete}, label %{normal_done_label}, label %{suspend_label}"
+        );
+        self.terminated = true;
+        self.start_block(&suspend_label);
+        self.emit_taskgroup_suspend(&poll_label);
         self.start_block(&dispatch_label);
         let invalid_label = self.label("taskgroup.invalid_child");
         let mut cases = String::new();
@@ -334,6 +348,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let _ = writeln!(self.output, "  br label %{poll_label}");
         self.terminated = true;
         self.start_block(&poll_label);
+        let active_label = self.label("taskgroup.poll.active");
+        self.emit_taskgroup_cancellation_check(&active_label);
         let queue = self
             .active_taskgroups
             .last()
@@ -344,14 +360,26 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.output,
             "  {next_slot} = call i32 @ashe_io_queue_next(ptr {queue})"
         );
-        let no_ready = self.temp();
-        let _ = writeln!(self.output, "  {no_ready} = icmp slt i32 {next_slot}, 0");
         let dispatch_label = self.label("taskgroup.dispatch");
+        let result_label = self.label("taskgroup.result");
+        let suspend_label = self.label("taskgroup.suspend");
+        let has_ready = self.temp();
+        let _ = writeln!(self.output, "  {has_ready} = icmp sge i32 {next_slot}, 0");
         let _ = writeln!(
             self.output,
-            "  br i1 {no_ready}, label %{joined_label}, label %{dispatch_label}"
+            "  br i1 {has_ready}, label %{dispatch_label}, label %{result_label}"
         );
         self.terminated = true;
+        self.start_block(&result_label);
+        let complete = self.temp();
+        let _ = writeln!(self.output, "  {complete} = icmp eq i32 {next_slot}, -1");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {complete}, label %{joined_label}, label %{suspend_label}"
+        );
+        self.terminated = true;
+        self.start_block(&suspend_label);
+        self.emit_taskgroup_suspend(&poll_label);
         self.start_block(&dispatch_label);
         let invalid_label = self.label("taskgroup.invalid_child");
         let mut cases = String::new();
@@ -394,6 +422,69 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .push_str("  call void @abort()\n  unreachable\n");
         self.terminated = true;
         self.start_block(&joined_label);
+    }
+
+    fn emit_taskgroup_cancellation_check(&mut self, continue_label: &str) {
+        let (Some(coroutine_handle), Some(promise_type), Some(promise_alignment)) = (
+            self.coroutine_handle.clone(),
+            self.promise_type.clone(),
+            self.promise_alignment,
+        ) else {
+            let _ = writeln!(self.output, "  br label %{continue_label}");
+            self.terminated = true;
+            return;
+        };
+        let promise = self.temp();
+        let cancellation_slot = self.temp();
+        let cancellation_requested = self.temp();
+        let cancellation_label = self.label("taskgroup.cancel.owner");
+        let _ = writeln!(
+            self.output,
+            "  {promise} = call ptr @llvm.coro.promise(ptr {coroutine_handle}, i32 {promise_alignment}, i1 false)"
+        );
+        let _ = writeln!(
+            self.output,
+            "  {cancellation_slot} = getelementptr {promise_type}, ptr {promise}, i32 0, i32 5"
+        );
+        let _ = writeln!(
+            self.output,
+            "  {cancellation_requested} = load i1, ptr {cancellation_slot}"
+        );
+        let _ = writeln!(
+            self.output,
+            "  br i1 {cancellation_requested}, label %{cancellation_label}, label %{continue_label}"
+        );
+        self.terminated = true;
+        self.start_block(&cancellation_label);
+        self.emit_taskgroup_exit_cleanup(0);
+        self.emit_async_owned_cleanup();
+        self.emit_async_final_suspend();
+        self.start_block(continue_label);
+    }
+
+    fn emit_taskgroup_suspend(&mut self, resume_label: &str) {
+        let (Some(cleanup_label), Some(end_label)) = (
+            self.coroutine_cleanup_label.clone(),
+            self.coroutine_end_label.clone(),
+        ) else {
+            self.report(
+                CodegenErrorKind::UnsupportedAsyncSyntax,
+                Span { start: 0, end: 0 },
+            );
+            self.output.push_str("  unreachable\n");
+            self.terminated = true;
+            return;
+        };
+        let suspend_status = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {suspend_status} = call i8 @llvm.coro.suspend(token none, i1 false)"
+        );
+        let _ = writeln!(
+            self.output,
+            "  switch i8 {suspend_status}, label %{end_label} [ i8 0, label %{resume_label} i8 1, label %{cleanup_label} ]"
+        );
+        self.terminated = true;
     }
 }
 
