@@ -43,7 +43,6 @@ typedef struct AsheIoQueue {
 
 static _Thread_local AsheIoQueue *current_queue;
 static _Thread_local uint32_t current_slot;
-static _Thread_local uint32_t active_slot;
 static _Thread_local bool active_slot_valid;
 static _Thread_local uint32_t resume_depth;
 
@@ -335,7 +334,7 @@ static int32_t frame_slot_locked(AsheIoQueue *queue, const void *frame) {
 }
 
 uint64_t ashe_io_resume_begin(void *frame) {
-    uint64_t previous = ((uint64_t)active_slot_valid << 32) | active_slot;
+    uint64_t previous = ((uint64_t)active_slot_valid << 32) | current_slot;
     int32_t slot = -1;
     if (current_queue != NULL) {
         if (pthread_mutex_lock(&current_queue->mutex) != 0) fail();
@@ -343,7 +342,7 @@ uint64_t ashe_io_resume_begin(void *frame) {
         if (pthread_mutex_unlock(&current_queue->mutex) != 0) fail();
     }
     if (slot >= 0) {
-        active_slot = (uint32_t)slot;
+        current_slot = (uint32_t)slot;
         active_slot_valid = true;
     } else if (resume_depth == 0) {
         active_slot_valid = false;
@@ -356,7 +355,7 @@ uint64_t ashe_io_resume_begin(void *frame) {
 void ashe_io_resume_end(uint64_t previous) {
     if (resume_depth == 0) fail();
     resume_depth--;
-    active_slot = (uint32_t)previous;
+    current_slot = (uint32_t)previous;
     active_slot_valid = (previous >> 32) != 0;
 }
 
@@ -374,7 +373,7 @@ bool ashe_io_prepare_park(void *waiter, void *awaited) {
                      queue->slots[slot].state != ASHE_IO_CANCEL_REQUESTED)) {
         slot = awaited_slot;
     }
-    if (slot < 0 && active_slot_valid) slot = (int32_t)active_slot;
+    if (slot < 0 && active_slot_valid) slot = (int32_t)current_slot;
     bool waiting = slot >= 0 &&
         (queue->slots[slot].state == ASHE_IO_WAITING ||
          queue->slots[slot].state == ASHE_IO_CANCEL_REQUESTED);

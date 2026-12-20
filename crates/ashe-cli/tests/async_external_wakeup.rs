@@ -268,25 +268,57 @@ async fn waiting() {
     const token = unsafe { fixture_begin(3) }
     const value = await ready()
 }
-async fn early_exit() {
+async fn early_exit() -> Int {
     const armed = unsafe { fixture_arm_timeout() }
     taskgroup {
         async const first = ready()
         async const pending = waiting()
-        print(await first)
-        return
+        return await first
     }
+    return 0
 }
 fn main() {
     taskgroup {
         async const exited = early_exit()
-        await exited
+        print(await exited)
     }
     print(unsafe { fixture_cancelled() })
 }
 "#;
     let llvm_ir = compile_ashe(source);
     assert_ffi_sanitized_execution(&llvm_ir, C_FIXTURE, "7\n1\n");
+}
+
+#[test]
+fn resuming_an_earlier_child_restores_its_registration_slot() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+    fn fixture_join() -> Int
+    fn fixture_arm_timeout() -> Int
+}
+async fn ready() -> Int { return 7 }
+async fn twice() -> Int {
+    const first_token = unsafe { fixture_begin(1) }
+    const first = await ready()
+    const second_token = unsafe { fixture_begin(2) }
+    const second = await ready()
+    return first + second
+}
+fn main() {
+    const armed = unsafe { fixture_arm_timeout() }
+    taskgroup {
+        async const first = twice()
+        async const later = ready()
+        const joined = unsafe { fixture_join() }
+        print(joined)
+        print(await first)
+        print(await later)
+    }
+}
+"#;
+    let llvm_ir = compile_ashe(source);
+    assert_ffi_sanitized_execution(&llvm_ir, C_FIXTURE, "1\n14\n7\n");
 }
 
 #[test]

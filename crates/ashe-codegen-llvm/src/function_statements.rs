@@ -134,7 +134,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 }
             }
             Statement::Return { value, drops, span } => {
-                self.emit_taskgroup_exit_cleanup(0);
                 if let Some(value) = value {
                     let value = self.expression(value);
                     let return_type = self.source_return_type();
@@ -142,11 +141,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                         Some(value) => value,
                         None => return,
                     };
+                    self.emit_taskgroup_exit_cleanup(0);
                     for drop in drops {
                         self.emit_drop_binding(drop);
                     }
                     self.emit_success_return(Some(&value));
                 } else {
+                    self.emit_taskgroup_exit_cleanup(0);
                     for drop in drops {
                         self.emit_drop_binding(drop);
                     }
