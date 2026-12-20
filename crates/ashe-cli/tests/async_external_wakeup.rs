@@ -164,11 +164,12 @@ fn external_wakeup_preserves_typed_error_propagation() {
     let source = r#"
 foreign "C" from "fixture" {
     fn fixture_begin(mode: Int) -> Int
+    fn fixture_join() -> Int
 }
 async fn ready() -> Int { return 1 }
 enum Failure { case failed }
 async fn fail_after_wake() throws Failure -> Int {
-    const token = unsafe { fixture_begin(2) }
+    const token = unsafe { fixture_begin(1) }
     const value = await ready()
     throw Failure.failed()
 }
@@ -178,6 +179,7 @@ fn main() {
     } catch error {
         print("caught")
     }
+    print(unsafe { fixture_join() })
 }
 "#;
     let ast = ashe_parser::parse(source).expect("typed wake consumer parses");
@@ -185,7 +187,7 @@ fn main() {
     let program = ashe_ir::lower(&ast, &analysis).expect("typed wake consumer lowers");
     let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
         .expect("typed wake consumer emits");
-    assert_ffi_sanitized_execution(&llvm_ir, C_FIXTURE, "caught\n");
+    assert_ffi_sanitized_execution(&llvm_ir, C_FIXTURE, "caught\n1\n");
 }
 
 #[test]
