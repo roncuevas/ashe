@@ -401,6 +401,37 @@ fn main() {
 }
 
 #[test]
+fn nested_wakeup_requeues_outer_child_with_completed_sibling() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+    fn fixture_join() -> Int
+    fn fixture_arm_timeout() -> Int
+}
+async fn ready() -> Int { return 15 }
+async fn waiting() -> Int {
+    const token = unsafe { fixture_begin(1) }
+    return await ready()
+}
+async fn nested() {
+    taskgroup {
+        async const child = waiting()
+        print(await child)
+    }
+}
+fn main() {
+    const armed = unsafe { fixture_arm_timeout() }
+    taskgroup {
+        async const outer = nested()
+        async const completed = ready()
+    }
+    print(unsafe { fixture_join() })
+}
+"#;
+    assert_ffi_sanitized_execution(&compile_ashe(source), C_FIXTURE, "15\n1\n");
+}
+
+#[test]
 fn nested_taskgroup_tracks_multiple_pending_operations() {
     let source = r#"
 foreign "C" from "fixture" {
