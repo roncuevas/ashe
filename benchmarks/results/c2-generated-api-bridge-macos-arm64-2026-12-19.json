@@ -1,0 +1,1272 @@
+{
+  "schema_version": 1,
+  "benchmark": "v0.8-C2 G3-generated synchronous &str -> String adapter vs direct Rust normalize",
+  "merge_base": "0adf9ddfa7e1e77802b5af1eb217e158a1ce4b72",
+  "iterations_per_process": 5000,
+  "warmup_calls": 1,
+  "payload_sizes_utf8_bytes": [
+    0,
+    16,
+    1024,
+    65536
+  ],
+  "repeats": 15,
+  "measurement": "Monotonic timer is inside each process around only the call loop; process startup and compilation are excluded. Each sample validates exact output, empty stderr and successful exit.",
+  "host": {
+    "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "system": "Darwin",
+    "architecture": "arm64",
+    "cpu_count": 8
+  },
+  "toolchain": {
+    "rustc": "rustc 1.102.0-nightly (2c3183f9c 2026-12-15)",
+    "cargo": "cargo 1.102.0-nightly (7eba9fe95 2026-12-11)",
+    "rustdoc": "rustdoc 1.102.0-nightly (2c3183f9c 2026-12-15)",
+    "ashe_build_rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "ashe_build_cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "clang": "Homebrew clang version 22.1.8"
+  },
+  "generator": {
+    "recipe_id_v2": "f52a04d8e81846a8a6e726787b3daab0c3d42cd083fc4b54dc1a602f648f4dfb",
+    "generation_fingerprint": "c4a897a53deeed1880a5bf02c9c758cfda091aacf1d0400633b0f9766e8ab73d",
+    "generated_library": "/private/var/folders/24/gh8b8t5n43lfxtc7hvk9f04w0000gn/T/ashe-c2-g3-bench-n9cghwob/package/Generated/AsheRust/GeneratedRust/f52a04d8e81846a8a6e726787b3daab0c3d42cd083fc4b54dc1a602f648f4dfb/wrappers/c4a897a53deeed1880a5bf02c9c758cfda091aacf1d0400633b0f9766e8ab73d/target/aarch64-apple-darwin/debug/libashe_rust_adapter_c4a897a53deeed1880a5bf02.dylib"
+  },
+  "setup_times_ms": {
+    "ashe_cli_release_build": 303.73575,
+    "discovery_plan": 1673.82925,
+    "generation_and_debug_sidecar_build": 1308.83275,
+    "generated_sidecar_release_build": 316.861583
+  },
+  "consumer_build_times_ms": {
+    "debug": {
+      "0": {
+        "ashe_consumer_compile_link": 269.443,
+        "rust_direct_compile_link": 403.196291
+      },
+      "16": {
+        "ashe_consumer_compile_link": 202.464625,
+        "rust_direct_compile_link": 168.125042
+      },
+      "1024": {
+        "ashe_consumer_compile_link": 207.569625,
+        "rust_direct_compile_link": 150.5245
+      },
+      "65536": {
+        "ashe_consumer_compile_link": 219.152375,
+        "rust_direct_compile_link": 264.459875
+      }
+    },
+    "release": {
+      "0": {
+        "ashe_consumer_compile_link": 238.632458,
+        "rust_direct_compile_link": 257.295833
+      },
+      "16": {
+        "ashe_consumer_compile_link": 232.296583,
+        "rust_direct_compile_link": 173.354708
+      },
+      "1024": {
+        "ashe_consumer_compile_link": 227.664125,
+        "rust_direct_compile_link": 185.856
+      },
+      "65536": {
+        "ashe_consumer_compile_link": 250.875125,
+        "rust_direct_compile_link": 198.231083
+      }
+    }
+  },
+  "binary_sizes_bytes": {
+    "debug": {
+      "0": {
+        "ashe_consumer": 34752,
+        "rust_direct": 523472,
+        "generated_sidecar": 523392
+      },
+      "16": {
+        "ashe_consumer": 34752,
+        "rust_direct": 523472,
+        "generated_sidecar": 523392
+      },
+      "1024": {
+        "ashe_consumer": 34752,
+        "rust_direct": 523472,
+        "generated_sidecar": 523392
+      },
+      "65536": {
+        "ashe_consumer": 100800,
+        "rust_direct": 589520,
+        "generated_sidecar": 523392
+      }
+    },
+    "release": {
+      "0": {
+        "ashe_consumer": 34160,
+        "rust_direct": 454832,
+        "generated_sidecar": 406688
+      },
+      "16": {
+        "ashe_consumer": 34160,
+        "rust_direct": 454832,
+        "generated_sidecar": 406688
+      },
+      "1024": {
+        "ashe_consumer": 34160,
+        "rust_direct": 454832,
+        "generated_sidecar": 406688
+      },
+      "65536": {
+        "ashe_consumer": 100208,
+        "rust_direct": 520880,
+        "generated_sidecar": 406688
+      }
+    }
+  },
+  "samples": {
+    "debug": {
+      "0": {
+        "ashe_generated": [
+          {
+            "ns_per_call": 235.6,
+            "peak_rss_bytes": 1851392
+          },
+          {
+            "ns_per_call": 162.8,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 101.2,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 69.8,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 62.4,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 57.2,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 50.4,
+            "peak_rss_bytes": 1851392
+          },
+          {
+            "ns_per_call": 47.4,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 48.8,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 47.8,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 49.6,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 50.6,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 47.8,
+            "peak_rss_bytes": 1851392
+          },
+          {
+            "ns_per_call": 47.6,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 47.0,
+            "peak_rss_bytes": 1851392
+          }
+        ],
+        "rust_direct": [
+          {
+            "ns_per_call": 305.0334,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 74.7918,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 74.7916,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 94.3168,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 74.8332,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 61.8,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 52.1332,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 51.3332,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 51.2,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 51.3084,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 51.1584,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 51.1918,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 51.2,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 51.325,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 51.2,
+            "peak_rss_bytes": 1966080
+          }
+        ]
+      },
+      "16": {
+        "ashe_generated": [
+          {
+            "ns_per_call": 608.2,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 348.0,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 213.8,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 148.2,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 122.4,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 108.4,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 103.0,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 101.8,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 101.8,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 101.4,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 101.2,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 100.8,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 101.0,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 101.0,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 100.8,
+            "peak_rss_bytes": 1916928
+          }
+        ],
+        "rust_direct": [
+          {
+            "ns_per_call": 225.3,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 262.3666,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 193.8416,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 153.9918,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 140.0082,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 124.3918,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 105.4832,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 105.35,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 106.4334,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 105.8168,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 105.225,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 105.1584,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 105.35,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 106.4834,
+            "peak_rss_bytes": 1966080
+          },
+          {
+            "ns_per_call": 105.3166,
+            "peak_rss_bytes": 1966080
+          }
+        ]
+      },
+      "1024": {
+        "ashe_generated": [
+          {
+            "ns_per_call": 4961.4,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 2733.8,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 1666.8,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 1332.4,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 1319.2,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 1315.6,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 1299.8,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 1277.4,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 1218.4,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 1221.4,
+            "peak_rss_bytes": 1900544
+          },
+          {
+            "ns_per_call": 1260.2,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 1302.8,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 2211.4,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 1351.2,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 1230.4,
+            "peak_rss_bytes": 1916928
+          }
+        ],
+        "rust_direct": [
+          {
+            "ns_per_call": 659.7668,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 218.325,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 157.475,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 147.2084,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 130.6582,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 137.65,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 140.2,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 130.875,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 142.4084,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 139.2584,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 135.3834,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 138.45,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 147.1668,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 148.6082,
+            "peak_rss_bytes": 1982464
+          },
+          {
+            "ns_per_call": 139.9584,
+            "peak_rss_bytes": 1982464
+          }
+        ]
+      },
+      "65536": {
+        "ashe_generated": [
+          {
+            "ns_per_call": 74465.6,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 71991.6,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 74707.0,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 74455.0,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 70511.4,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 72881.6,
+            "peak_rss_bytes": 2162688
+          },
+          {
+            "ns_per_call": 72412.8,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 74129.4,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 73925.2,
+            "peak_rss_bytes": 2605056
+          },
+          {
+            "ns_per_call": 72757.0,
+            "peak_rss_bytes": 2179072
+          },
+          {
+            "ns_per_call": 71816.0,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 72208.0,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 72299.8,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 75081.2,
+            "peak_rss_bytes": 2605056
+          },
+          {
+            "ns_per_call": 72110.8,
+            "peak_rss_bytes": 2392064
+          }
+        ],
+        "rust_direct": [
+          {
+            "ns_per_call": 1379.2834,
+            "peak_rss_bytes": 2179072
+          },
+          {
+            "ns_per_call": 1277.9166,
+            "peak_rss_bytes": 2179072
+          },
+          {
+            "ns_per_call": 1576.2416,
+            "peak_rss_bytes": 2179072
+          },
+          {
+            "ns_per_call": 1548.1168,
+            "peak_rss_bytes": 2179072
+          },
+          {
+            "ns_per_call": 1288.2166,
+            "peak_rss_bytes": 2179072
+          },
+          {
+            "ns_per_call": 1300.9168,
+            "peak_rss_bytes": 2179072
+          },
+          {
+            "ns_per_call": 1368.075,
+            "peak_rss_bytes": 2179072
+          },
+          {
+            "ns_per_call": 1280.625,
+            "peak_rss_bytes": 2179072
+          },
+          {
+            "ns_per_call": 1531.2666,
+            "peak_rss_bytes": 2179072
+          },
+          {
+            "ns_per_call": 1202.4,
+            "peak_rss_bytes": 2179072
+          },
+          {
+            "ns_per_call": 1318.075,
+            "peak_rss_bytes": 2179072
+          },
+          {
+            "ns_per_call": 1287.5416,
+            "peak_rss_bytes": 2179072
+          },
+          {
+            "ns_per_call": 1438.625,
+            "peak_rss_bytes": 2179072
+          },
+          {
+            "ns_per_call": 1395.675,
+            "peak_rss_bytes": 2179072
+          },
+          {
+            "ns_per_call": 1269.075,
+            "peak_rss_bytes": 2179072
+          }
+        ]
+      }
+    },
+    "release": {
+      "0": {
+        "ashe_generated": [
+          {
+            "ns_per_call": 74.0,
+            "peak_rss_bytes": 1851392
+          },
+          {
+            "ns_per_call": 49.8,
+            "peak_rss_bytes": 1851392
+          },
+          {
+            "ns_per_call": 47.6,
+            "peak_rss_bytes": 1851392
+          },
+          {
+            "ns_per_call": 43.2,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 41.2,
+            "peak_rss_bytes": 1851392
+          },
+          {
+            "ns_per_call": 41.2,
+            "peak_rss_bytes": 1851392
+          },
+          {
+            "ns_per_call": 41.8,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 44.0,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 43.2,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 41.4,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 40.2,
+            "peak_rss_bytes": 1851392
+          },
+          {
+            "ns_per_call": 40.6,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 41.2,
+            "peak_rss_bytes": 1867776
+          },
+          {
+            "ns_per_call": 42.6,
+            "peak_rss_bytes": 1851392
+          },
+          {
+            "ns_per_call": 42.8,
+            "peak_rss_bytes": 1867776
+          }
+        ],
+        "rust_direct": [
+          {
+            "ns_per_call": 7.6916,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 6.2916,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 2.475,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 2.5,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 2.4,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 2.4666,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 2.3832,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 2.3916,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 2.4,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 2.3166,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 2.325,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 2.3332,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 2.325,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 2.3832,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 2.4,
+            "peak_rss_bytes": 1933312
+          }
+        ]
+      },
+      "16": {
+        "ashe_generated": [
+          {
+            "ns_per_call": 91.0,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 280.8,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 87.0,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 90.4,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 89.2,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 123.2,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 87.2,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 88.2,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 85.2,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 88.0,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 92.8,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 84.4,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 87.4,
+            "peak_rss_bytes": 1900544
+          },
+          {
+            "ns_per_call": 87.0,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 85.0,
+            "peak_rss_bytes": 1916928
+          }
+        ],
+        "rust_direct": [
+          {
+            "ns_per_call": 112.4166,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 23.15,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 23.1416,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 41.3832,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 25.6084,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 22.4416,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 23.7,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 23.15,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 22.4834,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 23.7334,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 28.7666,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 22.4584,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 23.1,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 23.2,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 25.0418,
+            "peak_rss_bytes": 1933312
+          }
+        ]
+      },
+      "1024": {
+        "ashe_generated": [
+          {
+            "ns_per_call": 510.6,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 723.0,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 1742.0,
+            "peak_rss_bytes": 1900544
+          },
+          {
+            "ns_per_call": 1295.2,
+            "peak_rss_bytes": 1900544
+          },
+          {
+            "ns_per_call": 519.6,
+            "peak_rss_bytes": 1900544
+          },
+          {
+            "ns_per_call": 521.4,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 485.4,
+            "peak_rss_bytes": 1900544
+          },
+          {
+            "ns_per_call": 499.0,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 512.2,
+            "peak_rss_bytes": 1900544
+          },
+          {
+            "ns_per_call": 502.4,
+            "peak_rss_bytes": 1900544
+          },
+          {
+            "ns_per_call": 510.4,
+            "peak_rss_bytes": 1900544
+          },
+          {
+            "ns_per_call": 510.0,
+            "peak_rss_bytes": 1900544
+          },
+          {
+            "ns_per_call": 480.4,
+            "peak_rss_bytes": 1900544
+          },
+          {
+            "ns_per_call": 504.6,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 515.6,
+            "peak_rss_bytes": 1916928
+          }
+        ],
+        "rust_direct": [
+          {
+            "ns_per_call": 49.0834,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 50.5584,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 56.225,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 52.1334,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 52.1334,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 48.8668,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 48.9334,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 52.4332,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 51.9,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 49.675,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 50.2666,
+            "peak_rss_bytes": 1916928
+          },
+          {
+            "ns_per_call": 50.3,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 53.1416,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 50.2668,
+            "peak_rss_bytes": 1933312
+          },
+          {
+            "ns_per_call": 49.4666,
+            "peak_rss_bytes": 1933312
+          }
+        ]
+      },
+      "65536": {
+        "ashe_generated": [
+          {
+            "ns_per_call": 32643.6,
+            "peak_rss_bytes": 2605056
+          },
+          {
+            "ns_per_call": 25317.6,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 25160.8,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 26369.8,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 25230.0,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 26108.0,
+            "peak_rss_bytes": 2375680
+          },
+          {
+            "ns_per_call": 25363.6,
+            "peak_rss_bytes": 2179072
+          },
+          {
+            "ns_per_call": 26926.6,
+            "peak_rss_bytes": 2605056
+          },
+          {
+            "ns_per_call": 25996.2,
+            "peak_rss_bytes": 2408448
+          },
+          {
+            "ns_per_call": 26432.4,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 25423.0,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 25930.6,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 25540.8,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 25315.6,
+            "peak_rss_bytes": 2392064
+          },
+          {
+            "ns_per_call": 25530.4,
+            "peak_rss_bytes": 2392064
+          }
+        ],
+        "rust_direct": [
+          {
+            "ns_per_call": 1353.6584,
+            "peak_rss_bytes": 2129920
+          },
+          {
+            "ns_per_call": 1461.95,
+            "peak_rss_bytes": 2129920
+          },
+          {
+            "ns_per_call": 1205.4918,
+            "peak_rss_bytes": 2129920
+          },
+          {
+            "ns_per_call": 1232.975,
+            "peak_rss_bytes": 2277376
+          },
+          {
+            "ns_per_call": 1239.3584,
+            "peak_rss_bytes": 2277376
+          },
+          {
+            "ns_per_call": 1243.4668,
+            "peak_rss_bytes": 2129920
+          },
+          {
+            "ns_per_call": 1254.2582,
+            "peak_rss_bytes": 2129920
+          },
+          {
+            "ns_per_call": 1257.1584,
+            "peak_rss_bytes": 2129920
+          },
+          {
+            "ns_per_call": 1219.9166,
+            "peak_rss_bytes": 2129920
+          },
+          {
+            "ns_per_call": 1203.2916,
+            "peak_rss_bytes": 2129920
+          },
+          {
+            "ns_per_call": 1217.95,
+            "peak_rss_bytes": 2129920
+          },
+          {
+            "ns_per_call": 1211.15,
+            "peak_rss_bytes": 2129920
+          },
+          {
+            "ns_per_call": 1130.4834,
+            "peak_rss_bytes": 2129920
+          },
+          {
+            "ns_per_call": 1205.35,
+            "peak_rss_bytes": 2129920
+          },
+          {
+            "ns_per_call": 1234.7416,
+            "peak_rss_bytes": 2129920
+          }
+        ]
+      }
+    }
+  },
+  "summary": {
+    "debug": {
+      "0": {
+        "ashe_generated": {
+          "p50_ns_per_call": 50.4,
+          "p95_ns_per_call": 235.6,
+          "peak_rss_max_bytes": 1867776
+        },
+        "rust_direct": {
+          "p50_ns_per_call": 51.3332,
+          "p95_ns_per_call": 305.0334,
+          "peak_rss_max_bytes": 1966080
+        }
+      },
+      "16": {
+        "ashe_generated": {
+          "p50_ns_per_call": 101.8,
+          "p95_ns_per_call": 608.2,
+          "peak_rss_max_bytes": 1916928
+        },
+        "rust_direct": {
+          "p50_ns_per_call": 106.4334,
+          "p95_ns_per_call": 262.3666,
+          "peak_rss_max_bytes": 1982464
+        }
+      },
+      "1024": {
+        "ashe_generated": {
+          "p50_ns_per_call": 1315.6,
+          "p95_ns_per_call": 4961.4,
+          "peak_rss_max_bytes": 1916928
+        },
+        "rust_direct": {
+          "p50_ns_per_call": 140.2,
+          "p95_ns_per_call": 659.7668,
+          "peak_rss_max_bytes": 1982464
+        }
+      },
+      "65536": {
+        "ashe_generated": {
+          "p50_ns_per_call": 72757.0,
+          "p95_ns_per_call": 75081.2,
+          "peak_rss_max_bytes": 2605056
+        },
+        "rust_direct": {
+          "p50_ns_per_call": 1318.075,
+          "p95_ns_per_call": 1576.2416,
+          "peak_rss_max_bytes": 2179072
+        }
+      }
+    },
+    "release": {
+      "0": {
+        "ashe_generated": {
+          "p50_ns_per_call": 42.6,
+          "p95_ns_per_call": 74.0,
+          "peak_rss_max_bytes": 1867776
+        },
+        "rust_direct": {
+          "p50_ns_per_call": 2.4,
+          "p95_ns_per_call": 7.6916,
+          "peak_rss_max_bytes": 1933312
+        }
+      },
+      "16": {
+        "ashe_generated": {
+          "p50_ns_per_call": 88.0,
+          "p95_ns_per_call": 280.8,
+          "peak_rss_max_bytes": 1916928
+        },
+        "rust_direct": {
+          "p50_ns_per_call": 23.2,
+          "p95_ns_per_call": 112.4166,
+          "peak_rss_max_bytes": 1933312
+        }
+      },
+      "1024": {
+        "ashe_generated": {
+          "p50_ns_per_call": 510.6,
+          "p95_ns_per_call": 1742.0,
+          "peak_rss_max_bytes": 1933312
+        },
+        "rust_direct": {
+          "p50_ns_per_call": 50.3,
+          "p95_ns_per_call": 56.225,
+          "peak_rss_max_bytes": 1933312
+        }
+      },
+      "65536": {
+        "ashe_generated": {
+          "p50_ns_per_call": 25540.8,
+          "p95_ns_per_call": 32643.6,
+          "peak_rss_max_bytes": 2605056
+        },
+        "rust_direct": {
+          "p50_ns_per_call": 1232.975,
+          "p95_ns_per_call": 1461.95,
+          "peak_rss_max_bytes": 2277376
+        }
+      }
+    }
+  },
+  "hashes": {
+    "benchmark_script": "6ccd12605948b524a48d4e5af0d4ee9d705a658dab97f095e6415f7bd6d9ea82",
+    "fixture_tree": "303493a079e7893b48a45c5aa001b972b61c477b4ae93d3bbb59579cd0048fe2",
+    "recipe": "77187a9959fbb4a7073b26707dee7b21c8a974981bd4d64a6076a57bf8fd6cdf",
+    "overlay": "6c93b956e2add39a8d3f6e1cd58d0df77e6b4699c82a20315757c60d2267ea80",
+    "generated_sidecar_source": "e1d1723df9a6c5f911883ce106c2af828f28b14a4323c9acabcceebfa47b435e",
+    "generated_ashe_source": "567f86128b9faa3faac92857a0b7ff43af4c23b4b0e190a8f75d02d6d9f152cd",
+    "generated_metadata": "cf6b2980c581aeb1cad621f82979a5b3816da7ea73e8dee6a1c68bf8e54ff4e6",
+    "ashe_source_debug_0": "1e449de48edd06be108c4bba47852fa4459fcd3ab7ae67fb1e38d081fded74f4",
+    "rust_source_debug_0": "938f735456e706c31b878a7aba1c4f1e34b97f84a2c0a55c4d77583c75e1fab5",
+    "ashe_source_debug_16": "3218b9dda52849ee5ef1c08722ef21ecdb7baf7f09cfc46d30822aa42ff0938d",
+    "rust_source_debug_16": "af8ff3e5e0f03f158e2fa09b41ae62240ae64f1c64252ddd9a61e7531a6b26bc",
+    "ashe_source_debug_1024": "48034a6bcf5511f481e564185cda4fd2263632d1bc01d1a7479aad237b9d18aa",
+    "rust_source_debug_1024": "3c18f05c3618019c6b5c94fe99b5bda08b8450bd207b968a232fe663c0ebd5a6",
+    "ashe_source_debug_65536": "f5d86937f1c77fb6d40b3937266437545b63a5b81b9d1fd60c191697f2fd7d2a",
+    "rust_source_debug_65536": "27e814f50b23cf3fe8c0b1c9d15b32712fbeb449e35861c0c751961a60698219",
+    "ashe_source_release_0": "1e449de48edd06be108c4bba47852fa4459fcd3ab7ae67fb1e38d081fded74f4",
+    "rust_source_release_0": "938f735456e706c31b878a7aba1c4f1e34b97f84a2c0a55c4d77583c75e1fab5",
+    "ashe_source_release_16": "3218b9dda52849ee5ef1c08722ef21ecdb7baf7f09cfc46d30822aa42ff0938d",
+    "rust_source_release_16": "af8ff3e5e0f03f158e2fa09b41ae62240ae64f1c64252ddd9a61e7531a6b26bc",
+    "ashe_source_release_1024": "48034a6bcf5511f481e564185cda4fd2263632d1bc01d1a7479aad237b9d18aa",
+    "rust_source_release_1024": "3c18f05c3618019c6b5c94fe99b5bda08b8450bd207b968a232fe663c0ebd5a6",
+    "ashe_source_release_65536": "f5d86937f1c77fb6d40b3937266437545b63a5b81b9d1fd60c191697f2fd7d2a",
+    "rust_source_release_65536": "27e814f50b23cf3fe8c0b1c9d15b32712fbeb449e35861c0c751961a60698219"
+  },
+  "limitations": [
+    "One small fixture crate, one synchronous normalize function and four ASCII payload sizes; this does not represent general Rust imports.",
+    "The G3 CLI build resolves profile-specific libraries, so both generated sidecar profiles are built; the benchmark does not use the v0.8-B serde_json path.",
+    "Debug and Release values are separate. Ashe Release uses the existing Clang -O2 profile; Cargo Release uses rustc's optimized profile.",
+    "Peak RSS is process-level and includes loader/runtime overhead; allocation counts were not collected and peak aggregate memory across compiler and child processes is not measured.",
+    "Generation timing includes its discovery and debug sidecar compile; the standalone plan timing and manual release sidecar build are separately reported."
+  ]
+}
