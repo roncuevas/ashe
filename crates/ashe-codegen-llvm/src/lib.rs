@@ -745,6 +745,7 @@ struct StringValue {
 struct CatchTarget {
     label: String,
     error_slot: String,
+    taskgroup_depth: usize,
 }
 
 #[derive(Clone)]

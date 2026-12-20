@@ -73,6 +73,7 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
             stem.with_extension(format!("{profile}.{}", std::env::consts::EXE_EXTENSION));
         let compile = Command::new("clang")
             .arg("-g")
+            .arg("-DASHE_IO_TESTING")
             .arg(optimization_flag)
             .arg("-fsanitize=address,undefined")
             .arg("-fno-omit-frame-pointer")
@@ -155,6 +156,7 @@ pub(crate) fn assert_ffi_sanitized_execution(llvm_ir: &str, c_source: &str, expe
             stem.with_extension(format!("{profile}.{}", std::env::consts::EXE_EXTENSION));
         let compile = Command::new("clang")
             .arg("-g")
+            .arg("-DASHE_IO_TESTING")
             .arg(optimization_flag)
             .arg("-fsanitize=address,undefined")
             .arg("-fno-omit-frame-pointer")

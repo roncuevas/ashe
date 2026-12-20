@@ -306,8 +306,10 @@ fn compile_and_run(
         .expect("run IO1 benchmark");
     assert!(
         run.status.success(),
-        "benchmark failed: {}",
-        String::from_utf8_lossy(&run.stderr)
+        "benchmark failed (status {}): stdout={} stderr={}",
+        run.status,
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr),
     );
     assert!(run.stderr.is_empty());
     let _ = std::fs::remove_file(llvm_path);

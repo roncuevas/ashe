@@ -96,9 +96,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     let slot = group.children.len() - reverse_index - 1;
                     let _ = writeln!(
                         self.output,
-                        "  call void @ashe_io_queue_enter(ptr {queue}, i32 {slot})"
+                        "  call void @ashe_io_queue_enter(ptr {queue}, i32 {})",
+                        slot + 1
                     );
                 }
+                let frame = self.temp();
+                let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
+                self.emit_cancel_future_frame(&frame, &local.type_, *span);
                 self.emit_drop_binding(&DropBinding {
                     name: name.clone(),
                     type_: local.type_,
@@ -107,6 +111,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 });
             }
             if let Some(queue) = &group.queue {
+                let _ = writeln!(
+                    self.output,
+                    "  call void @ashe_io_queue_finish(ptr {queue}, i32 0, i32 1)"
+                );
                 let _ = writeln!(
                     self.output,
                     "  call void @ashe_io_queue_destroy(ptr {queue})"

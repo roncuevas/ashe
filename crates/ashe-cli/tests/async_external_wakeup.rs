@@ -135,6 +135,7 @@ int64_t fixture_cancelled(void) {
 }
 
 int64_t fixture_root_wait_calls(void) { return (int64_t)root_wait_calls_observed; }
+int64_t fixture_live_queues(void) { return (int64_t)ashe_io_test_live_queues; }
 "#;
 
 #[test]
@@ -347,6 +348,116 @@ fn main() {
 "#;
     let llvm_ir = compile_ashe(source);
     assert_ffi_sanitized_execution(&llvm_ir, C_FIXTURE, "9\n1\n1\n");
+}
+
+#[test]
+fn taskgroup_await_without_async_children_gets_an_owner_slot() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+    fn fixture_join() -> Int
+    fn fixture_arm_timeout() -> Int
+}
+async fn ready() -> Int { return 12 }
+async fn waiting() -> Int {
+    const token = unsafe { fixture_begin(1) }
+    return await ready()
+}
+fn main() {
+    const armed = unsafe { fixture_arm_timeout() }
+    taskgroup { print(await waiting()) }
+    print(unsafe { fixture_join() })
+}
+"#;
+    assert_ffi_sanitized_execution(&compile_ashe(source), C_FIXTURE, "12\n1\n");
+}
+
+#[test]
+fn nested_taskgroup_wakeup_resumes_outer_owner() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+    fn fixture_join() -> Int
+    fn fixture_arm_timeout() -> Int
+}
+async fn ready() -> Int { return 15 }
+async fn waiting() -> Int {
+    const token = unsafe { fixture_begin(1) }
+    return await ready()
+}
+async fn nested() {
+    taskgroup {
+        async const child = waiting()
+        print(await child)
+    }
+}
+fn main() {
+    const armed = unsafe { fixture_arm_timeout() }
+    taskgroup { async const outer = nested() }
+    print(unsafe { fixture_join() })
+}
+"#;
+    assert_ffi_sanitized_execution(&compile_ashe(source), C_FIXTURE, "15\n1\n");
+}
+
+#[test]
+fn nested_taskgroup_tracks_multiple_pending_operations() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+    fn fixture_join() -> Int
+    fn fixture_arm_timeout() -> Int
+}
+async fn ready(value: copy Int) -> Int { return value }
+async fn waiting(value: copy Int) -> Int {
+    const token = unsafe { fixture_begin(1) }
+    return await ready(value)
+}
+async fn nested() {
+    taskgroup {
+        async const first = waiting(21)
+        async const second = waiting(22)
+        print(await first)
+        print(await second)
+    }
+}
+fn main() {
+    const armed = unsafe { fixture_arm_timeout() }
+    taskgroup { async const outer = nested() }
+    print(unsafe { fixture_join() })
+}
+"#;
+    assert_ffi_sanitized_execution(&compile_ashe(source), C_FIXTURE, "21\n22\n1\n");
+}
+
+#[test]
+fn propagated_await_error_cleans_its_taskgroup_queue() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+    fn fixture_join() -> Int
+    fn fixture_arm_timeout() -> Int
+    fn fixture_live_queues() -> Int
+}
+enum Failure { case failed }
+async fn fail_after_wake() throws Failure -> Int {
+    const token = unsafe { fixture_begin(1) }
+    throw Failure.failed()
+}
+fn main() {
+    const armed = unsafe { fixture_arm_timeout() }
+    do {
+        taskgroup {
+            async const child = fail_after_wake()
+            const value = try await child
+            print(value)
+        }
+    } catch error { print("caught") }
+    print(unsafe { fixture_join() })
+    print(unsafe { fixture_live_queues() })
+}
+"#;
+    assert_ffi_sanitized_execution(&compile_ashe(source), C_FIXTURE, "caught\n1\n0\n");
 }
 
 fn compile_ashe(source: &str) -> String {

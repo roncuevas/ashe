@@ -14,14 +14,28 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 _ => None,
             })
             .collect::<Vec<_>>();
-        let queue = if children.is_empty() {
+        let queue = if children.is_empty() && !statements_have_await(body) {
             None
         } else {
             let queue = self.temp();
             let _ = writeln!(
                 self.output,
                 "  {queue} = call ptr @ashe_io_queue_create(i32 {})",
-                children.len()
+                children.len() + 1
+            );
+            let Some(owner) = &self.coroutine_handle else {
+                self.report(
+                    CodegenErrorKind::OwnershipInvariant(
+                        "taskgroup I/O queue has no owning coroutine frame",
+                    ),
+                    body.first()
+                        .map_or(Span { start: 0, end: 0 }, statement_span),
+                );
+                return;
+            };
+            let _ = writeln!(
+                self.output,
+                "  call void @ashe_io_queue_start(ptr {queue}, i32 0, ptr {owner})"
             );
             Some(queue)
         };
@@ -58,6 +72,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             }
         }
         if let Some(queue) = &queue {
+            let _ = writeln!(
+                self.output,
+                "  call void @ashe_io_queue_finish(ptr {queue}, i32 0, i32 1)"
+            );
             let _ = writeln!(
                 self.output,
                 "  call void @ashe_io_queue_destroy(ptr {queue})"
@@ -247,7 +265,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let mut poll_labels = Vec::new();
         for (index, (name, span)) in children.iter().enumerate() {
             let label = self.label("taskgroup.poll.child");
-            let _ = write!(cases, " i32 {index}, label %{label}");
+            let _ = write!(cases, " i32 {}, label %{label}", index + 1);
             poll_labels.push((label, name, span, index));
         }
         let _ = writeln!(
@@ -272,7 +290,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
             let _ = writeln!(
                 self.output,
-                "  call void {FUTURE_POLL_ONCE}(ptr {frame}, ptr {queue}, i32 {index})"
+                "  call void {FUTURE_POLL_ONCE}(ptr {frame}, ptr {queue}, i32 {})",
+                index + 1
             );
             let _ = writeln!(self.output, "  br label %{poll_label}");
             self.terminated = true;
@@ -298,7 +317,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 children
                     .iter()
                     .position(|child| child == &(name.clone(), *span))
-                    .unwrap_or(0)
+                    .map_or(1, |index| index + 1)
             );
             self.emit_cancel_future_frame(&frame, &local.type_, *span);
         }
@@ -339,7 +358,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let mut poll_labels = Vec::new();
         for (index, (name, span)) in children.iter().enumerate() {
             let label = self.label("taskgroup.poll.child");
-            let _ = write!(cases, " i32 {index}, label %{label}");
+            let _ = write!(cases, " i32 {}, label %{label}", index + 1);
             poll_labels.push((label, name, span, index));
         }
         let _ = writeln!(
@@ -364,7 +383,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
             let _ = writeln!(
                 self.output,
-                "  call void {FUTURE_POLL_ONCE}(ptr {frame}, ptr {queue}, i32 {index})"
+                "  call void {FUTURE_POLL_ONCE}(ptr {frame}, ptr {queue}, i32 {})",
+                index + 1
             );
             let _ = writeln!(self.output, "  br label %{poll_label}");
             self.terminated = true;
@@ -374,5 +394,116 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .push_str("  call void @abort()\n  unreachable\n");
         self.terminated = true;
         self.start_block(&joined_label);
+    }
+}
+
+fn statements_have_await(statements: &[Statement]) -> bool {
+    statements.iter().any(|statement| match statement {
+        Statement::Binding { value, .. } | Statement::TupleBinding { value, .. } => {
+            expression_has_await(value)
+        }
+        Statement::Assignment {
+            target, value, ..
+        } => expression_has_await(value)
+            || matches!(target, AssignmentTarget::ArrayElement { index, .. } if expression_has_await(index)),
+        Statement::Return { value, .. } => value.as_ref().is_some_and(expression_has_await),
+        Statement::Throw { value, .. } | Statement::Expression(value) => {
+            expression_has_await(value)
+        }
+        Statement::If {
+            condition,
+            then_body,
+            else_body,
+            ..
+        } => {
+            expression_has_await(condition)
+                || statements_have_await(then_body)
+                || else_body.as_ref().is_some_and(|body| statements_have_await(body))
+        }
+        Statement::IfLet {
+            optional,
+            then_body,
+            else_body,
+            ..
+        } => {
+            expression_has_await(optional)
+                || statements_have_await(then_body)
+                || else_body.as_ref().is_some_and(|body| statements_have_await(body))
+        }
+        Statement::While { condition, body, .. } => {
+            expression_has_await(condition) || statements_have_await(body)
+        }
+        Statement::DoWhile { body, condition, .. } => {
+            statements_have_await(body) || expression_has_await(condition)
+        }
+        Statement::ForInRange {
+            start, end, body, ..
+        } => {
+            expression_has_await(start)
+                || expression_has_await(end)
+                || statements_have_await(body)
+        }
+        Statement::ForInCollection {
+            collection, body, ..
+        } => expression_has_await(collection) || statements_have_await(body),
+        Statement::DoCatch {
+            body, catch_body, ..
+        } => statements_have_await(body) || statements_have_await(catch_body),
+        Statement::TaskGroup { body, .. } => statements_have_await(body),
+        Statement::Switch { value, cases, .. } => {
+            expression_has_await(value)
+                || cases.iter().any(|case| statements_have_await(&case.body))
+        }
+        Statement::Break { .. } | Statement::Continue { .. } | Statement::Drop { .. } => false,
+    })
+}
+
+fn expression_has_await(expression: &Expression) -> bool {
+    match &expression.kind {
+        ExpressionKind::Await(_) => true,
+        ExpressionKind::Move(value)
+        | ExpressionKind::OptionalSome(value)
+        | ExpressionKind::Retain(value)
+        | ExpressionKind::Try {
+            expression: value, ..
+        }
+        | ExpressionKind::Unary { operand: value, .. }
+        | ExpressionKind::MemberAccess { target: value, .. } => expression_has_await(value),
+        ExpressionKind::NilCoalescing { optional, fallback }
+        | ExpressionKind::Binary {
+            left: optional,
+            right: fallback,
+            ..
+        } => expression_has_await(optional) || expression_has_await(fallback),
+        ExpressionKind::StructLiteral { fields, .. } => {
+            fields.iter().any(|(_, value)| expression_has_await(value))
+        }
+        ExpressionKind::Call { arguments, .. }
+        | ExpressionKind::ArrayLiteral(arguments)
+        | ExpressionKind::TupleLiteral(arguments)
+        | ExpressionKind::EnumCase {
+            payloads: arguments,
+            ..
+        } => arguments.iter().any(expression_has_await),
+        ExpressionKind::ArrayAppend { value, .. } => expression_has_await(value),
+        ExpressionKind::UnsafeBlock { body, value, .. } => {
+            statements_have_await(body)
+                || value
+                    .as_ref()
+                    .is_some_and(|value| expression_has_await(value))
+        }
+        ExpressionKind::Subscript { target, index } => {
+            expression_has_await(target) || expression_has_await(index)
+        }
+        ExpressionKind::StringInterpolation(parts) => parts.iter().any(
+            |part| matches!(part, StringPart::Interpolation(value) if expression_has_await(value)),
+        ),
+        ExpressionKind::Identifier(_)
+        | ExpressionKind::IntegerLiteral(_)
+        | ExpressionKind::FloatLiteral(_)
+        | ExpressionKind::CharacterLiteral(_)
+        | ExpressionKind::StringLiteral(_)
+        | ExpressionKind::BooleanLiteral(_)
+        | ExpressionKind::NilLiteral => false,
     }
 }

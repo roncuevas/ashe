@@ -44,6 +44,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                             .iter()
                             .position(|child| child == &(name.clone(), *span))
                     {
+                        let slot = slot + 1;
                         let _ = writeln!(
                             self.output,
                             "  call void @ashe_io_queue_start(ptr {queue}, i32 {slot}, ptr {})",
