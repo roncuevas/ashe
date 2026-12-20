@@ -196,6 +196,43 @@ fn generated_tree(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     entries
 }
 
+fn assert_non_unwind_safe_operation_is_rejected(sidecar_source: &str, root: &Path) {
+    let helper_end = sidecar_source
+        .find("const _: &str =")
+        .expect("generated sidecar has helper before identity constants");
+    let mut source = sidecar_source[..helper_end].to_owned();
+    source.push_str(
+        "\nfn non_unwind_safe(cell: &std::cell::Cell<i32>) {\n    let _ = catch_adapter(|| cell.set(1));\n}\n",
+    );
+    let source_path = root.join("unwind_safe_negative.rs");
+    let metadata_path = root.join("unwind_safe_negative.rmeta");
+    fs::write(&source_path, source).expect("write UnwindSafe compile-fail regression");
+
+    let output = Command::new("rustup")
+        .args([
+            "run",
+            TOOLCHAIN,
+            "rustc",
+            "--edition=2024",
+            "--crate-type=lib",
+            "--emit=metadata",
+            source_path.to_str().expect("test source path is UTF-8"),
+            "-o",
+            metadata_path.to_str().expect("metadata path is UTF-8"),
+        ])
+        .output()
+        .expect("compile negative UnwindSafe regression");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success(),
+        "generated helper accepted a non-UnwindSafe closure"
+    );
+    assert!(
+        stderr.contains("UnwindSafe"),
+        "negative compile did not fail on the intended bound: {stderr}"
+    );
+}
+
 fn collect_files(root: &Path, path: &Path, output: &mut Vec<(PathBuf, Vec<u8>)>) {
     for entry in fs::read_dir(path).expect("read generated tree") {
         let entry = entry.expect("read generated entry");
@@ -270,7 +307,11 @@ fn generation_is_deterministic_locked_and_builds_real_scalar_and_string_abi() {
     assert!(sidecar_source.contains("ashe_api_dependency::add"));
     assert!(sidecar_source.contains("catch_adapter(||"));
     assert!(sidecar_source.contains("mem::forget(drop_panic)"));
-    assert!(sidecar_source.contains("AssertUnwindSafe"));
+    assert!(sidecar_source.contains("operation: impl FnOnce() -> T + UnwindSafe"));
+    assert!(sidecar_source.contains("match catch_unwind(operation)"));
+    assert!(!sidecar_source.contains("catch_unwind(AssertUnwindSafe(operation))"));
+    assert!(sidecar_source.contains("catch_unwind(AssertUnwindSafe(|| drop(payload)))"));
+    assert_non_unwind_safe_operation_is_rejected(&sidecar_source, &project.0);
     assert!(sidecar_source.contains("pub unsafe extern \"C\" fn ashe_rust_g2_"));
     assert!(
         fs::read_to_string(generation_root.join("Cargo.toml"))
