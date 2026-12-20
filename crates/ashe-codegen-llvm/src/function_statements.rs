@@ -46,7 +46,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     {
                         let _ = writeln!(
                             self.output,
-                            "  call void @ashe_io_queue_start(ptr {queue}, i32 {slot})"
+                            "  call void @ashe_io_queue_start(ptr {queue}, i32 {slot}, ptr {})",
+                            value.operand
                         );
                         let _ = writeln!(
                             self.output,
@@ -133,6 +134,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 }
             }
             Statement::Return { value, drops, span } => {
+                self.emit_taskgroup_exit_cleanup(0);
                 if let Some(value) = value {
                     let value = self.expression(value);
                     let return_type = self.source_return_type();

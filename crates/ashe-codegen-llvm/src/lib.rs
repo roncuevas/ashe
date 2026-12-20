@@ -358,7 +358,7 @@ fn emit_module(
         if async_main {
             let _ = writeln!(
                 output,
-                "define i32 @main() {{\nentry:\n  %ashe.main.frame = call ptr @ashe_main()\n  br label %ashe.main.poll\nashe.main.poll:\n  %ashe.main.done = call i1 {FUTURE_IS_COMPLETE}(ptr %ashe.main.frame)\n  br i1 %ashe.main.done, label %ashe.main.cleanup, label %ashe.main.resume\nashe.main.resume:\n  call void {FUTURE_RESUME}(ptr %ashe.main.frame)\n  br label %ashe.main.poll\nashe.main.cleanup:\n  call void {FUTURE_DESTROY}(ptr %ashe.main.frame)"
+                "define i32 @main() {{\nentry:\n  %ashe.main.frame = call ptr @ashe_main()\n  br label %ashe.main.poll\nashe.main.poll:\n  %ashe.main.done = call i1 {FUTURE_IS_COMPLETE}(ptr %ashe.main.frame)\n  br i1 %ashe.main.done, label %ashe.main.cleanup, label %ashe.main.wait\nashe.main.wait:\n  %ashe.main.ready = call i32 @ashe_io_wait_root()\n  br label %ashe.main.resume\nashe.main.resume:\n  call void {FUTURE_RESUME}(ptr %ashe.main.frame)\n  br label %ashe.main.poll\nashe.main.cleanup:\n  call void {FUTURE_DESTROY}(ptr %ashe.main.frame)"
             );
         } else {
             output.push_str("define i32 @main() {\nentry:\n  call void @ashe_main()\n");

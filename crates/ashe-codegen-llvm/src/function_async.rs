@@ -219,7 +219,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let external_waiting = self.temp();
         let _ = writeln!(
             self.output,
-            "  {external_waiting} = call i1 @ashe_io_prepare_park_current()"
+            "  {external_waiting} = call i1 @ashe_io_prepare_park(ptr {coroutine_handle}, ptr {})",
+            future.operand
         );
         let _ = writeln!(
             self.output,

@@ -59,6 +59,13 @@ static uint64_t now_ns(void) {
     return (uint64_t)now.tv_sec * UINT64_C(1000000000) + (uint64_t)now.tv_nsec;
 }
 
+static BenchmarkJob *job_for(uint64_t token) {
+    for (size_t index = 0; index < job_count; ++index) {
+        if (jobs[index].token == token) return &jobs[index];
+    }
+    abort();
+}
+
 static void *wake_after_park(void *opaque) {
     BenchmarkJob *job = opaque;
     AsheIoQueue *queue = job->queue;
@@ -98,11 +105,11 @@ int64_t bench_begin(void) {
     job->token = ashe_io_register_current(cancel_benchmark, job);
     job->slot = (uint32_t)job->token;
     if (pthread_create(&job->thread, NULL, wake_after_park, job) != 0) abort();
-    return 0;
+    return (int64_t)job->token;
 }
 
-int64_t bench_record(void) {
-    BenchmarkJob *job = &jobs[job_count - 1];
+int64_t bench_record(int64_t token) {
+    BenchmarkJob *job = job_for((uint64_t)token);
     job->resume_ns = now_ns();
     return 0;
 }
@@ -168,14 +175,14 @@ fn measures_io1_wakeup_and_idle_behavior_in_native_profiles() {
 foreign "C" from "fixture" {{
     fn bench_start() -> Int
     fn bench_begin() -> Int
-    fn bench_record() -> Int
+    fn bench_record(token: Int) -> Int
     fn bench_report() -> Int
 }}
 async fn ready() -> Int {{ return 1 }}
 async fn wait_once() {{
-    const started = unsafe {{ bench_begin() }}
+    const token = unsafe {{ bench_begin() }}
     const value = await ready()
-    const recorded = unsafe {{ bench_record() }}
+    const recorded = unsafe {{ bench_record(token) }}
 }}
 async fn measured() {{
     for sample in 0..<{SAMPLE_COUNT} {{
@@ -184,7 +191,10 @@ async fn measured() {{
 }}
 fn main() {{
     const started = unsafe {{ bench_start() }}
-    taskgroup {{ async const child = measured() }}
+    taskgroup {{
+        async const child = measured()
+        await child
+    }}
     const result = unsafe {{ bench_report() }}
 }}
 "#
@@ -239,7 +249,7 @@ fn main() {{
     let sync_program = lower(&sync_ast, &sync_analysis).expect("synchronous fixture lowers");
     let sync_ir = emit(&sync_program).expect("synchronous fixture emits");
     assert!(!sync_ir.contains("call ptr @ashe_io_queue_create"));
-    assert!(!sync_ir.contains("call i1 @ashe_io_prepare_park_current"));
+    assert!(!sync_ir.contains("call i1 @ashe_io_prepare_park(ptr"));
     let (sync_output, sync_compile_ms, sync_binary_bytes, sync_sha256) =
         compile_and_run_sync(&sync_ir);
     assert_eq!(sync_output, "42\n");

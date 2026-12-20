@@ -208,7 +208,7 @@ pub(super) fn emit_source(
         }
     }
     let uses_async_runtime = llvm_ir.contains("call ptr @ashe_io_queue_create")
-        || llvm_ir.contains("call i1 @ashe_io_prepare_park_current");
+        || llvm_ir.contains("call i1 @ashe_io_prepare_park(ptr");
     Some(EmittedModule {
         llvm_ir,
         uses_async_runtime,

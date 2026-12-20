@@ -24,6 +24,7 @@ typedef struct {
     // Prevent queue destruction while an external producer retains this generation.
     bool operation_owned;
     uint64_t poll_count;
+    void *frame;
 } AsheIoSlot;
 
 typedef struct AsheIoQueue {
@@ -34,12 +35,17 @@ typedef struct AsheIoQueue {
     size_t ready_count;
     size_t *ready;
     AsheIoSlot *slots;
+    uint64_t root_wait_calls;
+    int32_t root_wait_slot;
     struct AsheIoQueue *previous_queue;
     uint32_t previous_slot;
 } AsheIoQueue;
 
 static _Thread_local AsheIoQueue *current_queue;
 static _Thread_local uint32_t current_slot;
+static _Thread_local uint32_t active_slot;
+static _Thread_local bool active_slot_valid;
+static _Thread_local uint32_t resume_depth;
 
 static void fail(void) { abort(); }
 
@@ -89,6 +95,7 @@ void *ashe_io_queue_create(uint32_t count) {
     queue->ready = calloc(count, sizeof(*queue->ready));
     if (queue->slots == NULL || queue->ready == NULL) fail();
     queue->count = count;
+    queue->root_wait_slot = -1;
     queue->owner = pthread_self();
     queue->previous_queue = current_queue;
     queue->previous_slot = current_slot;
@@ -118,13 +125,14 @@ void ashe_io_queue_destroy(void *opaque) {
     free(queue);
 }
 
-void ashe_io_queue_start(void *opaque, uint32_t slot) {
+void ashe_io_queue_start(void *opaque, uint32_t slot, void *frame) {
     AsheIoQueue *queue = opaque;
     if (queue == NULL) fail();
     require_owner(queue);
     if (pthread_mutex_lock(&queue->mutex) != 0) fail();
     if (slot >= queue->count || queue->slots[slot].state != ASHE_IO_NOT_STARTED) fail();
     queue->slots[slot].state = ASHE_IO_RUNNING;
+    queue->slots[slot].frame = frame;
     current_queue = queue;
     current_slot = slot;
     if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
@@ -319,18 +327,114 @@ int32_t ashe_io_queue_wait_current(void) {
     return ready;
 }
 
-bool ashe_io_prepare_park_current(void) {
+static int32_t frame_slot_locked(AsheIoQueue *queue, const void *frame) {
+    for (size_t index = 0; index < queue->count; ++index) {
+        if (queue->slots[index].frame == frame) return (int32_t)index;
+    }
+    return -1;
+}
+
+uint64_t ashe_io_resume_begin(void *frame) {
+    uint64_t previous = ((uint64_t)active_slot_valid << 32) | active_slot;
+    int32_t slot = -1;
+    if (current_queue != NULL) {
+        if (pthread_mutex_lock(&current_queue->mutex) != 0) fail();
+        slot = frame_slot_locked(current_queue, frame);
+        if (pthread_mutex_unlock(&current_queue->mutex) != 0) fail();
+    }
+    if (slot >= 0) {
+        active_slot = (uint32_t)slot;
+        active_slot_valid = true;
+    } else if (resume_depth == 0) {
+        active_slot_valid = false;
+    }
+    if (resume_depth == UINT32_MAX) fail();
+    resume_depth++;
+    return previous;
+}
+
+void ashe_io_resume_end(uint64_t previous) {
+    if (resume_depth == 0) fail();
+    resume_depth--;
+    active_slot = (uint32_t)previous;
+    active_slot_valid = (previous >> 32) != 0;
+}
+
+bool ashe_io_prepare_park(void *waiter, void *awaited) {
     AsheIoQueue *queue = current_queue;
     if (queue == NULL) return false;
     require_owner(queue);
     if (pthread_mutex_lock(&queue->mutex) != 0) fail();
-    enum AsheIoState state = queue->slots[current_slot].state;
-    bool waiting = state == ASHE_IO_WAITING || state == ASHE_IO_CANCEL_REQUESTED;
+    int32_t waiter_slot = frame_slot_locked(queue, waiter);
+    int32_t awaited_slot = frame_slot_locked(queue, awaited);
+    bool root_waiter = waiter_slot < 0 && !active_slot_valid;
+    if (root_waiter) queue->root_wait_slot = -1;
+    int32_t slot = waiter_slot;
+    if (slot < 0 || (queue->slots[slot].state != ASHE_IO_WAITING &&
+                     queue->slots[slot].state != ASHE_IO_CANCEL_REQUESTED)) {
+        slot = awaited_slot;
+    }
+    if (slot < 0 && active_slot_valid) slot = (int32_t)active_slot;
+    bool waiting = slot >= 0 &&
+        (queue->slots[slot].state == ASHE_IO_WAITING ||
+         queue->slots[slot].state == ASHE_IO_CANCEL_REQUESTED);
     if (waiting) {
-        // The wake path retains its ready slot if it wins before coro.suspend executes.
-        queue->slots[current_slot].park_requested = true;
+        queue->slots[slot].park_requested = true;
+        queue->root_wait_slot = slot;
         if (pthread_cond_broadcast(&queue->changed) != 0) fail();
     }
     if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
     return waiting;
+}
+
+int32_t ashe_io_wait_root(void) {
+    AsheIoQueue *queue = current_queue;
+    if (queue == NULL) return 0;
+    require_owner(queue);
+    if (pthread_mutex_lock(&queue->mutex) != 0) fail();
+    queue->root_wait_calls++;
+    int32_t slot = queue->root_wait_slot;
+    if (slot < 0 || (size_t)slot >= queue->count) {
+        if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
+        return 0;
+    }
+    AsheIoSlot *entry = &queue->slots[slot];
+    while (entry->state == ASHE_IO_WAITING || entry->state == ASHE_IO_CANCEL_REQUESTED) {
+        if (pthread_cond_wait(&queue->changed, &queue->mutex) != 0) fail();
+    }
+    queue->root_wait_slot = -1;
+    if (entry->state == ASHE_IO_READY) {
+        remove_ready_locked(queue, (uint32_t)slot);
+        entry->state = ASHE_IO_RUNNING;
+        current_slot = (uint32_t)slot;
+    }
+    int32_t ready = entry->state == ASHE_IO_RUNNING || entry->state == ASHE_IO_COMPLETE;
+    if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
+    return ready;
+}
+
+void ashe_io_queue_finish_frame(void *frame, int32_t complete) {
+    AsheIoQueue *queue = current_queue;
+    if (queue == NULL) return;
+    require_owner(queue);
+    if (pthread_mutex_lock(&queue->mutex) != 0) fail();
+    int32_t slot = frame_slot_locked(queue, frame);
+    if (slot >= 0) {
+        AsheIoSlot *entry = &queue->slots[slot];
+        entry->poll_count++;
+        if (complete != 0) {
+            remove_ready_locked(queue, (uint32_t)slot);
+            entry->state = ASHE_IO_COMPLETE;
+            entry->cancel = NULL;
+            entry->cancel_context = NULL;
+            if (pthread_cond_broadcast(&queue->changed) != 0) fail();
+        } else if (entry->state == ASHE_IO_WAITING) {
+            entry->parked = true;
+            if (pthread_cond_broadcast(&queue->changed) != 0) fail();
+        } else if (entry->state == ASHE_IO_RUNNING) {
+            entry->state = ASHE_IO_READY;
+            enqueue_locked(queue, (uint32_t)slot);
+        }
+    }
+    if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
 }

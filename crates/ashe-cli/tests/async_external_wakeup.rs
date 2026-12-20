@@ -6,6 +6,7 @@ const C_FIXTURE: &str = r#"
 #include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 extern uint64_t ashe_io_register_current(void (*cancel)(void *, uint64_t), void *context);
 extern void ashe_io_wake_complete(void *queue, uint64_t token);
@@ -19,6 +20,7 @@ typedef struct {
     uint32_t slot;
     int mode;
     int joined;
+    uint64_t observed_root_wait_calls;
     pthread_t thread;
 } FixtureJob;
 
@@ -27,6 +29,7 @@ static size_t job_count;
 static pthread_t owner;
 static int owner_set;
 static int cancellation_count;
+static uint64_t root_wait_calls_observed;
 static AsheIoQueue *previous_queues[8];
 static uint64_t previous_tokens[8];
 
@@ -48,8 +51,10 @@ static void *wake_job(void *opaque) {
     AsheIoQueue *queue = job->queue;
     pthread_mutex_lock(&queue->mutex);
     while (queue->slots[job->slot].state == ASHE_IO_WAITING &&
-           !(job->mode == 4 ? queue->slots[job->slot].park_requested
-                            : queue->slots[job->slot].parked)) {
+           (job->mode == 5
+                ? queue->root_wait_calls == 0
+                : job->mode == 4 ? !queue->slots[job->slot].park_requested
+                                 : !queue->slots[job->slot].parked)) {
         pthread_cond_wait(&queue->changed, &queue->mutex);
     }
     if (job->mode == 3) {
@@ -59,6 +64,10 @@ static void *wake_job(void *opaque) {
         }
     }
     int cancelled = queue->slots[job->slot].state == ASHE_IO_CANCEL_REQUESTED;
+    if (job->mode == 5) {
+        job->observed_root_wait_calls = queue->root_wait_calls;
+        root_wait_calls_observed = queue->root_wait_calls;
+    }
     pthread_mutex_unlock(&queue->mutex);
     if (cancelled) return NULL;
     ashe_io_wake_complete(job->queue, job->token);
@@ -113,12 +122,19 @@ int64_t fixture_join(void) {
                : 0;
 }
 
+int64_t fixture_arm_timeout(void) {
+    alarm(5);
+    return 0;
+}
+
 int64_t fixture_cancelled(void) {
     for (size_t index = 0; index < job_count; ++index) {
         if (!jobs[index].joined) pthread_join(jobs[index].thread, NULL);
     }
     return owner_set && pthread_equal(owner, pthread_self()) && cancellation_count == 1 ? 1 : 0;
 }
+
+int64_t fixture_root_wait_calls(void) { return (int64_t)root_wait_calls_observed; }
 "#;
 
 #[test]
@@ -154,7 +170,7 @@ fn main() {
     let program = ashe_ir::lower(&ast, &analysis).expect("IO1 consumer lowers");
     let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
         .expect("IO1 consumer emits native coroutines and taskgroup");
-    assert!(llvm_ir.contains("call i1 @ashe_io_prepare_park_current()"));
+    assert!(llvm_ir.contains("call i1 @ashe_io_prepare_park(ptr"));
     assert!(llvm_ir.contains("ashe_io_queue_next"));
     assert_ffi_sanitized_execution(&llvm_ir, C_FIXTURE, "cpu\n4\n1\n");
 }
@@ -197,6 +213,7 @@ foreign "C" from "fixture" {
     fn fixture_begin(mode: Int) -> Int
     fn fixture_cancelled() -> Int
 }
+
 async fn ready() -> Int { return 1 }
 async fn waiting(value: own String) {
     const token = unsafe { fixture_begin(3) }
@@ -236,4 +253,74 @@ fn main() {
         C_FIXTURE,
         "completed but not awaited\ncaught\n1\n",
     );
+}
+
+#[test]
+fn awaiting_completed_child_does_not_park_on_cancelled_sibling() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+    fn fixture_cancelled() -> Int
+    fn fixture_arm_timeout() -> Int
+}
+async fn ready() -> Int { return 7 }
+async fn waiting() {
+    const token = unsafe { fixture_begin(3) }
+    const value = await ready()
+}
+async fn early_exit() {
+    const armed = unsafe { fixture_arm_timeout() }
+    taskgroup {
+        async const first = ready()
+        async const pending = waiting()
+        print(await first)
+        return
+    }
+}
+fn main() {
+    taskgroup {
+        async const exited = early_exit()
+        await exited
+    }
+    print(unsafe { fixture_cancelled() })
+}
+"#;
+    let llvm_ir = compile_ashe(source);
+    assert_ffi_sanitized_execution(&llvm_ir, C_FIXTURE, "7\n1\n");
+}
+
+#[test]
+fn explicit_main_await_waits_for_external_notification() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+    fn fixture_join() -> Int
+    fn fixture_root_wait_calls() -> Int
+    fn fixture_arm_timeout() -> Int
+}
+async fn ready() -> Int { return 9 }
+async fn waiting() -> Int {
+    const token = unsafe { fixture_begin(5) }
+    return await ready()
+}
+fn main() {
+    const armed = unsafe { fixture_arm_timeout() }
+    taskgroup {
+        async const child = waiting()
+        print(await child)
+    }
+    print(unsafe { fixture_join() })
+    print(unsafe { fixture_root_wait_calls() })
+}
+"#;
+    let llvm_ir = compile_ashe(source);
+    assert_ffi_sanitized_execution(&llvm_ir, C_FIXTURE, "9\n1\n1\n");
+}
+
+fn compile_ashe(source: &str) -> String {
+    let ast = ashe_parser::parse(source).expect("IO1 regression consumer parses");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("IO1 regression consumer checks");
+    let program = ashe_ir::lower(&ast, &analysis).expect("IO1 regression consumer lowers");
+    ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("IO1 regression consumer emits")
 }

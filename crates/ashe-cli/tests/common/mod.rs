@@ -63,7 +63,7 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
     let c_path = stem.with_extension("c");
     fs::write(&llvm_path, instrumented_ir).expect("write sanitizer LLVM IR");
     let uses_async_runtime = llvm_ir.contains("call ptr @ashe_io_queue_create")
-        || llvm_ir.contains("call i1 @ashe_io_prepare_park_current");
+        || llvm_ir.contains("call i1 @ashe_io_prepare_park(ptr");
     if uses_async_runtime {
         fs::write(&c_path, ASYNC_RUNTIME_C).expect("write async runtime support source");
     }
@@ -142,7 +142,7 @@ pub(crate) fn assert_ffi_sanitized_execution(llvm_ir: &str, c_source: &str, expe
     };
     fs::write(&llvm_path, instrumented_ir).expect("write FFI sanitizer LLVM IR");
     let full_c_source = if llvm_ir.contains("call ptr @ashe_io_queue_create")
-        || llvm_ir.contains("call i1 @ashe_io_prepare_park_current")
+        || llvm_ir.contains("call i1 @ashe_io_prepare_park(ptr")
     {
         format!("{ASYNC_RUNTIME_C}\n{c_source}")
     } else {
