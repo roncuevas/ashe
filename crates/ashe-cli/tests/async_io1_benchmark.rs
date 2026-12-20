@@ -142,6 +142,27 @@ int64_t bench_report(void) {
 
 #[test]
 fn measures_io1_wakeup_and_idle_behavior_in_native_profiles() {
+    let rustc_version = Command::new("rustc")
+        .arg("--version")
+        .output()
+        .expect("read Rust toolchain version");
+    let clang_version = Command::new("clang")
+        .arg("--version")
+        .output()
+        .expect("read Clang toolchain version");
+    println!(
+        "IO1 environment os={} arch={} rustc={} clang={}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        String::from_utf8_lossy(&rustc_version.stdout)
+            .lines()
+            .next()
+            .unwrap_or("unknown"),
+        String::from_utf8_lossy(&clang_version.stdout)
+            .lines()
+            .next()
+            .unwrap_or("unknown")
+    );
     let source = format!(
         r#"
 foreign "C" from "fixture" {{

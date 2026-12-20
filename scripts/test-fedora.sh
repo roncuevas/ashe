@@ -71,6 +71,9 @@ PY
 printf '\n==> Workspace tests\n'
 cargo +1.100.1 test --workspace --locked
 
+printf '\n==> IO1 benchmark results (Debug/Release and synchronous baseline)\n'
+cargo +1.100.1 test -p ashe-cli --test async_io1_benchmark --locked -- --exact measures_io1_wakeup_and_idle_behavior_in_native_profiles --show-output
+
 printf '\n==> Clippy\n'
 cargo +1.100.1 clippy --workspace --all-targets --locked -- -D warnings
 
