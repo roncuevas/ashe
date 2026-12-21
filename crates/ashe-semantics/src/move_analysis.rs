@@ -21,6 +21,12 @@ struct Local {
     availability: Availability,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct ActiveBorrow {
+    name: String,
+    mutable: bool,
+}
+
 #[derive(Default)]
 struct LoopFlow {
     breaks: Vec<HashMap<String, Local>>,
@@ -35,6 +41,7 @@ struct MoveAnalyzer<'source> {
     ownership_transfers: HashSet<Span>,
     error_states: Vec<Vec<HashMap<String, Local>>>,
     loop_flows: Vec<LoopFlow>,
+    active_borrows: Vec<ActiveBorrow>,
     errors: Vec<SemanticError>,
 }
 
@@ -65,6 +72,7 @@ pub(super) fn analyze(
         ownership_transfers: HashSet::new(),
         error_states: Vec::new(),
         loop_flows: Vec::new(),
+        active_borrows: Vec::new(),
         errors: Vec::new(),
     };
     for function in &program.functions {
@@ -487,6 +495,7 @@ impl MoveAnalyzer<'_> {
     }
 
     fn assignment(&mut self, assignment: &Assignment, locals: &mut HashMap<String, Local>) {
+        self.check_mutation(&assignment.target);
         self.expression(&assignment.value, locals);
         if let ExpressionKind::Identifier(name) = &assignment.target.kind {
             if let Some(local) = locals.get_mut(name)
@@ -530,26 +539,14 @@ impl MoveAnalyzer<'_> {
         match &expression.kind {
             ExpressionKind::Identifier(name) => self.read(name, expression.span, locals),
             ExpressionKind::Call { callee, arguments } => {
-                self.call_receiver(callee, locals);
-                let modes = self.call_modes(callee);
-                for (index, argument) in arguments.iter().enumerate() {
-                    if modes.get(index) == Some(&ParameterOwnership::Own) {
-                        self.move_argument(argument, locals);
-                    } else {
-                        self.expression(argument, locals);
-                    }
-                }
+                self.call(callee, arguments.iter(), locals);
             }
             ExpressionKind::LabeledCall { callee, arguments } => {
-                self.call_receiver(callee, locals);
-                let modes = self.call_modes(callee);
-                for (index, argument) in arguments.iter().enumerate() {
-                    if modes.get(index) == Some(&ParameterOwnership::Own) {
-                        self.move_argument(&argument.value, locals);
-                    } else {
-                        self.expression(&argument.value, locals);
-                    }
-                }
+                self.call(
+                    callee,
+                    arguments.iter().map(|argument| &argument.value),
+                    locals,
+                );
             }
             ExpressionKind::NilCoalescing { optional, fallback } => {
                 self.expression(optional, locals);
@@ -634,6 +631,66 @@ impl MoveAnalyzer<'_> {
         }
     }
 
+    fn call<'expression>(
+        &mut self,
+        callee: &Expression,
+        arguments: impl Iterator<Item = &'expression Expression>,
+        locals: &mut HashMap<String, Local>,
+    ) {
+        if let ExpressionKind::MemberAccess { target, member } = &callee.kind
+            && member == "append"
+        {
+            self.check_mutation(target);
+        }
+        self.call_receiver(callee, locals);
+        let modes = self.call_modes(callee);
+        let inherited_borrows = self.active_borrows.len();
+        for (index, argument) in arguments.enumerate() {
+            match modes.get(index) {
+                Some(ParameterOwnership::Own) => self.move_argument(argument, locals),
+                Some(ParameterOwnership::Borrow | ParameterOwnership::BorrowMutable) => {
+                    let mutable = modes.get(index) == Some(&ParameterOwnership::BorrowMutable);
+                    self.expression(argument, locals);
+                    if let Some(name) = root_local_name(argument)
+                        && locals.contains_key(name)
+                    {
+                        self.check_borrow_conflict(name, mutable, argument.span, inherited_borrows);
+                        self.active_borrows.push(ActiveBorrow {
+                            name: name.to_owned(),
+                            mutable,
+                        });
+                    }
+                }
+                _ => self.expression(argument, locals),
+            }
+        }
+        self.active_borrows.truncate(inherited_borrows);
+    }
+
+    fn check_borrow_conflict(&mut self, name: &str, mutable: bool, span: Span, before: usize) {
+        if self.active_borrows[..before]
+            .iter()
+            .any(|active| active.name == name && (active.mutable || mutable))
+        {
+            self.error(
+                SemanticErrorKind::OverlappingMutableBorrow(name.to_owned()),
+                span,
+            );
+        }
+    }
+
+    fn check_mutation(&mut self, target: &Expression) {
+        let Some(name) = root_local_name(target) else {
+            return;
+        };
+        if self.active_borrows.iter().any(|active| active.name == name) {
+            self.error(
+                SemanticErrorKind::MutationWhileBorrowed(name.to_owned()),
+                target.span,
+            );
+        }
+    }
+
     fn call_modes(&self, callee: &Expression) -> Vec<ParameterOwnership> {
         let name = match &callee.kind {
             ExpressionKind::Identifier(name) => name,
@@ -660,6 +717,17 @@ impl MoveAnalyzer<'_> {
             self.read(name, value.span, locals);
             return;
         }
+        if self
+            .active_borrows
+            .iter()
+            .any(|active| active.name == *name)
+        {
+            self.error(
+                SemanticErrorKind::MoveWhileBorrowed(name.clone()),
+                value.span,
+            );
+            return;
+        }
         self.read_available_for_move(name, value.span, locals);
         if let Some(local) = locals.get_mut(name)
             && local.availability == Availability::Available
@@ -672,6 +740,17 @@ impl MoveAnalyzer<'_> {
     fn move_argument(&mut self, argument: &Expression, locals: &mut HashMap<String, Local>) {
         match &argument.kind {
             ExpressionKind::Identifier(name) => {
+                if self
+                    .active_borrows
+                    .iter()
+                    .any(|active| active.name == *name)
+                {
+                    self.error(
+                        SemanticErrorKind::MoveWhileBorrowed(name.clone()),
+                        argument.span,
+                    );
+                    return;
+                }
                 self.read_available_for_move(name, argument.span, locals);
                 if locals.get(name).is_some_and(|local| !local.can_move) {
                     self.error(

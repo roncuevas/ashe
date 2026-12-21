@@ -41,6 +41,57 @@ fn immutable_borrows_can_alias_at_one_call() {
 }
 
 #[test]
+fn call_argument_borrows_remain_active_while_later_arguments_are_evaluated() {
+    for source in [
+        r#"fn consume(value: own String) {}
+fn unsafeAlias(view: borrow String, owner: own String) {
+    consume(owner)
+    print(view)
+}
+fn main() {
+    const value = "managed-\(42)"
+    unsafeAlias(value, value)
+}"#,
+        r#"fn consume(value: own String) -> Int { return 0 }
+fn observe(view: borrow String, later: Int) { print(view) }
+fn main() {
+    const value = "managed-\(42)"
+    observe(value, consume(value))
+}"#,
+        r#"fn consume(value: own String) {} fn observe(view: borrow mutable String, owner: own String) {} fn main() { var value = "shared" observe(value, value) }"#,
+        r#"fn consume(value: own String) {} fn relay(view: borrow String, later: Int) {} fn main() { const value = "shared" relay(value, consume(value)) }"#,
+        r#"fn mutate(value: borrow mutable String) -> Int { return 0 } fn observe(view: borrow String, later: Int) {} fn main() { var value = "shared" observe(value, mutate(value)) }"#,
+        r#"struct Holder { text: String } fn mutate(value: borrow mutable Holder) -> Int { return 0 } fn observe(view: borrow String, later: Int) {} fn main() { var holder = Holder(text: "shared") observe(holder.text, mutate(holder)) }"#,
+        "fn mutate(values: borrow mutable Array<Int>) -> Int { values.append(2) return 0 } fn observe(view: borrow Int, later: Int) {} fn main() { var values = [1] observe(values[0], mutate(values)) }",
+    ] {
+        let errors = analyze_source(source)
+            .expect_err("a later move or mutation cannot invalidate an earlier argument borrow");
+        assert!(
+            errors.iter().any(|error| matches!(
+                &error.kind,
+                SemanticErrorKind::MoveWhileBorrowed(_)
+                    | SemanticErrorKind::MutationWhileBorrowed(_)
+                    | SemanticErrorKind::OverlappingMutableBorrow(_)
+            )),
+            "expected a borrow-liveness diagnostic, got {errors:?}"
+        );
+    }
+}
+
+#[test]
+fn independent_and_copied_later_arguments_remain_valid_with_a_borrow() {
+    for source in [
+        r#"fn consume(value: own String) -> Int { return 0 } fn observe(view: borrow String, later: Int) {} fn main() { const first = "first" const second = "second" observe(first, consume(second)) }"#,
+        r#"fn consume(value: own String) -> Int { return 0 } fn observe(view: borrow String, later: Int) {} fn main() { const value = "first" observe(value, consume("temporary")) }"#,
+        r#"fn observe(view: borrow String, snapshot: copy String) {} fn main() { const value = "shared" observe(value, value) }"#,
+        r#"fn observe(view: borrow String, snapshot: String) {} fn main() { const value = "shared" observe(value, value) }"#,
+        r#"fn fail() throws ConversionError -> Int { return try Int(1.5) } fn observe(view: borrow String, later: Int) {} fn main() { const value = "shared" do { observe(value, try fail()) } catch error { print(value) } }"#,
+    ] {
+        analyze_source(source).expect("independent, copied, and throwing arguments remain valid");
+    }
+}
+
+#[test]
 fn mutable_borrow_parameters_can_mutate_and_be_reborrowed() {
     analyze_source(
         "struct Counter { value: Int } fn increment(value: borrow mutable Counter) { value.value = value.value + 1 } fn relay(value: borrow mutable Counter) { increment(value) } fn main() { var counter = Counter(value: 0) relay(counter) }",
