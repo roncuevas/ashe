@@ -155,6 +155,31 @@ fn if_const_shadowing_masks_only_the_shadowed_outer_borrow() {
 }
 
 #[test]
+fn loop_and_catch_shadowing_mask_only_the_scoped_borrow() {
+    let loop_case = r#"fn inspect(value: borrow Int) {} fn observe(value: borrow mutable String, later: Int) {} fn main() { var value = "outer" observe(value, unsafe { for value in 0..<1 { inspect(value) } 0 }) }"#;
+    analyze_source(loop_case)
+        .expect("the loop Int is independent of the outer mutable String borrow");
+
+    let catch_case = r#"enum Failure { case failed } fn fail() throws Failure -> Int { throw Failure.failed() } fn consume_error<T>(value: own T) {} fn observe<T: Copyable>(value: borrow String, later: copy T) {} fn main() { const value = "outer" observe(value, unsafe { do { const result = try fail() } catch value { consume_error(value) } }) }"#;
+    analyze_source(catch_case).expect("the caught error is independent of the outer String borrow");
+
+    for source in [
+        r#"fn inspect(value: borrow Int) {} fn consume(value: own String) {} fn observe(value: borrow mutable String, later: Int) {} fn main() { var value = "outer" observe(value, unsafe { for value in 0..<1 { inspect(value) } consume(value) 0 }) }"#,
+        r#"enum Failure { case failed } fn fail() throws Failure -> Int { throw Failure.failed() } fn consume_error<T>(value: own T) {} fn consume_text(value: own String) {} fn observe<T: Copyable>(value: borrow String, later: copy T) {} fn main() { const value = "outer" observe(value, unsafe { do { const result = try fail() } catch value { consume_error(value) } consume_text(value) 0 }) }"#,
+    ] {
+        let errors = analyze_source(source)
+            .expect_err("the outer borrow remains active after the shadowing scope");
+        assert!(
+            errors.iter().any(|error| matches!(
+                &error.kind,
+                SemanticErrorKind::MoveWhileBorrowed(name) if name == "value"
+            )),
+            "expected the outer borrow to be restored after shadowing, got {errors:?}"
+        );
+    }
+}
+
+#[test]
 fn mutable_borrow_parameters_can_mutate_and_be_reborrowed() {
     analyze_source(
         "struct Counter { value: Int } fn increment(value: borrow mutable Counter) { value.value = value.value + 1 } fn relay(value: borrow mutable Counter) { increment(value) } fn main() { var counter = Counter(value: 0) relay(counter) }",

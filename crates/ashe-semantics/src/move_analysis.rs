@@ -185,14 +185,8 @@ impl MoveAnalyzer<'_> {
                         availability: Availability::Available,
                     },
                 );
-                let enclosing_borrows = std::mem::take(&mut self.active_borrows);
-                self.active_borrows = enclosing_borrows
-                    .iter()
-                    .filter(|borrow| borrow.name != *name)
-                    .cloned()
-                    .collect();
-                let then_continues = self.block(then_block, &mut then_locals);
-                self.active_borrows = enclosing_borrows;
+                let then_continues = self
+                    .without_shadowed_borrow(name, |this| this.block(then_block, &mut then_locals));
                 then_locals.retain(|local, _| before.contains_key(local));
                 let mut else_locals = before.clone();
                 let else_continues = else_block
@@ -305,7 +299,9 @@ impl MoveAnalyzer<'_> {
                 let mut header = loop_header.clone();
                 for _ in 0..=before.len() * 2 + 1 {
                     let mut iteration = header.clone();
-                    let (body_continues, flow) = self.analyze_loop_body(body, &mut iteration);
+                    let (body_continues, flow) = self.without_shadowed_borrow(name, |this| {
+                        this.analyze_loop_body(body, &mut iteration)
+                    });
                     let mut back_edges = flow.continues;
                     exits.extend(flow.breaks);
                     if body_continues {
@@ -405,7 +401,9 @@ impl MoveAnalyzer<'_> {
                             availability: Availability::Available,
                         },
                     );
-                    let catch_continues = self.block(catch_body, &mut catch_locals);
+                    let catch_continues = self.without_shadowed_borrow(error_name, |this| {
+                        this.block(catch_body, &mut catch_locals)
+                    });
                     catch_locals.retain(|local, _| before.contains_key(local));
                     let mut paths = Vec::new();
                     if body_continues {
@@ -501,6 +499,22 @@ impl MoveAnalyzer<'_> {
         self.loop_flows.push(LoopFlow::default());
         let falls_through = self.block(body, locals);
         (falls_through, self.take_loop_flow())
+    }
+
+    fn without_shadowed_borrow<R>(
+        &mut self,
+        name: &str,
+        analyze: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let enclosing_borrows = std::mem::take(&mut self.active_borrows);
+        self.active_borrows = enclosing_borrows
+            .iter()
+            .filter(|borrow| borrow.name != name)
+            .cloned()
+            .collect();
+        let result = analyze(self);
+        self.active_borrows = enclosing_borrows;
+        result
     }
 
     fn take_loop_flow(&mut self) -> LoopFlow {
