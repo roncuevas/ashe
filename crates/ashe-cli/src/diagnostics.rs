@@ -187,6 +187,8 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::OverlappingMutableBorrow(_) => {
                     "semantic.overlapping_mutable_borrow"
                 }
+                SemanticErrorKind::MoveWhileBorrowed(_) => "semantic.move_while_borrowed",
+                SemanticErrorKind::MutationWhileBorrowed(_) => "semantic.mutation_while_borrowed",
                 SemanticErrorKind::UseAfterMove(_) => "semantic.use_after_move",
                 SemanticErrorKind::MaybeMoved(_) => "semantic.maybe_moved",
                 SemanticErrorKind::PartialMoveUnsupported => "semantic.partial_move_unsupported",
