@@ -56,3 +56,11 @@ The move analysis now masks only active borrows whose name is shadowed while it 
 Codex's review of `90ee1e2` found the same name-shadowing issue for `for` variables and `catch` bindings. The same scoped helper now masks only the binder's name while analyzing loop iterations and catch bodies, then restores the outer active borrows. Regressions cover valid `for Int` and caught-error bindings shadowing an outer borrowed String, plus attempts to move the outer String after either scope, which remain rejected. No binding IDs, CFG lifetime model, grammar, or runtime changes were added.
 
 Latest local validation for this extension: `cargo test --workspace` passed 514 tests across 47 suites; the focused loop/catch regression passed; Clippy, formatting, and `git diff --check` passed. The earlier 90ee1e2 hosted run had all five required checks green; the new loop/catch changes require a fresh CI run and Codex review before S1-001 can be recommended for GO.
+
+## Follow-up scope checks — collection loops and switch payloads
+
+The follow-up `for value in [1, 2]` case reproduced `OverlappingMutableBorrow` on head `226467c`: unlike range loops, `ForInCollection` had not used the scoped helper. The collection-loop body now uses the same helper. Its positive test accepts an Int payload shadowing the borrowed String name, and its paired negative test confirms the outer borrow is restored and still blocks a later move. The focused two-part regression passes.
+
+Switch payload bindings follow a different existing rule: semantic binding checks reject a payload name that duplicates any existing binding with `DuplicateName`. A distinct payload name works while the call borrow is active. Tests record both behaviors; the move analyzer does not mask a switch payload name because same-name shadowing is not currently a supported switch scope. No switch semantics were changed.
+
+Latest local validation for these checks: `cargo test -p ashe-semantics` passed 112 tests; Clippy for the crate, formatting, and `git diff --check` passed. The collection-loop fix requires a fresh PR review and CI run.

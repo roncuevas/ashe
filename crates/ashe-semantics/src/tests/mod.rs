@@ -180,6 +180,43 @@ fn loop_and_catch_shadowing_mask_only_the_scoped_borrow() {
 }
 
 #[test]
+fn collection_loop_shadowing_masks_only_the_scoped_borrow() {
+    let source = r#"fn inspect(value: borrow Int) {} fn observe(value: borrow mutable String, later: Int) {} fn main() { var value = "original" observe(value, unsafe { for value in [1, 2] { inspect(value) } 0 }) }"#;
+    analyze_source(source)
+        .expect("the collection-loop Int is independent of the outer mutable String borrow");
+
+    let source = r#"fn inspect(value: borrow Int) {} fn consume(value: own String) {} fn observe(value: borrow mutable String, later: Int) {} fn main() { var value = "original" observe(value, unsafe { for value in [1, 2] { inspect(value) } consume(value) 0 }) }"#;
+    let errors = analyze_source(source)
+        .expect_err("the outer borrow remains active after the collection loop");
+    assert!(
+        errors.iter().any(|error| matches!(
+            &error.kind,
+            SemanticErrorKind::MoveWhileBorrowed(name) if name == "value"
+        )),
+        "expected the outer borrow to be restored after the loop, got {errors:?}"
+    );
+}
+
+#[test]
+fn switch_payload_binding_scope_respects_existing_duplicate_rule() {
+    let source = r#"enum Packet { case number(Int) } fn inspect(value: borrow Int) {} fn observe(value: borrow mutable String, later: Int) {} fn main() { var value = "original" const packet = Packet.number(1) observe(value, unsafe { switch packet { case .number(number) { inspect(number) } } 0 }) }"#;
+    analyze_source(source).expect(
+        "a distinct switch payload binding is independent of the outer mutable String borrow",
+    );
+
+    let source = r#"enum Packet { case number(Int) } fn inspect(value: borrow Int) {} fn observe(value: borrow mutable String, later: Int) {} fn main() { var value = "original" const packet = Packet.number(1) observe(value, unsafe { switch packet { case .number(value) { inspect(value) } } 0 }) }"#;
+    let errors =
+        analyze_source(source).expect_err("switch payloads cannot shadow an existing binding");
+    assert!(
+        errors.iter().any(|error| matches!(
+            &error.kind,
+            SemanticErrorKind::DuplicateName(name) if name == "value"
+        )),
+        "expected switch binding collision to be rejected, got {errors:?}"
+    );
+}
+
+#[test]
 fn mutable_borrow_parameters_can_mutate_and_be_reborrowed() {
     analyze_source(
         "struct Counter { value: Int } fn increment(value: borrow mutable Counter) { value.value = value.value + 1 } fn relay(value: borrow mutable Counter) { increment(value) } fn main() { var counter = Counter(value: 0) relay(counter) }",

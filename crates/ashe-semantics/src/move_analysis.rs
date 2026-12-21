@@ -347,7 +347,9 @@ impl MoveAnalyzer<'_> {
                 let mut header = loop_header.clone();
                 for _ in 0..=before.len() * 2 + 1 {
                     let mut iteration = header.clone();
-                    let (body_continues, flow) = self.analyze_loop_body(body, &mut iteration);
+                    let (body_continues, flow) = self.without_shadowed_borrow(name, |this| {
+                        this.analyze_loop_body(body, &mut iteration)
+                    });
                     let mut back_edges = flow.continues;
                     exits.extend(flow.breaks);
                     if body_continues {
