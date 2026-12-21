@@ -554,6 +554,7 @@ fn main() {
     let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
         .expect("duplicate-wakeup consumer emits");
     assert_ffi_sanitized_execution(&llvm_ir, C_FIXTURE, "42\n1\n0\n");
+    assert_ffi_thread_sanitized_execution(&llvm_ir, C_FIXTURE, "42\n1\n0\n");
 }
 
 #[test]
