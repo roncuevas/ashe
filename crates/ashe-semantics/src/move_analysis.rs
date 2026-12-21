@@ -446,14 +446,18 @@ impl MoveAnalyzer<'_> {
             }
             Statement::Task { body, span } => {
                 let captures = self.task_captures.get(span).cloned().unwrap_or_default();
-                for capture in captures.iter().filter(|capture| !capture.copyable) {
-                    self.move_argument(
-                        &Expression {
-                            kind: ExpressionKind::Identifier(capture.name.clone()),
-                            span: capture.span,
-                        },
-                        locals,
-                    );
+                for capture in &captures {
+                    if capture.copyable {
+                        self.read(&capture.name, capture.span, locals);
+                    } else {
+                        self.move_argument(
+                            &Expression {
+                                kind: ExpressionKind::Identifier(capture.name.clone()),
+                                span: capture.span,
+                            },
+                            locals,
+                        );
+                    }
                 }
                 let mut task_locals = captures
                     .iter()
@@ -468,7 +472,9 @@ impl MoveAnalyzer<'_> {
                         )
                     })
                     .collect();
+                let enclosing_borrows = std::mem::take(&mut self.active_borrows);
                 self.block(body, &mut task_locals);
+                self.active_borrows = enclosing_borrows;
             }
             Statement::Continue { .. } => {
                 if let Some(flow) = self.loop_flows.last_mut() {

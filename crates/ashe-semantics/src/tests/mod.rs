@@ -92,6 +92,51 @@ fn independent_and_copied_later_arguments_remain_valid_with_a_borrow() {
 }
 
 #[test]
+fn task_capture_bodies_use_an_isolated_borrow_context() {
+    for source in [
+        r#"fn consume(value: own String) {} fn observe(value: borrow String, later: Int) {} fn main() { const value = "copied" observe(value, unsafe { taskgroup { task { consume(value) } } 0 }) }"#,
+        r#"fn consume(value: own String) {} fn observe(value: borrow String, later: Int) {} fn main() { const value = "copied" observe(value, unsafe { taskgroup { task { taskgroup { task { consume(value) } } } } 0 }) }"#,
+        r#"fn fail() throws ConversionError -> Int { return try Int(1.5) } fn consume(value: own String, later: Int) throws ConversionError {} fn observe(value: borrow String, later: Int) {} fn main() { const value = "copied" do { observe(value, unsafe { taskgroup { task { try consume(value, try fail()) } } 0 }) } catch error {} }"#,
+    ] {
+        analyze_source(source)
+            .expect("independent Copyable task captures use task-local ownership");
+    }
+
+    let source = r#"async fn make() {} fn observe<T>(value: borrow T, later: Int) {} fn main() { const value = make() observe(value, unsafe { taskgroup { task { await value } } 0 }) }"#;
+    let errors = analyze_source(source)
+        .expect_err("an owned task capture cannot move a borrowed outer value");
+    assert!(
+        errors.iter().any(|error| matches!(
+            &error.kind,
+            SemanticErrorKind::MoveWhileBorrowed(name) if name == "value"
+        )),
+        "expected the capture transfer to preserve the outer borrow, got {errors:?}"
+    );
+
+    let source = r#"fn consume(value: own String) -> Int { return 0 } fn observe(value: borrow String, first: Int, later: Int) {} fn main() { const value = "copied" observe(value, unsafe { taskgroup { task { print(value) } } 0 }, consume(value)) }"#;
+    let errors = analyze_source(source)
+        .expect_err("an outer borrow must be restored after task-body analysis");
+    assert!(
+        errors.iter().any(|error| matches!(
+            &error.kind,
+            SemanticErrorKind::MoveWhileBorrowed(name) if name == "value"
+        )),
+        "expected the later outer argument to see its borrow, got {errors:?}"
+    );
+
+    let source = r#"fn consume(value: own String) {} fn main() { const value = "moved" consume(value) taskgroup { task { print(value) } } }"#;
+    let errors =
+        analyze_source(source).expect_err("a Copyable task capture must read a live source");
+    assert!(
+        errors.iter().any(|error| matches!(
+            &error.kind,
+            SemanticErrorKind::UseAfterMove(name) if name == "value"
+        )),
+        "expected the capture copy to observe the moved state, got {errors:?}"
+    );
+}
+
+#[test]
 fn mutable_borrow_parameters_can_mutate_and_be_reborrowed() {
     analyze_source(
         "struct Counter { value: Int } fn increment(value: borrow mutable Counter) { value.value = value.value + 1 } fn relay(value: borrow mutable Counter) { increment(value) } fn main() { var counter = Counter(value: 0) relay(counter) }",
