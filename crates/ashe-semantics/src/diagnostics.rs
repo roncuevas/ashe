@@ -46,6 +46,8 @@ pub enum SemanticErrorKind {
     MutableBorrowRequiresMutableBinding,
     MutableBorrowRequiresWholeBinding,
     OverlappingMutableBorrow(String),
+    MoveWhileBorrowed(String),
+    MutationWhileBorrowed(String),
     UseAfterMove(String),
     MaybeMoved(String),
     PartialMoveUnsupported,
@@ -232,6 +234,12 @@ impl SemanticError {
             }
             SemanticErrorKind::OverlappingMutableBorrow(name) => format!(
                 "call contains overlapping arguments for `{name}` while it is mutably borrowed"
+            ),
+            SemanticErrorKind::MoveWhileBorrowed(name) => format!(
+                "cannot move `{name}` while it is borrowed by an earlier argument"
+            ),
+            SemanticErrorKind::MutationWhileBorrowed(name) => format!(
+                "cannot mutate `{name}` while it is borrowed by an earlier argument"
             ),
             SemanticErrorKind::UseAfterMove(name) => {
                 format!("cannot use `{name}` after its value was moved")
