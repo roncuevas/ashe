@@ -143,3 +143,53 @@ fn main() {
         .expect("emit copied task capture");
     common::assert_sanitized_execution(&llvm_ir, "copied\ncopied\n0\n");
 }
+
+#[test]
+fn shadowed_if_const_binding_does_not_conflict_with_outer_borrow() {
+    let source = r#"fn consume(value: own String) { print(value) }
+fn observe(value: borrow String, later: Int) {
+    print(value)
+    print(later)
+}
+fn main() {
+    const value = "outer"
+    const other: String? = "inner"
+    observe(value, unsafe { if const value = other { consume(value) } 0 })
+}"#;
+    let source_file = SourceFile::new(source);
+    let check = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(source_file.path())
+        .output()
+        .expect("check shadowed if-const consumer");
+    assert!(check.status.success(), "check rejected shadowing consumer");
+
+    let id = common::NEXT_FILE_ID.fetch_add(1, common::Ordering::Relaxed);
+    let executable =
+        std::env::temp_dir().join(format!("ashe-shadowed-borrow-{}-{id}", std::process::id()));
+    let build = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("build")
+        .arg(source_file.path())
+        .arg("-o")
+        .arg(&executable)
+        .output()
+        .expect("build shadowed if-const consumer");
+    assert!(
+        build.status.success(),
+        "build failed: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&executable)
+        .output()
+        .expect("run shadowed if-const consumer");
+    assert!(run.status.success(), "shadowed if-const consumer failed");
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "inner\nouter\n0\n");
+    let _ = std::fs::remove_file(executable);
+
+    let ast = ashe_parser::parse(source).expect("parse shadowed if-const consumer");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("analyze shadowed if-const");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower shadowed if-const");
+    let llvm_ir =
+        ashe_codegen_llvm::emit_with_allocation_tracking(&program).expect("emit shadowed if-const");
+    common::assert_sanitized_execution(&llvm_ir, "inner\nouter\n0\n");
+}

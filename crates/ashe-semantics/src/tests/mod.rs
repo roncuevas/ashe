@@ -137,6 +137,24 @@ fn task_capture_bodies_use_an_isolated_borrow_context() {
 }
 
 #[test]
+fn if_const_shadowing_masks_only_the_shadowed_outer_borrow() {
+    let source = r#"fn consume(value: own String) { print(value) } fn observe(value: borrow String, later: Int) { print(value) } fn main() { const value = "outer" const other: String? = "inner" observe(value, unsafe { if const value = other { consume(value) } 0 }) }"#;
+    analyze_source(source)
+        .expect("the shadowed Copyable binding is independent of the outer borrow");
+
+    let source = r#"fn consume(value: own String) -> Int { return 0 } fn observe(value: borrow String, later: Int) {} fn main() { const value = "outer" const other: String? = "inner" observe(value, unsafe { if const value = other { consume(value) } consume(value) 0 }) }"#;
+    let errors =
+        analyze_source(source).expect_err("the outer borrow remains active after the shadow scope");
+    assert!(
+        errors.iter().any(|error| matches!(
+            &error.kind,
+            SemanticErrorKind::MoveWhileBorrowed(name) if name == "value"
+        )),
+        "expected the outer borrow to be restored after shadowing, got {errors:?}"
+    );
+}
+
+#[test]
 fn mutable_borrow_parameters_can_mutate_and_be_reborrowed() {
     analyze_source(
         "struct Counter { value: Int } fn increment(value: borrow mutable Counter) { value.value = value.value + 1 } fn relay(value: borrow mutable Counter) { increment(value) } fn main() { var counter = Counter(value: 0) relay(counter) }",

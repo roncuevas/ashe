@@ -185,7 +185,14 @@ impl MoveAnalyzer<'_> {
                         availability: Availability::Available,
                     },
                 );
+                let enclosing_borrows = std::mem::take(&mut self.active_borrows);
+                self.active_borrows = enclosing_borrows
+                    .iter()
+                    .filter(|borrow| borrow.name != *name)
+                    .cloned()
+                    .collect();
                 let then_continues = self.block(then_block, &mut then_locals);
+                self.active_borrows = enclosing_borrows;
                 then_locals.retain(|local, _| before.contains_key(local));
                 let mut else_locals = before.clone();
                 let else_continues = else_block
