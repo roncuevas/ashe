@@ -187,7 +187,7 @@ fn emit_module(
         .functions
         .iter()
         .find(|function| function.name == "main")
-        .is_some_and(|function| contains_taskgroup(&function.body));
+        .is_some_and(|function| function_async_taskgroup::contains_taskgroup(&function.body));
     let mut functions = Vec::new();
     for function in &program.functions {
         if async_main && function.name == "main" {
@@ -612,111 +612,6 @@ fn unsupported_taskgroup_body(body: &[Statement], error_handled: bool) -> Option
     }
 
     contains_unsafe_exit(body, error_handled).or_else(|| async_child_span(body, true))
-}
-
-fn contains_taskgroup(statements: &[Statement]) -> bool {
-    statements.iter().any(|statement| match statement {
-        Statement::TaskGroup { .. } => true,
-        Statement::Binding { value, .. }
-        | Statement::TupleBinding { value, .. }
-        | Statement::Expression(value) => expression_contains_taskgroup(value),
-        Statement::Assignment { target, value, .. } => {
-            expression_contains_taskgroup(value)
-                || matches!(target, AssignmentTarget::ArrayElement { index, .. } if expression_contains_taskgroup(index))
-        }
-        Statement::Throw { value, .. } => expression_contains_taskgroup(value),
-        Statement::Return { value, .. } => {
-            value.as_ref().is_some_and(expression_contains_taskgroup)
-        }
-        Statement::If {
-            condition,
-            then_body,
-            else_body,
-            ..
-        }
-        | Statement::IfLet {
-            optional: condition,
-            then_body,
-            else_body,
-            ..
-        } => {
-            expression_contains_taskgroup(condition)
-                || contains_taskgroup(then_body)
-                || else_body.as_deref().is_some_and(contains_taskgroup)
-        }
-        Statement::While {
-            condition, body, ..
-        } => expression_contains_taskgroup(condition) || contains_taskgroup(body),
-        Statement::DoWhile {
-            body, condition, ..
-        } => contains_taskgroup(body) || expression_contains_taskgroup(condition),
-        Statement::ForInRange {
-            start, end, body, ..
-        } => {
-            expression_contains_taskgroup(start)
-                || expression_contains_taskgroup(end)
-                || contains_taskgroup(body)
-        }
-        Statement::ForInCollection {
-            collection, body, ..
-        } => expression_contains_taskgroup(collection) || contains_taskgroup(body),
-        Statement::DoCatch {
-            body, catch_body, ..
-        } => contains_taskgroup(body) || contains_taskgroup(catch_body),
-        Statement::Switch { value, cases, .. } => {
-            expression_contains_taskgroup(value)
-                || cases.iter().any(|case| contains_taskgroup(&case.body))
-        }
-        _ => false,
-    })
-}
-
-fn expression_contains_taskgroup(expression: &Expression) -> bool {
-    match &expression.kind {
-        ExpressionKind::Move(value)
-        | ExpressionKind::OptionalSome(value)
-        | ExpressionKind::Retain(value)
-        | ExpressionKind::Try {
-            expression: value, ..
-        }
-        | ExpressionKind::Await(value)
-        | ExpressionKind::ArrayAppend { value, .. } => expression_contains_taskgroup(value),
-        ExpressionKind::NilCoalescing { optional, fallback } => {
-            expression_contains_taskgroup(optional) || expression_contains_taskgroup(fallback)
-        }
-        ExpressionKind::StructLiteral { fields, .. } => fields
-            .iter()
-            .any(|(_, value)| expression_contains_taskgroup(value)),
-        ExpressionKind::Unary { operand, .. } => expression_contains_taskgroup(operand),
-        ExpressionKind::Binary { left, right, .. }
-        | ExpressionKind::Subscript {
-            target: left,
-            index: right,
-        } => expression_contains_taskgroup(left) || expression_contains_taskgroup(right),
-        ExpressionKind::Call { arguments, .. }
-        | ExpressionKind::ArrayLiteral(arguments)
-        | ExpressionKind::TupleLiteral(arguments) => {
-            arguments.iter().any(expression_contains_taskgroup)
-        }
-        ExpressionKind::UnsafeBlock { body, value, .. } => {
-            contains_taskgroup(body) || value.as_deref().is_some_and(expression_contains_taskgroup)
-        }
-        ExpressionKind::EnumCase { payloads, .. } => {
-            payloads.iter().any(expression_contains_taskgroup)
-        }
-        ExpressionKind::StringInterpolation(parts) => parts.iter().any(|part| match part {
-            StringPart::Text(_) => false,
-            StringPart::Interpolation(value) => expression_contains_taskgroup(value),
-        }),
-        ExpressionKind::MemberAccess { target, .. } => expression_contains_taskgroup(target),
-        ExpressionKind::Identifier(_)
-        | ExpressionKind::IntegerLiteral(_)
-        | ExpressionKind::FloatLiteral(_)
-        | ExpressionKind::CharacterLiteral(_)
-        | ExpressionKind::StringLiteral(_)
-        | ExpressionKind::BooleanLiteral(_)
-        | ExpressionKind::NilLiteral => false,
-    }
 }
 
 fn append_runtime(output: &mut String, source: &str, track_allocations: bool) {
