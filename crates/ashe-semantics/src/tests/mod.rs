@@ -41,6 +41,182 @@ fn immutable_borrows_can_alias_at_one_call() {
 }
 
 #[test]
+fn call_argument_borrows_remain_active_while_later_arguments_are_evaluated() {
+    for source in [
+        r#"fn consume(value: own String) {}
+fn unsafeAlias(view: borrow String, owner: own String) {
+    consume(owner)
+    print(view)
+}
+fn main() {
+    const value = "managed-\(42)"
+    unsafeAlias(value, value)
+}"#,
+        r#"fn consume(value: own String) -> Int { return 0 }
+fn observe(view: borrow String, later: Int) { print(view) }
+fn main() {
+    const value = "managed-\(42)"
+    observe(value, consume(value))
+}"#,
+        r#"fn consume(value: own String) {} fn observe(view: borrow mutable String, owner: own String) {} fn main() { var value = "shared" observe(value, value) }"#,
+        r#"fn consume(value: own String) {} fn relay(view: borrow String, later: Int) {} fn main() { const value = "shared" relay(value, consume(value)) }"#,
+        r#"fn mutate(value: borrow mutable String) -> Int { return 0 } fn observe(view: borrow String, later: Int) {} fn main() { var value = "shared" observe(value, mutate(value)) }"#,
+        r#"struct Holder { text: String } fn mutate(value: borrow mutable Holder) -> Int { return 0 } fn observe(view: borrow String, later: Int) {} fn main() { var holder = Holder(text: "shared") observe(holder.text, mutate(holder)) }"#,
+        "fn mutate(values: borrow mutable Array<Int>) -> Int { values.append(2) return 0 } fn observe(view: borrow Int, later: Int) {} fn main() { var values = [1] observe(values[0], mutate(values)) }",
+    ] {
+        let errors = analyze_source(source)
+            .expect_err("a later move or mutation cannot invalidate an earlier argument borrow");
+        assert!(
+            errors.iter().any(|error| matches!(
+                &error.kind,
+                SemanticErrorKind::MoveWhileBorrowed(_)
+                    | SemanticErrorKind::MutationWhileBorrowed(_)
+                    | SemanticErrorKind::OverlappingMutableBorrow(_)
+            )),
+            "expected a borrow-liveness diagnostic, got {errors:?}"
+        );
+    }
+}
+
+#[test]
+fn independent_and_copied_later_arguments_remain_valid_with_a_borrow() {
+    for source in [
+        r#"fn consume(value: own String) -> Int { return 0 } fn observe(view: borrow String, later: Int) {} fn main() { const first = "first" const second = "second" observe(first, consume(second)) }"#,
+        r#"fn consume(value: own String) -> Int { return 0 } fn observe(view: borrow String, later: Int) {} fn main() { const value = "first" observe(value, consume("temporary")) }"#,
+        r#"fn observe(view: borrow String, snapshot: copy String) {} fn main() { const value = "shared" observe(value, value) }"#,
+        r#"fn observe(view: borrow String, snapshot: String) {} fn main() { const value = "shared" observe(value, value) }"#,
+        r#"fn fail() throws ConversionError -> Int { return try Int(1.5) } fn observe(view: borrow String, later: Int) {} fn main() { const value = "shared" do { observe(value, try fail()) } catch error { print(value) } }"#,
+    ] {
+        analyze_source(source).expect("independent, copied, and throwing arguments remain valid");
+    }
+}
+
+#[test]
+fn task_capture_bodies_use_an_isolated_borrow_context() {
+    for source in [
+        r#"fn consume(value: own String) {} fn observe(value: borrow String, later: Int) {} fn main() { const value = "copied" observe(value, unsafe { taskgroup { task { consume(value) } } 0 }) }"#,
+        r#"fn consume(value: own String) {} fn observe(value: borrow String, later: Int) {} fn main() { const value = "copied" observe(value, unsafe { taskgroup { task { taskgroup { task { consume(value) } } } } 0 }) }"#,
+        r#"fn fail() throws ConversionError -> Int { return try Int(1.5) } fn consume(value: own String, later: Int) throws ConversionError {} fn observe(value: borrow String, later: Int) {} fn main() { const value = "copied" do { observe(value, unsafe { taskgroup { task { try consume(value, try fail()) } } 0 }) } catch error {} }"#,
+    ] {
+        analyze_source(source)
+            .expect("independent Copyable task captures use task-local ownership");
+    }
+
+    let source = r#"async fn make() {} fn observe<T>(value: borrow T, later: Int) {} fn main() { const value = make() observe(value, unsafe { taskgroup { task { await value } } 0 }) }"#;
+    let errors = analyze_source(source)
+        .expect_err("an owned task capture cannot move a borrowed outer value");
+    assert!(
+        errors.iter().any(|error| matches!(
+            &error.kind,
+            SemanticErrorKind::MoveWhileBorrowed(name) if name == "value"
+        )),
+        "expected the capture transfer to preserve the outer borrow, got {errors:?}"
+    );
+
+    let source = r#"fn consume(value: own String) -> Int { return 0 } fn observe(value: borrow String, first: Int, later: Int) {} fn main() { const value = "copied" observe(value, unsafe { taskgroup { task { print(value) } } 0 }, consume(value)) }"#;
+    let errors = analyze_source(source)
+        .expect_err("an outer borrow must be restored after task-body analysis");
+    assert!(
+        errors.iter().any(|error| matches!(
+            &error.kind,
+            SemanticErrorKind::MoveWhileBorrowed(name) if name == "value"
+        )),
+        "expected the later outer argument to see its borrow, got {errors:?}"
+    );
+
+    let source = r#"fn consume(value: own String) {} fn main() { const value = "moved" consume(value) taskgroup { task { print(value) } } }"#;
+    let errors =
+        analyze_source(source).expect_err("a Copyable task capture must read a live source");
+    assert!(
+        errors.iter().any(|error| matches!(
+            &error.kind,
+            SemanticErrorKind::UseAfterMove(name) if name == "value"
+        )),
+        "expected the capture copy to observe the moved state, got {errors:?}"
+    );
+}
+
+#[test]
+fn if_const_shadowing_masks_only_the_shadowed_outer_borrow() {
+    let source = r#"fn consume(value: own String) { print(value) } fn observe(value: borrow String, later: Int) { print(value) } fn main() { const value = "outer" const other: String? = "inner" observe(value, unsafe { if const value = other { consume(value) } 0 }) }"#;
+    analyze_source(source)
+        .expect("the shadowed Copyable binding is independent of the outer borrow");
+
+    let source = r#"fn consume(value: own String) -> Int { return 0 } fn observe(value: borrow String, later: Int) {} fn main() { const value = "outer" const other: String? = "inner" observe(value, unsafe { if const value = other { consume(value) } consume(value) 0 }) }"#;
+    let errors =
+        analyze_source(source).expect_err("the outer borrow remains active after the shadow scope");
+    assert!(
+        errors.iter().any(|error| matches!(
+            &error.kind,
+            SemanticErrorKind::MoveWhileBorrowed(name) if name == "value"
+        )),
+        "expected the outer borrow to be restored after shadowing, got {errors:?}"
+    );
+}
+
+#[test]
+fn loop_and_catch_shadowing_mask_only_the_scoped_borrow() {
+    let loop_case = r#"fn inspect(value: borrow Int) {} fn observe(value: borrow mutable String, later: Int) {} fn main() { var value = "outer" observe(value, unsafe { for value in 0..<1 { inspect(value) } 0 }) }"#;
+    analyze_source(loop_case)
+        .expect("the loop Int is independent of the outer mutable String borrow");
+
+    let catch_case = r#"enum Failure { case failed } fn fail() throws Failure -> Int { throw Failure.failed() } fn consume_error<T>(value: own T) {} fn observe<T: Copyable>(value: borrow String, later: copy T) {} fn main() { const value = "outer" observe(value, unsafe { do { const result = try fail() } catch value { consume_error(value) } }) }"#;
+    analyze_source(catch_case).expect("the caught error is independent of the outer String borrow");
+
+    for source in [
+        r#"fn inspect(value: borrow Int) {} fn consume(value: own String) {} fn observe(value: borrow mutable String, later: Int) {} fn main() { var value = "outer" observe(value, unsafe { for value in 0..<1 { inspect(value) } consume(value) 0 }) }"#,
+        r#"enum Failure { case failed } fn fail() throws Failure -> Int { throw Failure.failed() } fn consume_error<T>(value: own T) {} fn consume_text(value: own String) {} fn observe<T: Copyable>(value: borrow String, later: copy T) {} fn main() { const value = "outer" observe(value, unsafe { do { const result = try fail() } catch value { consume_error(value) } consume_text(value) 0 }) }"#,
+    ] {
+        let errors = analyze_source(source)
+            .expect_err("the outer borrow remains active after the shadowing scope");
+        assert!(
+            errors.iter().any(|error| matches!(
+                &error.kind,
+                SemanticErrorKind::MoveWhileBorrowed(name) if name == "value"
+            )),
+            "expected the outer borrow to be restored after shadowing, got {errors:?}"
+        );
+    }
+}
+
+#[test]
+fn collection_loop_shadowing_masks_only_the_scoped_borrow() {
+    let source = r#"fn inspect(value: borrow Int) {} fn observe(value: borrow mutable String, later: Int) {} fn main() { var value = "original" observe(value, unsafe { for value in [1, 2] { inspect(value) } 0 }) }"#;
+    analyze_source(source)
+        .expect("the collection-loop Int is independent of the outer mutable String borrow");
+
+    let source = r#"fn inspect(value: borrow Int) {} fn consume(value: own String) {} fn observe(value: borrow mutable String, later: Int) {} fn main() { var value = "original" observe(value, unsafe { for value in [1, 2] { inspect(value) } consume(value) 0 }) }"#;
+    let errors = analyze_source(source)
+        .expect_err("the outer borrow remains active after the collection loop");
+    assert!(
+        errors.iter().any(|error| matches!(
+            &error.kind,
+            SemanticErrorKind::MoveWhileBorrowed(name) if name == "value"
+        )),
+        "expected the outer borrow to be restored after the loop, got {errors:?}"
+    );
+}
+
+#[test]
+fn switch_payload_binding_scope_respects_existing_duplicate_rule() {
+    let source = r#"enum Packet { case number(Int) } fn inspect(value: borrow Int) {} fn observe(value: borrow mutable String, later: Int) {} fn main() { var value = "original" const packet = Packet.number(1) observe(value, unsafe { switch packet { case .number(number) { inspect(number) } } 0 }) }"#;
+    analyze_source(source).expect(
+        "a distinct switch payload binding is independent of the outer mutable String borrow",
+    );
+
+    let source = r#"enum Packet { case number(Int) } fn inspect(value: borrow Int) {} fn observe(value: borrow mutable String, later: Int) {} fn main() { var value = "original" const packet = Packet.number(1) observe(value, unsafe { switch packet { case .number(value) { inspect(value) } } 0 }) }"#;
+    let errors =
+        analyze_source(source).expect_err("switch payloads cannot shadow an existing binding");
+    assert!(
+        errors.iter().any(|error| matches!(
+            &error.kind,
+            SemanticErrorKind::DuplicateName(name) if name == "value"
+        )),
+        "expected switch binding collision to be rejected, got {errors:?}"
+    );
+}
+
+#[test]
 fn mutable_borrow_parameters_can_mutate_and_be_reborrowed() {
     analyze_source(
         "struct Counter { value: Int } fn increment(value: borrow mutable Counter) { value.value = value.value + 1 } fn relay(value: borrow mutable Counter) { increment(value) } fn main() { var counter = Counter(value: 0) relay(counter) }",
