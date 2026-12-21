@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+extern uint32_t ashe_io_bridge_abi_version(void);
+
 typedef void (*AsheCancelFn)(void *, uint64_t);
 typedef struct AsheIoQueue AsheIoQueue;
 
@@ -277,7 +279,7 @@ static AsheIoTaskId find_future_task_from_current(const void *frame) {
 }
 
 void *ashe_io_queue_create(uint32_t count) {
-    if (count == 0) fail();
+    if (count == 0 || ashe_io_bridge_abi_version() != 1) fail();
     AsheIoQueue *queue = calloc(1, sizeof(*queue));
     if (queue == NULL) fail();
     queue->slots = calloc(count, sizeof(*queue->slots));

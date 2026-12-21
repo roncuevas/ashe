@@ -881,8 +881,9 @@ fn assert_ffi_thread_sanitized_execution(llvm_ir: &str, c_source: &str, expected
     std::fs::write(
         &c_path,
         format!(
-            "{}\n{c_source}",
-            include_str!("../src/commands/io_runtime.c")
+            "{}\n{}\n{c_source}",
+            include_str!("../src/commands/io_runtime.c"),
+            common::IO_BRIDGE_TEST_STUB
         ),
     )
     .expect("write ThreadSanitizer C fixture");

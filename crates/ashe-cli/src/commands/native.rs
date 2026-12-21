@@ -5,6 +5,8 @@ use std::process::Command;
 use crate::BuildProfile;
 
 const ASYNC_RUNTIME_C: &str = include_str!("io_runtime.c");
+const IO_BRIDGE_ARCHIVE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libashe_io_bridge.a"));
+const IO_BRIDGE_NATIVE_LIBS: &str = env!("ASHE_IO_BRIDGE_NATIVE_STATIC_LIBS");
 
 pub(super) struct ToolFailure {
     pub(super) code: &'static str,
@@ -71,6 +73,11 @@ pub(super) fn compile_native(
     } else {
         None
     };
+    let io_bridge_archive = if uses_async_runtime {
+        Some(write_io_bridge_archive(staging_directory)?)
+    } else {
+        None
+    };
 
     if cfg!(target_os = "macos") {
         let mut object_name = output
@@ -123,10 +130,12 @@ pub(super) fn compile_native(
             .arg(oso_prefix)
             .arg(&object_file)
             .args(async_runtime_object.iter())
+            .args(io_bridge_archive.iter())
             .arg("-o")
             .arg(output);
         if uses_async_runtime {
             linker.arg("-pthread");
+            append_io_bridge_native_libs(&mut linker);
         }
         append_libraries(&mut linker, libraries);
         run_tool(&mut linker, "clang", "linking the native executable")?;
@@ -162,9 +171,11 @@ pub(super) fn compile_native(
             // `-x ir` otherwise applies to absolute shared-library paths too,
             // making Clang parse Rust `.so` inputs as textual LLVM IR.
             .arg("-x")
-            .arg("none");
+            .arg("none")
+            .args(io_bridge_archive.iter());
         if uses_async_runtime {
             clang.arg("-pthread");
+            append_io_bridge_native_libs(&mut clang);
         }
         append_libraries(&mut clang, libraries);
         run_tool(
@@ -262,6 +273,11 @@ fn compile_library(
     } else {
         None
     };
+    let io_bridge_archive = if uses_async_runtime {
+        Some(write_io_bridge_archive(staging_directory)?)
+    } else {
+        None
+    };
 
     let mut linker = Command::new("clang");
     linker.arg("-g").arg(profile.optimization_flag());
@@ -273,10 +289,12 @@ fn compile_library(
     linker
         .arg(&object_file)
         .args(async_runtime_object.iter())
+        .args(io_bridge_archive.iter())
         .arg("-o")
         .arg(output);
     if uses_async_runtime {
         linker.arg("-pthread");
+        append_io_bridge_native_libs(&mut linker);
     }
     if cfg!(target_os = "macos") {
         linker.arg(format!(
@@ -294,6 +312,27 @@ fn compile_library(
     }
     append_libraries(&mut linker, libraries);
     run_tool(&mut linker, "clang", "building a shared library")
+}
+
+fn write_io_bridge_archive(staging_directory: &Path) -> Result<std::path::PathBuf, ToolFailure> {
+    let path = staging_directory.join("libashe-io-bridge.a");
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .and_then(|mut file| {
+            use std::io::Write;
+            file.write_all(IO_BRIDGE_ARCHIVE)
+        })
+        .map_err(|error| ToolFailure {
+            code: "io.write_async_bridge",
+            message: format!("unable to stage the bundled Rust I/O bridge: {error}"),
+        })?;
+    Ok(path)
+}
+
+fn append_io_bridge_native_libs(command: &mut Command) {
+    command.args(IO_BRIDGE_NATIVE_LIBS.split_whitespace());
 }
 
 fn append_libraries(command: &mut Command, libraries: &[String]) {
@@ -332,7 +371,10 @@ fn run_tool(
     } else {
         Err(ToolFailure {
             code: tool_failed_code(tool),
-            message: String::from_utf8_lossy(&output.stderr).into_owned(),
+            message: format!(
+                "{tool} failed while {action}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ),
         })
     }
 }

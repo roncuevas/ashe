@@ -10,6 +10,8 @@ pub(crate) use std::sync::atomic::Ordering;
 pub(crate) static NEXT_FILE_ID: AtomicUsize = AtomicUsize::new(0);
 
 const ASYNC_RUNTIME_C: &str = include_str!("../../src/commands/io_runtime.c");
+pub(crate) const IO_BRIDGE_TEST_STUB: &str =
+    "uint32_t ashe_io_bridge_abi_version(void) { return 1; }\n";
 
 pub(crate) const LIVE_ALLOCATIONS_PROBE: &str = r#"
 @.ashe_test_live_format = private unnamed_addr constant [24 x i8] c"live allocations: %lld\0A\00"
@@ -65,7 +67,8 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
     let uses_async_runtime = llvm_ir.contains("call ptr @ashe_io_queue_create")
         || llvm_ir.contains("call i1 @ashe_io_prepare_park(ptr");
     if uses_async_runtime {
-        fs::write(&c_path, ASYNC_RUNTIME_C).expect("write async runtime support source");
+        fs::write(&c_path, format!("{ASYNC_RUNTIME_C}\n{IO_BRIDGE_TEST_STUB}"))
+            .expect("write async runtime support source");
     }
 
     for (profile, optimization_flag) in [("debug", "-O0"), ("release", "-O2")] {
@@ -145,7 +148,7 @@ pub(crate) fn assert_ffi_sanitized_execution(llvm_ir: &str, c_source: &str, expe
     let full_c_source = if llvm_ir.contains("call ptr @ashe_io_queue_create")
         || llvm_ir.contains("call i1 @ashe_io_prepare_park(ptr")
     {
-        format!("{ASYNC_RUNTIME_C}\n{c_source}")
+        format!("{ASYNC_RUNTIME_C}\n{IO_BRIDGE_TEST_STUB}\n{c_source}")
     } else {
         c_source.to_owned()
     };

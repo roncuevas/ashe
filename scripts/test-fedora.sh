@@ -108,4 +108,25 @@ if [[ "$installed_output" != "$expected_output" ]]; then
     exit 1
 fi
 
+async_source="benchmarks/fixtures/ashe/async_taskgroup.ashe"
+expected_async_output="$(cat benchmarks/fixtures/ashe/async_taskgroup.stdout)"
+for profile in debug release; do
+    async_binary="$install_root/async-$profile"
+    build_args=(build "$async_source" -o "$async_binary")
+    if [[ "$profile" == release ]]; then
+        build_args+=(--release)
+    fi
+    # The installed compiler must link its bundled bridge without Cargo or rustc.
+    async_build_output="$(env PATH=/usr/bin:/bin "$installed_ashe" "${build_args[@]}")"
+    if [[ "$async_build_output" != "Built $async_binary" ]]; then
+        printf 'Installed Ashe failed to build the %s async consumer:\n%s\n' "$profile" "$async_build_output" >&2
+        exit 1
+    fi
+    async_output="$("$async_binary")"
+    if [[ "$async_output" != "$expected_async_output" ]]; then
+        printf 'Installed Ashe produced unexpected %s async output:\n%s\n' "$profile" "$async_output" >&2
+        exit 1
+    fi
+done
+
 printf '\nAll Fedora checks passed.\n'
