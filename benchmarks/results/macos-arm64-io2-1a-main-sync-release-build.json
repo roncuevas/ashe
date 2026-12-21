@@ -1,0 +1,81 @@
+{
+  "benchmark": "ashe build process latency and peak RSS",
+  "binary": "ashe",
+  "binary_sha256": "04728fe06b2e453ad265f720a2643d0dab426a6017abf74f7ebec97a0ad4de06",
+  "captured_at_utc": "2026-12-21T23:28:26.186631+00:00",
+  "clang_version": "Homebrew clang version 22.1.8",
+  "commit": "11f53bc9b94a22f2fd0dbec818a70a1ea278b37c",
+  "compiler_source_commit": "11f53bc9b94a22f2fd0dbec818a70a1ea278b37c",
+  "compiler_source_label": "main-before-IO2-1a",
+  "compiler_source_sha256": null,
+  "harness_repository_commit": "11f53bc9b94a22f2fd0dbec818a70a1ea278b37c",
+  "host_label": null,
+  "limitations": [
+    "Includes target process startup; build also includes LLVM IR emission, Clang, and linking.",
+    "Peak RSS is the maximum reported for the process/children, not summed simultaneous tree RSS.",
+    "Run mode measures native executable startup and fixture runtime after one separately recorded build.",
+    "Fixtures are small smoke workloads; compare only matching source hashes, profiles, and toolchains.",
+    "Does not measure incremental builds, allocations, LLM tokens, or cross-language equivalents."
+  ],
+  "machine": "arm64",
+  "measured_runs": 10,
+  "mode": "build",
+  "peak_rss_method": "POSIX RUSAGE_CHILDREN; bytes on macOS, KiB converted to bytes elsewhere",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "profile": "release",
+  "profile_stages": false,
+  "python_version": "3.14.7",
+  "records": [
+    {
+      "binary_size_bytes": 34024,
+      "binary_size_samples_bytes": [
+        34024,
+        34024,
+        34024,
+        34024,
+        34024,
+        34024,
+        34024,
+        34024,
+        34024,
+        34024
+      ],
+      "expected_stdout_sha256": "947baf8a5162cda1c307e0eb803f882a7441c54aeb895f98a94ae1ed1be30ccd",
+      "fixture": "benchmarks/fixtures/ashe/async_taskgroup_sync_baseline.ashe",
+      "observed_stdout_sha256": "947baf8a5162cda1c307e0eb803f882a7441c54aeb895f98a94ae1ed1be30ccd",
+      "p50_peak_rss_bytes": 47120384,
+      "p50_seconds": 0.21508904139045626,
+      "p95_peak_rss_bytes": 47382528,
+      "p95_seconds": 0.289560167118907,
+      "peak_rss_samples_bytes": [
+        47251456,
+        47071232,
+        47087616,
+        47300608,
+        47153152,
+        47284224,
+        47382528,
+        46956544,
+        47087616,
+        47087616
+      ],
+      "samples_seconds": [
+        0.289560167118907,
+        0.2176742919255048,
+        0.22109966585412621,
+        0.21926991711370647,
+        0.22413316695019603,
+        0.21123091620393097,
+        0.2016018747817725,
+        0.21250379085540771,
+        0.20903049991466105,
+        0.21132579213008285
+      ],
+      "sha256": "3f6b061679ec1f9910557eb94e2662e55cd3e49ebee3e797d7bd17bf00228bd9",
+      "source_bytes": 97
+    }
+  ],
+  "rustc_version": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "schema_version": 2,
+  "warmup_runs": 2
+}

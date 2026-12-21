@@ -128,6 +128,8 @@ fn native_consumers_link_the_bundled_bridge_only_when_async_runtime_is_used() {
         std::fs::read_to_string(fixtures.join("async_taskgroup_sync_baseline.stdout"))
             .expect("read synchronous consumer output fixture");
     let ashe = Path::new(env!("CARGO_BIN_EXE_ashe"));
+    let checkout = root.canonicalize().expect("canonicalize Ashe checkout");
+    let checkout = checkout.to_string_lossy();
     let directory = TempDirectory::new();
 
     for release in [false, true] {
@@ -145,8 +147,8 @@ fn native_consumers_link_the_bundled_bridge_only_when_async_runtime_is_used() {
             "the native async consumer did not link and execute the Rust bridge"
         );
         assert!(
-            !strings(&async_binary).contains(&format!("{}/target/", env!("CARGO_MANIFEST_DIR"))),
-            "the generated async consumer contains an absolute Cargo build path"
+            !strings(&async_binary).contains(checkout.as_ref()),
+            "the generated async consumer contains an absolute checkout path"
         );
 
         let sync_binary = directory.0.join(format!("sync-{profile}"));
@@ -167,8 +169,8 @@ fn native_consumers_link_the_bundled_bridge_only_when_async_runtime_is_used() {
             "the synchronous consumer unexpectedly depends on the Rust bridge: {sync_dependencies}"
         );
         assert!(
-            !strings(&sync_binary).contains(&format!("{}/target/", env!("CARGO_MANIFEST_DIR"))),
-            "the generated synchronous consumer contains an absolute Cargo build path"
+            !strings(&sync_binary).contains(checkout.as_ref()),
+            "the generated synchronous consumer contains an absolute checkout path"
         );
     }
 }
