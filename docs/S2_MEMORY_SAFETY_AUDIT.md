@@ -6,7 +6,7 @@ Auditoría finita del camino `AST → análisis semántico → typed IR → owne
 
 **Resultado:** no se confirmó un defecto nuevo de S2 que permita a un programa Ashe aceptado por el compilador acceder a memoria liberada, liberar dos veces, perder ownership, leer un valor sin inicializar o destruir prematuramente un frame dentro de las rutas ejercitadas. Esto es evidencia acotada, no una demostración general de memory safety.
 
-**S2 no se recomienda todavía para GO end-to-end.** El `main` auditado aún no contiene la corrección S1-001 del PR #38. Esa omisión es un bloqueo de integración conocido, no un hallazgo nuevo del lowering/codegen. Después de integrar #38, hay que repetir las suites enfocadas de consumidores y confirmar la base y los checks antes de cerrar S2.
+**En el baseline inicial S2 no recibía GO end-to-end** porque `main` aún no contenía S1-001. Esa dependencia ya se revalidó tras la integración de #38; véase la sección «Revalidación después de integrar S1-001». La recomendación actual es GO técnico limitado para las rutas probadas y las fronteras explícitas de este informe.
 
 ## Contratos por etapa
 
@@ -55,7 +55,7 @@ No se midió rendimiento: no se cambió código y no hay comparación antes/desp
 | Garantía respaldada para rutas probadas | Los temporales gestionados no pueden salir de su scope de codegen pendientes sin un `OwnershipInvariant`; drop glue es recursivo por el tipo. | `function_temporaries.rs:88-...`, `module_emitter.rs:171-...`; workspace y consumidores nativos pasan. | Sin corrección requerida para esta evidencia. El chequeo es de temporales/codegen, no verificador completo de IR. |
 | Riesgo potencial / frontera de API | Tipos `Program`/IR y `emit(&Program)` permiten que un cliente Rust cree IR sin pasar por análisis/lowering. | `ashe-ir/src/lib.rs`; `ashe-codegen-llvm/src/lib.rs:80-...`. No se reprodujo acceso inválido desde una fuente Ashe. | Mantener fuera del claim de seguridad de fuente Ashe. Si se promete una API segura de construcción/emisión de IR a terceros, definir y probar su precondición o añadir una validación específica antes de ampliar esa promesa. No implementar un verificador ahora sin ese contrato y un caso reproducible. |
 | Limitación conocida | RC de String/Array no son atómicos; callbacks externos y múltiples hilos no están habilitados por este slice. | `MEMORY_MODEL.md`, runtime y estado de v0.9. | No compartir esos valores entre hilos. No se atribuye a S2 ni se propone atomizar RC globalmente. |
-| Dependencia de integración | El `main` actual antecede a S1-001, aunque #38 tenga GO técnico y checks verdes. | PR #38 abierto, base `78f3987…`. | Repetir la matriz en `main` actualizado al integrar #38; ese paso requiere la autorización de merge independiente prevista por el owner. |
+| Dependencia cerrada para este gate | S1-001 se integró antes de repetir la matriz S2. | PR #38 integrado en `388a264592b710f5ba1dccacaaf05d7987c2b43b`; las seis suites enfocadas y el workspace pasaron en ese SHA. | No se atribuye S1-001 como hallazgo nuevo de S2. |
 
 No se confirmó un defecto S2. No se ejecutó TSan porque este baseline no contiene un camino de ejecución concurrente externo soportado por S2; no se ejecutó fuzzing semántico porque los fuzzers configurados cubren lexer/parser/manifiesto y no existe un generador de programas con oráculo de ownership validado.
 
@@ -72,4 +72,16 @@ No se confirmó un defecto S2. No se ejecutó TSan porque este baseline no conti
 3. No tener regresiones reproducibles en transferencias, drops, errores, arrays, capturas o frames dentro del subconjunto soportado.
 4. Mantener explícitos los límites: Rust-built malformed IR, FFI arbitrario, RC no atómico, callbacks externos y seguridad multihilo no quedan cubiertos por S2.
 
-Con la evidencia presente se puede cerrar la inspección de S2 del backend en este baseline como **sin defecto nuevo reproducido**, pero no declarar GO técnico del pipeline seguro completo hasta cumplir el criterio de integración y repetición anterior.
+## Revalidación después de integrar S1-001
+
+PR #38 se integró con squash en `main` como `388a264592b710f5ba1dccacaaf05d7987c2b43b`. Se repitió la evidencia sobre ese SHA:
+
+- Las seis suites de consumidores Ashe (`runtime_ownership`, `array_ownership`, `async_capture_ownership`, `async_frame_liveness`, `async_frontend`, `async_child_errors`): **77 pasaron**.
+- `cargo test --workspace`: **516 pasaron en 47 suites**.
+- `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all -- --check` y `git diff --check`: pasaron.
+- La suite ejecuta los helpers ASan/UBSan sobre LLVM generado en `-O0` y `-O2`; el Rust del compilador no está instrumentado.
+- [Fedora 44 CI, run 50857038404](https://github.com/roncuevas/Ashe/actions/runs/50857038404) y [lexer, parser y package-manifest fuzzers, run 50857038448](https://github.com/roncuevas/Ashe/actions/runs/50857038448) pasaron sobre `388a264…`.
+
+La actualización del branch de este PR cambia solo la base documental; no añade código ni cambia pruebas. Mantener las limitaciones registradas arriba.
+
+**Recomendación: GO técnico limitado de S2** para el pipeline validado de fuentes Ashe, los tipos/rutas cubiertos y las plataformas/instrumentación indicadas. No equivale a seguridad general de Ashe ni cubre IR arbitrario construido desde Rust, FFI arbitraria, callbacks externos tardíos, reference counts entre hilos o todos los posibles estados de programa. No se midió rendimiento porque no hubo cambios funcionales.
