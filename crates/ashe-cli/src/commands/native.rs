@@ -4,20 +4,34 @@ use std::process::Command;
 
 use crate::BuildProfile;
 
+const ASYNC_RUNTIME_C: &str = include_str!("io_runtime.c");
+
 pub(super) struct ToolFailure {
     pub(super) code: &'static str,
     pub(super) message: String,
+}
+
+pub(super) struct NativeOutputSettings<'a> {
+    pub(super) profile: BuildProfile,
+    pub(super) library_mode: bool,
+    pub(super) uses_async_runtime: bool,
+    pub(super) libraries: &'a [String],
+    pub(super) exported_symbols: &'a [String],
 }
 
 pub(super) fn compile_native(
     llvm_file: &Path,
     output: &Path,
     staging_directory: &Path,
-    profile: BuildProfile,
-    library_mode: bool,
-    libraries: &[String],
-    exported_symbols: &[String],
+    settings: NativeOutputSettings<'_>,
 ) -> Result<(), ToolFailure> {
+    let NativeOutputSettings {
+        profile,
+        library_mode,
+        uses_async_runtime,
+        libraries,
+        exported_symbols,
+    } = settings;
     if (!libraries.is_empty() || !exported_symbols.is_empty()) && !host_supports_scalar_ffi() {
         return Err(ToolFailure {
             code: "native.unsupported_ffi_target",
@@ -34,10 +48,30 @@ pub(super) fn compile_native(
             output,
             staging_directory,
             profile,
+            uses_async_runtime,
             libraries,
             exported_symbols,
         );
     }
+    let async_runtime_source = if uses_async_runtime {
+        let path = staging_directory.join("ashe-io-runtime.c");
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .and_then(|mut file| {
+                use std::io::Write;
+                file.write_all(ASYNC_RUNTIME_C.as_bytes())
+            })
+            .map_err(|error| ToolFailure {
+                code: "io.write_async_runtime",
+                message: format!("unable to stage async runtime source: {error}"),
+            })?;
+        Some(path)
+    } else {
+        None
+    };
+
     if cfg!(target_os = "macos") {
         let mut object_name = output
             .file_name()
@@ -59,6 +93,23 @@ pub(super) fn compile_native(
             .arg(&object_file);
         run_tool(&mut compiler, "clang", "compiling LLVM IR")?;
 
+        let async_runtime_object = if let Some(source) = &async_runtime_source {
+            let object = staging_directory.join("ashe-io-runtime.o");
+            let mut compiler = Command::new("clang");
+            compiler
+                .arg("-g")
+                .arg(profile.optimization_flag())
+                .arg("-pthread")
+                .arg("-c")
+                .arg(source)
+                .arg("-o")
+                .arg(&object);
+            run_tool(&mut compiler, "clang", "compiling async runtime support")?;
+            Some(object)
+        } else {
+            None
+        };
+
         let mut oso_prefix = staging_directory.as_os_str().to_os_string();
         oso_prefix.push(std::path::MAIN_SEPARATOR.to_string());
         let mut linker = Command::new("clang");
@@ -71,8 +122,12 @@ pub(super) fn compile_native(
             .arg("-Xlinker")
             .arg(oso_prefix)
             .arg(&object_file)
+            .args(async_runtime_object.iter())
             .arg("-o")
             .arg(output);
+        if uses_async_runtime {
+            linker.arg("-pthread");
+        }
         append_libraries(&mut linker, libraries);
         run_tool(&mut linker, "clang", "linking the native executable")?;
 
@@ -95,12 +150,22 @@ pub(super) fn compile_native(
             .arg("-x")
             .arg("ir")
             .arg(llvm_file)
+            .args(async_runtime_source.iter().flat_map(|path| {
+                [
+                    std::ffi::OsStr::new("-x"),
+                    std::ffi::OsStr::new("c"),
+                    path.as_os_str(),
+                ]
+            }))
             .arg("-o")
             .arg(output)
             // `-x ir` otherwise applies to absolute shared-library paths too,
             // making Clang parse Rust `.so` inputs as textual LLVM IR.
             .arg("-x")
             .arg("none");
+        if uses_async_runtime {
+            clang.arg("-pthread");
+        }
         append_libraries(&mut clang, libraries);
         run_tool(
             &mut clang,
@@ -125,6 +190,7 @@ fn compile_library(
     output: &Path,
     staging_directory: &Path,
     profile: BuildProfile,
+    uses_async_runtime: bool,
     libraries: &[String],
     exported_symbols: &[String],
 ) -> Result<(), ToolFailure> {
@@ -167,6 +233,36 @@ fn compile_library(
         "compiling LLVM IR for a shared library",
     )?;
 
+    let async_runtime_object = if uses_async_runtime {
+        let source = staging_directory.join("ashe-io-runtime.c");
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&source)
+            .and_then(|mut file| {
+                use std::io::Write;
+                file.write_all(ASYNC_RUNTIME_C.as_bytes())
+            })
+            .map_err(|error| ToolFailure {
+                code: "io.write_async_runtime",
+                message: format!("unable to stage async runtime source: {error}"),
+            })?;
+        let object = staging_directory.join("ashe-io-runtime.o");
+        let mut compiler = Command::new("clang");
+        compiler
+            .arg("-fPIC")
+            .arg(profile.optimization_flag())
+            .arg("-pthread")
+            .arg("-c")
+            .arg(&source)
+            .arg("-o")
+            .arg(&object);
+        run_tool(&mut compiler, "clang", "compiling async runtime support")?;
+        Some(object)
+    } else {
+        None
+    };
+
     let mut linker = Command::new("clang");
     linker.arg("-g").arg(profile.optimization_flag());
     if cfg!(target_os = "macos") {
@@ -174,7 +270,14 @@ fn compile_library(
     } else {
         linker.arg("-shared");
     }
-    linker.arg(&object_file).arg("-o").arg(output);
+    linker
+        .arg(&object_file)
+        .args(async_runtime_object.iter())
+        .arg("-o")
+        .arg(output);
+    if uses_async_runtime {
+        linker.arg("-pthread");
+    }
     if cfg!(target_os = "macos") {
         linker.arg(format!(
             "-Wl,-exported_symbols_list,{}",

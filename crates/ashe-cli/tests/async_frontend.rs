@@ -41,7 +41,7 @@ fn async_await_source_lowers_to_native_coroutine_ir() {
     );
     assert!(
         llvm_ir.contains(
-            "define internal void @ashe_runtime_future_poll_once(ptr %future, ptr %group_pending) alwaysinline"
+            "define internal void @ashe_runtime_future_poll_once(ptr %future, ptr %queue, i32 %slot) alwaysinline"
         )
     );
     assert!(llvm_ir.contains("call i1 @ashe_runtime_future_is_complete(ptr"));

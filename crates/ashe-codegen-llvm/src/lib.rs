@@ -187,7 +187,7 @@ fn emit_module(
         .functions
         .iter()
         .find(|function| function.name == "main")
-        .is_some_and(|function| contains_taskgroup(&function.body));
+        .is_some_and(|function| function_async_taskgroup::contains_taskgroup(&function.body));
     let mut functions = Vec::new();
     for function in &program.functions {
         if async_main && function.name == "main" {
@@ -358,7 +358,7 @@ fn emit_module(
         if async_main {
             let _ = writeln!(
                 output,
-                "define i32 @main() {{\nentry:\n  %ashe.main.frame = call ptr @ashe_main()\n  br label %ashe.main.poll\nashe.main.poll:\n  %ashe.main.done = call i1 {FUTURE_IS_COMPLETE}(ptr %ashe.main.frame)\n  br i1 %ashe.main.done, label %ashe.main.cleanup, label %ashe.main.resume\nashe.main.resume:\n  call void {FUTURE_RESUME}(ptr %ashe.main.frame)\n  br label %ashe.main.poll\nashe.main.cleanup:\n  call void {FUTURE_DESTROY}(ptr %ashe.main.frame)"
+                "define i32 @main() {{\nentry:\n  %ashe.main.frame = call ptr @ashe_main()\n  br label %ashe.main.poll\nashe.main.poll:\n  %ashe.main.done = call i1 {FUTURE_IS_COMPLETE}(ptr %ashe.main.frame)\n  br i1 %ashe.main.done, label %ashe.main.cleanup, label %ashe.main.wait\nashe.main.wait:\n  %ashe.main.ready = call i32 @ashe_io_wait_root()\n  br label %ashe.main.resume\nashe.main.resume:\n  call void {FUTURE_RESUME}(ptr %ashe.main.frame)\n  br label %ashe.main.poll\nashe.main.cleanup:\n  call void {FUTURE_DESTROY}(ptr %ashe.main.frame)"
             );
         } else {
             output.push_str("define i32 @main() {\nentry:\n  call void @ashe_main()\n");
@@ -614,29 +614,6 @@ fn unsupported_taskgroup_body(body: &[Statement], error_handled: bool) -> Option
     contains_unsafe_exit(body, error_handled).or_else(|| async_child_span(body, true))
 }
 
-fn contains_taskgroup(statements: &[Statement]) -> bool {
-    statements.iter().any(|statement| match statement {
-        Statement::TaskGroup { .. } => true,
-        Statement::If {
-            then_body,
-            else_body,
-            ..
-        }
-        | Statement::IfLet {
-            then_body,
-            else_body,
-            ..
-        } => contains_taskgroup(then_body) || else_body.as_deref().is_some_and(contains_taskgroup),
-        Statement::While { body, .. }
-        | Statement::DoWhile { body, .. }
-        | Statement::ForInRange { body, .. }
-        | Statement::ForInCollection { body, .. }
-        | Statement::DoCatch { body, .. } => contains_taskgroup(body),
-        Statement::Switch { cases, .. } => cases.iter().any(|case| contains_taskgroup(&case.body)),
-        _ => false,
-    })
-}
-
 fn append_runtime(output: &mut String, source: &str, track_allocations: bool) {
     let tracking_instructions = [
         (
@@ -745,6 +722,7 @@ struct StringValue {
 struct CatchTarget {
     label: String,
     error_slot: String,
+    taskgroup_depth: usize,
 }
 
 #[derive(Clone)]
@@ -752,6 +730,12 @@ struct LoopTarget {
     break_label: String,
     continue_label: String,
     taskgroup_depth: usize,
+}
+
+#[derive(Clone)]
+struct ActiveTaskGroup {
+    children: Vec<(String, Span)>,
+    queue: Option<String>,
 }
 
 struct FunctionEmitter<'function, 'module, 'debug> {
@@ -773,7 +757,7 @@ struct FunctionEmitter<'function, 'module, 'debug> {
     loop_targets: Vec<LoopTarget>,
     current_error_drops: Vec<DropBinding>,
     temporary_cleanup_scopes: Vec<TemporaryCleanupScope>,
-    active_taskgroups: Vec<Vec<(String, Span)>>,
+    active_taskgroups: Vec<ActiveTaskGroup>,
     owned_flags: HashMap<(String, Span), String>,
     owned_binding_order: Vec<(String, Span)>,
     requires_drop_flags: HashSet<String>,

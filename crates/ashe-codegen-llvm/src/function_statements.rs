@@ -37,11 +37,31 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 self.locals.insert(name.clone(), local);
                 self.register_owned_binding(name, *span, type_);
                 if *async_child {
-                    let _ = writeln!(
-                        self.output,
-                        "  call void {FUTURE_RESUME}(ptr {})",
-                        value.operand
-                    );
+                    if let Some(group) = self.active_taskgroups.last()
+                        && let Some(queue) = &group.queue
+                        && let Some(slot) = group
+                            .children
+                            .iter()
+                            .position(|child| child == &(name.clone(), *span))
+                    {
+                        let slot = slot + 1;
+                        let _ = writeln!(
+                            self.output,
+                            "  call void @ashe_io_queue_start(ptr {queue}, i32 {slot}, ptr {})",
+                            value.operand
+                        );
+                        let _ = writeln!(
+                            self.output,
+                            "  call void {FUTURE_POLL_ONCE}(ptr {}, ptr {queue}, i32 {slot})",
+                            value.operand
+                        );
+                    } else {
+                        let _ = writeln!(
+                            self.output,
+                            "  call void {FUTURE_RESUME}(ptr {})",
+                            value.operand
+                        );
+                    }
                 }
             }
             Statement::TupleBinding {
@@ -122,11 +142,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                         Some(value) => value,
                         None => return,
                     };
+                    self.emit_taskgroup_exit_cleanup(0);
                     for drop in drops {
                         self.emit_drop_binding(drop);
                     }
                     self.emit_success_return(Some(&value));
                 } else {
+                    self.emit_taskgroup_exit_cleanup(0);
                     for drop in drops {
                         self.emit_drop_binding(drop);
                     }

@@ -1,5 +1,110 @@
 use super::*;
 
+pub(super) fn contains_taskgroup(statements: &[Statement]) -> bool {
+    statements.iter().any(|statement| match statement {
+        Statement::TaskGroup { .. } => true,
+        Statement::Binding { value, .. }
+        | Statement::TupleBinding { value, .. }
+        | Statement::Expression(value) => expression_contains_taskgroup(value),
+        Statement::Assignment { target, value, .. } => {
+            expression_contains_taskgroup(value)
+                || matches!(target, AssignmentTarget::ArrayElement { index, .. } if expression_contains_taskgroup(index))
+        }
+        Statement::Throw { value, .. } => expression_contains_taskgroup(value),
+        Statement::Return { value, .. } => {
+            value.as_ref().is_some_and(expression_contains_taskgroup)
+        }
+        Statement::If {
+            condition,
+            then_body,
+            else_body,
+            ..
+        }
+        | Statement::IfLet {
+            optional: condition,
+            then_body,
+            else_body,
+            ..
+        } => {
+            expression_contains_taskgroup(condition)
+                || contains_taskgroup(then_body)
+                || else_body.as_deref().is_some_and(contains_taskgroup)
+        }
+        Statement::While {
+            condition, body, ..
+        } => expression_contains_taskgroup(condition) || contains_taskgroup(body),
+        Statement::DoWhile {
+            body, condition, ..
+        } => contains_taskgroup(body) || expression_contains_taskgroup(condition),
+        Statement::ForInRange {
+            start, end, body, ..
+        } => {
+            expression_contains_taskgroup(start)
+                || expression_contains_taskgroup(end)
+                || contains_taskgroup(body)
+        }
+        Statement::ForInCollection {
+            collection, body, ..
+        } => expression_contains_taskgroup(collection) || contains_taskgroup(body),
+        Statement::DoCatch {
+            body, catch_body, ..
+        } => contains_taskgroup(body) || contains_taskgroup(catch_body),
+        Statement::Switch { value, cases, .. } => {
+            expression_contains_taskgroup(value)
+                || cases.iter().any(|case| contains_taskgroup(&case.body))
+        }
+        _ => false,
+    })
+}
+
+fn expression_contains_taskgroup(expression: &Expression) -> bool {
+    match &expression.kind {
+        ExpressionKind::Move(value)
+        | ExpressionKind::OptionalSome(value)
+        | ExpressionKind::Retain(value)
+        | ExpressionKind::Try {
+            expression: value, ..
+        }
+        | ExpressionKind::Await(value)
+        | ExpressionKind::ArrayAppend { value, .. } => expression_contains_taskgroup(value),
+        ExpressionKind::NilCoalescing { optional, fallback } => {
+            expression_contains_taskgroup(optional) || expression_contains_taskgroup(fallback)
+        }
+        ExpressionKind::StructLiteral { fields, .. } => fields
+            .iter()
+            .any(|(_, value)| expression_contains_taskgroup(value)),
+        ExpressionKind::Unary { operand, .. } => expression_contains_taskgroup(operand),
+        ExpressionKind::Binary { left, right, .. }
+        | ExpressionKind::Subscript {
+            target: left,
+            index: right,
+        } => expression_contains_taskgroup(left) || expression_contains_taskgroup(right),
+        ExpressionKind::Call { arguments, .. }
+        | ExpressionKind::ArrayLiteral(arguments)
+        | ExpressionKind::TupleLiteral(arguments) => {
+            arguments.iter().any(expression_contains_taskgroup)
+        }
+        ExpressionKind::UnsafeBlock { body, value, .. } => {
+            contains_taskgroup(body) || value.as_deref().is_some_and(expression_contains_taskgroup)
+        }
+        ExpressionKind::EnumCase { payloads, .. } => {
+            payloads.iter().any(expression_contains_taskgroup)
+        }
+        ExpressionKind::StringInterpolation(parts) => parts.iter().any(|part| match part {
+            StringPart::Text(_) => false,
+            StringPart::Interpolation(value) => expression_contains_taskgroup(value),
+        }),
+        ExpressionKind::MemberAccess { target, .. } => expression_contains_taskgroup(target),
+        ExpressionKind::Identifier(_)
+        | ExpressionKind::IntegerLiteral(_)
+        | ExpressionKind::FloatLiteral(_)
+        | ExpressionKind::CharacterLiteral(_)
+        | ExpressionKind::StringLiteral(_)
+        | ExpressionKind::BooleanLiteral(_)
+        | ExpressionKind::NilLiteral => false,
+    }
+}
+
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     pub(super) fn emit_taskgroup(&mut self, body: &[Statement]) {
         let children = body
@@ -14,8 +119,36 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 _ => None,
             })
             .collect::<Vec<_>>();
+        let queue = if children.is_empty() && !statements_have_await(body) {
+            None
+        } else {
+            let queue = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {queue} = call ptr @ashe_io_queue_create(i32 {})",
+                children.len() + 1
+            );
+            let Some(owner) = &self.coroutine_handle else {
+                self.report(
+                    CodegenErrorKind::OwnershipInvariant(
+                        "taskgroup I/O queue has no owning coroutine frame",
+                    ),
+                    body.first()
+                        .map_or(Span { start: 0, end: 0 }, statement_span),
+                );
+                return;
+            };
+            let _ = writeln!(
+                self.output,
+                "  call void @ashe_io_queue_start(ptr {queue}, i32 0, ptr {owner})"
+            );
+            Some(queue)
+        };
         self.async_group_children.extend(children.iter().cloned());
-        self.active_taskgroups.push(children.clone());
+        self.active_taskgroups.push(ActiveTaskGroup {
+            children: children.clone(),
+            queue: queue.clone(),
+        });
         let child_names = children
             .iter()
             .map(|(name, _)| name.as_str())
@@ -34,7 +167,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             return;
         }
 
-        let primary_error = self.emit_taskgroup_join(&children);
+        let primary_error = self.emit_taskgroup_join(&children, queue.as_deref());
         self.active_taskgroups.pop();
 
         for statement in body {
@@ -42,6 +175,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             {
                 self.statement(statement);
             }
+        }
+        if let Some(queue) = &queue {
+            let _ = writeln!(
+                self.output,
+                "  call void @ashe_io_queue_finish(ptr {queue}, i32 0, i32 1)"
+            );
+            let _ = writeln!(
+                self.output,
+                "  call void @ashe_io_queue_destroy(ptr {queue})"
+            );
         }
 
         if let Some(error_slot) = primary_error {
@@ -79,10 +222,21 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
     }
 
-    fn emit_taskgroup_join(&mut self, children: &[(String, Span)]) -> Option<String> {
+    fn emit_taskgroup_join(
+        &mut self,
+        children: &[(String, Span)],
+        queue: Option<&str>,
+    ) -> Option<String> {
         if children.is_empty() {
             return None;
         }
+        let Some(queue) = queue else {
+            self.report(
+                CodegenErrorKind::OwnershipInvariant("taskgroup with children has no I/O queue"),
+                children[0].1,
+            );
+            return None;
+        };
 
         let fallible_children = children
             .iter()
@@ -104,7 +258,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
         let primary_error_slot = self.stack_slot("ptr");
         let _ = writeln!(self.output, "  store ptr null, ptr {primary_error_slot}");
-        let pending_slot = self.stack_slot("i1");
         let poll_label = self.label("taskgroup.poll");
         let check_error_label = self.label("taskgroup.check.error");
         let poll_children_label = self.label("taskgroup.poll.children");
@@ -114,6 +267,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let _ = writeln!(self.output, "  br label %{poll_label}");
         self.terminated = true;
         self.start_block(&poll_label);
+        let active_label = self.label("taskgroup.poll.active");
+        self.emit_taskgroup_cancellation_check(&active_label);
         let _ = writeln!(self.output, "  br label %{check_error_label}");
         self.terminated = true;
 
@@ -198,9 +353,47 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
 
         self.start_block(&poll_children_label);
-        let _ = writeln!(self.output, "  store i1 false, ptr {pending_slot}");
-
-        for (name, span) in children {
+        let next_slot = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {next_slot} = call i32 @ashe_io_queue_next(ptr {queue})"
+        );
+        let dispatch_label = self.label("taskgroup.dispatch");
+        let result_label = self.label("taskgroup.result");
+        let suspend_label = self.label("taskgroup.suspend");
+        let has_ready = self.temp();
+        let _ = writeln!(self.output, "  {has_ready} = icmp sge i32 {next_slot}, 0");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {has_ready}, label %{dispatch_label}, label %{result_label}"
+        );
+        self.terminated = true;
+        self.start_block(&result_label);
+        let complete = self.temp();
+        let _ = writeln!(self.output, "  {complete} = icmp eq i32 {next_slot}, -1");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {complete}, label %{normal_done_label}, label %{suspend_label}"
+        );
+        self.terminated = true;
+        self.start_block(&suspend_label);
+        self.emit_taskgroup_suspend(&poll_label);
+        self.start_block(&dispatch_label);
+        let invalid_label = self.label("taskgroup.invalid_child");
+        let mut cases = String::new();
+        let mut poll_labels = Vec::new();
+        for (index, (name, span)) in children.iter().enumerate() {
+            let label = self.label("taskgroup.poll.child");
+            let _ = write!(cases, " i32 {}, label %{label}", index + 1);
+            poll_labels.push((label, name, span, index));
+        }
+        let _ = writeln!(
+            self.output,
+            "  switch i32 {next_slot}, label %{invalid_label} [{cases} ]"
+        );
+        self.terminated = true;
+        for (label, name, span, index) in poll_labels {
+            self.start_block(&label);
             let Some(local) = self.binding_locals.get(&(name.clone(), *span)).cloned() else {
                 self.report(
                     CodegenErrorKind::OwnershipInvariant(
@@ -208,27 +401,23 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     ),
                     *span,
                 );
+                let _ = writeln!(self.output, "  call void @abort()\n  unreachable");
+                self.terminated = true;
                 continue;
             };
             let frame = self.temp();
-            let next_label = self.label("taskgroup.next");
             let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
             let _ = writeln!(
                 self.output,
-                "  call void {FUTURE_POLL_ONCE}(ptr {frame}, ptr {pending_slot})"
+                "  call void {FUTURE_POLL_ONCE}(ptr {frame}, ptr {queue}, i32 {})",
+                index + 1
             );
-            let _ = writeln!(self.output, "  br label %{next_label}");
+            let _ = writeln!(self.output, "  br label %{poll_label}");
             self.terminated = true;
-
-            self.start_block(&next_label);
         }
-
-        let pending = self.temp();
-        let _ = writeln!(self.output, "  {pending} = load i1, ptr {pending_slot}");
-        let _ = writeln!(
-            self.output,
-            "  br i1 {pending}, label %{poll_label}, label %{normal_done_label}"
-        );
+        self.start_block(&invalid_label);
+        self.output
+            .push_str("  call void @abort()\n  unreachable\n");
         self.terminated = true;
         self.start_block(&normal_done_label);
         let _ = writeln!(self.output, "  br label %{joined_label}");
@@ -241,6 +430,14 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             };
             let frame = self.temp();
             let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
+            let _ = writeln!(
+                self.output,
+                "  call void @ashe_io_queue_enter(ptr {queue}, i32 {})",
+                children
+                    .iter()
+                    .position(|child| child == &(name.clone(), *span))
+                    .map_or(1, |index| index + 1)
+            );
             self.emit_cancel_future_frame(&frame, &local.type_, *span);
         }
         let _ = writeln!(self.output, "  br label %{joined_label}");
@@ -251,14 +448,59 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     fn emit_taskgroup_success_join(&mut self, children: &[(String, Span)]) {
-        let pending_slot = self.stack_slot("i1");
         let poll_label = self.label("taskgroup.poll");
         let joined_label = self.label("taskgroup.joined");
         let _ = writeln!(self.output, "  br label %{poll_label}");
         self.terminated = true;
         self.start_block(&poll_label);
-        let _ = writeln!(self.output, "  store i1 false, ptr {pending_slot}");
-        for (name, span) in children {
+        let active_label = self.label("taskgroup.poll.active");
+        self.emit_taskgroup_cancellation_check(&active_label);
+        let queue = self
+            .active_taskgroups
+            .last()
+            .and_then(|group| group.queue.clone())
+            .expect("taskgroup with children has a wake queue");
+        let next_slot = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {next_slot} = call i32 @ashe_io_queue_next(ptr {queue})"
+        );
+        let dispatch_label = self.label("taskgroup.dispatch");
+        let result_label = self.label("taskgroup.result");
+        let suspend_label = self.label("taskgroup.suspend");
+        let has_ready = self.temp();
+        let _ = writeln!(self.output, "  {has_ready} = icmp sge i32 {next_slot}, 0");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {has_ready}, label %{dispatch_label}, label %{result_label}"
+        );
+        self.terminated = true;
+        self.start_block(&result_label);
+        let complete = self.temp();
+        let _ = writeln!(self.output, "  {complete} = icmp eq i32 {next_slot}, -1");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {complete}, label %{joined_label}, label %{suspend_label}"
+        );
+        self.terminated = true;
+        self.start_block(&suspend_label);
+        self.emit_taskgroup_suspend(&poll_label);
+        self.start_block(&dispatch_label);
+        let invalid_label = self.label("taskgroup.invalid_child");
+        let mut cases = String::new();
+        let mut poll_labels = Vec::new();
+        for (index, (name, span)) in children.iter().enumerate() {
+            let label = self.label("taskgroup.poll.child");
+            let _ = write!(cases, " i32 {}, label %{label}", index + 1);
+            poll_labels.push((label, name, span, index));
+        }
+        let _ = writeln!(
+            self.output,
+            "  switch i32 {next_slot}, label %{invalid_label} [{cases} ]"
+        );
+        self.terminated = true;
+        for (label, name, span, index) in poll_labels {
+            self.start_block(&label);
             let Some(local) = self.binding_locals.get(&(name.clone(), *span)).cloned() else {
                 self.report(
                     CodegenErrorKind::OwnershipInvariant(
@@ -266,26 +508,198 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     ),
                     *span,
                 );
+                let _ = writeln!(self.output, "  call void @abort()\n  unreachable");
+                self.terminated = true;
                 continue;
             };
             let frame = self.temp();
-            let next_label = self.label("taskgroup.next");
             let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
             let _ = writeln!(
                 self.output,
-                "  call void {FUTURE_POLL_ONCE}(ptr {frame}, ptr {pending_slot})"
+                "  call void {FUTURE_POLL_ONCE}(ptr {frame}, ptr {queue}, i32 {})",
+                index + 1
             );
-            let _ = writeln!(self.output, "  br label %{next_label}");
+            let _ = writeln!(self.output, "  br label %{poll_label}");
             self.terminated = true;
-            self.start_block(&next_label);
         }
-        let pending = self.temp();
-        let _ = writeln!(self.output, "  {pending} = load i1, ptr {pending_slot}");
-        let _ = writeln!(
-            self.output,
-            "  br i1 {pending}, label %{poll_label}, label %{joined_label}"
-        );
+        self.start_block(&invalid_label);
+        self.output
+            .push_str("  call void @abort()\n  unreachable\n");
         self.terminated = true;
         self.start_block(&joined_label);
+    }
+
+    fn emit_taskgroup_cancellation_check(&mut self, continue_label: &str) {
+        let (Some(coroutine_handle), Some(promise_type), Some(promise_alignment)) = (
+            self.coroutine_handle.clone(),
+            self.promise_type.clone(),
+            self.promise_alignment,
+        ) else {
+            let _ = writeln!(self.output, "  br label %{continue_label}");
+            self.terminated = true;
+            return;
+        };
+        let promise = self.temp();
+        let cancellation_slot = self.temp();
+        let cancellation_requested = self.temp();
+        let cancellation_label = self.label("taskgroup.cancel.owner");
+        let _ = writeln!(
+            self.output,
+            "  {promise} = call ptr @llvm.coro.promise(ptr {coroutine_handle}, i32 {promise_alignment}, i1 false)"
+        );
+        let _ = writeln!(
+            self.output,
+            "  {cancellation_slot} = getelementptr {promise_type}, ptr {promise}, i32 0, i32 5"
+        );
+        let _ = writeln!(
+            self.output,
+            "  {cancellation_requested} = load i1, ptr {cancellation_slot}"
+        );
+        let _ = writeln!(
+            self.output,
+            "  br i1 {cancellation_requested}, label %{cancellation_label}, label %{continue_label}"
+        );
+        self.terminated = true;
+        self.start_block(&cancellation_label);
+        self.emit_taskgroup_exit_cleanup(0);
+        self.emit_async_owned_cleanup();
+        self.emit_async_final_suspend();
+        self.start_block(continue_label);
+    }
+
+    fn emit_taskgroup_suspend(&mut self, resume_label: &str) {
+        let (Some(cleanup_label), Some(end_label)) = (
+            self.coroutine_cleanup_label.clone(),
+            self.coroutine_end_label.clone(),
+        ) else {
+            self.report(
+                CodegenErrorKind::UnsupportedAsyncSyntax,
+                Span { start: 0, end: 0 },
+            );
+            self.output.push_str("  unreachable\n");
+            self.terminated = true;
+            return;
+        };
+        let suspend_status = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {suspend_status} = call i8 @llvm.coro.suspend(token none, i1 false)"
+        );
+        let _ = writeln!(
+            self.output,
+            "  switch i8 {suspend_status}, label %{end_label} [ i8 0, label %{resume_label} i8 1, label %{cleanup_label} ]"
+        );
+        self.terminated = true;
+    }
+}
+
+fn statements_have_await(statements: &[Statement]) -> bool {
+    statements.iter().any(|statement| match statement {
+        Statement::Binding { value, .. } | Statement::TupleBinding { value, .. } => {
+            expression_has_await(value)
+        }
+        Statement::Assignment {
+            target, value, ..
+        } => expression_has_await(value)
+            || matches!(target, AssignmentTarget::ArrayElement { index, .. } if expression_has_await(index)),
+        Statement::Return { value, .. } => value.as_ref().is_some_and(expression_has_await),
+        Statement::Throw { value, .. } | Statement::Expression(value) => {
+            expression_has_await(value)
+        }
+        Statement::If {
+            condition,
+            then_body,
+            else_body,
+            ..
+        } => {
+            expression_has_await(condition)
+                || statements_have_await(then_body)
+                || else_body.as_ref().is_some_and(|body| statements_have_await(body))
+        }
+        Statement::IfLet {
+            optional,
+            then_body,
+            else_body,
+            ..
+        } => {
+            expression_has_await(optional)
+                || statements_have_await(then_body)
+                || else_body.as_ref().is_some_and(|body| statements_have_await(body))
+        }
+        Statement::While { condition, body, .. } => {
+            expression_has_await(condition) || statements_have_await(body)
+        }
+        Statement::DoWhile { body, condition, .. } => {
+            statements_have_await(body) || expression_has_await(condition)
+        }
+        Statement::ForInRange {
+            start, end, body, ..
+        } => {
+            expression_has_await(start)
+                || expression_has_await(end)
+                || statements_have_await(body)
+        }
+        Statement::ForInCollection {
+            collection, body, ..
+        } => expression_has_await(collection) || statements_have_await(body),
+        Statement::DoCatch {
+            body, catch_body, ..
+        } => statements_have_await(body) || statements_have_await(catch_body),
+        Statement::TaskGroup { body, .. } => statements_have_await(body),
+        Statement::Switch { value, cases, .. } => {
+            expression_has_await(value)
+                || cases.iter().any(|case| statements_have_await(&case.body))
+        }
+        Statement::Break { .. } | Statement::Continue { .. } | Statement::Drop { .. } => false,
+    })
+}
+
+fn expression_has_await(expression: &Expression) -> bool {
+    match &expression.kind {
+        ExpressionKind::Await(_) => true,
+        ExpressionKind::Move(value)
+        | ExpressionKind::OptionalSome(value)
+        | ExpressionKind::Retain(value)
+        | ExpressionKind::Try {
+            expression: value, ..
+        }
+        | ExpressionKind::Unary { operand: value, .. }
+        | ExpressionKind::MemberAccess { target: value, .. } => expression_has_await(value),
+        ExpressionKind::NilCoalescing { optional, fallback }
+        | ExpressionKind::Binary {
+            left: optional,
+            right: fallback,
+            ..
+        } => expression_has_await(optional) || expression_has_await(fallback),
+        ExpressionKind::StructLiteral { fields, .. } => {
+            fields.iter().any(|(_, value)| expression_has_await(value))
+        }
+        ExpressionKind::Call { arguments, .. }
+        | ExpressionKind::ArrayLiteral(arguments)
+        | ExpressionKind::TupleLiteral(arguments)
+        | ExpressionKind::EnumCase {
+            payloads: arguments,
+            ..
+        } => arguments.iter().any(expression_has_await),
+        ExpressionKind::ArrayAppend { value, .. } => expression_has_await(value),
+        ExpressionKind::UnsafeBlock { body, value, .. } => {
+            statements_have_await(body)
+                || value
+                    .as_ref()
+                    .is_some_and(|value| expression_has_await(value))
+        }
+        ExpressionKind::Subscript { target, index } => {
+            expression_has_await(target) || expression_has_await(index)
+        }
+        ExpressionKind::StringInterpolation(parts) => parts.iter().any(
+            |part| matches!(part, StringPart::Interpolation(value) if expression_has_await(value)),
+        ),
+        ExpressionKind::Identifier(_)
+        | ExpressionKind::IntegerLiteral(_)
+        | ExpressionKind::FloatLiteral(_)
+        | ExpressionKind::CharacterLiteral(_)
+        | ExpressionKind::StringLiteral(_)
+        | ExpressionKind::BooleanLiteral(_)
+        | ExpressionKind::NilLiteral => false,
     }
 }

@@ -136,6 +136,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     pub(super) fn route_error(&mut self, error: &str, span: Span) {
+        let taskgroup_depth = self
+            .catch_targets
+            .last()
+            .map_or(0, |target| target.taskgroup_depth);
+        self.emit_taskgroup_exit_cleanup(taskgroup_depth);
         self.emit_error_drops();
         if let Some(target) = self.catch_targets.last().cloned() {
             let _ = writeln!(
@@ -183,6 +188,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.catch_targets.push(CatchTarget {
             label: catch_label.clone(),
             error_slot: error_slot.clone(),
+            taskgroup_depth: self.active_taskgroups.len(),
         });
         for statement in body {
             self.statement(statement);
