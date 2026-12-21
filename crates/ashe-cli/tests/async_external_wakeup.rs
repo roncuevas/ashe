@@ -48,6 +48,9 @@ static int race_waiter_arrived;
 static int race_producer_arrived;
 static int race_prepare_classified;
 static int race_prepare_holds_awaited;
+static int duplicate_wakes_arrived;
+static pthread_mutex_t duplicate_wakes_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t duplicate_wakes_changed = PTHREAD_COND_INITIALIZER;
 
 static void race_gate(void *queue, uint32_t slot) {
     if (queue != race_target_queue || slot != race_target_slot) return;
@@ -93,6 +96,18 @@ static void race_finish_gate(void *queue, uint32_t slot) {
     if (!prepare_holds_awaited) race_gate(queue, slot);
 }
 
+static void *duplicate_complete(void *opaque) {
+    FixtureJob *job = opaque;
+    pthread_mutex_lock(&duplicate_wakes_mutex);
+    duplicate_wakes_arrived++;
+    pthread_cond_broadcast(&duplicate_wakes_changed);
+    while (duplicate_wakes_arrived != 2)
+        pthread_cond_wait(&duplicate_wakes_changed, &duplicate_wakes_mutex);
+    pthread_mutex_unlock(&duplicate_wakes_mutex);
+    ashe_io_wake_complete(job->queue, job->token);
+    return NULL;
+}
+
 static void cancel_job(void *opaque, uint64_t token) {
     FixtureJob *job = opaque;
     cancellation_count++;
@@ -132,6 +147,16 @@ static void *wake_job(void *opaque) {
         }
     }
     int cancelled = queue->slots[job->slot].state == ASHE_IO_CANCEL_REQUESTED;
+    if (job->mode == 9) {
+        pthread_mutex_unlock(&queue->mutex);
+        duplicate_wakes_arrived = 0;
+        pthread_t duplicate;
+        if (pthread_create(&duplicate, NULL, duplicate_complete, job) != 0) abort();
+        (void)duplicate_complete(job);
+        if (pthread_join(duplicate, NULL) != 0) abort();
+        ashe_io_retire(job->queue, job->token);
+        return NULL;
+    }
     if (job->mode == 7) {
         pthread_mutex_unlock(&queue->mutex);
         ashe_io_wake_complete(job->queue, job->token);
@@ -500,6 +525,35 @@ fn main() {
 "#;
     let llvm_ir = compile_ashe(source);
     assert_ffi_sanitized_execution(&llvm_ir, C_FIXTURE, "9\n1\n1\n");
+}
+
+#[test]
+fn concurrent_duplicate_wakeups_finish_before_operation_retirement() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_begin(mode: Int) -> Int
+    fn fixture_join() -> Int
+    fn fixture_live_queues() -> Int
+}
+async fn pending() -> Int {
+    const token = unsafe { fixture_begin(9) }
+    return await ready()
+}
+async fn ready() -> Int { return 42 }
+fn main() {
+    taskgroup {
+        async const child = pending()
+        print(await child)
+    }
+    print(unsafe { fixture_join() })
+    print(unsafe { fixture_live_queues() })
+}"#;
+    let ast = ashe_parser::parse(source).expect("duplicate-wakeup consumer parses");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("duplicate-wakeup consumer checks");
+    let program = ashe_ir::lower(&ast, &analysis).expect("duplicate-wakeup consumer lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("duplicate-wakeup consumer emits");
+    assert_ffi_sanitized_execution(&llvm_ir, C_FIXTURE, "42\n1\n0\n");
 }
 
 #[test]
