@@ -212,7 +212,8 @@ fn benchmark_fixtures_produce_their_expected_output() {
 
         assert!(
             output.status.success(),
-            "{name} fixture failed: {}",
+            "{name} fixture failed with status {}: {}",
+            output.status,
             String::from_utf8_lossy(&output.stderr)
         );
         assert_eq!(

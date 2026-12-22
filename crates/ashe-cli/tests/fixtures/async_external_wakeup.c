@@ -1,0 +1,310 @@
+#include <pthread.h>
+#include <stdio.h>
+#include <errno.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+extern uint64_t ashe_io_register_current(void (*cancel)(void *, uint64_t), void *context);
+extern void ashe_io_wake_complete(void *queue, uint64_t token);
+extern void ashe_io_wake_cancelled(void *queue, uint64_t token);
+extern void ashe_io_retire(void *queue, uint64_t token);
+extern void *ashe_io_current_queue(void);
+extern void ashe_io_test_set_wakeup_hooks(void (*prepare_await)(void *, void *, uint32_t),
+                                          void (*finish_operation)(void *, uint32_t));
+
+typedef struct {
+    void *queue;
+    uint64_t token;
+    uint32_t slot;
+    int mode;
+    int joined;
+    uint64_t observed_root_wait_calls;
+    pthread_t thread;
+} FixtureJob;
+
+static FixtureJob jobs[8];
+static size_t job_count;
+static pthread_t owner;
+static int owner_set;
+static int cancellation_count;
+static pthread_mutex_t fixture_gate_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t fixture_gate_changed = PTHREAD_COND_INITIALIZER;
+static int sibling_woke;
+static int owner_state_before_own_wake = -1;
+static uint64_t root_wait_calls_observed;
+static AsheIoQueue *previous_queues[8];
+static uint64_t previous_tokens[8];
+static pthread_mutex_t race_gate_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t race_gate_changed = PTHREAD_COND_INITIALIZER;
+static void *race_target_queue;
+static uint32_t race_target_slot;
+static int race_waiter_arrived;
+static int race_producer_arrived;
+static int race_prepare_classified;
+static int race_prepare_holds_awaited;
+static int duplicate_wakes_arrived;
+static pthread_mutex_t duplicate_wakes_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t duplicate_wakes_changed = PTHREAD_COND_INITIALIZER;
+
+static void race_gate(void *queue, uint32_t slot) {
+    if (queue != race_target_queue || slot != race_target_slot) return;
+    pthread_mutex_lock(&race_gate_mutex);
+    int *arrived = pthread_equal(owner, pthread_self())
+        ? &race_waiter_arrived : &race_producer_arrived;
+    if (*arrived) {
+        pthread_mutex_unlock(&race_gate_mutex);
+        return;
+    }
+    *arrived = 1;
+    pthread_cond_broadcast(&race_gate_changed);
+    while (!race_waiter_arrived || !race_producer_arrived)
+        pthread_cond_wait(&race_gate_changed, &race_gate_mutex);
+    pthread_mutex_unlock(&race_gate_mutex);
+}
+
+static void race_prepare_gate(void *waiter_group, void *queue, uint32_t slot) {
+    if (queue == race_target_queue && slot == race_target_slot && waiter_group == queue) abort();
+    if (queue != race_target_queue || slot != race_target_slot) return;
+    int locked = pthread_mutex_trylock(&((AsheIoQueue *)queue)->mutex);
+    if (locked == 0) pthread_mutex_unlock(&((AsheIoQueue *)queue)->mutex);
+    else if (locked != EBUSY) abort();
+    pthread_mutex_lock(&race_gate_mutex);
+    race_prepare_holds_awaited = locked == EBUSY;
+    race_prepare_classified = 1;
+    pthread_cond_broadcast(&race_gate_changed);
+    pthread_mutex_unlock(&race_gate_mutex);
+    if (!race_prepare_holds_awaited) {
+        race_gate(queue, slot);
+        volatile enum AsheIoState observed = ((AsheIoQueue *)queue)->slots[slot].state;
+        (void)observed;
+    }
+}
+
+static void race_finish_gate(void *queue, uint32_t slot) {
+    if (queue != race_target_queue || slot != race_target_slot) return;
+    pthread_mutex_lock(&race_gate_mutex);
+    while (!race_prepare_classified)
+        pthread_cond_wait(&race_gate_changed, &race_gate_mutex);
+    int prepare_holds_awaited = race_prepare_holds_awaited;
+    pthread_mutex_unlock(&race_gate_mutex);
+    if (!prepare_holds_awaited) race_gate(queue, slot);
+}
+
+static void *duplicate_complete(void *opaque) {
+    FixtureJob *job = opaque;
+    pthread_mutex_lock(&duplicate_wakes_mutex);
+    duplicate_wakes_arrived++;
+    pthread_cond_broadcast(&duplicate_wakes_changed);
+    while (duplicate_wakes_arrived != 2)
+        pthread_cond_wait(&duplicate_wakes_changed, &duplicate_wakes_mutex);
+    pthread_mutex_unlock(&duplicate_wakes_mutex);
+    ashe_io_wake_complete(job->queue, job->token);
+    return NULL;
+}
+
+static void cancel_job(void *opaque, uint64_t token) {
+    FixtureJob *job = opaque;
+    cancellation_count++;
+    AsheIoQueue *queue = job->queue;
+    pthread_mutex_lock(&queue->mutex);
+    pthread_cond_broadcast(&queue->changed);
+    pthread_mutex_unlock(&queue->mutex);
+    if (pthread_join(job->thread, NULL) != 0) abort();
+    job->joined = 1;
+    ashe_io_wake_cancelled(job->queue, token);
+    ashe_io_retire(job->queue, token);
+}
+
+static void *wake_job(void *opaque) {
+    FixtureJob *job = opaque;
+    AsheIoQueue *queue = job->queue;
+    pthread_mutex_lock(&queue->mutex);
+    while (queue->slots[job->slot].state == ASHE_IO_WAITING &&
+           (job->mode == 5
+                ? queue->root_wait_calls == 0
+                : job->mode == 4 ? !queue->slots[job->slot].park_requested
+                                 : !queue->slots[job->slot].parked)) {
+        if (job->mode == 7 && queue->slots[0].parked &&
+            queue->slots[0].operation_owned) break;
+        pthread_cond_wait(&queue->changed, &queue->mutex);
+    }
+    if (job->mode == 3) {
+        while (queue->slots[job->slot].state != ASHE_IO_CANCEL_REQUESTED &&
+               queue->slots[job->slot].state != ASHE_IO_COMPLETE) {
+            pthread_cond_wait(&queue->changed, &queue->mutex);
+        }
+    }
+    if (job->mode == 8) {
+        while (queue->slots[job->slot].state != ASHE_IO_CANCEL_REQUESTED &&
+               queue->slots[job->slot].state != ASHE_IO_COMPLETE) {
+            pthread_cond_wait(&queue->changed, &queue->mutex);
+        }
+    }
+    int cancelled = queue->slots[job->slot].state == ASHE_IO_CANCEL_REQUESTED;
+    if (job->mode == 9) {
+        pthread_mutex_unlock(&queue->mutex);
+        duplicate_wakes_arrived = 0;
+        pthread_t duplicate;
+        if (pthread_create(&duplicate, NULL, duplicate_complete, job) != 0) abort();
+        (void)duplicate_complete(job);
+        if (pthread_join(duplicate, NULL) != 0) abort();
+        ashe_io_retire(job->queue, job->token);
+        return NULL;
+    }
+    if (job->mode == 7) {
+        pthread_mutex_unlock(&queue->mutex);
+        ashe_io_wake_complete(job->queue, job->token);
+        pthread_mutex_lock(&fixture_gate_mutex);
+        sibling_woke = 1;
+        pthread_cond_broadcast(&fixture_gate_changed);
+        pthread_mutex_unlock(&fixture_gate_mutex);
+        ashe_io_retire(job->queue, job->token);
+        return NULL;
+    }
+    if (job->mode == 6) {
+        pthread_mutex_unlock(&queue->mutex);
+        pthread_mutex_lock(&fixture_gate_mutex);
+        while (!sibling_woke) pthread_cond_wait(&fixture_gate_changed, &fixture_gate_mutex);
+        pthread_mutex_unlock(&fixture_gate_mutex);
+        pthread_mutex_lock(&queue->mutex);
+        owner_state_before_own_wake = queue->slots[0].state;
+        pthread_mutex_unlock(&queue->mutex);
+        ashe_io_wake_complete(job->queue, job->token);
+        ashe_io_retire(job->queue, job->token);
+        return NULL;
+    }
+    if (job->mode == 8) {
+        pthread_mutex_unlock(&queue->mutex);
+        if (cancelled) ashe_io_wake_complete(job->queue, job->token);
+        ashe_io_retire(job->queue, job->token);
+        return NULL;
+    }
+    if (job->mode == 5) {
+        job->observed_root_wait_calls = queue->root_wait_calls;
+        root_wait_calls_observed = queue->root_wait_calls;
+    }
+    pthread_mutex_unlock(&queue->mutex);
+    if (cancelled) return NULL;
+    ashe_io_wake_complete(job->queue, job->token);
+    ashe_io_wake_complete(job->queue, job->token);
+    ashe_io_wake_complete(job->queue, job->token - (UINT64_C(1) << 32));
+    ashe_io_retire(job->queue, job->token);
+    return NULL;
+}
+
+int64_t fixture_begin(int64_t mode) {
+    if (!owner_set) {
+        owner = pthread_self();
+        owner_set = 1;
+    }
+    AsheIoQueue *queue = ashe_io_current_queue();
+    uint64_t token = ashe_io_register_current(cancel_job, NULL);
+    uint32_t slot = (uint32_t)token;
+    if (previous_tokens[slot] != 0) {
+        ashe_io_wake_complete(previous_queues[slot], previous_tokens[slot]);
+    }
+    previous_queues[slot] = queue;
+    previous_tokens[slot] = token;
+    if (mode == 2) {
+        ashe_io_wake_complete(queue, token);
+        ashe_io_wake_complete(queue, token);
+        ashe_io_wake_complete(queue, token - (UINT64_C(1) << 32));
+        ashe_io_retire(queue, token);
+        return (int64_t)token;
+    }
+    if (job_count == sizeof(jobs) / sizeof(jobs[0])) abort();
+    FixtureJob *job = &jobs[job_count++];
+    job->queue = queue;
+    job->token = token;
+    job->slot = (uint32_t)token;
+    job->mode = (int)mode;
+    job->joined = 0;
+    // The callback context is stable until fixture_join joins every controller.
+    if (pthread_mutex_lock(&queue->mutex) != 0) abort();
+    queue->slots[job->slot].cancel_context = job;
+    if (pthread_mutex_unlock(&queue->mutex) != 0) abort();
+    if (pthread_create(&job->thread, NULL, wake_job, job) != 0) abort();
+    return (int64_t)token;
+}
+
+int64_t fixture_join(void) {
+    for (size_t index = 0; index < job_count; ++index) {
+        if (!jobs[index].joined) pthread_join(jobs[index].thread, NULL);
+    }
+    return owner_set && pthread_equal(owner, pthread_self()) &&
+                   cancellation_count == 0
+               ? 1
+               : 0;
+}
+
+int64_t fixture_arm_timeout(void) {
+    alarm(5);
+    return 0;
+}
+
+int64_t fixture_cancelled(void) {
+    for (size_t index = 0; index < job_count; ++index) {
+        if (!jobs[index].joined) pthread_join(jobs[index].thread, NULL);
+    }
+    return owner_set && pthread_equal(owner, pthread_self()) && cancellation_count == 1 ? 1 : 0;
+}
+
+int64_t fixture_root_wait_calls(void) { return (int64_t)root_wait_calls_observed; }
+int64_t fixture_owner_wait_preserved(void) {
+    return owner_state_before_own_wake == ASHE_IO_WAITING ? 1 : 0;
+}
+int64_t fixture_live_queues(void) { return (int64_t)ashe_io_test_live_queues; }
+
+static void *complete_direct_operation(void *opaque) {
+    FixtureJob *job = opaque;
+    ashe_io_wake_complete(job->queue, job->token);
+    ashe_io_retire(job->queue, job->token);
+    return NULL;
+}
+
+int64_t fixture_cross_group_wakeup(void) {
+    owner = pthread_self();
+    owner_set = 1;
+    AsheIoTaskId saved_task = current_task;
+    int outer_frame = 0;
+    int awaited_frame = 0;
+    int waiter_frame = 0;
+    AsheIoQueue *outer = ashe_io_queue_create(2);
+    ashe_io_queue_start(outer, 0, &outer_frame);
+    ashe_io_queue_start(outer, 1, &awaited_frame);
+    AsheIoSlot *awaited = &outer->slots[1];
+    awaited->generation = 1;
+    awaited->state = ASHE_IO_WAITING;
+    awaited->operation_owned = true;
+    awaited->operation_pending = true;
+    AsheIoQueue *inner = ashe_io_queue_create(1);
+    ashe_io_queue_start(inner, 0, &waiter_frame);
+
+    FixtureJob producer = {.queue = outer, .token = (UINT64_C(1) << 32) | 1};
+    race_target_queue = outer;
+    race_target_slot = 1;
+    race_waiter_arrived = 0;
+    race_producer_arrived = 0;
+    race_prepare_classified = 0;
+    race_prepare_holds_awaited = 0;
+    ashe_io_test_set_wakeup_hooks(race_prepare_gate, race_finish_gate);
+    if (pthread_create(&producer.thread, NULL, complete_direct_operation, &producer) != 0)
+        abort();
+    (void)ashe_io_prepare_park(&waiter_frame, &awaited_frame);
+    if (pthread_join(producer.thread, NULL) != 0) abort();
+    ashe_io_test_set_wakeup_hooks(NULL, NULL);
+
+    bool race_exercised = race_prepare_classified &&
+        (race_prepare_holds_awaited || (race_waiter_arrived && race_producer_arrived));
+    bool resumed = race_exercised &&
+                   (inner->slots[0].state == ASHE_IO_READY ||
+                    inner->slots[0].state == ASHE_IO_RUNNING);
+    ashe_io_queue_finish(outer, 1, 1);
+    ashe_io_queue_finish(inner, 0, 1);
+    ashe_io_queue_destroy(inner);
+    ashe_io_queue_finish(outer, 0, 1);
+    ashe_io_queue_destroy(outer);
+    current_task = saved_task;
+    return resumed ? 1 : 0;
+}
