@@ -9,6 +9,180 @@ pub(crate) use std::sync::atomic::Ordering;
 
 pub(crate) static NEXT_FILE_ID: AtomicUsize = AtomicUsize::new(0);
 
+pub(crate) fn add_sanitizer_attribute(llvm_ir: &str, attribute: &str) -> String {
+    assert!(matches!(attribute, "sanitize_address" | "sanitize_thread"));
+    let mut definitions = 0;
+    let output = llvm_ir
+        .lines()
+        .map(|line| {
+            if !line.starts_with("define ") {
+                return line.to_owned();
+            }
+            definitions += 1;
+            let body_start = line.rfind(" {").unwrap_or_else(|| {
+                panic!("generated LLVM function definition has no body: {line}")
+            });
+            let signature_end = line[..body_start].rfind(')').unwrap_or_else(|| {
+                panic!("generated LLVM function definition has no closing parameter list: {line}")
+            });
+            if line[signature_end + 1..body_start]
+                .split_whitespace()
+                .any(|word| word == attribute)
+            {
+                return line.to_owned();
+            }
+            format!(
+                "{} {attribute}{}",
+                &line[..=signature_end],
+                &line[signature_end + 1..]
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        definitions > 0,
+        "generated LLVM contains function definitions"
+    );
+    let attributed_definitions = output
+        .lines()
+        .filter(|line| {
+            if !line.starts_with("define ") {
+                return false;
+            }
+            let Some(body_start) = line.rfind(" {") else {
+                return false;
+            };
+            let Some(signature_end) = line[..body_start].rfind(')') else {
+                return false;
+            };
+            line[signature_end + 1..body_start]
+                .split_whitespace()
+                .any(|word| word == attribute)
+        })
+        .count();
+    assert_eq!(
+        attributed_definitions, definitions,
+        "every generated LLVM function has the requested sanitizer attribute"
+    );
+    output
+}
+
+pub(crate) fn assert_generated_llvm_has_sanitizer_hooks(llvm_ir: &str) {
+    let id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
+    let stem = std::env::temp_dir().join(format!("ashe-sanitizer-ir-{}-{id}", std::process::id()));
+    let llvm_path = stem.with_extension("ll");
+    let object_path = stem.with_extension("o");
+
+    for (attribute, sanitizer, hook) in [
+        ("sanitize_address", "address", "__asan_load"),
+        ("sanitize_thread", "thread", "__tsan_read"),
+    ] {
+        let instrumented_ir = add_sanitizer_attribute(llvm_ir, attribute);
+        assert!(instrumented_ir.contains(attribute));
+        fs::write(&llvm_path, &instrumented_ir).expect("write attributed LLVM IR");
+        let mut command = Command::new("clang");
+        command
+            .arg("-O1")
+            .arg(format!("-fsanitize={sanitizer}"))
+            .args(["-x", "ir", "-c"])
+            .arg(&llvm_path)
+            .arg("-o")
+            .arg(&object_path);
+        if sanitizer == "address" {
+            command.arg("-fsanitize-address-outline-instrumentation");
+        }
+        let compile = command
+            .output()
+            .expect("compile sanitizer-instrumented LLVM");
+        assert!(
+            compile.status.success(),
+            "Clang could not instrument generated LLVM for {sanitizer}: {}",
+            String::from_utf8_lossy(&compile.stderr)
+        );
+        let symbols = Command::new("nm")
+            .arg("-u")
+            .arg(&object_path)
+            .output()
+            .expect("inspect sanitizer-instrumented object symbols");
+        assert!(
+            symbols.status.success(),
+            "nm could not inspect sanitizer object"
+        );
+        let symbols = String::from_utf8_lossy(&symbols.stdout);
+        assert!(
+            symbols.contains(hook),
+            "Clang emitted no {sanitizer} memory-access hooks for Ashe-generated LLVM"
+        );
+    }
+
+    let _ = fs::remove_file(llvm_path);
+    let _ = fs::remove_file(object_path);
+}
+
+pub(crate) fn assert_sanitizers_detect_intentional_faults() {
+    let id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
+    let stem = std::env::temp_dir().join(format!(
+        "ashe-sanitizer-control-{}-{id}",
+        std::process::id()
+    ));
+    let source_path = stem.with_extension("c");
+    let executable_path = stem.with_extension(std::env::consts::EXE_EXTENSION);
+    let cases = [
+        (
+            "address",
+            "#include <stdlib.h>\nint main(void) { volatile int *p = malloc(sizeof(int)); *p = 1; free((void *)p); return *p; }\n",
+            "ERROR: AddressSanitizer",
+        ),
+        (
+            "undefined",
+            "#include <limits.h>\nint main(void) { volatile int value = INT_MAX; return value + 1; }\n",
+            "runtime error: signed integer overflow",
+        ),
+        (
+            "thread",
+            "#include <pthread.h>\nstatic volatile int value; static int ready, go; static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t changed = PTHREAD_COND_INITIALIZER; static void *run(void *p) { (void)p; pthread_mutex_lock(&lock); ready++; pthread_cond_broadcast(&changed); while (!go) pthread_cond_wait(&changed, &lock); pthread_mutex_unlock(&lock); value++; return 0; } int main(void) { pthread_t a, b; pthread_create(&a, 0, run, 0); pthread_create(&b, 0, run, 0); pthread_mutex_lock(&lock); while (ready < 2) pthread_cond_wait(&changed, &lock); go = 1; pthread_cond_broadcast(&changed); pthread_mutex_unlock(&lock); pthread_join(a, 0); pthread_join(b, 0); return 0; }\n",
+            "ThreadSanitizer: data race",
+        ),
+    ];
+
+    for (sanitizer, source, expected_diagnostic) in cases {
+        fs::write(&source_path, source).expect("write isolated sanitizer control");
+        let compile = Command::new("clang")
+            .args(["-g", "-O1"])
+            .arg(format!("-fsanitize={sanitizer}"))
+            .arg("-fno-omit-frame-pointer")
+            .args((sanitizer == "thread").then_some("-pthread"))
+            .arg(&source_path)
+            .arg("-o")
+            .arg(&executable_path)
+            .output()
+            .expect("compile intentional sanitizer control");
+        assert!(
+            compile.status.success(),
+            "could not compile the {sanitizer} positive control: {}",
+            String::from_utf8_lossy(&compile.stderr)
+        );
+        let output = Command::new(&executable_path)
+            .env("ASAN_OPTIONS", "halt_on_error=1")
+            .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
+            .env("TSAN_OPTIONS", "halt_on_error=1")
+            .output()
+            .expect("run intentional sanitizer control");
+        let diagnostics = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            !output.status.success() && diagnostics.contains(expected_diagnostic),
+            "{sanitizer} positive control was not detected: exit={}, diagnostics={diagnostics}",
+            output.status
+        );
+    }
+    let _ = fs::remove_file(source_path);
+    let _ = fs::remove_file(executable_path);
+}
+
 const ASYNC_RUNTIME_C: &str = include_str!("../../src/commands/io_runtime.c");
 pub(crate) const IO_BRIDGE_TEST_STUB: &str =
     "uint32_t ashe_io_bridge_abi_version(void) { return 1; }\n";
@@ -57,7 +231,10 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
         "  call void @ashe_test_assert_no_live_allocations()\n  call void @ashe_cleanup_allocations()\n  ret i32 %exit.status\n}\n",
         1,
     );
-    let instrumented_ir = format!("{instrumented_ir}{LIVE_ALLOCATIONS_PROBE}");
+    let instrumented_ir = add_sanitizer_attribute(
+        &format!("{instrumented_ir}{LIVE_ALLOCATIONS_PROBE}"),
+        "sanitize_address",
+    );
     let file_id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
     let stem =
         std::env::temp_dir().join(format!("ashe-sanitizer-{}-{file_id}", std::process::id()));
@@ -79,6 +256,7 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
             .arg("-DASHE_IO_TESTING")
             .arg(optimization_flag)
             .arg("-fsanitize=address,undefined")
+            .arg("-fsanitize-address-outline-instrumentation")
             .arg("-fno-omit-frame-pointer")
             .arg("-Wno-override-module")
             .arg("-x")
@@ -144,6 +322,7 @@ pub(crate) fn assert_ffi_sanitized_execution(llvm_ir: &str, c_source: &str, expe
     } else {
         llvm_ir.to_owned()
     };
+    let instrumented_ir = add_sanitizer_attribute(&instrumented_ir, "sanitize_address");
     fs::write(&llvm_path, instrumented_ir).expect("write FFI sanitizer LLVM IR");
     let full_c_source = if llvm_ir.contains("call ptr @ashe_io_queue_create")
         || llvm_ir.contains("call i1 @ashe_io_prepare_park(ptr")
@@ -162,6 +341,7 @@ pub(crate) fn assert_ffi_sanitized_execution(llvm_ir: &str, c_source: &str, expe
             .arg("-DASHE_IO_TESTING")
             .arg(optimization_flag)
             .arg("-fsanitize=address,undefined")
+            .arg("-fsanitize-address-outline-instrumentation")
             .arg("-fno-omit-frame-pointer")
             .arg("-Wno-override-module")
             .arg("-x")

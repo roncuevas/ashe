@@ -23,13 +23,20 @@ impl Drop for TempDirectory {
     }
 }
 
-fn path_without_rust_toolchains() -> OsString {
-    let current_path = std::env::var_os("PATH").unwrap_or_default();
-    let paths = std::env::split_paths(&current_path).filter(|path| {
-        let path = path.to_string_lossy();
-        !path.contains("/.cargo/") && !path.contains("/.rustup/")
-    });
-    std::env::join_paths(paths).expect("join native tool paths")
+fn isolated_native_path(directory: &Path) -> OsString {
+    let search_paths = std::env::var_os("PATH").unwrap_or_default();
+    for tool in ["clang", "ld", "dsymutil"] {
+        let source = std::env::split_paths(&search_paths)
+            .map(|path| path.join(tool))
+            .find(|path| path.is_file());
+        if let Some(source) = source {
+            let source = source.canonicalize().expect("resolve native tool path");
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(source, directory.join(tool))
+                .expect("expose native tool in isolated PATH");
+        }
+    }
+    directory.as_os_str().to_owned()
 }
 
 fn build(
@@ -118,7 +125,8 @@ fn assert_output(path: &Path, expected: &str) {
 
 #[test]
 fn native_consumers_link_the_bundled_bridge_only_when_async_runtime_is_used() {
-    let path = path_without_rust_toolchains();
+    let directory = TempDirectory::new();
+    let path = isolated_native_path(&directory.0);
     for tool in ["cargo", "rustc"] {
         assert!(
             Command::new(tool).env("PATH", &path).output().is_err(),
@@ -140,8 +148,6 @@ fn native_consumers_link_the_bundled_bridge_only_when_async_runtime_is_used() {
             .expect("read synchronous consumer output fixture");
     let ashe = Path::new(env!("CARGO_BIN_EXE_ashe"));
     let checkout = root.to_string_lossy();
-    let directory = TempDirectory::new();
-
     for release in [false, true] {
         let profile = if release { "release" } else { "debug" };
         let async_binary = directory.0.join(format!("async-{profile}"));
