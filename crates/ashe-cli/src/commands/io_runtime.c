@@ -596,11 +596,11 @@ int32_t ashe_io_safe_notify(uint64_t handle, uint32_t event) {
     return ashe_io_wake_notify(handle, event);
 }
 
-void ashe_io_retire(void *opaque, uint64_t token) {
-    AsheIoQueue *queue = opaque;
+static void retire_operation(AsheIoQueue *queue, uint64_t token, bool interrupt_sink) {
     uint32_t slot = (uint32_t)token;
     uint32_t generation = (uint32_t)(token >> 32);
     if (queue == NULL || pthread_mutex_lock(&queue->mutex) != 0) fail();
+    bool retired = false;
     if (slot < queue->count) {
         AsheIoSlot *entry = &queue->slots[slot];
         if (entry->generation == generation && entry->operation_owned &&
@@ -609,10 +609,19 @@ void ashe_io_retire(void *opaque, uint64_t token) {
             entry->cancel = NULL;
             entry->cancel_context = NULL;
             entry->provider_poll = NULL;
+            retired = true;
             if (pthread_cond_broadcast(&queue->changed) != 0) fail();
         }
     }
+    if (retired && interrupt_sink && queue->runtime_root->bridge_owner != 0) {
+        // Keep the owner handle alive until the sink waiter has been signaled.
+        if (ashe_io_sink_interrupt(queue->runtime_root->bridge_owner) < 0) fail();
+    }
     if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
+}
+
+void ashe_io_retire(void *opaque, uint64_t token) {
+    retire_operation(opaque, token, true);
 }
 
 static bool finish_operation_internal(AsheIoQueue *queue, uint64_t token, bool cancelled,
@@ -738,7 +747,7 @@ static bool process_sink_event(AsheIoQueue *root, uint64_t event) {
     entry->bridge_owner_handle = 0;
     entry->safe_external = false;
     if (pthread_mutex_unlock(&owner_group->mutex) != 0) fail();
-    ashe_io_retire(owner_group, token);
+    retire_operation(owner_group, token, false);
     if (root->active_safe_operations == 0) fail();
     root->active_safe_operations--;
     return true;

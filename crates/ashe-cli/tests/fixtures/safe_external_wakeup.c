@@ -11,6 +11,10 @@ extern uint64_t ashe_io_safe_register_current(void (*cancel)(void *, uint64_t),
 extern uint64_t ashe_io_safe_retain(uint64_t handle);
 extern int32_t ashe_io_safe_release(uint64_t handle);
 extern int32_t ashe_io_safe_notify(uint64_t handle, uint32_t event);
+extern uint64_t ashe_io_register_current(void (*cancel)(void *, uint64_t), void *context);
+extern void ashe_io_wake_complete(void *queue, uint64_t token);
+extern void ashe_io_retire(void *queue, uint64_t token);
+extern void *ashe_io_current_queue(void);
 
 typedef struct { pthread_mutex_t mutex; pthread_cond_t changed; unsigned arrived; unsigned total; int released; } SafeGate;
 typedef struct SafeJob SafeJob;
@@ -27,6 +31,14 @@ static pthread_t owner_thread;
 static int owner_thread_set;
 static int owner_only_finishes = 1;
 static int inject_pre_poll_ready;
+static pthread_mutex_t wait_hook_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t wait_hook_changed = PTHREAD_COND_INITIALIZER;
+static unsigned wait_hook_count;
+static pthread_t legacy_thread;
+static int legacy_thread_started;
+static int legacy_retired;
+static void *legacy_queue;
+static uint64_t legacy_token;
 
 static void safe_pre_poll_wake(uint64_t handle) {
     if (!inject_pre_poll_ready) return;
@@ -35,6 +47,7 @@ static void safe_pre_poll_wake(uint64_t handle) {
 }
 
 static void safe_gate_wait(SafeGate *gate) {
+    if (gate == NULL) return;
     pthread_mutex_lock(&gate->mutex);
     if (!gate->released) {
         gate->arrived++;
@@ -68,7 +81,46 @@ static void safe_stage_wait(SafeGate *gate, unsigned stage) {
     pthread_mutex_unlock(&gate->mutex);
 }
 
-static void release_at_owner_wait(void) { safe_gate_wait(root_wait_gate); }
+static void release_at_owner_wait(void) {
+    safe_gate_wait(root_wait_gate);
+    pthread_mutex_lock(&wait_hook_mutex);
+    wait_hook_count++;
+    pthread_cond_broadcast(&wait_hook_changed);
+    pthread_mutex_unlock(&wait_hook_mutex);
+}
+
+static void wait_for_owner_wait(unsigned count) {
+    pthread_mutex_lock(&wait_hook_mutex);
+    while (wait_hook_count < count) pthread_cond_wait(&wait_hook_changed, &wait_hook_mutex);
+    pthread_mutex_unlock(&wait_hook_mutex);
+}
+
+static void legacy_cancel(void *opaque, uint64_t token) {
+    (void)opaque;
+    (void)token;
+    abort();
+}
+
+static void *legacy_complete_then_retire(void *opaque) {
+    (void)opaque;
+    wait_for_owner_wait(1);
+    ashe_io_wake_complete(legacy_queue, legacy_token);
+    wait_for_owner_wait(2);
+    ashe_io_retire(legacy_queue, legacy_token);
+    pthread_mutex_lock(&wait_hook_mutex);
+    legacy_retired = 1;
+    pthread_cond_broadcast(&wait_hook_changed);
+    pthread_mutex_unlock(&wait_hook_mutex);
+    return NULL;
+}
+
+static void *safe_wake_after_legacy_retire(void *opaque) {
+    SafeJob *job = opaque;
+    wait_for_owner_wait(3);
+    atomic_store_explicit(&job->provider->ready, 1, memory_order_release);
+    job->status = ashe_io_safe_notify(job->handle, 1);
+    return NULL;
+}
 
 static void safe_finish_hook(void *queue, uint32_t slot) {
     (void)queue;
@@ -142,6 +194,12 @@ int64_t fixture_safe_begin(int64_t mode) {
     uint64_t handle = ashe_io_safe_register_current(safe_cancel, safe_poll, job);
     job->handle = handle;
     if (handle == 0) abort();
+    if (mode == 6) {
+        root_wait_gate = NULL;
+        extern void ashe_io_test_set_root_wait_hook(void (*)(void));
+        ashe_io_test_set_root_wait_hook(release_at_owner_wait);
+        return 1;
+    }
     if (mode == 0) {
         retained_after_shutdown = ashe_io_safe_retain(handle);
         if (retained_after_shutdown == 0 || ashe_io_safe_notify(handle, 2) != 0 ||
@@ -179,6 +237,23 @@ int64_t fixture_safe_begin(int64_t mode) {
 
 int64_t fixture_arm_timeout(void) { alarm(5); return 0; }
 
+int64_t fixture_legacy_begin(void) {
+    legacy_queue = ashe_io_current_queue();
+    legacy_token = ashe_io_register_current(legacy_cancel, NULL);
+    if (legacy_queue == NULL || legacy_token == 0 || legacy_thread_started) abort();
+    legacy_thread_started = 1;
+    if (pthread_create(&legacy_thread, NULL, legacy_complete_then_retire, NULL) != 0) abort();
+
+    SafeJob *job = &jobs[0];
+    if (producer_count == sizeof(producers) / sizeof(producers[0])) abort();
+    SafeJob *worker = &worker_jobs[producer_count];
+    *worker = (SafeJob){.handle = job->handle, .provider = job, .status = -99, .event = 1};
+    if (pthread_create(&producers[producer_count], NULL, safe_wake_after_legacy_retire, worker) != 0)
+        abort();
+    producer_count++;
+    return 1;
+}
+
 int64_t fixture_safe_join(void) {
     extern void ashe_io_test_set_root_wait_hook(void (*)(void));
     ashe_io_test_set_root_wait_hook(NULL);
@@ -192,6 +267,10 @@ int64_t fixture_safe_join(void) {
             return 100 + worker_jobs[index].status;
         }
     }
+    if (legacy_thread_started) {
+        if (pthread_join(legacy_thread, NULL) != 0 || !legacy_retired || wait_hook_count < 3)
+            return 250;
+    }
     for (size_t index = 0; index < job_count; ++index) {
         if (atomic_load_explicit(&jobs[index].poll_calls, memory_order_relaxed) > 2)
             return 300 + (int64_t)index;
@@ -204,7 +283,8 @@ int64_t fixture_safe_join(void) {
             abort();
         }
     }
-    return owner_only_finishes ? 1 : 0;
+    return legacy_thread_started ? (legacy_retired && wait_hook_count >= 3 ? 1 : 0)
+                                 : (owner_only_finishes ? 1 : 0);
 }
 
 int64_t fixture_safe_stale_before_shutdown(void) {

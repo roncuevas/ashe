@@ -135,6 +135,7 @@ foreign "C" from "fixture" {
     fn fixture_safe_join() -> Int
     fn fixture_arm_timeout() -> Int
 }
+
 async fn ready() -> Int { return 11 }
 async fn external() -> Int {
     const started = unsafe { fixture_safe_begin(5) }
@@ -154,6 +155,43 @@ fn main() {
     let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
         .expect("poll race consumer emits");
     assert_ffi_sanitized_execution_with_real_bridge(&llvm_ir, SAFE_WAKE_FIXTURE, "11\n1\n");
+}
+
+#[test]
+fn legacy_retirement_interrupts_sink_wait_with_safe_operation_pending() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_safe_begin(mode: Int) -> Int
+    fn fixture_legacy_begin() -> Int
+    fn fixture_safe_join() -> Int
+    fn fixture_arm_timeout() -> Int
+}
+async fn ready() -> Int { return 5 }
+async fn safe_wait() -> Int {
+    const started = unsafe { fixture_safe_begin(6) }
+    return await ready()
+}
+async fn legacy_wait() -> Int {
+    const started = unsafe { fixture_legacy_begin() }
+    return await ready()
+}
+fn main() {
+    const armed = unsafe { fixture_arm_timeout() }
+    taskgroup {
+        async const safe = safe_wait()
+        async const legacy = legacy_wait()
+        print(await legacy)
+        print(await safe)
+    }
+    print(unsafe { fixture_safe_join() })
+}
+"#;
+    let ast = ashe_parser::parse(source).expect("mixed IO1/IO2 consumer parses");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("mixed IO1/IO2 consumer checks");
+    let program = ashe_ir::lower(&ast, &analysis).expect("mixed IO1/IO2 consumer lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("mixed IO1/IO2 consumer emits");
+    assert_ffi_sanitized_execution_with_real_bridge(&llvm_ir, SAFE_WAKE_FIXTURE, "5\n5\n1\n");
 }
 
 #[test]
