@@ -243,6 +243,42 @@ def measure_cargo_pairs(repeats: int, seed: int, candidate_revision: str) -> dic
         }
 
 
+def measure_package_archives(candidate_revision: str) -> dict[str, object]:
+    revisions = {"baseline": BASELINE, "candidate": candidate_revision}
+    with tempfile.TemporaryDirectory(prefix="ashe-io2-package-paired-") as temporary:
+        root = Path(temporary)
+        variants = {}
+        for name, revision in revisions.items():
+            workspace = root / f"workspace-{name}"
+            target = root / f"target-{name}"
+            measure_cargo_build.copy_workspace(ROOT, workspace, revision)
+            command = [
+                "cargo",
+                "package",
+                "--manifest-path",
+                str(workspace / "Cargo.toml"),
+                "--workspace",
+                "--no-verify",
+                "--offline",
+                "--allow-dirty",
+            ]
+            environment = os.environ.copy()
+            environment["CARGO_TARGET_DIR"] = str(target)
+            result = measure_cli.measure_command(command, env=environment)
+            measure_cli.require_success(result, command)
+            archive = target / "package" / "ashe-cli-0.1.0.crate"
+            if not archive.is_file():
+                raise RuntimeError(f"cargo package did not create {archive}")
+            variants[name] = {
+                "size_bytes": archive.stat().st_size,
+                "sha256": sha256(archive),
+            }
+        return {
+            "command": "cargo package --workspace --no-verify --offline --allow-dirty",
+            "variants": variants,
+        }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", type=Path, required=True)
@@ -289,6 +325,7 @@ def main() -> int:
         "cargo_workspace_measurements": measure_cargo_pairs(
             args.cargo_repeats, 20261223, candidate_revision
         ),
+        "cargo_package_archives": measure_package_archives(candidate_revision),
         "limitations": [
             "All native results are one macOS ARM64 host and one Rust/Clang toolchain.",
             "RSS is per-child process high-water RSS, not allocation counts or total process-tree RSS.",
