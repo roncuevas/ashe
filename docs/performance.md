@@ -15,6 +15,8 @@ Reports: [`package build`](../benchmarks/results/macos-arm64-v0.5-package-build.
 
 Measure cold/warm compilation, incremental builds, peak RSS, runtime, startup, binary size, and memory usage. Compare equivalent programs with Rust and Swift. Record hardware, OS, toolchain, flags, workload, repetitions and variability.
 
+The nine-layer compilation and optimization strategy audit is in [`COMPILATION_OPTIMIZATION_STRATEGY.md`](COMPILATION_OPTIMIZATION_STRATEGY.md). It is a design study based on IO2-1a main and does not commit new compiler profiles or optimizations.
+
 ## Post-v0.4 optimization audit (2026-12-17)
 
 The first audit baseline used reference commit `ae0ec307` on macOS 27.2 ARM64, Rust/Cargo 1.99.1, Clang 22.1.8, and Python 3.14.7. Stage measurements covered source read, lexer, parser, semantics, ownership, IR lowering, monomorphization, LLVM text emission, and Clang/link where applicable. Separate Cargo cold, warm, and parser-invalidation measurements are retained in [`macOS ARM64 baseline artifacts`](../benchmarks/results/). The machine had no allocation profiler available: `xctrace` was rejected by system policy, so this audit does not claim an allocation-count result.
