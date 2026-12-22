@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly commit="9ec0841f794ccc54645aeb594b32a795523c1c5a"
+readonly commit="b19ef24b9a83ea8db398bc88aa312e5a1b5d32ff"
 readonly repo_root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 readonly timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
-readonly output_dir="/tmp/ashe-pr41-tsan-${timestamp}"
+readonly output_dir="${repo_root}/benchmarks/results/fedora45-x86_64-native-io2-1a-tsan-${timestamp}"
 readonly worktree="/tmp/ashe-pr41-tsan-worktree-${timestamp}"
-readonly archive="${output_dir}.tar.gz"
+readonly archive="/tmp/ashe-pr41-tsan-${timestamp}.tar.gz"
 
 mkdir -p "$output_dir"
 touch "$output_dir/session.log"
@@ -15,6 +15,7 @@ cleanup() {
     git -C "$repo_root" worktree remove --force "$worktree" >/dev/null 2>&1 || true
     git -C "$repo_root" worktree prune >/dev/null 2>&1 || true
     if [[ -d "$output_dir" ]]; then
+        (cd "$output_dir" && sha256sum ./*.log ./*.exit environment.txt source-identity.txt >SHA256SUMS) || true
         tar -C "$(dirname "$output_dir")" -czf "$archive" "$(basename "$output_dir")" || true
         if [[ -f "$archive" ]]; then
             sha256sum "$archive" >"$archive.sha256"
@@ -101,5 +102,5 @@ run_case nested_group_await_completion_is_thread_sanitizer_clean nested-group-co
 
 printf '\nSource worktree: %s\n' "$(git rev-parse HEAD)" >"$output_dir/source-identity.txt"
 printf '\nEvidence directory: %s\nEvidence archive: %s\n' "$output_dir" "$archive" | tee -a "$output_dir/session.log"
-printf 'Attach the archive to the PR review; it is not uploaded to Git automatically.\n' | tee -a "$output_dir/session.log"
+printf 'Evidence files are stored in the checkout at %s; archive: %s. Review and commit the evidence directory if it should be versioned.\n' "$output_dir" "$archive" | tee -a "$output_dir/session.log"
 exit "$status"
