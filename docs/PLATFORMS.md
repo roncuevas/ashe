@@ -95,6 +95,10 @@ After downloading and extracting the repository, run `bash scripts/test-fedora.s
 
 The v0.1 native performance gate is closed. For a deliberate repeat of its validation/baseline procedure on physical Fedora 45 x86_64, run `bash scripts/close-v0.1-fedora.sh`. It reruns the full checks, collects CLI and Cargo build baselines, and commits the new reports locally without pushing. It rejects other OS versions, architectures, containers, and virtual machines so the recorded numbers cannot be mistaken for physical-host results.
 
+## v0.9 IO2-1a native TSan evidence
+
+On 2026-12-22, the exact functional source commit `9ec0841f794ccc54645aeb594b32a795523c1c5a` passed the two targeted native TSan cases on Fedora Linux 45 Workstation x86_64, kernel `7.3.8-300.fc45.x86_64`. `systemd-detect-virt` reported no container or VM, ASLR remained at `2`, rustc/Cargo were 1.100.1 (Rust LLVM 23.1.5), and Clang was 23.1.8 (`Fedora 23.1.8-2.fc45`). Both tests passed with exit 0; each first ran its generated consumer under ASan/UBSan in Debug and Release. For exact test names, instrumentation boundaries, raw logs, and limitations, see the [IO2-1a report](releases/v0.9-IO2-1a-report.md) and its versioned evidence directory. This is targeted native concurrency evidence, not a full Fedora workspace run or a general thread-safety proof.
+
 ## LLVM version policy
 LLVM/Clang 22.1.8 is verified on macOS ARM64 and Fedora 44 x86_64 CI. Native Fedora 45 reports Clang 23.1.6 (`23.1.6-1.fc45`), and the full Fedora validation passed with that toolchain. The backend invokes the system `clang` directly, so LLVM is a platform toolchain requirement rather than a Rust crate dependency. Benchmark reports record the installed version; compare results only when toolchain versions match.
 

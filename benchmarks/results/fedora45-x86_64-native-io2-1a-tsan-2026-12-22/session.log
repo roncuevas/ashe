@@ -1,0 +1,95 @@
+IO2-1a Fedora 45 native TSan gate
+UTC: 20261222T045726Z
+Repository: /tmp/ashe-pr41-runner
+Fedora: Fedora Linux 45 (Workstation Edition)
+VERSION_ID=45
+Linux fedora 7.3.8-300.fc45.x86_64 #1 SMP PREEMPT_DYNAMIC Sun Dec  6 18:01:07 UTC 2026 x86_64 GNU/Linux
+
+Virtualization/container detection:
+none
+none
+none
+
+ASLR setting (read only):
+2
+
+Toolchains:
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+release: 1.100.1
+commit-hash: 3acc79c0c841844675bc53a605922dbfc441e750
+commit-date: 2026-11-05
+host: x86_64-unknown-linux-gnu
+libgit2: 1.9.6 (sys:0.21.0 vendored)
+libcurl: 8.21.0-DEV (sys:0.4.90+curl-8.21.0 vendored ssl:OpenSSL/3.6.3)
+ssl: OpenSSL 3.6.3 9 Jun 2026
+os: Fedora 45.0.0 [64-bit]
+clang version 23.1.8 (Fedora 23.1.8-2.fc45)
+Target: x86_64-redhat-linux-gnu
+Thread model: posix
+InstalledDir: /usr/bin
+Configuration file: /etc/clang/x86_64-redhat-linux-gnu-clang.cfg
+
+Source identity:
+a16ace434072cf62375ead28f2bcf82909a272d0
+## HEAD (sin rama)
+Functional commit: 9ec0841f794ccc54645aeb594b32a795523c1c5a
+
+=== Running concurrent_duplicate_wakeups_finish_before_operation_retirement ===
+   Compiling serde_core v1.0.230
+   Compiling typenum v1.20.1
+   Compiling ashe-ast v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T045726Z/crates/ashe-ast)
+   Compiling zmij v1.0.23
+   Compiling cpufeatures v0.3.2
+   Compiling ashe-lexer v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T045726Z/crates/ashe-lexer)
+   Compiling winnow v1.0.5
+   Compiling serde_json v1.0.157
+   Compiling ashe-cli v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T045726Z/crates/ashe-cli)
+   Compiling cfg-if v1.0.5
+   Compiling itoa v1.0.19
+   Compiling memchr v2.8.4
+   Compiling ashe-package v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T045726Z/crates/ashe-package)
+   Compiling ashe-semantics v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T045726Z/crates/ashe-semantics)
+   Compiling ashe-parser v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T045726Z/crates/ashe-parser)
+   Compiling ashe-modules v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T045726Z/crates/ashe-modules)
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling hybrid-array v0.4.16
+   Compiling ashe-ir v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T045726Z/crates/ashe-ir)
+   Compiling block-buffer v0.12.3
+   Compiling crypto-common v0.2.2
+   Compiling serde_spanned v1.1.3
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling digest v0.11.3
+   Compiling ashe-codegen-llvm v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T045726Z/crates/ashe-codegen-llvm)
+   Compiling sha2 v0.11.3
+   Compiling toml v1.2.3+spec-1.1.0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.45s
+     Running tests/async_external_wakeup.rs (target/debug/build/ashe-cli/0de8cc61ddfdc8a1/out/async_external_wakeup-0de8cc61ddfdc8a1)
+
+running 1 test
+test concurrent_duplicate_wakeups_finish_before_operation_retirement ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 1.64s
+
+PASSED (concurrent_duplicate_wakeups_finish_before_operation_retirement)
+
+=== Running nested_group_await_completion_is_thread_sanitizer_clean ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+     Running tests/async_external_wakeup.rs (target/debug/build/ashe-cli/0de8cc61ddfdc8a1/out/async_external_wakeup-0de8cc61ddfdc8a1)
+
+running 1 test
+test nested_group_await_completion_is_thread_sanitizer_clean ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 1.65s
+
+PASSED (nested_group_await_completion_is_thread_sanitizer_clean)
+
+Evidence directory: /tmp/ashe-pr41-tsan-20261222T045726Z
+Evidence archive: /tmp/ashe-pr41-tsan-20261222T045726Z.tar.gz
+Attach the archive to the PR review; it is not uploaded to Git automatically.
