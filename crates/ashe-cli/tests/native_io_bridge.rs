@@ -32,13 +32,21 @@ fn path_without_rust_toolchains() -> OsString {
     std::env::join_paths(paths).expect("join native tool paths")
 }
 
-fn build(ashe: &Path, source: &Path, output: &Path, release: bool, path: &OsString) -> Output {
+fn build(
+    ashe: &Path,
+    source: &Path,
+    output: &Path,
+    release: bool,
+    path: &OsString,
+    working_directory: &Path,
+) -> Output {
     let mut command = Command::new(ashe);
     command
         .arg("build")
         .arg(source)
         .arg("-o")
         .arg(output)
+        .current_dir(working_directory)
         .env("PATH", path);
     if release {
         command.arg("--release");
@@ -118,7 +126,10 @@ fn native_consumers_link_the_bundled_bridge_only_when_async_runtime_is_used() {
         );
     }
 
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../")
+        .canonicalize()
+        .expect("canonicalize Ashe checkout");
     let fixtures = root.join("benchmarks/fixtures/ashe");
     let async_source = fixtures.join("async_taskgroup.ashe");
     let async_expected = std::fs::read_to_string(fixtures.join("async_taskgroup.stdout"))
@@ -128,14 +139,13 @@ fn native_consumers_link_the_bundled_bridge_only_when_async_runtime_is_used() {
         std::fs::read_to_string(fixtures.join("async_taskgroup_sync_baseline.stdout"))
             .expect("read synchronous consumer output fixture");
     let ashe = Path::new(env!("CARGO_BIN_EXE_ashe"));
-    let checkout = root.canonicalize().expect("canonicalize Ashe checkout");
-    let checkout = checkout.to_string_lossy();
+    let checkout = root.to_string_lossy();
     let directory = TempDirectory::new();
 
     for release in [false, true] {
         let profile = if release { "release" } else { "debug" };
         let async_binary = directory.0.join(format!("async-{profile}"));
-        let async_build = build(ashe, &async_source, &async_binary, release, &path);
+        let async_build = build(ashe, &async_source, &async_binary, release, &path, &root);
         assert!(
             async_build.status.success(),
             "{profile} async build failed: {}",
@@ -152,7 +162,7 @@ fn native_consumers_link_the_bundled_bridge_only_when_async_runtime_is_used() {
         );
 
         let sync_binary = directory.0.join(format!("sync-{profile}"));
-        let sync_build = build(ashe, &sync_source, &sync_binary, release, &path);
+        let sync_build = build(ashe, &sync_source, &sync_binary, release, &path, &root);
         assert!(
             sync_build.status.success(),
             "{profile} synchronous build failed: {}",

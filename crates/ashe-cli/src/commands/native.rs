@@ -98,6 +98,7 @@ pub(super) fn compile_native(
             .arg(llvm_file)
             .arg("-o")
             .arg(&object_file);
+        append_debug_prefix_map(&mut compiler);
         run_tool(&mut compiler, "clang", "compiling LLVM IR")?;
 
         let async_runtime_object = if let Some(source) = &async_runtime_source {
@@ -111,6 +112,7 @@ pub(super) fn compile_native(
                 .arg(source)
                 .arg("-o")
                 .arg(&object);
+            append_debug_prefix_map(&mut compiler);
             run_tool(&mut compiler, "clang", "compiling async runtime support")?;
             Some(object)
         } else {
@@ -173,6 +175,7 @@ pub(super) fn compile_native(
             .arg("-x")
             .arg("none")
             .args(io_bridge_archive.iter());
+        append_debug_prefix_map(&mut clang);
         if uses_async_runtime {
             clang.arg("-pthread");
             append_io_bridge_native_libs(&mut clang);
@@ -238,6 +241,7 @@ fn compile_library(
         .arg(llvm_file)
         .arg("-o")
         .arg(&object_file);
+    append_debug_prefix_map(&mut compiler);
     run_tool(
         &mut compiler,
         "clang",
@@ -268,6 +272,7 @@ fn compile_library(
             .arg(&source)
             .arg("-o")
             .arg(&object);
+        append_debug_prefix_map(&mut compiler);
         run_tool(&mut compiler, "clang", "compiling async runtime support")?;
         Some(object)
     } else {
@@ -333,6 +338,15 @@ fn write_io_bridge_archive(staging_directory: &Path) -> Result<std::path::PathBu
 
 fn append_io_bridge_native_libs(command: &mut Command) {
     command.args(IO_BRIDGE_NATIVE_LIBS.split_whitespace());
+}
+
+fn append_debug_prefix_map(command: &mut Command) {
+    if let Ok(directory) = std::env::current_dir() {
+        let mut mapping = std::ffi::OsString::from("-fdebug-prefix-map=");
+        mapping.push(directory.as_os_str());
+        mapping.push("=.");
+        command.arg(mapping);
+    }
 }
 
 fn append_libraries(command: &mut Command, libraries: &[String]) {

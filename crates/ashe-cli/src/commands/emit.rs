@@ -151,9 +151,15 @@ pub(super) fn emit_source(
             .file_name()
             .unwrap_or(path.as_os_str())
             .to_string_lossy();
-        let directory = path
-            .parent()
-            .map_or_else(String::new, |parent| parent.to_string_lossy().into_owned());
+        let directory = std::env::current_dir().map_or_else(
+            |_| {
+                path.parent()
+                    .unwrap_or(Path::new(""))
+                    .to_string_lossy()
+                    .into_owned()
+            },
+            |cwd| debug_source_directory(path, &cwd),
+        );
         emit_with_debug_info(
             &ir,
             &filename,
@@ -218,6 +224,23 @@ pub(super) fn emit_source(
     })
 }
 
+fn debug_source_directory(path: &Path, working_directory: &Path) -> String {
+    let Some(directory) = path.parent() else {
+        return String::new();
+    };
+    let Ok(directory) = directory.canonicalize() else {
+        return directory.to_string_lossy().into_owned();
+    };
+    let Ok(working_directory) = working_directory.canonicalize() else {
+        return directory.to_string_lossy().into_owned();
+    };
+    directory
+        .strip_prefix(working_directory)
+        .unwrap_or(&directory)
+        .to_string_lossy()
+        .into_owned()
+}
+
 fn report_diagnostics(
     command: &str,
     json_diagnostics: bool,
@@ -243,6 +266,27 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static NEXT_FIXTURE: AtomicUsize = AtomicUsize::new(0);
+
+    #[test]
+    fn debug_source_directory_is_relative_for_sources_in_the_checkout() {
+        let working_directory = std::env::current_dir()
+            .expect("read current directory")
+            .canonicalize()
+            .expect("canonicalize current directory");
+        let root = working_directory
+            .join("../../")
+            .canonicalize()
+            .expect("canonicalize workspace root");
+        let source = root.join("benchmarks/fixtures/ashe/async_taskgroup.ashe");
+        assert_eq!(
+            debug_source_directory(&source, &root),
+            "benchmarks/fixtures/ashe"
+        );
+
+        let external = std::env::temp_dir().join("ashe-external/main.ashe");
+        let expected = external.parent().unwrap().to_string_lossy().into_owned();
+        assert_eq!(debug_source_directory(&external, &root), expected);
+    }
 
     #[test]
     fn generated_string_call_passes_asan_and_ubsan() {
