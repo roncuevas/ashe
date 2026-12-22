@@ -198,6 +198,7 @@ int32_t ashe_io_sink_operation_poll_or_register(uint64_t owner, uint64_t operati
 int32_t ashe_io_sink_operation_rearm_after_pending(uint64_t owner, uint64_t operation) { (void)owner; (void)operation; return 7; }
 int32_t ashe_io_sink_operation_complete(uint64_t owner, uint64_t operation) { (void)owner; (void)operation; return 0; }
 uint64_t ashe_io_sink_next_event(uint64_t owner) { (void)owner; return UINT64_MAX - 1; }
+uint64_t ashe_io_sink_try_next_event(uint64_t owner) { (void)owner; return 0; }
 int32_t ashe_io_sink_take_event(uint64_t owner, uint64_t operation) { (void)owner; (void)operation; return 0; }
 int32_t ashe_io_sink_interrupt(uint64_t owner) { (void)owner; return 0; }
 int32_t ashe_io_sink_close(uint64_t owner) { (void)owner; return 0; }

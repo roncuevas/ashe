@@ -149,6 +149,26 @@ fn readiness_during_pending_poll_is_requeued_for_the_dispatcher() {
 }
 
 #[test]
+fn nonblocking_event_drain_preserves_fifo_and_interrupts() {
+    let (sink, group, first) = sink_with_operation();
+    let second = operation_register(&sink, group, 1, 1).unwrap();
+    assert_eq!(try_next_event(&sink), 0);
+    assert_eq!(
+        operation_poll_or_register(&sink, first),
+        STATUS_POLL_PENDING
+    );
+    assert_eq!(notify(&sink, first, 1), STATUS_OK);
+    assert_eq!(notify(&sink, second, 2), STATUS_OK);
+    assert_eq!(try_next_event(&sink), first);
+    assert_eq!(take_event(&sink, first), EVENT_READY);
+    assert_eq!(try_next_event(&sink), second);
+    assert_eq!(take_event(&sink, second), EVENT_COMPLETE);
+    assert_eq!(interrupt(&sink), STATUS_OK);
+    assert_eq!(try_next_event(&sink), EVENT_INTERRUPT);
+    assert_eq!(try_next_event(&sink), 0);
+}
+
+#[test]
 fn wake_and_poll_registration_linearize_in_either_order() {
     let (sink, _, operation) = sink_with_operation();
     let barrier = Arc::new(Barrier::new(3));

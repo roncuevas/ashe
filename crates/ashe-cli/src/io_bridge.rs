@@ -517,6 +517,26 @@ fn next_event(sink: &WakeSink) -> u64 {
     }
 }
 
+fn try_next_event(sink: &WakeSink) -> u64 {
+    let mut state = lock_sink(sink);
+    if state.failed {
+        return EVENT_FAILED;
+    }
+    loop {
+        if let Some(cookie) = state.pending.pop_front() {
+            if state.operations.contains_key(&cookie) {
+                return cookie;
+            }
+            continue;
+        }
+        if state.interrupt_pending {
+            state.interrupt_pending = false;
+            return EVENT_INTERRUPT;
+        }
+        return 0;
+    }
+}
+
 fn interrupt(sink: &WakeSink) -> i32 {
     let mut state = lock_sink(sink);
     if state.failed {
@@ -667,6 +687,11 @@ pub extern "C" fn ashe_io_sink_operation_retire(owner: u64, operation: u64) -> i
 #[unsafe(no_mangle)]
 pub extern "C" fn ashe_io_sink_next_event(owner: u64) -> u64 {
     owner_call(owner, EVENT_FAILED, |sink| next_event(&sink))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ashe_io_sink_try_next_event(owner: u64) -> u64 {
+    owner_call(owner, EVENT_FAILED, |sink| try_next_event(&sink))
 }
 
 #[unsafe(no_mangle)]

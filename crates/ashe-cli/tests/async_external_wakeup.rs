@@ -196,6 +196,53 @@ fn main() {
 }
 
 #[test]
+fn safe_completion_is_drained_between_cooperative_sibling_turns() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_safe_begin(mode: Int) -> Int
+    fn fixture_safe_completion_observed() -> Int
+    fn fixture_safe_join() -> Int
+    fn fixture_arm_timeout() -> Int
+}
+
+async fn complete() -> Int { return 11 }
+async fn external() -> Int {
+    const started = unsafe { fixture_safe_begin(8) }
+    return await complete()
+}
+async fn step() -> Int { return 1 }
+async fn tick() -> Int {
+    taskgroup {
+        async const scheduled = step()
+    }
+    return 1
+}
+async fn cooperative_sibling() -> Int {
+    while unsafe { fixture_safe_completion_observed() } == 0 {
+        const turn = await tick()
+    }
+    return 0
+}
+fn main() {
+    const armed = unsafe { fixture_arm_timeout() }
+    taskgroup {
+        async const pending = external()
+        async const observer = cooperative_sibling()
+        print(await pending)
+    }
+    print(unsafe { fixture_safe_join() })
+}
+"#;
+    let ast = ashe_parser::parse(source).expect("cooperative sibling consumer parses");
+    let analysis =
+        ashe_semantics::analyze(source, &ast).expect("cooperative sibling consumer checks");
+    let program = ashe_ir::lower(&ast, &analysis).expect("cooperative sibling consumer lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("cooperative sibling consumer emits");
+    assert_ffi_sanitized_execution_with_real_bridge(&llvm_ir, SAFE_WAKE_FIXTURE, "11\n1\n");
+}
+
+#[test]
 fn legacy_retirement_interrupts_sink_wait_with_safe_operation_pending() {
     let source = r#"
 foreign "C" from "fixture" {

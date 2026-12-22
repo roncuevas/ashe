@@ -15,6 +15,7 @@ extern int32_t ashe_io_sink_operation_poll_or_register(uint64_t, uint64_t);
 extern int32_t ashe_io_sink_operation_rearm_after_pending(uint64_t, uint64_t);
 extern int32_t ashe_io_sink_operation_complete(uint64_t, uint64_t);
 extern uint64_t ashe_io_sink_next_event(uint64_t);
+extern uint64_t ashe_io_sink_try_next_event(uint64_t);
 extern int32_t ashe_io_sink_take_event(uint64_t, uint64_t);
 extern int32_t ashe_io_sink_interrupt(uint64_t);
 extern int32_t ashe_io_sink_close(uint64_t);
@@ -457,6 +458,10 @@ int32_t ashe_io_queue_next(void *opaque) {
     AsheIoQueue *queue = opaque;
     if (queue == NULL) fail();
     require_owner(queue);
+    if (queue->runtime_root->bridge_owner != 0) {
+        uint64_t event = ashe_io_sink_try_next_event(queue->runtime_root->bridge_owner);
+        if (event != 0) (void)process_sink_event(queue->runtime_root, event);
+    }
     // The dispatcher resumes in the group owner even after polling a child slot.
     current_task = task_id(queue, 0);
     if (pthread_mutex_lock(&queue->mutex) != 0) fail();
