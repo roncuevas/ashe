@@ -4,8 +4,26 @@
 #include <stdlib.h>
 
 extern uint32_t ashe_io_bridge_abi_version(void);
+extern uint64_t ashe_io_sink_create(void);
+extern uint64_t ashe_io_sink_group_create(uint64_t);
+extern int32_t ashe_io_sink_group_destroy(uint64_t, uint64_t);
+extern uint64_t ashe_io_sink_operation_register(uint64_t, uint64_t, uint32_t, uint32_t);
+extern uint64_t ashe_io_sink_operation_handle(uint64_t, uint64_t);
+extern int32_t ashe_io_sink_operation_cancel(uint64_t, uint64_t);
+extern int32_t ashe_io_sink_operation_retire(uint64_t, uint64_t);
+extern int32_t ashe_io_sink_operation_poll_or_register(uint64_t, uint64_t);
+extern int32_t ashe_io_sink_operation_rearm_after_pending(uint64_t, uint64_t);
+extern int32_t ashe_io_sink_operation_complete(uint64_t, uint64_t);
+extern uint64_t ashe_io_sink_next_event(uint64_t);
+extern int32_t ashe_io_sink_take_event(uint64_t, uint64_t);
+extern int32_t ashe_io_sink_interrupt(uint64_t);
+extern int32_t ashe_io_sink_close(uint64_t);
+extern uint64_t ashe_io_wake_handle_retain(uint64_t);
+extern int32_t ashe_io_wake_handle_release(uint64_t);
+extern int32_t ashe_io_wake_notify(uint64_t, uint32_t);
 
 typedef void (*AsheCancelFn)(void *, uint64_t);
+typedef int32_t (*AsheProviderPollFn)(void *, uint64_t);
 typedef struct AsheIoQueue AsheIoQueue;
 
 typedef struct {
@@ -45,11 +63,18 @@ typedef struct {
     enum AsheIoState state;
     AsheCancelFn cancel;
     void *cancel_context;
+    AsheProviderPollFn provider_poll;
     bool parked;
     bool park_requested;
     bool operation_owned;
     bool operation_pending;
     uint64_t poll_count;
+    uint64_t bridge_operation;
+    uint64_t bridge_owner_handle;
+    uint64_t producer_handle;
+    uint64_t cancel_token;
+    bool safe_external;
+    bool external_ready;
     void *frame;
     AsheIoQueue *child_queue;
     enum AsheIoWaitKind wait_kind;
@@ -67,6 +92,12 @@ struct AsheIoQueue {
     AsheIoSlot *slots;
     uint64_t root_wait_calls;
     AsheIoTaskId parent_task;
+    AsheIoQueue *runtime_root;
+    AsheIoQueue *runtime_next;
+    AsheIoQueue *runtime_groups;
+    uint64_t bridge_owner;
+    uint64_t bridge_group;
+    size_t active_safe_operations;
 };
 
 static _Thread_local AsheIoTaskId current_task;
@@ -74,17 +105,33 @@ static _Thread_local AsheIoTaskId root_wait_task;
 static _Thread_local AsheIoQueue *root_wait_group;
 static _Thread_local bool root_wait_for_group;
 static _Thread_local AsheIoResumeContext *current_resume_context;
+static void wait_for_sink_progress(AsheIoQueue *queue);
+static bool process_sink_event(AsheIoQueue *root, uint64_t event);
+static void poll_safe_operation(AsheIoQueue *group, uint32_t slot,
+                                uint32_t generation, uint64_t operation);
 #ifdef ASHE_IO_TESTING
 static uint64_t ashe_io_test_live_queues;
 typedef void (*AsheIoTestPrepareHook)(void *, void *, uint32_t);
 typedef void (*AsheIoTestFinishHook)(void *, uint32_t);
+typedef void (*AsheIoTestRootWaitHook)(void);
+typedef void (*AsheIoTestSafePollHook)(uint64_t);
 static AsheIoTestPrepareHook test_prepare_await_hook;
 static AsheIoTestFinishHook test_finish_operation_hook;
+static AsheIoTestRootWaitHook test_root_wait_hook;
+static AsheIoTestSafePollHook test_safe_poll_hook;
 
 void ashe_io_test_set_wakeup_hooks(AsheIoTestPrepareHook prepare_await,
                                    AsheIoTestFinishHook finish_operation) {
     test_prepare_await_hook = prepare_await;
     test_finish_operation_hook = finish_operation;
+}
+
+void ashe_io_test_set_root_wait_hook(AsheIoTestRootWaitHook hook) {
+    test_root_wait_hook = hook;
+}
+
+void ashe_io_test_set_safe_poll_hook(AsheIoTestSafePollHook hook) {
+    test_safe_poll_hook = hook;
 }
 #endif
 
@@ -279,7 +326,7 @@ static AsheIoTaskId find_future_task_from_current(const void *frame) {
 }
 
 void *ashe_io_queue_create(uint32_t count) {
-    if (count == 0 || ashe_io_bridge_abi_version() != 1) fail();
+    if (count == 0 || ashe_io_bridge_abi_version() != 2) fail();
     AsheIoQueue *queue = calloc(1, sizeof(*queue));
     if (queue == NULL) fail();
     queue->slots = calloc(count, sizeof(*queue->slots));
@@ -290,6 +337,21 @@ void *ashe_io_queue_create(uint32_t count) {
     queue->parent_task = current_task;
     if (pthread_mutex_init(&queue->mutex, NULL) != 0 ||
         pthread_cond_init(&queue->changed, NULL) != 0) fail();
+    if (!queue->parent_task.valid) {
+        queue->runtime_root = queue;
+        queue->bridge_owner = ashe_io_sink_create();
+        if (queue->bridge_owner == 0) fail();
+        queue->runtime_groups = queue;
+    } else {
+        AsheIoQueue *root = outermost_group(queue->parent_task.group);
+        if (root == NULL || root->bridge_owner == 0) fail();
+        queue->runtime_root = root;
+        queue->bridge_owner = root->bridge_owner;
+        queue->runtime_next = root->runtime_groups;
+        root->runtime_groups = queue;
+    }
+    queue->bridge_group = ashe_io_sink_group_create(queue->bridge_owner);
+    if (queue->bridge_group == 0) fail();
 #ifdef ASHE_IO_TESTING
     ashe_io_test_live_queues++;
 #endif
@@ -303,8 +365,21 @@ void ashe_io_queue_destroy(void *opaque) {
     if (pthread_mutex_lock(&queue->mutex) != 0) fail();
     if (!all_complete_locked(queue)) fail();
     while (!all_operations_released_locked(queue))
-        if (pthread_cond_wait(&queue->changed, &queue->mutex) != 0) fail();
+        wait_for_sink_progress(queue);
     if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
+    AsheIoQueue *root = queue->runtime_root;
+    if (ashe_io_sink_group_destroy(queue->bridge_owner, queue->bridge_group) != 0) fail();
+    if (queue == root) {
+        if (root->runtime_groups != root || root->active_safe_operations != 0) fail();
+        root->runtime_groups = NULL;
+        if (ashe_io_sink_close(root->bridge_owner) != 0) fail();
+        root->bridge_owner = 0;
+    } else {
+        AsheIoQueue **link = &root->runtime_groups;
+        while (*link != NULL && *link != queue) link = &(*link)->runtime_next;
+        if (*link != queue) fail();
+        *link = queue->runtime_next;
+    }
     if (queue->parent_task.valid && queue->parent_task.slot < queue->parent_task.group->count) {
         AsheIoQueue *parent = queue->parent_task.group;
         if (pthread_mutex_lock(&parent->mutex) != 0) fail();
@@ -407,7 +482,7 @@ int32_t ashe_io_queue_next(void *opaque) {
             return -2;
         }
         // A standalone synchronous main waits for external notifications while children are pending.
-        if (pthread_cond_wait(&queue->changed, &queue->mutex) != 0) fail();
+        wait_for_sink_progress(queue);
     }
     if (queue->ready_count == 0) {
         if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
@@ -437,7 +512,7 @@ uint64_t ashe_io_register_current(AsheCancelFn cancel, void *context) {
     if ((entry->state != ASHE_IO_RUNNING && entry->state != ASHE_IO_READY) ||
         entry->generation == UINT32_MAX) fail();
     while (entry->operation_owned)
-        if (pthread_cond_wait(&queue->changed, &queue->mutex) != 0) fail();
+        wait_for_sink_progress(queue);
     if (entry->state == ASHE_IO_READY) remove_ready_locked(queue, current_task.slot);
     entry->generation++;
     entry->state = ASHE_IO_WAITING;
@@ -449,8 +524,76 @@ uint64_t ashe_io_register_current(AsheCancelFn cancel, void *context) {
     entry->cancel = cancel;
     entry->cancel_context = context;
     uint64_t token = ((uint64_t)entry->generation << 32) | current_task.slot;
+    entry->cancel_token = token;
+    entry->safe_external = false;
+    entry->bridge_operation = 0;
+    entry->bridge_owner_handle = 0;
     if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
     return token;
+}
+
+uint64_t ashe_io_safe_register_current(AsheCancelFn cancel, AsheProviderPollFn poll,
+                                       void *context) {
+    AsheIoQueue *queue = ashe_io_current_queue();
+    if (queue == NULL || cancel == NULL || poll == NULL ||
+        current_task.slot >= queue->count) fail();
+    require_owner(queue);
+    if (pthread_mutex_lock(&queue->mutex) != 0) fail();
+    AsheIoSlot *entry = &queue->slots[current_task.slot];
+    if ((entry->state != ASHE_IO_RUNNING && entry->state != ASHE_IO_READY) ||
+        entry->generation == UINT32_MAX) fail();
+    while (entry->operation_owned)
+        wait_for_sink_progress(queue);
+    if (entry->state == ASHE_IO_READY) remove_ready_locked(queue, current_task.slot);
+    entry->generation++;
+    entry->state = ASHE_IO_WAITING;
+    entry->wait_kind = ASHE_IO_WAIT_OPERATION;
+    entry->operation_pending = true;
+    entry->parked = false;
+    entry->park_requested = false;
+    entry->operation_owned = true;
+    entry->cancel = cancel;
+    entry->cancel_context = context;
+    entry->provider_poll = poll;
+    entry->safe_external = true;
+    entry->external_ready = false;
+    uint32_t slot = current_task.slot;
+    uint32_t generation = entry->generation;
+    if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
+
+    AsheIoQueue *root = queue->runtime_root;
+    uint64_t operation = ashe_io_sink_operation_register(
+        root->bridge_owner, queue->bridge_group, slot, generation);
+    if (operation == 0) fail();
+    uint64_t owner_handle = ashe_io_sink_operation_handle(root->bridge_owner, operation);
+    if (owner_handle == 0) fail();
+    uint64_t producer_handle = ashe_io_wake_handle_retain(owner_handle);
+    if (producer_handle == 0) fail();
+
+    if (pthread_mutex_lock(&queue->mutex) != 0) fail();
+    entry = &queue->slots[slot];
+    if (!entry->operation_owned || entry->generation != generation || !entry->safe_external)
+        fail();
+    entry->bridge_operation = operation;
+    entry->bridge_owner_handle = owner_handle;
+    entry->producer_handle = producer_handle;
+    entry->cancel_token = producer_handle;
+    if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
+    root->active_safe_operations++;
+    poll_safe_operation(queue, slot, generation, operation);
+    return producer_handle;
+}
+
+uint64_t ashe_io_safe_retain(uint64_t handle) {
+    return ashe_io_wake_handle_retain(handle);
+}
+
+int32_t ashe_io_safe_release(uint64_t handle) {
+    return ashe_io_wake_handle_release(handle);
+}
+
+int32_t ashe_io_safe_notify(uint64_t handle, uint32_t event) {
+    return ashe_io_wake_notify(handle, event);
 }
 
 void ashe_io_retire(void *opaque, uint64_t token) {
@@ -465,13 +608,15 @@ void ashe_io_retire(void *opaque, uint64_t token) {
             entry->operation_owned = false;
             entry->cancel = NULL;
             entry->cancel_context = NULL;
+            entry->provider_poll = NULL;
             if (pthread_cond_broadcast(&queue->changed) != 0) fail();
         }
     }
     if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
 }
 
-static bool finish_operation(AsheIoQueue *queue, uint64_t token, bool cancelled) {
+static bool finish_operation_internal(AsheIoQueue *queue, uint64_t token, bool cancelled,
+                                      bool interrupt_sink) {
     uint32_t slot = (uint32_t)token;
     uint32_t generation = (uint32_t)(token >> 32);
     bool progressed = false;
@@ -490,6 +635,7 @@ static bool finish_operation(AsheIoQueue *queue, uint64_t token, bool cancelled)
             entry->operation_pending = false;
             entry->cancel = NULL;
             entry->cancel_context = NULL;
+            entry->provider_poll = NULL;
             if (!already_complete && !entry->waiting_on.valid) {
                 entry->state = ASHE_IO_READY;
                 entry->wait_kind = ASHE_IO_WAIT_NONE;
@@ -500,8 +646,117 @@ static bool finish_operation(AsheIoQueue *queue, uint64_t token, bool cancelled)
         }
     }
     if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
+    if (interrupt_sink && queue->runtime_root->bridge_owner != 0 &&
+        ashe_io_sink_interrupt(queue->runtime_root->bridge_owner) < 0) fail();
     if (progressed) propagate_task_progress(task_id(queue, slot));
     return progressed;
+}
+
+static bool finish_operation(AsheIoQueue *queue, uint64_t token, bool cancelled) {
+    return finish_operation_internal(queue, token, cancelled, true);
+}
+
+static void poll_safe_operation(AsheIoQueue *group, uint32_t slot,
+                                uint32_t generation, uint64_t operation) {
+    AsheIoQueue *root = group->runtime_root;
+    for (;;) {
+        if (pthread_mutex_lock(&group->mutex) != 0) fail();
+        AsheIoSlot *entry = &group->slots[slot];
+        if (entry->generation != generation || !entry->safe_external ||
+            entry->bridge_operation != operation || !entry->operation_pending ||
+            entry->provider_poll == NULL) fail();
+        AsheProviderPollFn poll = entry->provider_poll;
+        void *context = entry->cancel_context;
+        uint64_t producer_handle = entry->producer_handle;
+        if (pthread_mutex_unlock(&group->mutex) != 0) fail();
+
+#ifdef ASHE_IO_TESTING
+        if (test_safe_poll_hook != NULL) test_safe_poll_hook(producer_handle);
+#endif
+        int32_t armed = ashe_io_sink_operation_poll_or_register(root->bridge_owner, operation);
+        if (armed == 9 || armed == 10) return;
+        if (armed != 7 && armed != 8) fail();
+
+        int32_t provider_result = poll(context, producer_handle);
+        if (provider_result == 1) {
+            int32_t completed = ashe_io_sink_operation_complete(root->bridge_owner, operation);
+            if (completed != 0 && completed != 1 && completed != 4) fail();
+            return;
+        }
+        if (provider_result != 0) fail();
+
+        armed = ashe_io_sink_operation_rearm_after_pending(root->bridge_owner, operation);
+        if (armed == 7 || armed == 9 || armed == 10) return;
+        if (armed == 8) continue;
+        fail();
+    }
+}
+
+static bool process_sink_event(AsheIoQueue *root, uint64_t event) {
+    if (event == UINT64_MAX - 1) return false;
+    if (event == UINT64_MAX || event == 0) fail();
+    int32_t flags = ashe_io_sink_take_event(root->bridge_owner, event);
+    if (flags < 0) fail();
+    AsheIoQueue *owner_group = NULL;
+    uint32_t owner_slot = 0;
+    uint32_t owner_generation = 0;
+    uint64_t owner_handle = 0;
+    for (AsheIoQueue *group = root->runtime_groups; group != NULL;
+         group = group == root ? NULL : group->runtime_next) {
+        if (pthread_mutex_lock(&group->mutex) != 0) fail();
+        for (size_t slot = 0; slot < group->count; ++slot) {
+            AsheIoSlot *entry = &group->slots[slot];
+            if (entry->safe_external && entry->bridge_operation == event) {
+                owner_group = group;
+                owner_slot = (uint32_t)slot;
+                owner_generation = entry->generation;
+                owner_handle = entry->bridge_owner_handle;
+                if ((flags & 1) != 0) entry->external_ready = true;
+                break;
+            }
+        }
+        if (pthread_mutex_unlock(&group->mutex) != 0) fail();
+        if (owner_group != NULL) break;
+    }
+    if (owner_group == NULL) fail();
+    if ((flags & 6) == 6) fail();
+    if ((flags & 1) != 0 && (flags & 6) == 0) {
+        poll_safe_operation(owner_group, owner_slot, owner_generation, event);
+        return true;
+    }
+    if ((flags & 6) == 0) return false;
+    uint64_t token = ((uint64_t)owner_generation << 32) | owner_slot;
+    bool cancelled = (flags & 4) != 0;
+    (void)finish_operation_internal(owner_group, token, cancelled, false);
+    if (ashe_io_sink_operation_retire(root->bridge_owner, event) != 0) fail();
+    if (ashe_io_wake_handle_release(owner_handle) != 0) fail();
+    if (pthread_mutex_lock(&owner_group->mutex) != 0) fail();
+    AsheIoSlot *entry = &owner_group->slots[owner_slot];
+    if (entry->generation != owner_generation || entry->bridge_operation != event ||
+        !entry->operation_owned || entry->operation_pending) fail();
+    entry->bridge_operation = 0;
+    entry->bridge_owner_handle = 0;
+    entry->safe_external = false;
+    if (pthread_mutex_unlock(&owner_group->mutex) != 0) fail();
+    ashe_io_retire(owner_group, token);
+    if (root->active_safe_operations == 0) fail();
+    root->active_safe_operations--;
+    return true;
+}
+
+static void wait_for_sink_progress(AsheIoQueue *queue) {
+    AsheIoQueue *root = queue->runtime_root;
+    if (root->active_safe_operations == 0) {
+        if (pthread_cond_wait(&queue->changed, &queue->mutex) != 0) fail();
+        return;
+    }
+    if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
+#ifdef ASHE_IO_TESTING
+    if (test_root_wait_hook != NULL) test_root_wait_hook();
+#endif
+    uint64_t event = ashe_io_sink_next_event(root->bridge_owner);
+    (void)process_sink_event(root, event);
+    if (pthread_mutex_lock(&queue->mutex) != 0) fail();
 }
 
 void ashe_io_wake_complete(void *opaque, uint64_t token) {
@@ -559,11 +814,23 @@ void ashe_io_request_cancel_current(void) {
     AsheIoSlot *entry = &queue->slots[current_task.slot];
     if (entry->operation_pending && entry->cancel != NULL &&
         entry->state != ASHE_IO_CANCEL_REQUESTED) {
-        entry->state = ASHE_IO_CANCEL_REQUESTED;
-        cancel = entry->cancel;
-        context = entry->cancel_context;
-        token = ((uint64_t)entry->generation << 32) | current_task.slot;
-    } else if (entry->state == ASHE_IO_WAITING || entry->state == ASHE_IO_CANCEL_REQUESTED) {
+        bool cancellation_won = true;
+        if (entry->safe_external) {
+            int32_t status = ashe_io_sink_operation_cancel(
+                queue->runtime_root->bridge_owner, entry->bridge_operation);
+            if (status == 5) cancellation_won = false;
+            else if (status != 4) fail();
+        }
+        if (cancellation_won) {
+            entry->state = ASHE_IO_CANCEL_REQUESTED;
+            cancel = entry->cancel;
+            context = entry->cancel_context;
+            token = entry->safe_external
+                ? entry->cancel_token
+                : ((uint64_t)entry->generation << 32) | current_task.slot;
+        }
+    } else if (!entry->operation_pending &&
+               (entry->state == ASHE_IO_WAITING || entry->state == ASHE_IO_CANCEL_REQUESTED)) {
         entry->waiting_on = (AsheIoTaskId){0};
         entry->wait_kind = ASHE_IO_WAIT_NONE;
         entry->operation_pending = false;
@@ -584,7 +851,7 @@ int32_t ashe_io_queue_wait_current(void) {
     if (pthread_mutex_lock(&queue->mutex) != 0) fail();
     AsheIoSlot *entry = &queue->slots[current_task.slot];
     while (entry->state == ASHE_IO_WAITING || entry->state == ASHE_IO_CANCEL_REQUESTED)
-        if (pthread_cond_wait(&queue->changed, &queue->mutex) != 0) fail();
+        wait_for_sink_progress(queue);
     if (entry->state == ASHE_IO_READY) {
         remove_ready_locked(queue, current_task.slot);
         entry->state = ASHE_IO_RUNNING;
@@ -735,7 +1002,7 @@ int32_t ashe_io_wait_root(void) {
                     state == ASHE_IO_RUNNING;
         }
         if (ready) break;
-        if (pthread_cond_wait(&group->changed, &group->mutex) != 0) fail();
+        wait_for_sink_progress(group);
     }
     // The group's dispatcher owns ready entries; the root driver only observes the wake.
     if (pthread_mutex_unlock(&group->mutex) != 0) fail();

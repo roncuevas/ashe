@@ -184,8 +184,31 @@ pub(crate) fn assert_sanitizers_detect_intentional_faults() {
 }
 
 const ASYNC_RUNTIME_C: &str = include_str!("../../src/commands/io_runtime.c");
-pub(crate) const IO_BRIDGE_TEST_STUB: &str =
-    "uint32_t ashe_io_bridge_abi_version(void) { return 1; }\n";
+pub(crate) const IO_BRIDGE_TEST_STUB: &str = r#"
+static uint64_t ashe_io_test_bridge_next_group = 1;
+uint32_t ashe_io_bridge_abi_version(void) { return 2; }
+uint64_t ashe_io_sink_create(void) { return 1; }
+uint64_t ashe_io_sink_group_create(uint64_t owner) { (void)owner; return ashe_io_test_bridge_next_group++; }
+int32_t ashe_io_sink_group_destroy(uint64_t owner, uint64_t group) { (void)owner; (void)group; return 0; }
+uint64_t ashe_io_sink_operation_register(uint64_t owner, uint64_t group, uint32_t slot, uint32_t generation) { (void)owner; (void)group; (void)slot; (void)generation; return 1; }
+uint64_t ashe_io_sink_operation_handle(uint64_t owner, uint64_t operation) { (void)owner; return operation + 10; }
+int32_t ashe_io_sink_operation_cancel(uint64_t owner, uint64_t operation) { (void)owner; (void)operation; return 4; }
+int32_t ashe_io_sink_operation_retire(uint64_t owner, uint64_t operation) { (void)owner; (void)operation; return 0; }
+int32_t ashe_io_sink_operation_poll_or_register(uint64_t owner, uint64_t operation) { (void)owner; (void)operation; return 7; }
+int32_t ashe_io_sink_operation_rearm_after_pending(uint64_t owner, uint64_t operation) { (void)owner; (void)operation; return 7; }
+int32_t ashe_io_sink_operation_complete(uint64_t owner, uint64_t operation) { (void)owner; (void)operation; return 0; }
+uint64_t ashe_io_sink_next_event(uint64_t owner) { (void)owner; return UINT64_MAX - 1; }
+int32_t ashe_io_sink_take_event(uint64_t owner, uint64_t operation) { (void)owner; (void)operation; return 0; }
+int32_t ashe_io_sink_interrupt(uint64_t owner) { (void)owner; return 0; }
+int32_t ashe_io_sink_close(uint64_t owner) { (void)owner; return 0; }
+uint64_t ashe_io_wake_handle_retain(uint64_t handle) { return handle + 100; }
+int32_t ashe_io_wake_handle_release(uint64_t handle) { (void)handle; return 0; }
+int32_t ashe_io_wake_notify(uint64_t handle, uint32_t event) { (void)handle; (void)event; return 0; }
+"#;
+
+const IO_BRIDGE_ARCHIVE: &[u8] = include_bytes!(env!("ASHE_IO_BRIDGE_ARCHIVE"));
+const IO_BRIDGE_NATIVE_LIBS: &str = env!("ASHE_IO_BRIDGE_NATIVE_STATIC_LIBS");
+const IO_BRIDGE_SANITIZER: &str = env!("ASHE_IO_BRIDGE_SANITIZER");
 
 pub(crate) const LIVE_ALLOCATIONS_PROBE: &str = r#"
 @.ashe_test_live_format = private unnamed_addr constant [24 x i8] c"live allocations: %lld\0A\00"
@@ -304,6 +327,23 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
 }
 
 pub(crate) fn assert_ffi_sanitized_execution(llvm_ir: &str, c_source: &str, expected_stdout: &str) {
+    assert_ffi_sanitized_execution_inner(llvm_ir, c_source, expected_stdout, false);
+}
+
+pub(crate) fn assert_ffi_sanitized_execution_with_real_bridge(
+    llvm_ir: &str,
+    c_source: &str,
+    expected_stdout: &str,
+) {
+    assert_ffi_sanitized_execution_inner(llvm_ir, c_source, expected_stdout, true);
+}
+
+fn assert_ffi_sanitized_execution_inner(
+    llvm_ir: &str,
+    c_source: &str,
+    expected_stdout: &str,
+    real_bridge: bool,
+) {
     let file_id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
     let stem = std::env::temp_dir().join(format!(
         "ashe-ffi-sanitizer-{}-{file_id}",
@@ -311,6 +351,13 @@ pub(crate) fn assert_ffi_sanitized_execution(llvm_ir: &str, c_source: &str, expe
     ));
     let llvm_path = stem.with_extension("ll");
     let c_path = stem.with_extension("c");
+    let bridge_path = stem.with_extension("a");
+    let bridge_instrumented = real_bridge && !IO_BRIDGE_SANITIZER.is_empty();
+    let sanitizer = if bridge_instrumented {
+        IO_BRIDGE_SANITIZER
+    } else {
+        "address"
+    };
     let instrumented_ir = if llvm_ir.contains("@.ashe.allocations = internal global ptr null") {
         format!(
             "{llvm_ir}\n{}",
@@ -322,26 +369,61 @@ pub(crate) fn assert_ffi_sanitized_execution(llvm_ir: &str, c_source: &str, expe
     } else {
         llvm_ir.to_owned()
     };
-    let instrumented_ir = add_sanitizer_attribute(&instrumented_ir, "sanitize_address");
+    let instrumented_ir = match sanitizer {
+        "address" => add_sanitizer_attribute(&instrumented_ir, "sanitize_address"),
+        "thread" => add_sanitizer_attribute(&instrumented_ir, "sanitize_thread"),
+        "leak" => instrumented_ir,
+        other => panic!("unsupported real bridge sanitizer mode in test helper: {other}"),
+    };
     fs::write(&llvm_path, instrumented_ir).expect("write FFI sanitizer LLVM IR");
     let full_c_source = if llvm_ir.contains("call ptr @ashe_io_queue_create")
         || llvm_ir.contains("call i1 @ashe_io_prepare_park(ptr")
     {
-        format!("{ASYNC_RUNTIME_C}\n{IO_BRIDGE_TEST_STUB}\n{c_source}")
+        format!(
+            "{ASYNC_RUNTIME_C}\n{}\n{c_source}",
+            if real_bridge { "" } else { IO_BRIDGE_TEST_STUB }
+        )
     } else {
         c_source.to_owned()
     };
     fs::write(&c_path, full_c_source).expect("write FFI sanitizer C source");
+    if real_bridge {
+        fs::write(&bridge_path, IO_BRIDGE_ARCHIVE).expect("stage the real Rust bridge archive");
+        if bridge_instrumented && (sanitizer == "address" || sanitizer == "thread") {
+            let symbols = Command::new("llvm-nm")
+                .arg("-u")
+                .arg(&bridge_path)
+                .output()
+                .or_else(|_| Command::new("nm").arg("-u").arg(&bridge_path).output())
+                .expect("inspect sanitizer hooks in the real bridge archive");
+            let symbols = String::from_utf8_lossy(&symbols.stdout);
+            let hook = if sanitizer == "address" {
+                "__asan_"
+            } else {
+                "__tsan_"
+            };
+            let mut in_bridge_object = false;
+            let hook_in_bridge_object = symbols.lines().any(|line| {
+                if line.ends_with(".o:") {
+                    in_bridge_object = line.contains("ashe_io_bridge");
+                }
+                in_bridge_object && line.contains(hook)
+            });
+            assert!(
+                hook_in_bridge_object,
+                "real Rust bridge object has no {sanitizer} hooks; nm output was: {symbols}"
+            );
+        }
+    }
 
     for (profile, optimization_flag) in [("debug", "-O0"), ("release", "-O2")] {
         let executable_path =
             stem.with_extension(format!("{profile}.{}", std::env::consts::EXE_EXTENSION));
-        let compile = Command::new("clang")
+        let mut command = Command::new("clang");
+        command
             .arg("-g")
             .arg("-DASHE_IO_TESTING")
             .arg(optimization_flag)
-            .arg("-fsanitize=address,undefined")
-            .arg("-fsanitize-address-outline-instrumentation")
             .arg("-fno-omit-frame-pointer")
             .arg("-Wno-override-module")
             .arg("-x")
@@ -350,7 +432,24 @@ pub(crate) fn assert_ffi_sanitized_execution(llvm_ir: &str, c_source: &str, expe
             .arg("-x")
             .arg("c")
             .arg(&c_path)
-            .arg("-pthread")
+            .arg("-pthread");
+        command.arg(match sanitizer {
+            "address" => "-fsanitize=address,undefined",
+            "thread" => "-fsanitize=thread",
+            "leak" => "-fsanitize=leak",
+            _ => unreachable!(),
+        });
+        if sanitizer == "address" {
+            command.arg("-fsanitize-address-outline-instrumentation");
+        }
+        if real_bridge {
+            command
+                .arg("-x")
+                .arg("none")
+                .arg(&bridge_path)
+                .args(IO_BRIDGE_NATIVE_LIBS.split_whitespace());
+        }
+        let compile = command
             .arg("-o")
             .arg(&executable_path)
             .output()
@@ -383,6 +482,9 @@ pub(crate) fn assert_ffi_sanitized_execution(llvm_ir: &str, c_source: &str, expe
     }
     let _ = fs::remove_file(&llvm_path);
     let _ = fs::remove_file(&c_path);
+    if real_bridge {
+        let _ = fs::remove_file(&bridge_path);
+    }
 }
 
 pub(crate) fn insert_test_suspension(llvm_ir: &str, function_name: &str) -> String {
