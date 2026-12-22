@@ -1,0 +1,8 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running tests/async_external_wakeup.rs (target/debug/build/ashe-cli/0de8cc61ddfdc8a1/out/async_external_wakeup-0de8cc61ddfdc8a1)
+
+running 1 test
+test nested_group_await_completion_is_thread_sanitizer_clean ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 2.71s
+

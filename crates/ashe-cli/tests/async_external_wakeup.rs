@@ -861,6 +861,8 @@ fn main() {
 }
 "#;
     let llvm_ir = compile_ashe(source);
+    common::assert_generated_llvm_has_sanitizer_hooks(&llvm_ir);
+    common::assert_sanitizers_detect_intentional_faults();
     assert_ffi_sanitized_execution(&llvm_ir, C_FIXTURE, "29\n1\n1\n");
     assert_ffi_thread_sanitized_execution(&llvm_ir, C_FIXTURE, "29\n1\n1\n");
 }
@@ -872,17 +874,19 @@ fn assert_ffi_thread_sanitized_execution(llvm_ir: &str, c_source: &str, expected
     let c_path = stem.with_extension("c");
     let executable_path = stem.with_extension(std::env::consts::EXE_EXTENSION);
     let use_docker = std::env::var_os("ASHE_TSAN_DOCKER").is_some();
+    let attributed_ir = common::add_sanitizer_attribute(llvm_ir, "sanitize_thread");
     let tsan_ir = if use_docker {
-        llvm_ir.replace("@__stdoutp", "@stdout")
+        attributed_ir.replace("@__stdoutp", "@stdout")
     } else {
-        llvm_ir.to_owned()
+        attributed_ir
     };
     std::fs::write(&llvm_path, tsan_ir).expect("write ThreadSanitizer LLVM IR");
     std::fs::write(
         &c_path,
         format!(
-            "{}\n{c_source}",
-            include_str!("../src/commands/io_runtime.c")
+            "{}\n{}\n{c_source}",
+            include_str!("../src/commands/io_runtime.c"),
+            common::IO_BRIDGE_TEST_STUB
         ),
     )
     .expect("write ThreadSanitizer C fixture");

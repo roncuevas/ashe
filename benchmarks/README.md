@@ -33,6 +33,19 @@ The harness builds a small internal example emitter, times Ashe frontend/LLVM em
 
 The taskgroup work pair prints `1250025001` through `1250375001` in increments of `50000`, followed by `joined`; both fixtures are checked for exact output by `benchmark_fixtures` and the measurement harness.
 
+## IO2-1a Rust bridge comparison
+
+`compare_io2_bridge.py` reuses `measure_cli.py` and `measure_cargo_build.py` to compare baseline and candidate executables with alternating paired rounds. It checks exact stdout, empty stderr, and process success on every sample, and retains round order, paired deltas, seeded bootstrap intervals, RSS, and artifact sizes. Native builds use 10 pairs, native consumer runs use 31 pairs, and Cargo cold/no-op/incremental builds use 5 pairs. Build both CLI binaries with Rust 1.100.1 and the same Clang 22 toolchain before running:
+
+```sh
+RUSTUP_TOOLCHAIN=1.100.1 python3 benchmarks/compare_io2_bridge.py \
+  --baseline /path/to/baseline/ashe \
+  --candidate /path/to/candidate/ashe \
+  --output benchmarks/results/<host>-io2-1a-paired.json
+```
+
+The checked-in [macOS ARM64 paired report](results/macos-arm64-io2-1a-paired-2026-12-21.json) is one host/toolchain measurement, not Fedora performance evidence. The older IO2-1a files with separately batched baseline and candidate timings are retained as historical raw data but must not be used to infer paired performance deltas.
+
 ## C ABI call baseline
 
 `fixtures/ffi/` compares a 5,000,000-iteration loop calling an Ashe `identity(Int)` function with the same loop calling C `int64_t c_identity(int64_t)` through `foreign` and `unsafe`. The harness builds a temporary shared library and both Debug executables, validates exact stdout, empty stderr, and success for warmups and every timed run, and alternates measurement order. It records raw samples, p50/p95, a paired bootstrap interval, toolchain/host metadata, and source/artifact hashes:

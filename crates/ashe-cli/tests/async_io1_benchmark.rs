@@ -1,3 +1,5 @@
+mod common;
+
 use std::process::Command;
 use std::time::Instant;
 
@@ -271,7 +273,11 @@ fn compile_and_run(
     let executable = stem.with_extension(format!("{profile}.{}", std::env::consts::EXE_EXTENSION));
     let runtime = include_str!("../src/commands/io_runtime.c");
     std::fs::write(&llvm_path, llvm_ir).expect("write benchmark IR");
-    std::fs::write(&c_path, format!("{runtime}\n{C_FIXTURE}")).expect("write benchmark C fixture");
+    std::fs::write(
+        &c_path,
+        format!("{runtime}\n{}\n{C_FIXTURE}", common::IO_BRIDGE_TEST_STUB),
+    )
+    .expect("write benchmark C fixture");
     let mut compile_times_ms = Vec::new();
     for _ in 0..5 {
         let compile_started = Instant::now();

@@ -1,0 +1,35 @@
+   Compiling serde_core v1.0.230
+   Compiling typenum v1.20.1
+   Compiling ashe-ast v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T062526Z/crates/ashe-ast)
+   Compiling ashe-lexer v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T062526Z/crates/ashe-lexer)
+   Compiling cpufeatures v0.3.2
+   Compiling zmij v1.0.23
+   Compiling winnow v1.0.5
+   Compiling serde_json v1.0.157
+   Compiling cfg-if v1.0.5
+   Compiling itoa v1.0.19
+   Compiling memchr v2.8.4
+   Compiling ashe-cli v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T062526Z/crates/ashe-cli)
+   Compiling ashe-package v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T062526Z/crates/ashe-package)
+   Compiling ashe-semantics v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T062526Z/crates/ashe-semantics)
+   Compiling ashe-modules v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T062526Z/crates/ashe-modules)
+   Compiling ashe-parser v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T062526Z/crates/ashe-parser)
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling hybrid-array v0.4.16
+   Compiling ashe-ir v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T062526Z/crates/ashe-ir)
+   Compiling block-buffer v0.12.3
+   Compiling crypto-common v0.2.2
+   Compiling ashe-codegen-llvm v0.1.0 (/tmp/ashe-pr41-tsan-worktree-20261222T062526Z/crates/ashe-codegen-llvm)
+   Compiling digest v0.11.3
+   Compiling sha2 v0.11.3
+   Compiling serde_spanned v1.1.3
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling toml v1.2.3+spec-1.1.0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.66s
+     Running tests/async_external_wakeup.rs (target/debug/build/ashe-cli/0de8cc61ddfdc8a1/out/async_external_wakeup-0de8cc61ddfdc8a1)
+
+running 1 test
+test concurrent_duplicate_wakeups_finish_before_operation_retirement ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 1.87s
+
