@@ -4,17 +4,20 @@ use std::process::Command;
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/io_bridge.rs");
+    println!("cargo:rerun-if-env-changed=PROFILE");
     println!("cargo:rerun-if-env-changed=RUSTC");
 
     let manifest_dir = env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets CARGO_MANIFEST_DIR");
     let target = env::var("TARGET").expect("Cargo sets TARGET for build scripts");
+    let profile = env::var("PROFILE").expect("Cargo sets PROFILE for build scripts");
     let out_dir = env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR for build scripts");
     let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let source = std::path::PathBuf::from(manifest_dir)
         .join("src")
         .join("io_bridge.rs");
 
-    let output = Command::new(rustc)
+    let mut command = Command::new(rustc);
+    command
         .arg("--crate-name")
         .arg("ashe_io_bridge")
         .arg("--crate-type=staticlib")
@@ -23,7 +26,11 @@ fn main() {
         .arg(&target)
         .arg("-Copt-level=2")
         .arg("-Cdebuginfo=0")
-        .arg("-Cpanic=abort")
+        .arg("-Cpanic=abort");
+    if profile == "release" {
+        command.arg("-Clto=thin");
+    }
+    let output = command
         .arg("--print=native-static-libs")
         .arg("--out-dir")
         .arg(out_dir)
