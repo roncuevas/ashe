@@ -126,6 +126,29 @@ fn poll_or_register_retains_wake_before_park_and_rearms_without_losing_races() {
 }
 
 #[test]
+fn readiness_during_pending_poll_is_requeued_for_the_dispatcher() {
+    let (sink, _, operation) = sink_with_operation();
+    assert_eq!(
+        operation_poll_or_register(&sink, operation),
+        STATUS_POLL_PENDING
+    );
+    assert_eq!(notify(&sink, operation, 1), STATUS_OK);
+    assert_eq!(next_event(&sink), operation);
+    assert_eq!(take_event(&sink, operation), EVENT_READY);
+
+    // The provider is still pending, but a new wake arrived while it was polled.
+    assert_eq!(notify(&sink, operation, 1), STATUS_OK);
+    assert_eq!(sink.pending_count(), 0);
+    assert_eq!(
+        operation_rearm_after_pending(&sink, operation),
+        STATUS_POLL_READY
+    );
+    assert_eq!(sink.pending_count(), 1);
+    assert_eq!(next_event(&sink), operation);
+    assert_eq!(take_event(&sink, operation), EVENT_READY);
+}
+
+#[test]
 fn wake_and_poll_registration_linearize_in_either_order() {
     let (sink, _, operation) = sink_with_operation();
     let barrier = Arc::new(Barrier::new(3));

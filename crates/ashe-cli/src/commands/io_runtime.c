@@ -695,8 +695,7 @@ static void poll_safe_operation(AsheIoQueue *group, uint32_t slot,
         if (provider_result != 0) fail();
 
         armed = ashe_io_sink_operation_rearm_after_pending(root->bridge_owner, operation);
-        if (armed == 7 || armed == 9 || armed == 10) return;
-        if (armed == 8) continue;
+        if (armed == 7 || armed == 8 || armed == 9 || armed == 10) return;
         fail();
     }
 }

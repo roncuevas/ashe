@@ -141,6 +141,10 @@ static int32_t safe_poll(void *opaque, uint64_t handle) {
     SafeJob *job = opaque;
     atomic_fetch_add_explicit(&job->poll_calls, 1, memory_order_relaxed);
     int32_t ready = atomic_exchange_explicit(&job->ready, 0, memory_order_acq_rel) ? 1 : 0;
+    if (job->event == 7 && !ready) {
+        if (ashe_io_safe_notify(handle, 1) != 0) abort();
+        return 0;
+    }
     if (job->event == 5 && job->released == 0) {
         job->released = 1;
         SafeJob *worker = &worker_jobs[producer_count];
@@ -181,6 +185,7 @@ int64_t fixture_safe_begin(int64_t mode) {
     }
     if (job_count == sizeof(jobs) / sizeof(jobs[0])) abort();
     SafeJob *job = &jobs[job_count++];
+    if (mode == 7) job->event = 7;
     if (mode == 5) {
         SafeGate *gate = &gates[job_count - 1];
         *gate = (SafeGate){.mutex = PTHREAD_MUTEX_INITIALIZER,
@@ -194,6 +199,7 @@ int64_t fixture_safe_begin(int64_t mode) {
     uint64_t handle = ashe_io_safe_register_current(safe_cancel, safe_poll, job);
     job->handle = handle;
     if (handle == 0) abort();
+    if (mode == 7) return 1;
     if (mode == 6) {
         root_wait_gate = NULL;
         extern void ashe_io_test_set_root_wait_hook(void (*)(void));
@@ -232,6 +238,12 @@ int64_t fixture_safe_begin(int64_t mode) {
             abort();
         producer_count++;
     }
+    return 1;
+}
+
+int64_t fixture_safe_allow_completion(void) {
+    if (job_count == 0) return 0;
+    atomic_store_explicit(&jobs[0].ready, 1, memory_order_release);
     return 1;
 }
 

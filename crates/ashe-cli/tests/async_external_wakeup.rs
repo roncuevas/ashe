@@ -158,6 +158,44 @@ fn main() {
 }
 
 #[test]
+fn repeated_readiness_yields_to_sibling_before_repolling() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_safe_begin(mode: Int) -> Int
+    fn fixture_safe_allow_completion() -> Int
+    fn fixture_safe_join() -> Int
+    fn fixture_arm_timeout() -> Int
+}
+
+async fn ready() -> Int { return 11 }
+async fn external() -> Int {
+    const started = unsafe { fixture_safe_begin(7) }
+    return await ready()
+}
+async fn release_provider() -> Int {
+    const released = unsafe { fixture_safe_allow_completion() }
+    return released
+}
+fn main() {
+    const armed = unsafe { fixture_arm_timeout() }
+    taskgroup {
+        async const pending = external()
+        async const sibling = release_provider()
+        print(await pending)
+    }
+    print(unsafe { fixture_safe_join() })
+}
+"#;
+    let ast = ashe_parser::parse(source).expect("repeated readiness consumer parses");
+    let analysis =
+        ashe_semantics::analyze(source, &ast).expect("repeated readiness consumer checks");
+    let program = ashe_ir::lower(&ast, &analysis).expect("repeated readiness consumer lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("repeated readiness consumer emits");
+    assert_ffi_sanitized_execution_with_real_bridge(&llvm_ir, SAFE_WAKE_FIXTURE, "11\n1\n");
+}
+
+#[test]
 fn legacy_retirement_interrupts_sink_wait_with_safe_operation_pending() {
     let source = r#"
 foreign "C" from "fixture" {

@@ -430,10 +430,16 @@ fn operation_rearm_after_pending(sink: &WakeSink, cookie: u64) -> i32 {
         Terminal::CancelRequested => return STATUS_POLL_PENDING,
         Terminal::Pending => {}
     }
-    if operation.readiness {
+    let readiness = operation.readiness;
+    operation.armed = !readiness;
+    if readiness {
+        let status = enqueue(&mut state, cookie);
+        if status != STATUS_OK && status != STATUS_DUPLICATE {
+            return STATUS_FAILED;
+        }
+        sink.changed.notify_one();
         STATUS_POLL_READY
     } else {
-        operation.armed = true;
         STATUS_POLL_PENDING
     }
 }
