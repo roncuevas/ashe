@@ -6,7 +6,7 @@ readonly repo_root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 readonly timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
 readonly output_dir="${repo_root}/benchmarks/results/fedora45-x86_64-native-io2-1a-tsan-${timestamp}"
 readonly worktree="/tmp/ashe-pr41-tsan-worktree-${timestamp}"
-readonly archive="/tmp/ashe-pr41-tsan-${timestamp}.tar.gz"
+readonly archive="${output_dir}.tar.gz"
 
 mkdir -p "$output_dir"
 touch "$output_dir/session.log"
