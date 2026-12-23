@@ -405,6 +405,21 @@ fn cancellation_requested_before_completion_requires_ack_before_retire() {
 }
 
 #[test]
+fn readiness_pending_owner_poll_still_accepts_cancel_ack() {
+    let (sink, _, operation) = sink_with_operation();
+    assert_eq!(
+        operation_poll_or_register(&sink, operation),
+        STATUS_POLL_PENDING
+    );
+    assert_eq!(notify(&sink, operation, 1), STATUS_OK);
+    assert_eq!(operation_cancel(&sink, operation), STATUS_CANCEL_WON);
+    assert_eq!(notify(&sink, operation, 3), STATUS_DUPLICATE);
+    assert_eq!(next_event(&sink), operation);
+    assert_eq!(take_event(&sink, operation), EVENT_READY | EVENT_CANCELLED);
+    assert_eq!(operation_retire(&sink, operation), STATUS_OK);
+}
+
+#[test]
 fn cancel_request_and_completion_race_has_one_linearized_winner() {
     let (sink, _, operation) = sink_with_operation();
     let barrier = Arc::new(Barrier::new(3));

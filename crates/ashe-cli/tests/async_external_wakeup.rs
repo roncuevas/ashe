@@ -799,6 +799,9 @@ fn assert_ffi_thread_sanitized_execution(llvm_ir: &str, c_source: &str, expected
     let llvm_path = stem.with_extension("ll");
     let c_path = stem.with_extension("c");
     let executable_path = stem.with_extension(std::env::consts::EXE_EXTENSION);
+    let _llvm_file = common::BuiltFile(llvm_path.clone());
+    let _c_file = common::BuiltFile(c_path.clone());
+    let _executable_file = common::BuiltFile(executable_path.clone());
     let use_docker = std::env::var_os("ASHE_TSAN_DOCKER").is_some();
     let attributed_ir = common::add_sanitizer_attribute(llvm_ir, "sanitize_thread");
     let tsan_ir = if use_docker {
@@ -904,9 +907,6 @@ fn assert_ffi_thread_sanitized_execution(llvm_ir: &str, c_source: &str, expected
         assert_eq!(String::from_utf8_lossy(&output.stdout), expected_stdout);
         assert!(output.stderr.is_empty());
     }
-    let _ = std::fs::remove_file(executable_path);
-    let _ = std::fs::remove_file(llvm_path);
-    let _ = std::fs::remove_file(c_path);
 }
 
 fn compile_ashe(source: &str) -> String {

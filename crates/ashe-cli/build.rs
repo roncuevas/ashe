@@ -2,10 +2,16 @@ use std::env;
 use std::process::Command;
 
 fn main() {
+    // Keep Tokio in Cargo's outer resolved graph for vendoring the nested bridge manifest.
+    let _ = std::any::type_name::<tokio::runtime::Builder>();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/io_bridge.rs");
+    println!("cargo:rerun-if-changed=src/tokio_provider.rs");
+    println!("cargo:rerun-if-changed=io-bridge/Cargo.toml.in");
+    println!("cargo:rerun-if-changed=io-bridge/Cargo.lock.in");
     println!("cargo:rerun-if-env-changed=PROFILE");
     println!("cargo:rerun-if-env-changed=RUSTC");
+    println!("cargo:rerun-if-env-changed=CARGO");
     println!("cargo:rerun-if-env-changed=ASHE_IO_BRIDGE_SANITIZER");
     println!("cargo:rerun-if-env-changed=ASHE_IO_BRIDGE_PANIC");
 
@@ -18,44 +24,74 @@ fn main() {
         panic!("unsupported private I/O bridge panic strategy: {panic_strategy}");
     }
     let out_dir = env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR for build scripts");
-    let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let source = std::path::PathBuf::from(manifest_dir)
-        .join("src")
-        .join("io_bridge.rs");
-
-    let mut command = Command::new(rustc);
+    let manifest_dir = std::path::PathBuf::from(manifest_dir);
+    let generated_bridge_dir = std::path::PathBuf::from(&out_dir).join("io-bridge");
+    std::fs::create_dir_all(&generated_bridge_dir)
+        .expect("create generated private I/O bridge manifest directory");
+    let bridge_target_dir = std::path::PathBuf::from(&out_dir).join("io-bridge-target");
+    let bridge_manifest = generated_bridge_dir.join("Cargo.toml");
+    let bridge_lock = generated_bridge_dir.join("Cargo.lock");
+    let bridge_manifest_template =
+        std::fs::read_to_string(manifest_dir.join("io-bridge").join("Cargo.toml.in"))
+            .expect("private I/O bridge manifest template is included in the package");
+    let bridge_source = manifest_dir.join("src").join("io_bridge.rs");
+    let bridge_source = bridge_source.to_string_lossy().replace('\\', "\\\\");
+    let bridge_manifest_contents =
+        bridge_manifest_template.replace("__ASHE_IO_BRIDGE_SOURCE__", &bridge_source);
+    std::fs::write(&bridge_manifest, bridge_manifest_contents)
+        .expect("write generated private I/O bridge manifest");
+    std::fs::copy(
+        manifest_dir.join("io-bridge").join("Cargo.lock.in"),
+        &bridge_lock,
+    )
+    .expect("private I/O bridge lockfile template is included in the package");
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut command = Command::new(cargo);
     command
-        .arg("--crate-name")
-        .arg("ashe_io_bridge")
-        .arg("--crate-type=staticlib")
-        .arg("--edition=2024")
+        .arg("rustc")
+        .arg("--manifest-path")
+        .arg(&bridge_manifest)
+        .arg("--locked")
         .arg("--target")
         .arg(&target)
-        .arg("-Copt-level=2")
-        .arg("-Cdebuginfo=0")
-        .arg(format!("-Cpanic={panic_strategy}"));
+        .arg("--target-dir")
+        .arg(&bridge_target_dir);
+    if profile == "release" {
+        command.arg("--release");
+    }
+    command
+        .env("CARGO_PROFILE_DEV_OPT_LEVEL", "2")
+        .env("CARGO_PROFILE_DEV_DEBUG", "0")
+        .env("CARGO_PROFILE_DEV_PANIC", &panic_strategy)
+        .env("CARGO_PROFILE_RELEASE_OPT_LEVEL", "2")
+        .env("CARGO_PROFILE_RELEASE_DEBUG", "0")
+        .env("CARGO_PROFILE_RELEASE_PANIC", &panic_strategy)
+        .env("CARGO_PROFILE_RELEASE_LTO", "thin");
+    let mut encoded_rustflags = env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
+    if !encoded_rustflags.is_empty() {
+        encoded_rustflags.push('\x1f');
+    }
+    encoded_rustflags.push_str(&format!("--remap-path-prefix={}=.", manifest_dir.display()));
     if !sanitizer.is_empty() {
         if !matches!(sanitizer.as_str(), "address" | "thread" | "leak") {
             panic!("unsupported private I/O bridge sanitizer: {sanitizer}");
         }
-        command.arg(format!("-Zsanitizer={sanitizer}"));
+        encoded_rustflags.push('\x1f');
+        encoded_rustflags.push_str(&format!("-Zsanitizer={sanitizer}"));
     }
-    if profile == "release" {
-        command.arg("-Clto=thin");
-    }
+    command.env("CARGO_ENCODED_RUSTFLAGS", encoded_rustflags);
     let output = command
+        .arg("--lib")
+        .arg("--")
         .arg("--print=native-static-libs")
-        .arg("--out-dir")
-        .arg(&out_dir)
-        .arg(source)
         .output()
         .unwrap_or_else(|error| {
-            panic!("unable to invoke rustc for the private Ashe I/O bridge: {error}")
+            panic!("unable to invoke Cargo for the private Ashe I/O bridge: {error}")
         });
 
     if !output.status.success() {
         panic!(
-            "rustc failed to build the private Ashe I/O bridge for {target}:\n{}",
+            "Cargo failed to build the private Ashe I/O bridge for {target}:\n{}",
             String::from_utf8_lossy(&output.stderr)
         );
     }
@@ -68,15 +104,21 @@ fn main() {
         })
         .unwrap_or_else(|| {
             panic!(
-                "rustc did not report native linker requirements for the private Ashe I/O bridge:\n{stderr}"
+                "Cargo/rustc did not report native linker requirements for the private Ashe I/O bridge:\n{stderr}"
             )
         });
     println!("cargo:rustc-env=ASHE_IO_BRIDGE_NATIVE_STATIC_LIBS={native_libs}");
+    let archive = bridge_target_dir
+        .join(&target)
+        .join(&profile)
+        .join("libashe_io_bridge.a");
+    let bundled_archive = std::path::PathBuf::from(out_dir).join("libashe_io_bridge.a");
+    std::fs::copy(&archive, &bundled_archive).unwrap_or_else(|error| {
+        panic!("unable to bundle the private Ashe I/O bridge archive: {error}")
+    });
     println!(
         "cargo:rustc-env=ASHE_IO_BRIDGE_ARCHIVE={}",
-        std::path::PathBuf::from(out_dir)
-            .join("libashe_io_bridge.a")
-            .display()
+        bundled_archive.display()
     );
     println!("cargo:rustc-env=ASHE_IO_BRIDGE_SANITIZER={sanitizer}");
     println!("cargo:rustc-env=ASHE_IO_BRIDGE_PANIC={panic_strategy}");

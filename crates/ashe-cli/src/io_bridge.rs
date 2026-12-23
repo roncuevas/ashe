@@ -2,6 +2,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 
+#[cfg(not(test))]
+mod tokio_provider;
+
 const EVENT_FAILED: u64 = u64::MAX;
 const EVENT_INTERRUPT: u64 = u64::MAX - 1;
 const EVENT_READY: i32 = 1;
@@ -45,6 +48,8 @@ struct Operation {
     armed: bool,
     queued: bool,
     terminal_taken: bool,
+    #[cfg(not(test))]
+    tokio_timer_started: bool,
 }
 
 struct SinkState {
@@ -302,6 +307,8 @@ fn operation_register(sink: &WakeSink, group: u64, slot: u32, generation: u32) -
             armed: false,
             queued: false,
             terminal_taken: false,
+            #[cfg(not(test))]
+            tokio_timer_started: false,
         },
     );
     Ok(cookie)
@@ -596,6 +603,11 @@ fn sink_close(handle: u64, sink: &WakeSink) -> i32 {
         state.closed = true;
         sink.changed.notify_all();
     }
+    #[cfg(not(test))]
+    if tokio_provider::shutdown(sink.incarnation) != STATUS_OK {
+        fail_sink(sink);
+        return STATUS_FAILED;
+    }
     let mut registry = lock_registry();
     match registry.handles.get(&handle) {
         Some(Handle::Owner(_)) => {}
@@ -748,6 +760,28 @@ pub extern "C" fn ashe_io_wake_notify(handle: u64, event: u32) -> i32 {
             return STATUS_CLOSED;
         };
         notify(&sink, producer.operation, event)
+    })
+}
+
+#[cfg(not(test))]
+#[unsafe(no_mangle)]
+pub extern "C" fn ashe_io_tokio_timer_start(handle: u64, delay_ms: u64) -> i32 {
+    producer_call(handle, STATUS_PANIC, |producer| {
+        let Some(sink) = producer.sink.upgrade() else {
+            return STATUS_CLOSED;
+        };
+        tokio_provider::start(&sink, producer.operation, delay_ms)
+    })
+}
+
+#[cfg(not(test))]
+#[unsafe(no_mangle)]
+pub extern "C" fn ashe_io_tokio_timer_cancel(handle: u64) -> i32 {
+    producer_call(handle, STATUS_PANIC, |producer| {
+        let Some(sink) = producer.sink.upgrade() else {
+            return STATUS_CLOSED;
+        };
+        tokio_provider::cancel(&sink, producer.operation)
     })
 }
 
