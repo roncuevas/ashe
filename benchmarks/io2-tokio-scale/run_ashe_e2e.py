@@ -27,7 +27,7 @@ def command(*args: str) -> str:
     return (result.stdout + result.stderr).strip()
 
 
-def pct(values: list[int], percentile: int) -> int:
+def pct(values: list[int], percentile: float) -> int:
     ordered = sorted(values)
     return ordered[round((len(ordered) - 1) * percentile / 100)]
 
@@ -37,7 +37,7 @@ def median_ci(values: list[int], seed: int) -> list[int] | None:
         return None
     rng = random.Random(seed)
     estimates = [statistics.median(rng.choices(values, k=len(values))) for _ in range(20_000)]
-    return [int(pct(estimates, 2)), int(pct(estimates, 98))]
+    return [int(pct(estimates, 2.5)), int(pct(estimates, 97.5))]
 
 
 def summarize(records: list[dict]) -> list[dict]:
