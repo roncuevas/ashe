@@ -46,6 +46,23 @@ RUSTUP_TOOLCHAIN=1.100.1 python3 benchmarks/compare_io2_bridge.py \
 
 The checked-in [macOS ARM64 paired report](results/macos-arm64-io2-1a-paired-2026-12-21.json) is one host/toolchain measurement, not Fedora performance evidence. The older IO2-1a files with separately batched baseline and candidate timings are retained as historical raw data but must not be used to infer paired performance deltas.
 
+## Tokio current-thread provider scale reference
+
+`io2-tokio-scale/` is a standalone Rust probe pinned to the same Tokio version and features as the Ashe bridge. It runs 25 batches for each fan-out, makes `N` timer tasks share a 2 ms deadline, waits for every task, and reports batch duration, wake lag, throughput, pending task count, and current-thread count. It also repeats runtime creation/drop 25 times. This isolates Tokio's scheduler/timer path; it does **not** measure Ashe FFI, its C/LLVM executor, the wake sink, the provider command channel, the dedicated provider thread, or idle CPU.
+
+Build and run on the target host with Rust/Cargo installed:
+
+```sh
+CARGO_TARGET_DIR=/tmp/ashe-tokio-scale-target cargo build \
+  --manifest-path benchmarks/io2-tokio-scale/Cargo.toml \
+  --release --locked
+for n in 1 10 100 1000 10000; do
+  /tmp/ashe-tokio-scale-target/release/ashe-tokio-scale-probe "$n" 25
+done
+```
+
+The [macOS ARM64 result](results/macos-arm64-io2-tokio-direct-scale-2026-12-23.json) records the toolchain and outputs. Percentiles are descriptive for that run. Task samples from one batch are correlated, so do not interpret p99 as an independent-tail estimate. Do not compare this reference directly with Ashe consumer latency or infer the integrated `unbounded_channel` depth from `max_pending_tasks`.
+
 ## C ABI call baseline
 
 `fixtures/ffi/` compares a 5,000,000-iteration loop calling an Ashe `identity(Int)` function with the same loop calling C `int64_t c_identity(int64_t)` through `foreign` and `unsafe`. The harness builds a temporary shared library and both Debug executables, validates exact stdout, empty stderr, and success for warmups and every timed run, and alternates measurement order. It records raw samples, p50/p95, a paired bootstrap interval, toolchain/host metadata, and source/artifact hashes:
