@@ -1,0 +1,14 @@
+[package]
+name = "ashe-io-bridge"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+path = "__ASHE_IO_BRIDGE_SOURCE__"
+crate-type = ["staticlib"]
+
+[dependencies]
+tokio = { version = "=1.54.2", default-features = false, features = ["rt", "sync", "time"] }

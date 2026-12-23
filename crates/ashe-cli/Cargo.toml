@@ -5,6 +5,18 @@ description = "Command line compiler for the Ashe programming language"
 repository.workspace = true
 edition.workspace = true
 license.workspace = true
+include = [
+    "Cargo.toml",
+    "Cargo.lock",
+    "LICENSE-*",
+    "build.rs",
+    "examples/**",
+    "io-bridge/Cargo.toml.in",
+    "io-bridge/Cargo.lock.in",
+    "src/**",
+    "std/**",
+    "tests/**",
+]
 
 [dependencies]
 ashe-codegen-llvm = { path = "../ashe-codegen-llvm", version = "0.1.0" }

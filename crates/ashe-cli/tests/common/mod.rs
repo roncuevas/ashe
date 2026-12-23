@@ -127,6 +127,8 @@ pub(crate) fn assert_sanitizers_detect_intentional_faults() {
     ));
     let source_path = stem.with_extension("c");
     let executable_path = stem.with_extension(std::env::consts::EXE_EXTENSION);
+    let _source_file = BuiltFile(source_path.clone());
+    let _executable_file = BuiltFile(executable_path.clone());
     let cases = [
         (
             "address",
@@ -179,8 +181,6 @@ pub(crate) fn assert_sanitizers_detect_intentional_faults() {
             output.status
         );
     }
-    let _ = fs::remove_file(source_path);
-    let _ = fs::remove_file(executable_path);
 }
 
 const ASYNC_RUNTIME_C: &str = include_str!("../../src/commands/io_runtime.c");
@@ -264,6 +264,8 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
         std::env::temp_dir().join(format!("ashe-sanitizer-{}-{file_id}", std::process::id()));
     let llvm_path = stem.with_extension("ll");
     let c_path = stem.with_extension("c");
+    let _llvm_file = BuiltFile(llvm_path.clone());
+    let _c_file = BuiltFile(c_path.clone());
     fs::write(&llvm_path, instrumented_ir).expect("write sanitizer LLVM IR");
     let uses_async_runtime = llvm_ir.contains("call ptr @ashe_io_queue_create")
         || llvm_ir.contains("call i1 @ashe_io_prepare_park(ptr");
@@ -275,6 +277,7 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
     for (profile, optimization_flag) in [("debug", "-O0"), ("release", "-O2")] {
         let executable_path =
             stem.with_extension(format!("{profile}.{}", std::env::consts::EXE_EXTENSION));
+        let _executable_file = BuiltFile(executable_path.clone());
         let compile = Command::new("clang")
             .arg("-g")
             .arg("-DASHE_IO_TESTING")
@@ -310,8 +313,6 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
             .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
             .output()
             .expect("run sanitizer-instrumented program");
-        let _ = fs::remove_file(&executable_path);
-
         assert!(
             output.status.success(),
             "{profile} sanitizer run failed:\nstderr: {}\nstdout: {}",
@@ -319,11 +320,11 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
             String::from_utf8_lossy(&output.stdout)
         );
         assert_eq!(String::from_utf8_lossy(&output.stdout), expected_stdout);
-        assert!(output.stderr.is_empty());
-    }
-    let _ = fs::remove_file(&llvm_path);
-    if uses_async_runtime {
-        let _ = fs::remove_file(&c_path);
+        assert!(
+            output.stderr.is_empty(),
+            "unexpected FFI test stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 }
 
@@ -353,6 +354,9 @@ fn assert_ffi_sanitized_execution_inner(
     let llvm_path = stem.with_extension("ll");
     let c_path = stem.with_extension("c");
     let bridge_path = stem.with_extension("a");
+    let _llvm_file = BuiltFile(llvm_path.clone());
+    let _c_file = BuiltFile(c_path.clone());
+    let _bridge_file = BuiltFile(bridge_path.clone());
     let bridge_instrumented = real_bridge && !IO_BRIDGE_SANITIZER.is_empty();
     let sanitizer = if bridge_instrumented {
         IO_BRIDGE_SANITIZER
@@ -420,6 +424,7 @@ fn assert_ffi_sanitized_execution_inner(
     for (profile, optimization_flag) in [("debug", "-O0"), ("release", "-O2")] {
         let executable_path =
             stem.with_extension(format!("{profile}.{}", std::env::consts::EXE_EXTENSION));
+        let _executable_file = BuiltFile(executable_path.clone());
         let mut command = Command::new("clang");
         command
             .arg("-g")
@@ -478,13 +483,11 @@ fn assert_ffi_sanitized_execution_inner(
             String::from_utf8_lossy(&output.stdout)
         );
         assert_eq!(String::from_utf8_lossy(&output.stdout), expected_stdout);
-        assert!(output.stderr.is_empty());
-        let _ = fs::remove_file(&executable_path);
-    }
-    let _ = fs::remove_file(&llvm_path);
-    let _ = fs::remove_file(&c_path);
-    if real_bridge {
-        let _ = fs::remove_file(&bridge_path);
+        assert!(
+            output.stderr.is_empty(),
+            "unexpected FFI test stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 }
 
