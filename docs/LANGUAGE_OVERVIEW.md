@@ -108,8 +108,8 @@ enum Outcome {
 
 const result = Outcome.success("saved")
 switch result {
-case .success(message) { print(message) }
-case .failure(code) { print(code) }
+case .success(message): print(message)
+case .failure(code): print(code)
 }
 ```
 
@@ -163,16 +163,14 @@ do {
 } while shouldContinue
 ```
 
-`switch` requires every case of its enum value exactly once, or a final provisional `case _` for the remaining cases. There is no `default` branch or fallthrough:
+`switch` requires every case of its enum value exactly once, or one final catch-all (`default` or `case _`). Branch bodies are unbraced and end at the next branch or the switch's closing brace. There is no fallthrough:
 
 ```ashe
 switch direction {
-case .north {
+case .north:
     print("north")
-}
-case .south {
+case .south:
     print("south")
-}
 }
 ```
 

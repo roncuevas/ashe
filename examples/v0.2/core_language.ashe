@@ -39,8 +39,8 @@ fn main() {
     for value in users {
         const selection = Selection.found(value)
         switch selection {
-        case .found(found) { print(found) }
-        case .empty { print("empty") }
+        case .found(found): print(found)
+        case .empty: print("empty")
         }
     }
 

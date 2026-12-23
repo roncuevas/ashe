@@ -77,7 +77,7 @@ The pattern must match tuple shape and arity exactly. The initializer is evaluat
 
 ## Enums and exhaustive switching
 
-Enum cases may have positional associated values. Construct them with the enum name and case, and bind every value with names in `switch`. Switches must cover every case or end with the provisional wildcard branch `case _`; there is no `default` or fallthrough.
+Enum cases may have positional associated values. Construct them with the enum name and case, and bind every value with names in `switch`. Switches must cover every case or end with one catch-all, preferably `default:` (equivalent to `case _:`); there is no fallthrough.
 
 ```ashe
 enum Outcome {
@@ -88,20 +88,17 @@ enum Outcome {
 
 const outcome = Outcome.accepted("saved", 201)
 switch outcome {
-case .accepted(message, status) {
+case .accepted(message, status):
     print(message)
     print(status)
-}
-case .rejected(code) {
+case .rejected(code):
     print(code)
-}
-case .empty {
+default:
     print("empty")
-}
 }
 ```
 
-The provisional final branch `case _ { ... }` handles every enum case not listed above it. It cannot bind payloads and must be last. A named case may discard individual associated values with `_`, as in `case .accepted(_, status) { ... }`, or recursively destructure a tuple payload such as `case .record((name, (count, _)))`. Tuple patterns must match the payload shape and arity exactly. Nested enum-case, literal, and range patterns remain future work.
+Each branch may contain zero or more statements; an empty branch is valid and has no effect. The final `default:` or `case _:` handles every enum case not listed above it, cannot bind payloads, and must be last. A named case may discard individual associated values with `_`, as in `case .accepted(_, status):`, or recursively destructure a tuple payload such as `case .record((name, (count, _))):`. Tuple patterns must match the payload shape and arity exactly. Nested enum-case, literal, and range patterns remain future work.
 
 Payload types are explicit and ordered; bindings are immutable and visible only in their branch. Inline recursive value layouts are rejected. Arrays break inline layout cycles, but an enum carrying arrays can be returned because their storage is heap allocated. Enum equality is provisionally available when every payload field across all cases is comparable; it compares only the active case. Printing or interpolating a payload-free case displays its name; a case with associated values displays its name and recursively formatted payloads, for example `success(values([1, 2], (true, ready)), ok)`. Use a switch to bind payloads. The backend currently reserves a payload slot for each case, which may use more space than a compact union. This aggregate layout is internal and not a stable ABI. General pattern matching remains future work.
 

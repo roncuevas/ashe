@@ -229,18 +229,18 @@ fn checks_user_enum_errors_for_throw_propagation_and_catch() {
 
 #[test]
 fn checks_enum_construction_and_switch_exhaustiveness() {
-    analyze_source("enum Direction { case north case south } fn direction() -> Direction { switch Direction.north { case .north { return Direction.south } case .south { return Direction.north } } } fn main() { const selected: Direction = Direction.north switch selected { case .north {} case .south {} } }")
+    analyze_source("enum Direction { case north case south } fn direction() -> Direction { switch Direction.north { case .north: return Direction.south  case .south: return Direction.north  } } fn main() { const selected: Direction = Direction.north switch selected { case .north: case .south: } }")
         .expect("valid exhaustive enum switches should type check");
 
-    let missing = analyze_source("enum Direction { case north case south } fn main() { switch Direction.north { case .north {} } }")
+    let missing = analyze_source("enum Direction { case north case south } fn main() { switch Direction.north { case .north: } }")
         .expect_err("switch must cover each enum case");
     assert!(missing.iter().any(|error| matches!(error.kind, SemanticErrorKind::MissingSwitchCases(ref cases) if cases == &["south"])), "{missing:?}");
 
-    let duplicate = analyze_source("enum Direction { case north case south } fn main() { switch Direction.north { case .north {} case .north {} case .south {} } }")
+    let duplicate = analyze_source("enum Direction { case north case south } fn main() { switch Direction.north { case .north: case .north: case .south: } }")
         .expect_err("duplicate branches should be rejected");
     assert!(duplicate.iter().any(|error| matches!(error.kind, SemanticErrorKind::DuplicateSwitchCase(ref name) if name == "north")));
 
-    let wrong_type = analyze_source("fn main() { switch 1 { case .north {} } }")
+    let wrong_type = analyze_source("fn main() { switch 1 { case .north: } }")
         .expect_err("switch should require enum values");
     assert!(
         wrong_type
@@ -270,7 +270,7 @@ fn checks_enum_construction_and_switch_exhaustiveness() {
 #[test]
 fn checks_associated_enum_payload_types_bindings_and_layout() {
     analyze_source(
-        "enum Outcome { case success(String) case failed(Int) case idle } fn main() { const result = Outcome.success(\"ok\") switch result { case .success(value) { print(value) } case .failed(code) { print(code) } case .idle {} } }",
+        "enum Outcome { case success(String) case failed(Int) case idle } fn main() { const result = Outcome.success(\"ok\") switch result { case .success(value): print(value)  case .failed(code): print(code)  case .idle: } }",
     )
     .expect("payload values and switch bindings should type check");
 
@@ -295,7 +295,7 @@ fn checks_associated_enum_payload_types_bindings_and_layout() {
     );
 
     let missing_binding = analyze_source(
-        "enum Outcome { case success(String) } fn main() { const result = Outcome.success(\"ok\") switch result { case .success {} } }",
+        "enum Outcome { case success(String) } fn main() { const result = Outcome.success(\"ok\") switch result { case .success: } }",
     )
     .expect_err("payload patterns should bind each associated value");
     assert!(
@@ -305,17 +305,17 @@ fn checks_associated_enum_payload_types_bindings_and_layout() {
     );
 
     analyze_source(
-        "enum Outcome { case success(String, Int) } fn main() { const result = Outcome.success(\"ok\", 200) switch result { case .success(_, status) { print(status) } } }",
+        "enum Outcome { case success(String, Int) } fn main() { const result = Outcome.success(\"ok\", 200) switch result { case .success(_, status): print(status)  } }",
     )
     .expect("wildcard payload pattern should discard exactly one value");
 
     analyze_source(
-        "enum Event { case record((String, (Int, Bool))) case empty } fn main() { const event = Event.record((\"item\", (3, true))) switch event { case .record((name, (count, _))) { print(name) print(count) } case .empty {} } }",
+        "enum Event { case record((String, (Int, Bool))) case empty } fn main() { const event = Event.record((\"item\", (3, true))) switch event { case .record((name, (count, _))): print(name) print(count)  case .empty: } }",
     )
     .expect("nested tuple payload patterns should bind immutable values");
 
     let wrong_tuple_arity = analyze_source(
-        "enum Event { case record((String, (Int, Bool))) case empty } fn main() { const event = Event.record((\"item\", (3, true))) switch event { case .record((name, (count, flag, other))) {} case .empty {} } }",
+        "enum Event { case record((String, (Int, Bool))) case empty } fn main() { const event = Event.record((\"item\", (3, true))) switch event { case .record((name, (count, flag, other))): case .empty: } }",
     )
     .expect_err("nested tuple patterns must match their payload type");
     assert!(
@@ -328,7 +328,7 @@ fn checks_associated_enum_payload_types_bindings_and_layout() {
         .expect("tuple binding wildcards should discard a value without binding a name");
 
     let immutable_binding = analyze_source(
-        "enum Outcome { case success(Int) } fn main() { const result = Outcome.success(1) switch result { case .success(value) { value = 2 } } }",
+        "enum Outcome { case success(Int) } fn main() { const result = Outcome.success(1) switch result { case .success(value): value = 2  } }",
     )
     .expect_err("enum payload bindings should be immutable");
     assert!(
@@ -338,7 +338,7 @@ fn checks_associated_enum_payload_types_bindings_and_layout() {
     );
 
     let immutable_nested_binding = analyze_source(
-        "enum Event { case record((String, (Int, Bool))) } fn main() { const event = Event.record((\"item\", (3, true))) switch event { case .record((name, (count, _))) { count = 4 } } }",
+        "enum Event { case record((String, (Int, Bool))) } fn main() { const event = Event.record((\"item\", (3, true))) switch event { case .record((name, (count, _))): count = 4  } }",
     )
     .expect_err("nested tuple payload bindings should be immutable");
     assert!(immutable_nested_binding.iter().any(|error| matches!(
