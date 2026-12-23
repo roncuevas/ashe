@@ -63,6 +63,20 @@ done
 
 The [macOS ARM64 result](results/macos-arm64-io2-tokio-direct-scale-2026-12-23.json) records the toolchain and outputs. Percentiles are descriptive for that run. Task samples from one batch are correlated, so do not interpret p99 as an independent-tail estimate. Do not compare this reference directly with Ashe consumer latency or infer the integrated `unbounded_channel` depth from `max_pending_tasks`.
 
+## IO2.5 Ashe-to-Tokio end-to-end scale
+
+`io2-tokio-scale/run_ashe_e2e.py` drives the real integrated path from generated Ashe source through LLVM, the C executor, the embedded Rust bridge and wake sink, Tokio timers, and owner-thread resumption. The test-only provider instrumentation is enabled only for this benchmark build. It compiles all consumer variants before timing execution, then alternates forward/reverse workload order each round. Every run validates exact deterministic Ashe output, one metrics report, empty stderr, and successful completion.
+
+Run on a host with the repository's compatible Clang (the recorded macOS run used Homebrew Clang 22.1.8):
+
+```sh
+python3 benchmarks/io2-tokio-scale/run_ashe_e2e.py \
+  --runs 3 --bridge-profile release \
+  --output benchmarks/results/<host>-io2-5-ashe-e2e-release.json
+```
+
+The consumer is generated without grammar changes. Concurrent fanout uses nested taskgroups; sequential fanout awaits one timer at a time. The [interleaved macOS ARM64 report](results/macos-arm64-io2-5-ashe-e2e-scale-release-interleaved-2026-12-23.json) and [`IO2.5_SCALE_STUDY.md`](../docs/IO2.5_SCALE_STUDY.md) document measured latency, queue depth, CPU/RSS and shutdown cleanup. This benchmark does not cover mass cancellation, shutdown under pressure, multiple simultaneous sinks, or a comparable simulated-provider workload.
+
 ## C ABI call baseline
 
 `fixtures/ffi/` compares a 5,000,000-iteration loop calling an Ashe `identity(Int)` function with the same loop calling C `int64_t c_identity(int64_t)` through `foreign` and `unsafe`. The harness builds a temporary shared library and both Debug executables, validates exact stdout, empty stderr, and success for warmups and every timed run, and alternates measurement order. It records raw samples, p50/p95, a paired bootstrap interval, toolchain/host metadata, and source/artifact hashes:
