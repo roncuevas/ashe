@@ -1,7 +1,51 @@
 #include <pthread.h>
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <time.h>
+
+#ifdef ASHE_IO2_DIAGNOSTICS
+enum {
+    ASHE_DIAG_READY_ENQUEUE_SCAN, ASHE_DIAG_READY_REMOVE_SCAN,
+    ASHE_DIAG_READY_DEQUEUE_MOVES, ASHE_DIAG_GROUP_COMPLETION_SCAN,
+    ASHE_DIAG_OPERATION_RELEASE_SCAN, ASHE_DIAG_FRAME_SCAN,
+    ASHE_DIAG_EVENT_GROUP_SCAN, ASHE_DIAG_EVENT_SLOT_SCAN,
+    ASHE_DIAG_EVENT_COUNT, ASHE_DIAG_EVENT_NS,
+    ASHE_DIAG_OWNER_EVENT_POLLS, ASHE_DIAG_OWNER_EVENT_POLL_NS,
+    ASHE_DIAG_MUTEX_LOCKS, ASHE_DIAG_MUTEX_WAIT_NS,
+    ASHE_DIAG_FRAME_RESUMES, ASHE_DIAG_FRAME_RESUME_NS,
+    ASHE_DIAG_LOOKUP_INDEX_PROBES, ASHE_DIAG_RESUME_TIMING_DROPPED,
+    ASHE_DIAG_COUNT,
+};
+static _Atomic uint64_t ashe_io_diagnostics[ASHE_DIAG_COUNT];
+
+static uint64_t ashe_io_diagnostic_now_ns(void) {
+    struct timespec time;
+    if (clock_gettime(CLOCK_MONOTONIC, &time) != 0) return 0;
+    return (uint64_t)time.tv_sec * UINT64_C(1000000000) + (uint64_t)time.tv_nsec;
+}
+
+static void ashe_io_diagnostic_add(size_t index, uint64_t value) {
+    atomic_fetch_add_explicit(&ashe_io_diagnostics[index], value, memory_order_relaxed);
+}
+
+static int ashe_io_diagnostic_mutex_lock(pthread_mutex_t *mutex) {
+    uint64_t start = ashe_io_diagnostic_now_ns();
+    int result = pthread_mutex_lock(mutex);
+    ashe_io_diagnostic_add(ASHE_DIAG_MUTEX_LOCKS, 1);
+    ashe_io_diagnostic_add(ASHE_DIAG_MUTEX_WAIT_NS, ashe_io_diagnostic_now_ns() - start);
+    return result;
+}
+
+#define pthread_mutex_lock(mutex) ashe_io_diagnostic_mutex_lock(mutex)
+
+uint64_t ashe_io_runtime_diagnostic_metric(uint32_t index) {
+    return index < ASHE_DIAG_COUNT
+        ? atomic_load_explicit(&ashe_io_diagnostics[index], memory_order_relaxed)
+        : 0;
+}
+#endif
 
 extern uint32_t ashe_io_bridge_abi_version(void);
 extern uint64_t ashe_io_sink_create(void);
@@ -28,6 +72,23 @@ typedef int32_t (*AsheProviderPollFn)(void *, uint64_t);
 typedef struct AsheIoQueue AsheIoQueue;
 
 typedef struct {
+    uint64_t key;
+    AsheIoQueue *group;
+    uint32_t slot;
+    uint32_t generation;
+    bool occupied;
+    bool tombstone;
+} AsheIoLookupEntry;
+
+typedef struct {
+    AsheIoLookupEntry *entries;
+    size_t capacity;
+    size_t count;
+    size_t tombstones;
+} AsheIoLookupIndex;
+
+
+typedef struct {
     AsheIoQueue *group;
     uint32_t slot;
     bool valid;
@@ -49,6 +110,15 @@ typedef struct AsheIoResumeContext {
     uint32_t resumed_slot;
     bool resumed_valid;
 } AsheIoResumeContext;
+
+#ifdef ASHE_IO2_DIAGNOSTICS
+typedef struct AsheIoDiagnosticResume {
+    AsheIoResumeContext *context;
+    uint64_t started_ns;
+    struct AsheIoDiagnosticResume *previous;
+} AsheIoDiagnosticResume;
+static _Thread_local AsheIoDiagnosticResume *ashe_io_diagnostic_resume_stack;
+#endif
 
 enum AsheIoState {
     ASHE_IO_NOT_STARTED,
@@ -96,6 +166,8 @@ struct AsheIoQueue {
     AsheIoQueue *runtime_root;
     AsheIoQueue *runtime_next;
     AsheIoQueue *runtime_groups;
+    // Owner-only lookup; group destruction removes active operation entries before freeing it.
+    AsheIoLookupIndex operation_index;
     uint64_t bridge_owner;
     uint64_t bridge_group;
     size_t active_safe_operations;
@@ -150,8 +222,111 @@ static void require_owner(const AsheIoQueue *queue) {
     if (!pthread_equal(queue->owner, pthread_self())) fail();
 }
 
+static size_t lookup_index_hash(uint64_t key) {
+    key ^= key >> 30;
+    key *= UINT64_C(0xbf58476d1ce4e5b9);
+    key ^= key >> 27;
+    key *= UINT64_C(0x94d049bb133111eb);
+    key ^= key >> 31;
+    return (size_t)key;
+}
+
+static void lookup_index_insert_raw(AsheIoLookupIndex *table, AsheIoLookupEntry entry) {
+    size_t mask = table->capacity - 1;
+    size_t index = lookup_index_hash(entry.key) & mask;
+    for (size_t probes = 0; probes < table->capacity; ++probes) {
+        AsheIoLookupEntry *slot = &table->entries[index];
+        if (!slot->occupied) {
+            if (slot->tombstone) table->tombstones--;
+            *slot = entry;
+            slot->occupied = true;
+            slot->tombstone = false;
+            table->count++;
+            return;
+        }
+        index = (index + 1) & mask;
+    }
+    fail();
+}
+
+static void lookup_index_reserve(AsheIoLookupIndex *table) {
+    size_t capacity = table->capacity;
+    size_t needed = table->count + table->tombstones + 1;
+    if (capacity != 0 && needed < capacity - capacity / 3) return;
+    size_t next_capacity = capacity == 0 ? 16 : capacity;
+    if (capacity != 0 && table->count + 1 >= capacity - capacity / 3) {
+        if (capacity > SIZE_MAX / 2) fail();
+        next_capacity *= 2;
+    }
+    AsheIoLookupEntry *next = calloc(next_capacity, sizeof(*next));
+    if (next == NULL) fail();
+    AsheIoLookupEntry *old = table->entries;
+    size_t old_capacity = table->capacity;
+    table->entries = next;
+    table->capacity = next_capacity;
+    table->count = 0;
+    table->tombstones = 0;
+    for (size_t index = 0; index < old_capacity; ++index)
+        if (old[index].occupied) lookup_index_insert_raw(table, old[index]);
+    free(old);
+}
+
+static AsheIoLookupEntry *lookup_index_find(AsheIoQueue *root, AsheIoLookupIndex *table,
+                                            uint64_t key) {
+    require_owner(root);
+    if (table->capacity == 0) return NULL;
+    size_t mask = table->capacity - 1;
+    size_t index = lookup_index_hash(key) & mask;
+    for (size_t probes = 0; probes < table->capacity; ++probes) {
+#ifdef ASHE_IO2_DIAGNOSTICS
+        ashe_io_diagnostic_add(ASHE_DIAG_LOOKUP_INDEX_PROBES, 1);
+#endif
+        AsheIoLookupEntry *entry = &table->entries[index];
+        if (!entry->occupied && !entry->tombstone) return NULL;
+        if (entry->occupied && entry->key == key) return entry;
+        index = (index + 1) & mask;
+    }
+    return NULL;
+}
+
+static void lookup_index_insert(AsheIoQueue *root, AsheIoLookupIndex *table, uint64_t key,
+                                AsheIoQueue *group, uint32_t slot, uint32_t generation) {
+    require_owner(root);
+    if (key == 0 || lookup_index_find(root, table, key) != NULL) fail();
+    lookup_index_reserve(table);
+    AsheIoLookupEntry entry = {
+        .key = key,
+        .group = group,
+        .slot = slot,
+        .generation = generation,
+        .occupied = true,
+    };
+    lookup_index_insert_raw(table, entry);
+}
+
+static bool lookup_index_remove_if_present(AsheIoQueue *root, AsheIoLookupIndex *table,
+                                           uint64_t key) {
+    require_owner(root);
+    AsheIoLookupEntry *entry = lookup_index_find(root, table, key);
+    if (entry == NULL) return false;
+    entry->occupied = false;
+    entry->tombstone = true;
+    entry->group = NULL;
+    table->count--;
+    table->tombstones++;
+    return true;
+}
+
+static void lookup_index_remove(AsheIoQueue *root, AsheIoLookupIndex *table, uint64_t key) {
+    if (!lookup_index_remove_if_present(root, table, key)) fail();
+}
+
+
 static void enqueue_locked(AsheIoQueue *queue, uint32_t slot) {
     for (size_t index = 0; index < queue->ready_count; ++index) {
+#ifdef ASHE_IO2_DIAGNOSTICS
+        ashe_io_diagnostic_add(ASHE_DIAG_READY_ENQUEUE_SCAN, 1);
+#endif
         if (queue->ready[index] == slot) return;
     }
     if (queue->ready_count == queue->count) fail();
@@ -160,9 +335,16 @@ static void enqueue_locked(AsheIoQueue *queue, uint32_t slot) {
 
 static void remove_ready_locked(AsheIoQueue *queue, uint32_t slot) {
     for (size_t index = 0; index < queue->ready_count; ++index) {
+#ifdef ASHE_IO2_DIAGNOSTICS
+        ashe_io_diagnostic_add(ASHE_DIAG_READY_REMOVE_SCAN, 1);
+#endif
         if (queue->ready[index] != slot) continue;
         for (size_t next = index + 1; next < queue->ready_count; ++next)
             queue->ready[next - 1] = queue->ready[next];
+#ifdef ASHE_IO2_DIAGNOSTICS
+        ashe_io_diagnostic_add(ASHE_DIAG_READY_DEQUEUE_MOVES,
+                               queue->ready_count - index - 1);
+#endif
         queue->ready_count--;
         return;
     }
@@ -170,6 +352,9 @@ static void remove_ready_locked(AsheIoQueue *queue, uint32_t slot) {
 
 static bool all_complete_locked(const AsheIoQueue *queue) {
     for (size_t index = 1; index < queue->count; ++index) {
+#ifdef ASHE_IO2_DIAGNOSTICS
+        ashe_io_diagnostic_add(ASHE_DIAG_GROUP_COMPLETION_SCAN, 1);
+#endif
         if (queue->slots[index].state != ASHE_IO_COMPLETE &&
             queue->slots[index].state != ASHE_IO_NOT_STARTED) return false;
     }
@@ -177,8 +362,12 @@ static bool all_complete_locked(const AsheIoQueue *queue) {
 }
 
 static bool all_operations_released_locked(const AsheIoQueue *queue) {
-    for (size_t index = 0; index < queue->count; ++index)
+    for (size_t index = 0; index < queue->count; ++index) {
+#ifdef ASHE_IO2_DIAGNOSTICS
+        ashe_io_diagnostic_add(ASHE_DIAG_OPERATION_RELEASE_SCAN, 1);
+#endif
         if (queue->slots[index].operation_owned) return false;
+    }
     return true;
 }
 
@@ -279,8 +468,12 @@ static void propagate_task_progress(AsheIoTaskId task) {
 }
 
 static int32_t frame_slot_locked(AsheIoQueue *queue, const void *frame) {
-    for (size_t index = 0; index < queue->count; ++index)
+    for (size_t index = 0; index < queue->count; ++index) {
+#ifdef ASHE_IO2_DIAGNOSTICS
+        ashe_io_diagnostic_add(ASHE_DIAG_FRAME_SCAN, 1);
+#endif
         if (queue->slots[index].frame == frame) return (int32_t)index;
+    }
     return -1;
 }
 
@@ -371,10 +564,13 @@ void ashe_io_queue_destroy(void *opaque) {
     AsheIoQueue *root = queue->runtime_root;
     if (ashe_io_sink_group_destroy(queue->bridge_owner, queue->bridge_group) != 0) fail();
     if (queue == root) {
-        if (root->runtime_groups != root || root->active_safe_operations != 0) fail();
+        if (root->runtime_groups != root || root->active_safe_operations != 0 ||
+            root->operation_index.count != 0) fail();
         root->runtime_groups = NULL;
         if (ashe_io_sink_close(root->bridge_owner) != 0) fail();
         root->bridge_owner = 0;
+        free(root->operation_index.entries);
+        root->operation_index = (AsheIoLookupIndex){0};
     } else {
         AsheIoQueue **link = &root->runtime_groups;
         while (*link != NULL && *link != queue) link = &(*link)->runtime_next;
@@ -494,6 +690,9 @@ int32_t ashe_io_queue_next(void *opaque) {
         return -1;
     }
     uint32_t slot = (uint32_t)queue->ready[0];
+#ifdef ASHE_IO2_DIAGNOSTICS
+    ashe_io_diagnostic_add(ASHE_DIAG_READY_DEQUEUE_MOVES, queue->ready_count - 1);
+#endif
     for (size_t index = 1; index < queue->ready_count; ++index)
         queue->ready[index - 1] = queue->ready[index];
     queue->ready_count--;
@@ -584,6 +783,7 @@ uint64_t ashe_io_safe_register_current(AsheCancelFn cancel, AsheProviderPollFn p
     entry->producer_handle = producer_handle;
     entry->cancel_token = producer_handle;
     if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
+    lookup_index_insert(root, &root->operation_index, operation, queue, slot, generation);
     root->active_safe_operations++;
     poll_safe_operation(queue, slot, generation, operation);
     return producer_handle;
@@ -707,42 +907,55 @@ static void poll_safe_operation(AsheIoQueue *group, uint32_t slot,
 
 static bool process_sink_event(AsheIoQueue *root, uint64_t event) {
     if (event == UINT64_MAX - 1) return false;
+#ifdef ASHE_IO2_DIAGNOSTICS
+    uint64_t event_started = ashe_io_diagnostic_now_ns();
+    ashe_io_diagnostic_add(ASHE_DIAG_EVENT_COUNT, 1);
+#endif
     if (event == UINT64_MAX || event == 0) fail();
     int32_t flags = ashe_io_sink_take_event(root->bridge_owner, event);
     if (flags < 0) fail();
-    AsheIoQueue *owner_group = NULL;
-    uint32_t owner_slot = 0;
-    uint32_t owner_generation = 0;
+    AsheIoLookupEntry *indexed = lookup_index_find(root, &root->operation_index, event);
+    if (indexed == NULL) fail();
+    AsheIoQueue *owner_group = indexed->group;
+    uint32_t owner_slot = indexed->slot;
+    uint32_t owner_generation = indexed->generation;
     uint64_t owner_handle = 0;
-    for (AsheIoQueue *group = root->runtime_groups; group != NULL;
-         group = group == root ? NULL : group->runtime_next) {
-        if (pthread_mutex_lock(&group->mutex) != 0) fail();
-        for (size_t slot = 0; slot < group->count; ++slot) {
-            AsheIoSlot *entry = &group->slots[slot];
-            if (entry->safe_external && entry->bridge_operation == event) {
-                owner_group = group;
-                owner_slot = (uint32_t)slot;
-                owner_generation = entry->generation;
-                owner_handle = entry->bridge_owner_handle;
-                if ((flags & 1) != 0) entry->external_ready = true;
-                break;
-            }
-        }
-        if (pthread_mutex_unlock(&group->mutex) != 0) fail();
-        if (owner_group != NULL) break;
-    }
-    if (owner_group == NULL) fail();
+    if (owner_group == NULL || owner_slot >= owner_group->count ||
+        pthread_mutex_lock(&owner_group->mutex) != 0) fail();
+    AsheIoSlot *owner_entry = &owner_group->slots[owner_slot];
+    if (!owner_entry->safe_external || owner_entry->bridge_operation != event ||
+        owner_entry->generation != owner_generation) fail();
+    owner_handle = owner_entry->bridge_owner_handle;
+    if ((flags & 1) != 0) owner_entry->external_ready = true;
+    if (pthread_mutex_unlock(&owner_group->mutex) != 0) fail();
     if ((flags & 6) == 6) fail();
     if ((flags & 1) != 0 && (flags & 6) == 0) {
+#ifdef ASHE_IO2_DIAGNOSTICS
+        uint64_t resume_started = ashe_io_diagnostic_now_ns();
+#endif
         poll_safe_operation(owner_group, owner_slot, owner_generation, event);
+#ifdef ASHE_IO2_DIAGNOSTICS
+        ashe_io_diagnostic_add(ASHE_DIAG_OWNER_EVENT_POLLS, 1);
+        ashe_io_diagnostic_add(ASHE_DIAG_OWNER_EVENT_POLL_NS,
+                               ashe_io_diagnostic_now_ns() - resume_started);
+        ashe_io_diagnostic_add(ASHE_DIAG_EVENT_NS,
+                               ashe_io_diagnostic_now_ns() - event_started);
+#endif
         return true;
     }
-    if ((flags & 6) == 0) return false;
+    if ((flags & 6) == 0) {
+#ifdef ASHE_IO2_DIAGNOSTICS
+        ashe_io_diagnostic_add(ASHE_DIAG_EVENT_NS,
+                               ashe_io_diagnostic_now_ns() - event_started);
+#endif
+        return false;
+    }
     uint64_t token = ((uint64_t)owner_generation << 32) | owner_slot;
     bool cancelled = (flags & 4) != 0;
     (void)finish_operation_internal(owner_group, token, cancelled, false);
     if (ashe_io_sink_operation_retire(root->bridge_owner, event) != 0) fail();
     if (ashe_io_wake_handle_release(owner_handle) != 0) fail();
+    lookup_index_remove(root, &root->operation_index, event);
     if (pthread_mutex_lock(&owner_group->mutex) != 0) fail();
     AsheIoSlot *entry = &owner_group->slots[owner_slot];
     if (entry->generation != owner_generation || entry->bridge_operation != event ||
@@ -754,6 +967,10 @@ static bool process_sink_event(AsheIoQueue *root, uint64_t event) {
     retire_operation(owner_group, token, false);
     if (root->active_safe_operations == 0) fail();
     root->active_safe_operations--;
+#ifdef ASHE_IO2_DIAGNOSTICS
+    ashe_io_diagnostic_add(ASHE_DIAG_EVENT_NS,
+                           ashe_io_diagnostic_now_ns() - event_started);
+#endif
     return true;
 }
 
@@ -881,6 +1098,17 @@ void ashe_io_select_frame_current(void *frame) {
 
 void ashe_io_resume_begin(void *frame, AsheIoResumeContext *context) {
     if (context == NULL) fail();
+#ifdef ASHE_IO2_DIAGNOSTICS
+    AsheIoDiagnosticResume *timing = malloc(sizeof(*timing));
+    if (timing == NULL) {
+        ashe_io_diagnostic_add(ASHE_DIAG_RESUME_TIMING_DROPPED, 1);
+    } else {
+        timing->context = context;
+        timing->started_ns = ashe_io_diagnostic_now_ns();
+        timing->previous = ashe_io_diagnostic_resume_stack;
+        ashe_io_diagnostic_resume_stack = timing;
+    }
+#endif
     context->previous = current_resume_context;
     context->saved_group = current_task.group;
     context->saved_slot = current_task.slot;
@@ -907,10 +1135,36 @@ void ashe_io_resume_begin(void *frame, AsheIoResumeContext *context) {
 void ashe_io_resume_end(AsheIoResumeContext *context) {
     if (context == NULL || current_resume_context != context) fail();
     current_resume_context = context->previous;
+#ifdef ASHE_IO2_DIAGNOSTICS
+    AsheIoDiagnosticResume *timing = ashe_io_diagnostic_resume_stack;
+    if (timing != NULL && timing->context == context) {
+        ashe_io_diagnostic_resume_stack = timing->previous;
+        ashe_io_diagnostic_add(ASHE_DIAG_FRAME_RESUMES, 1);
+        ashe_io_diagnostic_add(ASHE_DIAG_FRAME_RESUME_NS,
+                               ashe_io_diagnostic_now_ns() - timing->started_ns);
+        free(timing);
+    } else {
+        ashe_io_diagnostic_add(ASHE_DIAG_RESUME_TIMING_DROPPED, 1);
+    }
+#endif
     current_task = context->saved_valid
         ? task_id(context->saved_group, context->saved_slot)
         : (AsheIoTaskId){0};
 }
+
+#ifdef ASHE_IO2_DIAGNOSTICS
+uint64_t ashe_io_test_nested_resume_count(void) {
+    AsheIoResumeContext outer = {0};
+    AsheIoResumeContext inner = {0};
+    uint64_t frame = 0;
+    uint64_t before = ashe_io_runtime_diagnostic_metric(ASHE_DIAG_FRAME_RESUMES);
+    ashe_io_resume_begin(&frame, &outer);
+    ashe_io_resume_begin(&frame, &inner);
+    ashe_io_resume_end(&inner);
+    ashe_io_resume_end(&outer);
+    return ashe_io_runtime_diagnostic_metric(ASHE_DIAG_FRAME_RESUMES) - before;
+}
+#endif
 
 bool ashe_io_prepare_park(void *waiter_frame, void *awaited_frame) {
     AsheIoTaskId waiter = find_frame_from_current(waiter_frame);

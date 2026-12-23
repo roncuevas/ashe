@@ -20,6 +20,11 @@ static THREADS_ACTIVE: AtomicU64 = AtomicU64::new(0);
 static RUNTIME_CREATE_NS: AtomicU64 = AtomicU64::new(0);
 static RUNTIME_DROP_NS: AtomicU64 = AtomicU64::new(0);
 static MUTEX_WAIT_NS: AtomicU64 = AtomicU64::new(0);
+static MUTEX_LOCKS: AtomicU64 = AtomicU64::new(0);
+static OPERATION_ID_CHECKS: AtomicU64 = AtomicU64::new(0);
+static GROUP_OPERATION_CHECKS: AtomicU64 = AtomicU64::new(0);
+static REGISTER_NS: AtomicU64 = AtomicU64::new(0);
+static RETIRE_NS: AtomicU64 = AtomicU64::new(0);
 static WAKE_TO_DRAIN_NS: AtomicU64 = AtomicU64::new(0);
 static WAKE_TO_DRAIN_COUNT: AtomicU64 = AtomicU64::new(0);
 static SHUTDOWN_NS: AtomicU64 = AtomicU64::new(0);
@@ -91,7 +96,24 @@ pub(super) fn thread_finished() {
 }
 
 pub(super) fn mutex_wait(elapsed_ns: u64) {
+    MUTEX_LOCKS.fetch_add(1, Ordering::Relaxed);
     MUTEX_WAIT_NS.fetch_add(elapsed_ns, Ordering::Relaxed);
+}
+
+pub(super) fn operation_id_checked() {
+    OPERATION_ID_CHECKS.fetch_add(1, Ordering::Relaxed);
+}
+
+pub(super) fn group_operation_checked() {
+    GROUP_OPERATION_CHECKS.fetch_add(1, Ordering::Relaxed);
+}
+
+pub(super) fn register_elapsed(elapsed_ns: u64) {
+    REGISTER_NS.fetch_add(elapsed_ns, Ordering::Relaxed);
+}
+
+pub(super) fn retire_elapsed(elapsed_ns: u64) {
+    RETIRE_NS.fetch_add(elapsed_ns, Ordering::Relaxed);
 }
 
 pub(super) fn wake_drained(incarnation: u64, operation: u64, started: std::time::Instant) {
@@ -178,4 +200,22 @@ pub(super) fn get(index: u32) -> u64 {
             .copied()
             .unwrap_or(0),
     }
+}
+
+pub(super) fn profile_get(index: u32) -> u64 {
+    match index {
+        0 => MUTEX_LOCKS.load(Ordering::Relaxed),
+        1 => MUTEX_WAIT_NS.load(Ordering::Relaxed),
+        2 => OPERATION_ID_CHECKS.load(Ordering::Relaxed),
+        3 => GROUP_OPERATION_CHECKS.load(Ordering::Relaxed),
+        4 => 0,
+        5 => REGISTER_NS.load(Ordering::Relaxed),
+        6 => RETIRE_NS.load(Ordering::Relaxed),
+        _ => 0,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ashe_io_bench_profile_metric(index: u32) -> u64 {
+    profile_get(index)
 }

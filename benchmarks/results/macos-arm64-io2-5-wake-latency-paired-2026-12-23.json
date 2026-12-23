@@ -1,0 +1,1401 @@
+{
+  "schema_version": 1,
+  "benchmark": "IO2.5-B paired instrumented wake latency",
+  "baseline_commit": "e51723719c696937da3daa447cecbf7829165516",
+  "candidate_base_commit": "e51723719c696937da3daa447cecbf7829165516",
+  "host": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+  "toolchain": {
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "cargo": "cargo 1.99.1 (5f94df478 2026-08-27)",
+    "clang": "Homebrew clang version 22.1.8"
+  },
+  "method": {
+    "sizes": [
+      1000,
+      10000
+    ],
+    "mode": "concurrent",
+    "pairs_per_size": 5,
+    "order": "paired by round, alternated baseline-first/candidate-first",
+    "bridge_metrics": "on",
+    "runtime_diagnostics": "off",
+    "allocation_tracking": "off",
+    "note": "Per-operation percentiles are descriptive; timers in one process share provider/owner and are correlated. Paired confidence intervals use five process-level deltas; bootstrap uses 20,000 resamples and a deterministic seed per size/metric."
+  },
+  "metadata": {
+    "baseline": {
+      "host": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+      "toolchain": {
+        "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+        "cargo": "cargo 1.99.1 (5f94df478 2026-08-27)",
+        "clang": "Homebrew clang version 22.1.8"
+      },
+      "source_commit": "e51723719c696937da3daa447cecbf7829165516"
+    },
+    "candidate": {
+      "host": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+      "toolchain": {
+        "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+        "cargo": "cargo 1.99.1 (5f94df478 2026-08-27)",
+        "clang": "Homebrew clang version 22.1.8"
+      },
+      "source_commit": "e51723719c696937da3daa447cecbf7829165516"
+    }
+  },
+  "summary": {
+    "1000": {
+      "owner_span_ns": {
+        "baseline_median": 49591000,
+        "candidate_median": 46914000,
+        "paired_delta_median": -2161000,
+        "paired_delta_median_bootstrap_95pct_ci": [
+          -3503000.0,
+          1911000.0
+        ],
+        "paired_deltas": [
+          -2161000,
+          -3503000,
+          -2950000,
+          -1997000,
+          1911000
+        ]
+      },
+      "process_run_ns": {
+        "baseline_median": 167100709,
+        "candidate_median": 161773000,
+        "paired_delta_median": -710125,
+        "paired_delta_median_bootstrap_95pct_ci": [
+          -14900709.0,
+          13677625.0
+        ],
+        "paired_deltas": [
+          -710125,
+          -14900709,
+          -5241375,
+          1676000,
+          13677625
+        ]
+      },
+      "process_cpu_ns": {
+        "baseline_median": 55787000,
+        "candidate_median": 53187000,
+        "paired_delta_median": -2132000,
+        "paired_delta_median_bootstrap_95pct_ci": [
+          -4819000.0,
+          2746000.0
+        ],
+        "paired_deltas": [
+          -2132000,
+          -4819000,
+          -2963000,
+          -1687000,
+          2746000
+        ]
+      },
+      "peak_rss_bytes": {
+        "baseline_median": 3457024,
+        "candidate_median": 3719168,
+        "paired_delta_median": 262144,
+        "paired_delta_median_bootstrap_95pct_ci": [
+          212992.0,
+          491520.0
+        ],
+        "paired_deltas": [
+          262144,
+          491520,
+          229376,
+          212992,
+          344064
+        ]
+      },
+      "wake_to_ashe_ns_p50_paired_delta_median": {
+        "ns": -1654354.5,
+        "bootstrap_95pct_ci_ns": [
+          -2010438.0,
+          361978.5
+        ]
+      },
+      "wake_to_ashe_ns_p95_paired_delta_median": {
+        "ns": -1720871.8000000007,
+        "bootstrap_95pct_ci_ns": [
+          -2403017.0,
+          233271.5
+        ]
+      },
+      "wake_to_ashe_ns_p99_paired_delta_median": {
+        "ns": -1675919.3200000003,
+        "bootstrap_95pct_ci_ns": [
+          -2431962.9099999964,
+          212202.3299999982
+        ]
+      },
+      "wake_to_sink_drain_ns_p50_paired_delta_median": {
+        "ns": -711229.0,
+        "bootstrap_95pct_ci_ns": [
+          -1155062.5,
+          -466333.5
+        ]
+      },
+      "wake_to_sink_drain_ns_p95_paired_delta_median": {
+        "ns": -330744.09999999776,
+        "bootstrap_95pct_ci_ns": [
+          -2744320.8000000007,
+          1796246.5
+        ]
+      },
+      "wake_to_sink_drain_ns_p99_paired_delta_median": {
+        "ns": -203731.48999999836,
+        "bootstrap_95pct_ci_ns": [
+          -3379771.8199999966,
+          1168645.5900000036
+        ]
+      },
+      "timer_start_to_owner_ready_poll_ns_p50_paired_delta_median": {
+        "ns": -817000.0,
+        "bootstrap_95pct_ci_ns": [
+          -1024500.0,
+          -87000.0
+        ]
+      },
+      "timer_start_to_owner_ready_poll_ns_p95_paired_delta_median": {
+        "ns": -293650.0,
+        "bootstrap_95pct_ci_ns": [
+          -3071650.0,
+          1386200.0
+        ]
+      },
+      "timer_start_to_owner_ready_poll_ns_p99_paired_delta_median": {
+        "ns": -256950.0,
+        "bootstrap_95pct_ci_ns": [
+          -3134970.0,
+          1680930.0
+        ]
+      }
+    },
+    "10000": {
+      "owner_span_ns": {
+        "baseline_median": 4037917000,
+        "candidate_median": 3690007000,
+        "paired_delta_median": -352481000,
+        "paired_delta_median_bootstrap_95pct_ci": [
+          -399435000.0,
+          -318679000.0
+        ],
+        "paired_deltas": [
+          -399435000,
+          -332230000,
+          -356235000,
+          -318679000,
+          -352481000
+        ]
+      },
+      "process_run_ns": {
+        "baseline_median": 4152923125,
+        "candidate_median": 3804312791,
+        "paired_delta_median": -348808459,
+        "paired_delta_median_bootstrap_95pct_ci": [
+          -395650251.0,
+          -315529249.0
+        ],
+        "paired_deltas": [
+          -395650251,
+          -337496750,
+          -352376666,
+          -315529249,
+          -348808459
+        ]
+      },
+      "process_cpu_ns": {
+        "baseline_median": 4093170000,
+        "candidate_median": 3745977000,
+        "paired_delta_median": -351996000,
+        "paired_delta_median_bootstrap_95pct_ci": [
+          -395572000.0,
+          -320879000.0
+        ],
+        "paired_deltas": [
+          -395572000,
+          -331438000,
+          -352207000,
+          -320879000,
+          -351996000
+        ]
+      },
+      "peak_rss_bytes": {
+        "baseline_median": 12058624,
+        "candidate_median": 13008896,
+        "paired_delta_median": 901120,
+        "paired_delta_median_bootstrap_95pct_ci": [
+          491520.0,
+          1310720.0
+        ],
+        "paired_deltas": [
+          491520,
+          1081344,
+          851968,
+          1310720,
+          901120
+        ]
+      },
+      "wake_to_ashe_ns_p50_paired_delta_median": {
+        "ns": -273413416.5,
+        "bootstrap_95pct_ci_ns": [
+          -303629771.5,
+          -251241667.0
+        ]
+      },
+      "wake_to_ashe_ns_p95_paired_delta_median": {
+        "ns": -291955512.5,
+        "bootstrap_95pct_ci_ns": [
+          -319229243.75,
+          -270279847.2999997
+        ]
+      },
+      "wake_to_ashe_ns_p99_paired_delta_median": {
+        "ns": -292252318.40999985,
+        "bootstrap_95pct_ci_ns": [
+          -319574138.0699997,
+          -270590487.5
+        ]
+      },
+      "wake_to_sink_drain_ns_p50_paired_delta_median": {
+        "ns": -156960437.5,
+        "bootstrap_95pct_ci_ns": [
+          -173319228.5,
+          -143805812.5
+        ]
+      },
+      "wake_to_sink_drain_ns_p95_paired_delta_median": {
+        "ns": -113360106.0,
+        "bootstrap_95pct_ci_ns": [
+          -153736249.0499997,
+          -106987575.0
+        ]
+      },
+      "wake_to_sink_drain_ns_p99_paired_delta_median": {
+        "ns": -105839232.59000015,
+        "bootstrap_95pct_ci_ns": [
+          -149622519.67000008,
+          -101041136.15999985
+        ]
+      },
+      "timer_start_to_owner_ready_poll_ns_p50_paired_delta_median": {
+        "ns": -156811000.0,
+        "bootstrap_95pct_ci_ns": [
+          -173486000.0,
+          -144170000.0
+        ]
+      },
+      "timer_start_to_owner_ready_poll_ns_p95_paired_delta_median": {
+        "ns": -113572000.0,
+        "bootstrap_95pct_ci_ns": [
+          -153623300.0,
+          -106993100.0
+        ]
+      },
+      "timer_start_to_owner_ready_poll_ns_p99_paired_delta_median": {
+        "ns": -105899730.0,
+        "bootstrap_95pct_ci_ns": [
+          -149384550.0,
+          -101188860.0
+        ]
+      }
+    }
+  },
+  "pairs": {
+    "1000": [
+      {
+        "round": 0,
+        "order": [
+          "baseline",
+          "candidate"
+        ],
+        "baseline": {
+          "process_run_ns": 162483125,
+          "owner_span_ns": 49231000,
+          "process_cpu_ns": 55427000,
+          "peak_rss_bytes": 3457024,
+          "archive_bytes": 6981688,
+          "consumer_bytes": 952184,
+          "archive_sha256": "ebe49c53b80eab9a84a52021a525f82fbc1b9bd9637c0f123bd4d62cdde951cd",
+          "consumer_sha256": "c415edef4f0525aa7c22acef994d0eddc1238011b68bb00ac8058d3d300653d2",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "3b7f3cc5c74037734c1cd209bf7751328f93b38d03107a97ffea6b1d94b9063e",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "69475fda729e0b2b580a4ad7db935043e152de7c5e5ff9cb26bf73c68e80392c",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "91e8e30ce8d9c6cb5e40375edb933d0d6aa9b8432df13b3c81e28e023d56b77b",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 1000,
+            "p50": 30661958.5,
+            "p95": 33497965.25,
+            "p99": 33717263.24
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 1000,
+            "p50": 18264916.5,
+            "p95": 26266538.15,
+            "p99": 26896314.5
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 1000,
+            "p50": 20656000.0,
+            "p95": 29064200.0,
+            "p99": 29283040.0
+          },
+          "queue_depth_max": 63,
+          "active_operations_max": 999,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        },
+        "candidate": {
+          "process_run_ns": 161773000,
+          "owner_span_ns": 47070000,
+          "process_cpu_ns": 53295000,
+          "peak_rss_bytes": 3719168,
+          "archive_bytes": 6966024,
+          "consumer_bytes": 948408,
+          "archive_sha256": "9915772e9b79fc0c6b2cfbabf63af697812e5ec2a7491e2bf4046a2108d67301",
+          "consumer_sha256": "ed54fe4e370126760fe1a63d26789b9ef04a3597ac69d709c12b458c60f814cd",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "f9030ba290c1afcfaade0e67b51a4c25d80d89041e5cf884fdc12dcb7199e28b",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "f9d2ba489ea68cf28be35fb3a499d0106c97ad9299a7ad91dbf5d9b4b2600931",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "27a391f894482dcf7c72214be60c1ef8411e65a37f4e5eaad0c0bca785bbb0e3",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 1000,
+            "p50": 29007604.0,
+            "p95": 31777093.45,
+            "p99": 32041343.92
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 1000,
+            "p50": 17442083.5,
+            "p95": 25935794.05,
+            "p99": 26692583.01
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 1000,
+            "p50": 19839000.0,
+            "p95": 28770550.0,
+            "p99": 29026090.0
+          },
+          "queue_depth_max": 62,
+          "active_operations_max": 1000,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        }
+      },
+      {
+        "round": 1,
+        "order": [
+          "candidate",
+          "baseline"
+        ],
+        "candidate": {
+          "process_run_ns": 152200000,
+          "owner_span_ns": 46914000,
+          "process_cpu_ns": 51960000,
+          "peak_rss_bytes": 3964928,
+          "archive_bytes": 6966024,
+          "consumer_bytes": 948408,
+          "archive_sha256": "9915772e9b79fc0c6b2cfbabf63af697812e5ec2a7491e2bf4046a2108d67301",
+          "consumer_sha256": "d345617b2fc90c0b988823a1fd756efd0b129722f9c398156a9879a871b73e0b",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "f9030ba290c1afcfaade0e67b51a4c25d80d89041e5cf884fdc12dcb7199e28b",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "f9d2ba489ea68cf28be35fb3a499d0106c97ad9299a7ad91dbf5d9b4b2600931",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "27a391f894482dcf7c72214be60c1ef8411e65a37f4e5eaad0c0bca785bbb0e3",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 1000,
+            "p50": 29512187.5,
+            "p95": 31876201.8,
+            "p99": 32079328.669999998
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 1000,
+            "p50": 17409062.5,
+            "p95": 24600204.5,
+            "p99": 24624835.51
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 1000,
+            "p50": 20052000.0,
+            "p95": 26822000.0,
+            "p99": 27109060.0
+          },
+          "queue_depth_max": 62,
+          "active_operations_max": 1000,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        },
+        "baseline": {
+          "process_run_ns": 167100709,
+          "owner_span_ns": 50417000,
+          "process_cpu_ns": 56779000,
+          "peak_rss_bytes": 3473408,
+          "archive_bytes": 6981688,
+          "consumer_bytes": 952184,
+          "archive_sha256": "ebe49c53b80eab9a84a52021a525f82fbc1b9bd9637c0f123bd4d62cdde951cd",
+          "consumer_sha256": "fa51ee63833cbef363612fc171a0de48a65ef30ed1d3c972bab5fc4fd62a9c07",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "3b7f3cc5c74037734c1cd209bf7751328f93b38d03107a97ffea6b1d94b9063e",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "69475fda729e0b2b580a4ad7db935043e152de7c5e5ff9cb26bf73c68e80392c",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "91e8e30ce8d9c6cb5e40375edb933d0d6aa9b8432df13b3c81e28e023d56b77b",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 1000,
+            "p50": 31255479.0,
+            "p95": 33939044.1,
+            "p99": 34160554.25
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 1000,
+            "p50": 18564125.0,
+            "p95": 27344525.3,
+            "p99": 28004607.33
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 1000,
+            "p50": 20970500.0,
+            "p95": 29893650.0,
+            "p99": 30244030.0
+          },
+          "queue_depth_max": 63,
+          "active_operations_max": 1000,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        }
+      },
+      {
+        "round": 2,
+        "order": [
+          "baseline",
+          "candidate"
+        ],
+        "baseline": {
+          "process_run_ns": 168834333,
+          "owner_span_ns": 49591000,
+          "process_cpu_ns": 55787000,
+          "peak_rss_bytes": 3457024,
+          "archive_bytes": 6981688,
+          "consumer_bytes": 952184,
+          "archive_sha256": "ebe49c53b80eab9a84a52021a525f82fbc1b9bd9637c0f123bd4d62cdde951cd",
+          "consumer_sha256": "338ac0c4165bd6b7cbb4e4b1c1b833005927a4811ec69dbf3d1354498a2d599a",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "3b7f3cc5c74037734c1cd209bf7751328f93b38d03107a97ffea6b1d94b9063e",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "69475fda729e0b2b580a4ad7db935043e152de7c5e5ff9cb26bf73c68e80392c",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "91e8e30ce8d9c6cb5e40375edb933d0d6aa9b8432df13b3c81e28e023d56b77b",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 1000,
+            "p50": 30697375.0,
+            "p95": 33700358.65,
+            "p99": 33969680.33
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 1000,
+            "p50": 17711187.5,
+            "p95": 26578812.5,
+            "p99": 27203689.08
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 1000,
+            "p50": 20618000.0,
+            "p95": 29315450.0,
+            "p99": 29489060.0
+          },
+          "queue_depth_max": 63,
+          "active_operations_max": 1000,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        },
+        "candidate": {
+          "process_run_ns": 163592958,
+          "owner_span_ns": 46641000,
+          "process_cpu_ns": 52824000,
+          "peak_rss_bytes": 3686400,
+          "archive_bytes": 6966024,
+          "consumer_bytes": 948408,
+          "archive_sha256": "9915772e9b79fc0c6b2cfbabf63af697812e5ec2a7491e2bf4046a2108d67301",
+          "consumer_sha256": "4ced87f7101bf7de09a78e6cdd8f9fad3f64ee099454cd8484c3e656803ff5fd",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "f9030ba290c1afcfaade0e67b51a4c25d80d89041e5cf884fdc12dcb7199e28b",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "f9d2ba489ea68cf28be35fb3a499d0106c97ad9299a7ad91dbf5d9b4b2600931",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "27a391f894482dcf7c72214be60c1ef8411e65a37f4e5eaad0c0bca785bbb0e3",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 1000,
+            "p50": 28686937.0,
+            "p95": 31297341.65,
+            "p99": 31537717.42
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 1000,
+            "p50": 17018750.0,
+            "p95": 25504546.15,
+            "p99": 26267126.66
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 1000,
+            "p50": 19593500.0,
+            "p95": 28230500.0,
+            "p99": 28530100.0
+          },
+          "queue_depth_max": 62,
+          "active_operations_max": 1000,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        }
+      },
+      {
+        "round": 3,
+        "order": [
+          "candidate",
+          "baseline"
+        ],
+        "candidate": {
+          "process_run_ns": 161581250,
+          "owner_span_ns": 46896000,
+          "process_cpu_ns": 53187000,
+          "peak_rss_bytes": 3702784,
+          "archive_bytes": 6966024,
+          "consumer_bytes": 948408,
+          "archive_sha256": "9915772e9b79fc0c6b2cfbabf63af697812e5ec2a7491e2bf4046a2108d67301",
+          "consumer_sha256": "8842af4aa3ad652d8468f77ca6fd470a21c83f0a1d9d3fbce3d2903befb8a7a5",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "f9030ba290c1afcfaade0e67b51a4c25d80d89041e5cf884fdc12dcb7199e28b",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "f9d2ba489ea68cf28be35fb3a499d0106c97ad9299a7ad91dbf5d9b4b2600931",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "27a391f894482dcf7c72214be60c1ef8411e65a37f4e5eaad0c0bca785bbb0e3",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 1000,
+            "p50": 28871729.0,
+            "p95": 31610238.95,
+            "p99": 31893084.5
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 1000,
+            "p50": 17230062.5,
+            "p95": 25764838.15,
+            "p99": 26523833.42
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 1000,
+            "p50": 19747000.0,
+            "p95": 28585450.0,
+            "p99": 28836070.0
+          },
+          "queue_depth_max": 62,
+          "active_operations_max": 1000,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        },
+        "baseline": {
+          "process_run_ns": 159905250,
+          "owner_span_ns": 48893000,
+          "process_cpu_ns": 54874000,
+          "peak_rss_bytes": 3489792,
+          "archive_bytes": 6981688,
+          "consumer_bytes": 952184,
+          "archive_sha256": "ebe49c53b80eab9a84a52021a525f82fbc1b9bd9637c0f123bd4d62cdde951cd",
+          "consumer_sha256": "ca58333c7be633afe9042f5d15234bc4894776149f2f8b5b875646af111cac66",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "3b7f3cc5c74037734c1cd209bf7751328f93b38d03107a97ffea6b1d94b9063e",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "69475fda729e0b2b580a4ad7db935043e152de7c5e5ff9cb26bf73c68e80392c",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "91e8e30ce8d9c6cb5e40375edb933d0d6aa9b8432df13b3c81e28e023d56b77b",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 1000,
+            "p50": 30261791.5,
+            "p95": 33197220.8,
+            "p99": 33466309.25
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 1000,
+            "p50": 17941291.5,
+            "p95": 25976168.75,
+            "p99": 26624189.34
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 1000,
+            "p50": 20249000.0,
+            "p95": 28780350.0,
+            "p99": 28999060.0
+          },
+          "queue_depth_max": 63,
+          "active_operations_max": 1000,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        }
+      },
+      {
+        "round": 4,
+        "order": [
+          "baseline",
+          "candidate"
+        ],
+        "baseline": {
+          "process_run_ns": 176179833,
+          "owner_span_ns": 51460000,
+          "process_cpu_ns": 58151000,
+          "peak_rss_bytes": 3440640,
+          "archive_bytes": 6981688,
+          "consumer_bytes": 952184,
+          "archive_sha256": "ebe49c53b80eab9a84a52021a525f82fbc1b9bd9637c0f123bd4d62cdde951cd",
+          "consumer_sha256": "8fed7bf9feb0d7e662c7b505e60b30baff41dcd72358c0eb13f45f1a2f9cebff",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "3b7f3cc5c74037734c1cd209bf7751328f93b38d03107a97ffea6b1d94b9063e",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "69475fda729e0b2b580a4ad7db935043e152de7c5e5ff9cb26bf73c68e80392c",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "91e8e30ce8d9c6cb5e40375edb933d0d6aa9b8432df13b3c81e28e023d56b77b",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 1000,
+            "p50": 32116938.0,
+            "p95": 35181943.75,
+            "p99": 35427434.34
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 1000,
+            "p50": 19536625.5,
+            "p95": 28443435.1,
+            "p99": 29095981.08
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 1000,
+            "p50": 21781000.0,
+            "p95": 31109600.0,
+            "p99": 31389080.0
+          },
+          "queue_depth_max": 63,
+          "active_operations_max": 999,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        },
+        "candidate": {
+          "process_run_ns": 189857458,
+          "owner_span_ns": 53371000,
+          "process_cpu_ns": 60897000,
+          "peak_rss_bytes": 3784704,
+          "archive_bytes": 6966024,
+          "consumer_bytes": 948408,
+          "archive_sha256": "9915772e9b79fc0c6b2cfbabf63af697812e5ec2a7491e2bf4046a2108d67301",
+          "consumer_sha256": "13a8a57f02379863830482e722df40c29a2af6baac56dae17f4f55231ecf0e7e",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "f9030ba290c1afcfaade0e67b51a4c25d80d89041e5cf884fdc12dcb7199e28b",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "f9d2ba489ea68cf28be35fb3a499d0106c97ad9299a7ad91dbf5d9b4b2600931",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "27a391f894482dcf7c72214be60c1ef8411e65a37f4e5eaad0c0bca785bbb0e3",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 1000,
+            "p50": 32478916.5,
+            "p95": 35415215.25,
+            "p99": 35639636.67
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 1000,
+            "p50": 19070292.0,
+            "p95": 30239681.6,
+            "p99": 30264626.67
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 1000,
+            "p50": 21694000.0,
+            "p95": 32495800.0,
+            "p99": 33070010.0
+          },
+          "queue_depth_max": 62,
+          "active_operations_max": 995,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        }
+      }
+    ],
+    "10000": [
+      {
+        "round": 0,
+        "order": [
+          "baseline",
+          "candidate"
+        ],
+        "baseline": {
+          "process_run_ns": 4199963042,
+          "owner_span_ns": 4088800000,
+          "process_cpu_ns": 4139960000,
+          "peak_rss_bytes": 12058624,
+          "archive_bytes": 6981688,
+          "consumer_bytes": 968824,
+          "archive_sha256": "ebe49c53b80eab9a84a52021a525f82fbc1b9bd9637c0f123bd4d62cdde951cd",
+          "consumer_sha256": "51b4617f1af0d15bb76211a3561df24c8e66f5916847ca8e0c8299ff70620706",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "3b7f3cc5c74037734c1cd209bf7751328f93b38d03107a97ffea6b1d94b9063e",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "69475fda729e0b2b580a4ad7db935043e152de7c5e5ff9cb26bf73c68e80392c",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "91e8e30ce8d9c6cb5e40375edb933d0d6aa9b8432df13b3c81e28e023d56b77b",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 10000,
+            "p50": 2869046021.0,
+            "p95": 3107442306.25,
+            "p99": 3110117023.99
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 10000,
+            "p50": 1795525520.5,
+            "p95": 2362224622.6,
+            "p99": 2369476028.42
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 10000,
+            "p50": 1798374000.0,
+            "p95": 2364811400.0,
+            "p99": 2371978070.0
+          },
+          "queue_depth_max": 63,
+          "active_operations_max": 9913,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        },
+        "candidate": {
+          "process_run_ns": 3804312791,
+          "owner_span_ns": 3689365000,
+          "process_cpu_ns": 3744388000,
+          "peak_rss_bytes": 12550144,
+          "archive_bytes": 6966024,
+          "consumer_bytes": 965048,
+          "archive_sha256": "9915772e9b79fc0c6b2cfbabf63af697812e5ec2a7491e2bf4046a2108d67301",
+          "consumer_sha256": "ea82a875597175c531f2d3dbe4e51b6822559db6260d5c540d3fe1cff4442a70",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "f9030ba290c1afcfaade0e67b51a4c25d80d89041e5cf884fdc12dcb7199e28b",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "f9d2ba489ea68cf28be35fb3a499d0106c97ad9299a7ad91dbf5d9b4b2600931",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "27a391f894482dcf7c72214be60c1ef8411e65a37f4e5eaad0c0bca785bbb0e3",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 10000,
+            "p50": 2565416249.5,
+            "p95": 2788213062.5,
+            "p99": 2790542885.92
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 10000,
+            "p50": 1622206292.0,
+            "p95": 2208488373.55,
+            "p99": 2219853508.75
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 10000,
+            "p50": 1624888000.0,
+            "p95": 2211188100.0,
+            "p99": 2222593520.0
+          },
+          "queue_depth_max": 62,
+          "active_operations_max": 9910,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        }
+      },
+      {
+        "round": 1,
+        "order": [
+          "candidate",
+          "baseline"
+        ],
+        "candidate": {
+          "process_run_ns": 3801194167,
+          "owner_span_ns": 3690007000,
+          "process_cpu_ns": 3745977000,
+          "peak_rss_bytes": 13090816,
+          "archive_bytes": 6966024,
+          "consumer_bytes": 965048,
+          "archive_sha256": "9915772e9b79fc0c6b2cfbabf63af697812e5ec2a7491e2bf4046a2108d67301",
+          "consumer_sha256": "4f65520acd565ca072aa00be3e45aa13012697ac3c1d60906fe515f1c5059e07",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "f9030ba290c1afcfaade0e67b51a4c25d80d89041e5cf884fdc12dcb7199e28b",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "f9d2ba489ea68cf28be35fb3a499d0106c97ad9299a7ad91dbf5d9b4b2600931",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "27a391f894482dcf7c72214be60c1ef8411e65a37f4e5eaad0c0bca785bbb0e3",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 10000,
+            "p50": 2563104896.5,
+            "p95": 2787193212.5,
+            "p99": 2789392875.92
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 10000,
+            "p50": 1622566875.0,
+            "p95": 2212004851.75,
+            "p99": 2224387465.92
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 10000,
+            "p50": 1625047500.0,
+            "p95": 2214560150.0,
+            "p99": 2226886150.0
+          },
+          "queue_depth_max": 62,
+          "active_operations_max": 9911,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        },
+        "baseline": {
+          "process_run_ns": 4138690917,
+          "owner_span_ns": 4022237000,
+          "process_cpu_ns": 4077415000,
+          "peak_rss_bytes": 12009472,
+          "archive_bytes": 6981688,
+          "consumer_bytes": 968824,
+          "archive_sha256": "ebe49c53b80eab9a84a52021a525f82fbc1b9bd9637c0f123bd4d62cdde951cd",
+          "consumer_sha256": "08746e20e7bc18706efdb6368de810666a7fd5e34b129ad7a59e51991fd5a550",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "3b7f3cc5c74037734c1cd209bf7751328f93b38d03107a97ffea6b1d94b9063e",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "69475fda729e0b2b580a4ad7db935043e152de7c5e5ff9cb26bf73c68e80392c",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "91e8e30ce8d9c6cb5e40375edb933d0d6aa9b8432df13b3c81e28e023d56b77b",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 10000,
+            "p50": 2818103354.0,
+            "p95": 3058722103.85,
+            "p99": 3061178451.25
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 10000,
+            "p50": 1766372687.5,
+            "p95": 2318992426.75,
+            "p99": 2325428602.08
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 10000,
+            "p50": 1769217500.0,
+            "p95": 2321553250.0,
+            "p99": 2328075010.0
+          },
+          "queue_depth_max": 62,
+          "active_operations_max": 9907,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        }
+      },
+      {
+        "round": 2,
+        "order": [
+          "baseline",
+          "candidate"
+        ],
+        "baseline": {
+          "process_run_ns": 4160658708,
+          "owner_span_ns": 4047911000,
+          "process_cpu_ns": 4098860000,
+          "peak_rss_bytes": 12156928,
+          "archive_bytes": 6981688,
+          "consumer_bytes": 968824,
+          "archive_sha256": "ebe49c53b80eab9a84a52021a525f82fbc1b9bd9637c0f123bd4d62cdde951cd",
+          "consumer_sha256": "4783565434cc65a9dcf7027d6566e28a0e78f9e3c2e2785af7c80d5e90682b3f",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "3b7f3cc5c74037734c1cd209bf7751328f93b38d03107a97ffea6b1d94b9063e",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "69475fda729e0b2b580a4ad7db935043e152de7c5e5ff9cb26bf73c68e80392c",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "91e8e30ce8d9c6cb5e40375edb933d0d6aa9b8432df13b3c81e28e023d56b77b",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 10000,
+            "p50": 2841768229.0,
+            "p95": 3087903191.95,
+            "p99": 3090192592.17
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 10000,
+            "p50": 1780454250.0,
+            "p95": 2327445514.3,
+            "p99": 2332061329.5
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 10000,
+            "p50": 1783061000.0,
+            "p95": 2330110250.0,
+            "p99": 2334634010.0
+          },
+          "queue_depth_max": 63,
+          "active_operations_max": 9915,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        },
+        "candidate": {
+          "process_run_ns": 3808282042,
+          "owner_span_ns": 3691676000,
+          "process_cpu_ns": 3746653000,
+          "peak_rss_bytes": 13008896,
+          "archive_bytes": 6966024,
+          "consumer_bytes": 965048,
+          "archive_sha256": "9915772e9b79fc0c6b2cfbabf63af697812e5ec2a7491e2bf4046a2108d67301",
+          "consumer_sha256": "f6e48a6c8f029d428d7f38b946aa13b861e0c416f1f9969294adf6a8fddba792",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "f9030ba290c1afcfaade0e67b51a4c25d80d89041e5cf884fdc12dcb7199e28b",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "f9d2ba489ea68cf28be35fb3a499d0106c97ad9299a7ad91dbf5d9b4b2600931",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "27a391f894482dcf7c72214be60c1ef8411e65a37f4e5eaad0c0bca785bbb0e3",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 10000,
+            "p50": 2568008042.0,
+            "p95": 2792822062.2,
+            "p99": 2795128708.51
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 10000,
+            "p50": 1623493812.5,
+            "p95": 2214085408.3,
+            "p99": 2226222096.91
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 10000,
+            "p50": 1626250000.0,
+            "p95": 2216538250.0,
+            "p99": 2228734280.0
+          },
+          "queue_depth_max": 63,
+          "active_operations_max": 9908,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        }
+      },
+      {
+        "round": 3,
+        "order": [
+          "candidate",
+          "baseline"
+        ],
+        "candidate": {
+          "process_run_ns": 3812926167,
+          "owner_span_ns": 3696211000,
+          "process_cpu_ns": 3749497000,
+          "peak_rss_bytes": 13352960,
+          "archive_bytes": 6966024,
+          "consumer_bytes": 965048,
+          "archive_sha256": "9915772e9b79fc0c6b2cfbabf63af697812e5ec2a7491e2bf4046a2108d67301",
+          "consumer_sha256": "090188070ef3042328718f3ed08b668dcf9558c3fe15c5efd52af75742a1b145",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "f9030ba290c1afcfaade0e67b51a4c25d80d89041e5cf884fdc12dcb7199e28b",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "f9d2ba489ea68cf28be35fb3a499d0106c97ad9299a7ad91dbf5d9b4b2600931",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "27a391f894482dcf7c72214be60c1ef8411e65a37f4e5eaad0c0bca785bbb0e3",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 10000,
+            "p50": 2566438895.5,
+            "p95": 2791609579.15,
+            "p99": 2793737399.17
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 10000,
+            "p50": 1620504500.0,
+            "p95": 2207695037.5,
+            "p99": 2219928093.58
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 10000,
+            "p50": 1623187000.0,
+            "p95": 2210271350.0,
+            "p99": 2222618240.0
+          },
+          "queue_depth_max": 62,
+          "active_operations_max": 9911,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        },
+        "baseline": {
+          "process_run_ns": 4128455416,
+          "owner_span_ns": 4014890000,
+          "process_cpu_ns": 4070376000,
+          "peak_rss_bytes": 12042240,
+          "archive_bytes": 6981688,
+          "consumer_bytes": 968824,
+          "archive_sha256": "ebe49c53b80eab9a84a52021a525f82fbc1b9bd9637c0f123bd4d62cdde951cd",
+          "consumer_sha256": "b6856068804a3b10dd10af5689f6ecc8b4ce10105aed97e1e008c86646342c2f",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "3b7f3cc5c74037734c1cd209bf7751328f93b38d03107a97ffea6b1d94b9063e",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "69475fda729e0b2b580a4ad7db935043e152de7c5e5ff9cb26bf73c68e80392c",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "91e8e30ce8d9c6cb5e40375edb933d0d6aa9b8432df13b3c81e28e023d56b77b",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 10000,
+            "p50": 2817680562.5,
+            "p95": 3061889426.45,
+            "p99": 3064327886.67
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 10000,
+            "p50": 1765588354.5,
+            "p95": 2317760322.9,
+            "p99": 2324329882.09
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 10000,
+            "p50": 1768441000.0,
+            "p95": 2320215450.0,
+            "p99": 2326983030.0
+          },
+          "queue_depth_max": 63,
+          "active_operations_max": 9911,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        }
+      },
+      {
+        "round": 4,
+        "order": [
+          "baseline",
+          "candidate"
+        ],
+        "baseline": {
+          "process_run_ns": 4152923125,
+          "owner_span_ns": 4037917000,
+          "process_cpu_ns": 4093170000,
+          "peak_rss_bytes": 12091392,
+          "archive_bytes": 6981688,
+          "consumer_bytes": 968824,
+          "archive_sha256": "ebe49c53b80eab9a84a52021a525f82fbc1b9bd9637c0f123bd4d62cdde951cd",
+          "consumer_sha256": "4a2642a18f431add7fd5d43772419f9dbf9c07e8febcc2e7be3cf10dd98c276b",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "3b7f3cc5c74037734c1cd209bf7751328f93b38d03107a97ffea6b1d94b9063e",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "69475fda729e0b2b580a4ad7db935043e152de7c5e5ff9cb26bf73c68e80392c",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "91e8e30ce8d9c6cb5e40375edb933d0d6aa9b8432df13b3c81e28e023d56b77b",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 10000,
+            "p50": 2837077541.5,
+            "p95": 3079756010.1,
+            "p99": 3082311561.16
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 10000,
+            "p50": 1781194208.0,
+            "p95": 2325875758.3,
+            "p99": 2331904470.09
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 10000,
+            "p50": 1783800000.0,
+            "p95": 2328402900.0,
+            "p99": 2334473060.0
+          },
+          "queue_depth_max": 62,
+          "active_operations_max": 9911,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        },
+        "candidate": {
+          "process_run_ns": 3804114666,
+          "owner_span_ns": 3685436000,
+          "process_cpu_ns": 3741174000,
+          "peak_rss_bytes": 12992512,
+          "archive_bytes": 6966024,
+          "consumer_bytes": 965048,
+          "archive_sha256": "9915772e9b79fc0c6b2cfbabf63af697812e5ec2a7491e2bf4046a2108d67301",
+          "consumer_sha256": "ecb0f933a7050500831761e8d3b25e0d033c53327e970731c57c4066ae93a78f",
+          "source_sha256": {
+            "crates/ashe-cli/tests/tokio_scale.rs": "ea039ae27528ff2bdf850a7b79e46cb2f309d9f576dbd7f660b6f07770e5b416",
+            "crates/ashe-cli/tests/fixtures/tokio_scale.c": "820507f924f9398a2e21e2994690008e75b39c6b6d3b46b6ba203fc7082ba6d7",
+            "crates/ashe-cli/src/io_bridge.rs": "f9030ba290c1afcfaade0e67b51a4c25d80d89041e5cf884fdc12dcb7199e28b",
+            "crates/ashe-cli/src/tokio_provider.rs": "caf0960d5162ff9ab80d31a674361d14f440679c1118b963db917b8fadfa7188",
+            "crates/ashe-cli/src/io2_metrics.rs": "f9d2ba489ea68cf28be35fb3a499d0106c97ad9299a7ad91dbf5d9b4b2600931",
+            "crates/ashe-cli/build.rs": "7978a592763ec2b30f903d14c21674e68cc2403901c9cb6b8cfa9409a5455589",
+            "crates/ashe-cli/tests/common/mod.rs": "bde9d5eb223ee70a826ea9d4040c689342111f81ee5db115cc3e5bac3d05f01a",
+            "crates/ashe-cli/io-bridge/Cargo.toml.in": "f6b30c31fbbd9174850a5b5504407b7f1e89ecb2cb3105d03e22530dd9a6505b",
+            "crates/ashe-cli/io-bridge/Cargo.lock.in": "d8d171a820c0e5ae857b39742f9603a4e9ce8438f4ba1fea64eaee68ff27656b",
+            "crates/ashe-cli/Cargo.toml": "aed2eba4b421df55489072d79d3d0972d2467b7b78db732358409b41017a3e87",
+            "Cargo.lock": "cd316336fc06d08ccdabb0281887e09664db2a2a403fe73d2043e76762e72f71",
+            "crates/ashe-cli/src/commands/io_runtime.c": "27a391f894482dcf7c72214be60c1ef8411e65a37f4e5eaad0c0bca785bbb0e3",
+            "crates/ashe-codegen-llvm/src/lib.rs": "6e35aa3dcb4d4e56bc9cebe6196ae11d9b7408b7bb95de1cb45bcae320322948",
+            "benchmarks/io2-tokio-scale/run_ashe_e2e.py": "56c449319c2f5110ff6218f7701df85da7bbaff0883869c0a0a74e91328ed080"
+          },
+          "wake_to_ashe_ns": {
+            "n": 10000,
+            "p50": 2563664125.0,
+            "p95": 2787800497.6,
+            "p99": 2790059242.75
+          },
+          "wake_to_sink_drain_ns": {
+            "n": 10000,
+            "p50": 1620663312.5,
+            "p95": 2209684291.65,
+            "p99": 2221985587.92
+          },
+          "timer_start_to_owner_ready_poll_ns": {
+            "n": 10000,
+            "p50": 1623411500.0,
+            "p95": 2212312500.0,
+            "p99": 2224616020.0
+          },
+          "queue_depth_max": 63,
+          "active_operations_max": 9911,
+          "runtime_count": 1,
+          "driver_threads": 1,
+          "pending_handles": 0,
+          "pending_resume_timestamps": 0,
+          "resources_released": true
+        }
+      }
+    ]
+  }
+}

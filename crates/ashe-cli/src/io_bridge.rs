@@ -62,8 +62,9 @@ struct SinkState {
     failed: bool,
     next_group: u64,
     next_operation: u64,
-    groups: HashSet<u64>,
+    groups: HashMap<u64, usize>,
     operations: HashMap<u64, Operation>,
+    operation_ids: HashSet<OperationId>,
     pending: VecDeque<u64>,
     interrupt_pending: bool,
 }
@@ -241,8 +242,9 @@ fn sink_create() -> Result<u64, ()> {
             failed: false,
             next_group: 1,
             next_operation: 1,
-            groups: HashSet::new(),
+            groups: HashMap::new(),
             operations: HashMap::new(),
+            operation_ids: HashSet::new(),
             pending: VecDeque::new(),
             interrupt_pending: false,
         }),
@@ -259,7 +261,7 @@ fn group_create(sink: &WakeSink) -> Result<u64, ()> {
     let group = state.next_group;
     state.next_group = group.checked_add(1).ok_or(())?;
     state.groups.try_reserve(1).map_err(|_| ())?;
-    state.groups.insert(group);
+    state.groups.insert(group, 0);
     Ok(group)
 }
 
@@ -271,14 +273,15 @@ fn group_destroy(sink: &WakeSink, group: u64) -> i32 {
     if state.closed {
         return STATUS_CLOSED;
     }
-    if state
-        .operations
-        .values()
-        .any(|operation| operation.id.group == group)
-    {
+    #[cfg(io2_bench_instrumentation)]
+    io2_metrics::group_operation_checked();
+    let Some(active_operations) = state.groups.get(&group) else {
+        return STATUS_STALE;
+    };
+    if *active_operations != 0 {
         return STATUS_FAILED;
     }
-    if state.groups.remove(&group) {
+    if state.groups.remove(&group).is_some() {
         STATUS_OK
     } else {
         STATUS_STALE
@@ -290,9 +293,9 @@ fn operation_register(sink: &WakeSink, group: u64, slot: u32, generation: u32) -
     if state.failed || state.closed || slot == u32::MAX || generation == 0 {
         return Err(());
     }
-    if !state.groups.contains(&group) {
+    let Some(group_active) = state.groups.get(&group).copied() else {
         return Err(());
-    }
+    };
     let cookie = state.next_operation;
     // The last two values are reserved for sink control events in next_event.
     if cookie >= EVENT_INTERRUPT {
@@ -300,11 +303,8 @@ fn operation_register(sink: &WakeSink, group: u64, slot: u32, generation: u32) -
     }
     state.next_operation = cookie.checked_add(1).ok_or(())?;
     let active_after = state.operations.len().checked_add(1).ok_or(())?;
-    let pending_capacity = active_after.saturating_sub(state.pending.len());
-    state
-        .pending
-        .try_reserve(pending_capacity)
-        .map_err(|_| ())?;
+    // Reserve room for every active operation beyond any stale cookies awaiting lazy discard.
+    state.pending.try_reserve(active_after).map_err(|_| ())?;
     state.operations.try_reserve(1).map_err(|_| ())?;
     let id = OperationId {
         runtime_incarnation: sink.incarnation,
@@ -312,13 +312,13 @@ fn operation_register(sink: &WakeSink, group: u64, slot: u32, generation: u32) -
         slot,
         generation,
     };
-    if state
-        .operations
-        .values()
-        .any(|operation| operation.id == id)
-    {
+    #[cfg(io2_bench_instrumentation)]
+    io2_metrics::operation_id_checked();
+    if state.operation_ids.contains(&id) {
         return Err(());
     }
+    state.operation_ids.try_reserve(1).map_err(|_| ())?;
+    let next_group_active = group_active.checked_add(1).ok_or(())?;
     state.operations.insert(
         cookie,
         Operation {
@@ -334,6 +334,8 @@ fn operation_register(sink: &WakeSink, group: u64, slot: u32, generation: u32) -
             wake_at: None,
         },
     );
+    state.operation_ids.insert(id);
+    state.groups.insert(group, next_group_active);
     #[cfg(io2_bench_instrumentation)]
     io2_metrics::operation_added();
     Ok(cookie)
@@ -536,8 +538,17 @@ fn operation_retire(sink: &WakeSink, cookie: u64) -> i32 {
     }
     #[cfg(io2_bench_instrumentation)]
     let completed = operation.terminal == Terminal::Complete;
+    let id = operation.id;
+    let Some(active_group_operations) = state.groups.get(&id.group).copied() else {
+        return STATUS_FAILED;
+    };
+    if active_group_operations == 0 || !state.operation_ids.contains(&id) {
+        return STATUS_FAILED;
+    }
     state.operations.remove(&cookie);
-    state.pending.retain(|pending| *pending != cookie);
+    state.operation_ids.remove(&id);
+    state.groups.insert(id.group, active_group_operations - 1);
+    // Event queues can contain only one cookie per operation; popped stale cookies are skipped.
     drop(state);
     #[cfg(io2_bench_instrumentation)]
     {
@@ -709,9 +720,14 @@ pub extern "C" fn ashe_io_sink_operation_register(
     slot: u32,
     generation: u32,
 ) -> u64 {
-    owner_call(owner, 0, |sink| {
+    #[cfg(io2_bench_instrumentation)]
+    let started = std::time::Instant::now();
+    let result = owner_call(owner, 0, |sink| {
         operation_register(&sink, group, slot, generation).unwrap_or(0)
-    })
+    });
+    #[cfg(io2_bench_instrumentation)]
+    io2_metrics::register_elapsed(started.elapsed().as_nanos() as u64);
+    result
 }
 
 #[unsafe(no_mangle)]
@@ -749,9 +765,14 @@ pub extern "C" fn ashe_io_sink_operation_complete(owner: u64, operation: u64) ->
 
 #[unsafe(no_mangle)]
 pub extern "C" fn ashe_io_sink_operation_retire(owner: u64, operation: u64) -> i32 {
-    owner_call(owner, STATUS_PANIC, |sink| {
+    #[cfg(io2_bench_instrumentation)]
+    let started = std::time::Instant::now();
+    let result = owner_call(owner, STATUS_PANIC, |sink| {
         operation_retire(&sink, operation)
-    })
+    });
+    #[cfg(io2_bench_instrumentation)]
+    io2_metrics::retire_elapsed(started.elapsed().as_nanos() as u64);
+    result
 }
 
 #[unsafe(no_mangle)]
