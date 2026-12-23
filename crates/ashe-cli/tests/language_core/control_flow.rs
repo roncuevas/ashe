@@ -94,14 +94,14 @@ fn main() {
     assert!(output.stderr.is_empty());
 }
 #[test]
-fn runs_wildcard_enum_switch_and_rejects_nonfinal_wildcard() {
+fn runs_default_enum_switch_and_rejects_nonfinal_catch_all() {
     let source = SourceFile::new(
         r#"enum Outcome { case accepted(String) case rejected(Int) case pending }
 fn main() {
     const outcome = Outcome.rejected(409)
     switch outcome {
-    case .accepted(message) { print(message) }
-    case _ { print("not accepted") }
+    case .accepted(message): print(message)
+    default: print("not accepted")
     }
 }"#,
     );
@@ -109,7 +109,7 @@ fn main() {
         .arg("run")
         .arg(source.path())
         .output()
-        .expect("run wildcard switch program");
+        .expect("run default switch program");
     assert!(
         output.status.success(),
         "{}",
@@ -118,14 +118,14 @@ fn main() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "not accepted\n");
 
     let invalid = SourceFile::new(
-        "enum Outcome { case accepted case rejected } fn main() { switch Outcome.accepted { case _ {} case .rejected {} } }",
+        "enum Outcome { case accepted case rejected } fn main() { switch Outcome.accepted { default: case .rejected: } }",
     );
     let output = run_check(invalid.path());
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("case _` must be the last"));
 
     let duplicate = SourceFile::new(
-        "enum Outcome { case accepted case rejected } fn main() { switch Outcome.accepted { case _ {} case _ {} } }",
+        "enum Outcome { case accepted case rejected } fn main() { switch Outcome.accepted { case _: case _: } }",
     );
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
         .arg("check")

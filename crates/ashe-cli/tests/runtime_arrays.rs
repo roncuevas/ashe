@@ -9,8 +9,8 @@ fn runs_read_only_arrays_and_checked_bounds_results() {
     let source = SourceFile::new(
         r#"fn show(result: Result<Int, BoundsError>) {
     switch result {
-        case .success(value) { print("success \(value)") }
-        case .failure(error) { print("failure \(error)") }
+        case .success(value): print("success \(value)")
+        case .failure(error): print("failure \(error)")
     }
 }
 fn main() {
@@ -180,12 +180,12 @@ fn main() {
     var payloadsCopy = payloads
     payloads[0] = Payload.values([6])
     switch payloads[0] {
-            case .values(items) { print(items) }
-            case .empty { print("empty") }
+            case .values(items): print(items)
+            case .empty: print("empty")
         }
         switch payloadsCopy[0] {
-            case .values(items) { print(items) }
-            case .empty { print("empty") }
+            case .values(items): print(items)
+            case .empty: print("empty")
         }
 }"#,
     );

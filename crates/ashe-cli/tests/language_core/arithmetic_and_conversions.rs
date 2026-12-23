@@ -19,8 +19,8 @@ fn runs_float_and_checked_integer_division() {
     let source = SourceFile::new(
         r#"fn show(result: Result<Int, ArithmeticError>) {
     switch result {
-        case .success(value) { print("success \(value)") }
-        case .failure(error) { print("failure \(error)") }
+        case .success(value): print("success \(value)")
+        case .failure(error): print("failure \(error)")
     }
 }
 fn main() {
@@ -53,8 +53,8 @@ fn checked_integer_overflow_returns_a_result() {
     let source = SourceFile::new(
         r#"fn show(result: Result<Int, ArithmeticError>) {
     switch result {
-        case .success(value) { print(value) }
-        case .failure(error) { print(error) }
+        case .success(value): print(value)
+        case .failure(error): print(error)
     }
 }
 fn main() {

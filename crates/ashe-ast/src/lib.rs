@@ -424,7 +424,7 @@ pub struct EnumCaseDecl {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SwitchCase {
-    /// `None` represents the provisional wildcard branch (`case _`).
+    /// `None` represents either catch-all spelling (`default` or `case _`).
     pub case_name: Option<String>,
     /// Destructures the case's positional associated values.
     pub payload_bindings: Vec<BindingPattern>,

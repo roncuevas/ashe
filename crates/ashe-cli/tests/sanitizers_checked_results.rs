@@ -28,24 +28,24 @@ fn main() {
     }
     do {
         switch makeNestedTexts().checkedAt(0) {
-            case .success(value) {
+            case .success(value):
                 const ignored = try failText(1.5)
-            }
-            case .failure(error) {
+
+            case .failure(error):
                 const ignored = try failText(1.5)
-            }
+
         }
     } catch error {
         const ignoredError = error
     }
     do {
         switch makeNestedTexts().checkedAt(1) {
-            case .success(value) {
+            case .success(value):
                 const ignored = try failText(1.5)
-            }
-            case .failure(error) {
+
+            case .failure(error):
                 const ignored = try failText(1.5)
-            }
+
         }
     } catch error {
         const ignoredError = error

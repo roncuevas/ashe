@@ -39,8 +39,8 @@ fn checkedNestedAt(values: Array<Array<String>>, index: Int) -> Result<Array<Str
 }
 fn showNestedResult(result: Result<Array<String>, BoundsError>) {
     switch result {
-        case .success(value) { print(value) }
-        case .failure(error) { print(error) }
+        case .success(value): print(value)
+        case .failure(error): print(error)
     }
 }
 fn borrowedFallback<T>(value: T, optional: T?) -> T { return optional ?? value }
@@ -178,26 +178,26 @@ fn main() {
     print(optionalText(17) == optionalText(17))
     print(Label(text: makeText(18)) == Label(text: makeText(18)))
     switch makePacket() {
-        case .values(packetText, packetValues) {
+        case .values(packetText, packetValues):
             print(packetText)
             print(packetValues)
-        }
+
     }
     const borrowedPacket = makePacket()
     switch borrowedPacket {
-        case .values(borrowedPacketText, borrowedPacketValues) {
+        case .values(borrowedPacketText, borrowedPacketValues):
             print(borrowedPacketText)
             print(borrowedPacketValues)
-        }
+
     }
     print(borrowedPacket)
     do {
         switch borrowedPacket {
-            case .values(errorBorrowedPacketText, errorBorrowedPacketValues) {
+            case .values(errorBorrowedPacketText, errorBorrowedPacketValues):
                 const ignoredError = try failPacket(1.5)
                 print(errorBorrowedPacketText)
                 print(errorBorrowedPacketValues)
-            }
+
         }
     } catch error {
         const ignoredError = error
@@ -211,11 +211,11 @@ fn main() {
     print(borrowedTextTuple)
     do {
         switch makePacket() {
-            case .values(errorPacketText, errorPacketValues) {
+            case .values(errorPacketText, errorPacketValues):
                 const enumErrorIgnored = try failPacket(1.5)
                 print(errorPacketText)
                 print(errorPacketValues)
-            }
+
         }
     } catch error {
         print(error)
@@ -272,8 +272,8 @@ fn main() {
     }
     for index in 0..<4 {
         switch makeTexts().checkedAt(index) {
-            case .success(_) {}
-            case .failure(_) {}
+            case .success(_):
+            case .failure(_):
         }
     }
     ignoreCheckedResult(checkedTextAt(0), makeText(74))

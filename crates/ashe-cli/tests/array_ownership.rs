@@ -76,7 +76,7 @@ fn main() {
     print(label)
     print(values.count)
     print(values[1])
-    switch packet { case .values(nested) { print(nested.count) } }
+    switch packet { case .values(nested): print(nested.count)  }
     const empty = makeEmpty()
     print(empty.count)
 }
@@ -200,7 +200,7 @@ fn main() {
     var replaceable = original
     replaceable = alias
     if const unwrapped = optional { print(unwrapped.items.count) } else { print(0) }
-    switch envelope { case .box(value) { print(value.items.count) } }
+    switch envelope { case .box(value): print(value.items.count)  }
     print(pair.0.items.count)
     print(replaceable.items.count)
 }"#,
@@ -290,8 +290,8 @@ fn checked_access_preserves_optional_payloads_in_both_result_cases() {
         r#"fn makeText(value: Int) -> String { return "item-\(value)" }
 fn show(result: Result<String?, BoundsError>) {
     switch result {
-        case .success(value) { print(value) }
-        case .failure(error) { print(error) }
+        case .success(value): print(value)
+        case .failure(error): print(error)
     }
 }
 fn main() {
@@ -325,8 +325,8 @@ fn checked_access_keeps_nested_payload_alive_after_source_replacement() {
         r#"fn makeText(value: Int) -> String { return "item-\(value)" }
 fn show(result: Result<Array<String>, BoundsError>) {
     switch result {
-        case .success(value) { print(value) }
-        case .failure(error) { print(error) }
+        case .success(value): print(value)
+        case .failure(error): print(error)
     }
 }
 fn main() {
@@ -364,8 +364,8 @@ fn checkedNestedAt(values: Array<Array<String>>, index: Int) -> Result<Array<Str
 }
 fn show(result: Result<Array<String>, BoundsError>) {
     switch result {
-        case .success(value) { print(value) }
-        case .failure(error) { print(error) }
+        case .success(value): print(value)
+        case .failure(error): print(error)
     }
 }
 fn main() {

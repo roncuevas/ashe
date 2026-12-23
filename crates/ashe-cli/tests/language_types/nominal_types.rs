@@ -24,7 +24,7 @@ fn main() {
         print(maybe ?? 0)
         print(label.1)
         switch event {
-        case .created(id) { print(id) }
+        case .created(id): print(id)
         }
     } catch error {
         print(error)
@@ -52,8 +52,8 @@ fn runs_enum_switch_with_discarded_associated_value() {
 fn main() {
     const outcome = Outcome.accepted("saved", 201)
     switch outcome {
-    case .accepted(_, status) { print(status) }
-    case .rejected { print("rejected") }
+    case .accepted(_, status): print(status)
+    case .rejected: print("rejected")
     }
 }"#,
     );
@@ -82,22 +82,22 @@ fn makeOutcome() -> Outcome { return Outcome.accepted(makeMessage(), makeReceipt
 fn main() {
     const outcome = makeOutcome()
     switch outcome {
-        case .accepted(message, receipt) {
+        case .accepted(message, receipt):
             print(message)
             print(receipt.code)
-        }
-        case .rejected(reason) { print(reason) }
-        case .noContent { print("empty") }
+
+        case .rejected(reason): print(reason)
+        case .noContent: print("empty")
     }
     const batch = Batch.items([10, 20, 30])
     switch batch {
-        case .items(values) { print(values.count) }
+        case .items(values): print(values.count)
     }
     const rejected = Outcome.rejected(409)
     switch rejected {
-        case .accepted(message, receipt) { print(message) }
-        case .rejected(reason) { print(reason) }
-        case .noContent { print("empty") }
+        case .accepted(message, receipt): print(message)
+        case .rejected(reason): print(reason)
+        case .noContent: print("empty")
     }
 }"#,
     );
@@ -193,8 +193,8 @@ fn runs_nested_tuple_patterns_in_enum_payloads() {
 fn main() {
     const event = Event.record(("order", (202, true)))
     switch event {
-        case .record((name, (code, _))) { print(name) print(code) }
-        case .empty { print("empty") }
+        case .record((name, (code, _))): print(name) print(code)
+        case .empty: print("empty")
     }
     const (_, retained) = (false, 7)
     print(retained)

@@ -2,6 +2,77 @@ use crate::{FrontendError, ParseErrorKind, parse};
 use ashe_ast::*;
 
 #[test]
+fn parses_colon_switch_branches_and_contextual_default() {
+    let program = parse(
+        "fn main() { switch result { case .success(value): if value > 0 { print(value) } else { print(\"Empty\") } case .failure(error): switch other { case _: print(error) } default: print(\"fallback\") } const default = 1 print(default) }",
+    )
+    .expect("colon switch branches, nested switches, and ordinary `default` identifier should parse");
+    let Statement::Switch { cases, .. } = &program.functions[0].body.statements[0] else {
+        panic!("expected switch");
+    };
+    assert_eq!(cases.len(), 3);
+    assert_eq!(cases[0].case_name.as_deref(), Some("success"));
+    assert!(matches!(cases[0].body.statements[0], Statement::If { .. }));
+    let Statement::Switch {
+        cases: nested_cases,
+        ..
+    } = &cases[1].body.statements[0]
+    else {
+        panic!("expected nested switch");
+    };
+    assert_eq!(nested_cases.len(), 1);
+    assert_eq!(cases[2].case_name, None);
+    assert!(matches!(
+        program.functions[0].body.statements[1],
+        Statement::Binding(_)
+    ));
+}
+
+#[test]
+fn recognizes_return_and_default_named_calls_inside_switch_branches() {
+    let program = parse(
+        "fn main() { switch result { case .success: return case .failure: default() default: return } } fn default() {}",
+    )
+    .expect("branch delimiters should not consume a return or a call named `default`");
+    let Statement::Switch { cases, .. } = &program.functions[0].body.statements[0] else {
+        panic!("expected switch");
+    };
+    assert!(matches!(
+        cases[0].body.statements.as_slice(),
+        [Statement::Return { value: None, .. }]
+    ));
+    assert!(matches!(
+        cases[1].body.statements.as_slice(),
+        [Statement::Expression(Expression {
+            kind: ExpressionKind::Call { .. },
+            ..
+        })]
+    ));
+    assert!(matches!(
+        cases[2].body.statements.as_slice(),
+        [Statement::Return { value: None, .. }]
+    ));
+    assert_eq!(cases[0].body.span.start, cases[0].span.end);
+    assert!(cases[0].body.span.end <= cases[1].span.start);
+}
+
+#[test]
+fn rejects_legacy_switch_branch_braces_with_colon_migration_hint() {
+    let error = parse("fn main() { switch value { case .ready { print(1) } } }")
+        .expect_err("legacy branch braces must not remain supported");
+    let FrontendError::Syntax(error) = error else {
+        panic!("expected syntax error");
+    };
+    assert!(matches!(
+        error.kind,
+        ParseErrorKind::UnexpectedToken {
+            expected: "`:` after switch case pattern (switch branches use `case PATTERN:` without braces)",
+            ..
+        }
+    ));
+}
+
+#[test]
 fn parses_structured_tasks_and_normalizes_concurrent_alias() {
     let taskgroup = parse("fn main() { taskgroup { task { await work() } } }")
         .expect("taskgroup and task syntax should parse");
