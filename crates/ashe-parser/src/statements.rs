@@ -89,6 +89,8 @@ impl Parser<'_, '_> {
                 || self.check(TokenKind::TaskGroup)
                 || self.check(TokenKind::Concurrent)
                 || self.check(TokenKind::Task)
+                || self.check(TokenKind::Case)
+                || self.is_default_branch()
             {
                 None
             } else {
@@ -359,7 +361,9 @@ impl Parser<'_, '_> {
     }
 
     fn is_default_branch(&self) -> bool {
-        self.check(TokenKind::Identifier) && self.current_text() == "default"
+        self.check(TokenKind::Identifier)
+            && self.current_text() == "default"
+            && self.check_next(TokenKind::Colon)
     }
 
     fn binding(&mut self) -> Result<BindingDecl, ParseError> {
