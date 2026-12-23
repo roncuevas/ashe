@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 pub(crate) use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::process::Output;
 use std::sync::atomic::AtomicUsize;
@@ -346,6 +346,8 @@ pub(crate) struct RealBridgeConsumer {
     pub(crate) compile_time: std::time::Duration,
     pub(crate) archive_bytes: usize,
     pub(crate) consumer_bytes: usize,
+    pub(crate) archive_sha256: String,
+    pub(crate) consumer_sha256: String,
 }
 
 impl RealBridgeConsumer {
@@ -409,13 +411,37 @@ pub(crate) fn build_real_bridge_consumer(
     let consumer_bytes = fs::metadata(&executable_path)
         .expect("inspect linked real bridge consumer")
         .len() as usize;
+    let archive_sha256 = sha256_file(&bridge_path);
+    let consumer_sha256 = sha256_file(&executable_path);
     RealBridgeConsumer {
         executable_path,
         _files: files,
         compile_time: compile_elapsed,
         archive_bytes: IO_BRIDGE_ARCHIVE.len(),
         consumer_bytes,
+        archive_sha256,
+        consumer_sha256,
     }
+}
+
+fn sha256_file(path: &Path) -> String {
+    for (program, arguments) in [("shasum", vec!["-a", "256"]), ("sha256sum", vec![])] {
+        let Ok(output) = Command::new(program).args(arguments).arg(path).output() else {
+            continue;
+        };
+        if output.status.success()
+            && let Some(digest) = String::from_utf8_lossy(&output.stdout)
+                .split_whitespace()
+                .next()
+            && digest.len() == 64
+        {
+            return digest.to_owned();
+        }
+    }
+    panic!(
+        "cannot fingerprint benchmark artifact with shasum or sha256sum: {}",
+        path.display()
+    );
 }
 
 fn assert_ffi_sanitized_execution_inner(

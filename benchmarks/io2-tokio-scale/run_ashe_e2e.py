@@ -62,6 +62,8 @@ def summarize(records: list[dict]) -> list[dict]:
                 "ashe_compile_emit_ns": rows[0]["ashe_compile_emit_ns"],
                 "clang_compile_link_ns": rows[0]["compile_link_ns"],
                 "archive_bytes": rows[0]["archive_bytes"],
+                "archive_sha256": rows[0]["archive_sha256"],
+                "consumer_sha256s": sorted({row["consumer_sha256"] for row in rows}),
                 "consumer_bytes": rows[0]["consumer_bytes"],
                 "process_run_p50_ns": int(statistics.median(run_ns)),
                 "process_run_p95_ns": pct(run_ns, 95) if len(run_ns) >= 20 else None,
@@ -170,7 +172,21 @@ def main() -> None:
         },
         "source_sha256": {
             path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
-            for path in [TEST, FIXTURE, BRIDGE, PROVIDER, "crates/ashe-cli/src/commands/io_runtime.c"]
+            for path in [
+                TEST,
+                FIXTURE,
+                BRIDGE,
+                PROVIDER,
+                "crates/ashe-cli/src/io2_metrics.rs",
+                "crates/ashe-cli/build.rs",
+                "crates/ashe-cli/tests/common/mod.rs",
+                "crates/ashe-cli/io-bridge/Cargo.toml.in",
+                "crates/ashe-cli/io-bridge/Cargo.lock.in",
+                "crates/ashe-cli/Cargo.toml",
+                "Cargo.lock",
+                "crates/ashe-cli/src/commands/io_runtime.c",
+                "benchmarks/io2-tokio-scale/run_ashe_e2e.py",
+            ]
         },
         "samples": records,
         "summary": summarize(records),

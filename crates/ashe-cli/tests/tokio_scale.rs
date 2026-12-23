@@ -62,10 +62,12 @@ fn emits_real_ashe_tokio_scale_samples() {
             let (run_time, output) = consumer.run();
             let report = assert_success(&output, *count, mode);
             records.push_str(&format!(
-                    "{{\"mode\":\"{mode}\",\"operations\":{count},\"round\":{round},\"sample\":{round},\"ashe_compile_emit_ns\":{ashe_compile_ns},\"compile_link_ns\":{},\"archive_bytes\":{},\"consumer_bytes\":{},\"process_run_ns\":{},\"consumer_report\":{report}}}\n",
+                    "{{\"mode\":\"{mode}\",\"operations\":{count},\"round\":{round},\"sample\":{round},\"ashe_compile_emit_ns\":{ashe_compile_ns},\"compile_link_ns\":{},\"archive_bytes\":{},\"archive_sha256\":\"{}\",\"consumer_bytes\":{},\"consumer_sha256\":\"{}\",\"process_run_ns\":{},\"consumer_report\":{report}}}\n",
                     consumer.compile_time.as_nanos(),
                     consumer.archive_bytes,
+                    consumer.archive_sha256,
                     consumer.consumer_bytes,
+                    consumer.consumer_sha256,
                     run_time.as_nanos(),
                 ));
         }
