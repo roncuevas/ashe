@@ -305,7 +305,7 @@ fn parses_stored_struct_fields_named_initializers_and_access() {
 }
 #[test]
 fn parses_payload_free_enums_and_exhaustive_switch_branches() {
-    let program = parse("enum Direction { case north case south } fn main() { const direction = Direction.north switch direction { case .north { print(1) } case .south { print(2) } } }")
+    let program = parse("enum Direction { case north case south } fn main() { const direction = Direction.north switch direction { case .north: print(1)  case .south: print(2)  } }")
             .expect("enum and switch syntax should parse");
     assert_eq!(program.enums[0].name, "Direction");
     assert_eq!(
@@ -331,7 +331,7 @@ fn parses_payload_free_enums_and_exhaustive_switch_branches() {
 #[test]
 fn parses_associated_enum_values_and_case_bindings() {
     let program = parse(
-            "enum Outcome { case success(String,) case failure(Int) } fn main() { const result = Outcome.success(\"ok\") switch result { case .success(value) { print(value) } case .failure(code) { print(code) } } }",
+            "enum Outcome { case success(String,) case failure(Int) } fn main() { const result = Outcome.success(\"ok\") switch result { case .success(value): print(value)  case .failure(code): print(code)  } }",
         )
         .expect("associated enum payloads should parse");
     assert_eq!(program.enums[0].cases[0].payload_types.len(), 1);
@@ -351,7 +351,7 @@ fn parses_associated_enum_values_and_case_bindings() {
 #[test]
 fn parses_provisional_wildcard_switch_branch() {
     let program = parse(
-            "enum Outcome { case success(String) case failure(Int) } fn main() { const result = Outcome.success(\"ok\") switch result { case .success(value) { print(value) } case _ { print(\"other\") } } }",
+            "enum Outcome { case success(String) case failure(Int) } fn main() { const result = Outcome.success(\"ok\") switch result { case .success(value): print(value)  case _: print(\"other\")  } }",
         )
         .expect("wildcard switch branch should parse");
     let Statement::Switch { cases, .. } = &program.functions[0].body.statements[1] else {
@@ -364,7 +364,7 @@ fn parses_provisional_wildcard_switch_branch() {
 #[test]
 fn parses_discarded_enum_payloads() {
     let program = parse(
-            "enum Response { case value(String, Int) } fn main() { const result = Response.value(\"ok\", 201) switch result { case .value(_, status) { print(status) } } }",
+            "enum Response { case value(String, Int) } fn main() { const result = Response.value(\"ok\", 201) switch result { case .value(_, status): print(status)  } }",
         )
         .expect("discarded enum payload should parse");
     let Statement::Switch { cases, .. } = &program.functions[0].body.statements[1] else {
@@ -382,7 +382,7 @@ fn parses_discarded_enum_payloads() {
 #[test]
 fn parses_nested_tuple_patterns_in_enum_payloads() {
     let program = parse(
-            "enum Event { case record((String, (Int, Bool))) case empty } fn main() { const event = Event.record((\"item\", (3, true))) switch event { case .record((name, (count, _))) { print(name) print(count) } case .empty {} } }",
+            "enum Event { case record((String, (Int, Bool))) case empty } fn main() { const event = Event.record((\"item\", (3, true))) switch event { case .record((name, (count, _))): print(name) print(count)  case .empty: } }",
         )
         .expect("nested tuple payload patterns should parse");
     let Statement::Switch { cases, .. } = &program.functions[0].body.statements[1] else {

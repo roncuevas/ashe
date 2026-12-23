@@ -269,16 +269,21 @@ impl Parser<'_, '_> {
         let value = self.expression(0)?;
         self.expect(TokenKind::LeftBrace, "`{` after switch value")?;
         let mut cases = Vec::new();
-        while self.take(TokenKind::Case) {
-            let (case_name, case_start, case_end) = if self.check(TokenKind::Identifier)
-                && self.token_text(self.current_token().span) == "_"
-            {
-                let wildcard = self.advance();
-                (None, wildcard.span.start, wildcard.span.end)
+        while self.check(TokenKind::Case) || self.is_default_branch() {
+            let is_default = self.is_default_branch();
+            let (case_name, case_start, case_end) = if is_default {
+                let default = self.advance();
+                (None, default.span.start, default.span.end)
             } else {
-                self.expect(TokenKind::Dot, "`.` before switch case")?;
-                let (name, start, end) = self.identifier("switch case name")?;
-                (Some(name), start, end)
+                self.expect(TokenKind::Case, "`case`")?;
+                if self.check(TokenKind::Identifier) && self.current_text() == "_" {
+                    let wildcard = self.advance();
+                    (None, wildcard.span.start, wildcard.span.end)
+                } else {
+                    self.expect(TokenKind::Dot, "`.` before switch case")?;
+                    let (name, start, end) = self.identifier("switch case name")?;
+                    (Some(name), start, end)
+                }
             };
             let mut payload_bindings = Vec::new();
             let mut end = case_end;
@@ -299,7 +304,27 @@ impl Parser<'_, '_> {
                     .span
                     .end;
             }
-            let body = self.block()?;
+            self.expect(
+                TokenKind::Colon,
+                "`:` after switch case pattern (switch branches use `case PATTERN:` without braces)",
+            )?;
+            let body_start = self.previous_token().span.start;
+            let mut statements = Vec::new();
+            while !self.check(TokenKind::Case)
+                && !self.is_default_branch()
+                && !self.check(TokenKind::RightBrace)
+                && !self.check(TokenKind::Eof)
+            {
+                statements.push(self.statement()?);
+            }
+            let body_end = self.current_token().span.start;
+            let body = Block {
+                statements,
+                span: Span {
+                    start: body_start,
+                    end: body_end,
+                },
+            };
             cases.push(SwitchCase {
                 case_name,
                 payload_bindings,
@@ -331,6 +356,10 @@ impl Parser<'_, '_> {
             cases,
             span: Span { start, end },
         })
+    }
+
+    fn is_default_branch(&self) -> bool {
+        self.check(TokenKind::Identifier) && self.current_text() == "default"
     }
 
     fn binding(&mut self) -> Result<BindingDecl, ParseError> {

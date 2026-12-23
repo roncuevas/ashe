@@ -696,11 +696,11 @@ fn reports_machine_readable_semantic_diagnostics() {
             "semantic.immutable_assignment",
         ),
         (
-            "enum Direction { case north case south } fn main() { switch Direction.north { case .north {} } }",
+            "enum Direction { case north case south } fn main() { switch Direction.north { case .north: } }",
             "semantic.missing_switch_cases",
         ),
         (
-            "enum Direction { case north case south } fn main() { switch Direction.north { case .north {} case .north {} case .south {} } }",
+            "enum Direction { case north case south } fn main() { switch Direction.north { case .north: case .north: case .south: } }",
             "semantic.duplicate_switch_case",
         ),
         (
@@ -724,11 +724,11 @@ fn reports_machine_readable_semantic_diagnostics() {
             "semantic.unknown_enum_case",
         ),
         (
-            "enum Direction { case north } fn main() { switch Direction.north { case .east {} } }",
+            "enum Direction { case north } fn main() { switch Direction.north { case .east: } }",
             "semantic.unknown_enum_case",
         ),
         (
-            "fn main() { switch 42 { case .value {} } }",
+            "fn main() { switch 42 { case .value: } }",
             "semantic.switch_requires_enum",
         ),
     ] {

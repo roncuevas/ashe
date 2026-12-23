@@ -422,7 +422,7 @@ fn main() {
     print(retained)
     const packet = Packet.pair([5], ([6, 7], 8))
     switch packet {
-        case .pair(_, (_, count)) { print(count) }
+        case .pair(_, (_, count)): print(count)
     }
 }"#,
     );
@@ -525,8 +525,8 @@ fn main() {
     if const absent = makeNone() { print(absent) } else { print("none") }
     print(makePayload())
     switch makePayload() {
-        case .empty { print("empty") }
-        case _ { print("payload") }
+        case .empty: print("empty")
+        case _: print("payload")
     }
 }"#,
     );

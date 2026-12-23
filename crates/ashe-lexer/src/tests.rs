@@ -153,7 +153,7 @@ fn keeps_chained_tuple_indices_separate_from_decimal_literals() {
 #[test]
 fn recognizes_enum_and_switch_keywords() {
     assert_eq!(
-        kinds("enum Direction { case north } switch direction { case .north {} }"),
+        kinds("enum Direction { case north } switch direction { case .north: }"),
         [
             TokenKind::Enum,
             TokenKind::Identifier,
@@ -167,8 +167,7 @@ fn recognizes_enum_and_switch_keywords() {
             TokenKind::Case,
             TokenKind::Dot,
             TokenKind::Identifier,
-            TokenKind::LeftBrace,
-            TokenKind::RightBrace,
+            TokenKind::Colon,
             TokenKind::RightBrace,
             TokenKind::Eof
         ]

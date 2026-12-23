@@ -199,12 +199,12 @@ fn collection_loop_shadowing_masks_only_the_scoped_borrow() {
 
 #[test]
 fn switch_payload_binding_scope_respects_existing_duplicate_rule() {
-    let source = r#"enum Packet { case number(Int) } fn inspect(value: borrow Int) {} fn observe(value: borrow mutable String, later: Int) {} fn main() { var value = "original" const packet = Packet.number(1) observe(value, unsafe { switch packet { case .number(number) { inspect(number) } } 0 }) }"#;
+    let source = r#"enum Packet { case number(Int) } fn inspect(value: borrow Int) {} fn observe(value: borrow mutable String, later: Int) {} fn main() { var value = "original" const packet = Packet.number(1) observe(value, unsafe { switch packet { case .number(number): inspect(number)  } 0 }) }"#;
     analyze_source(source).expect(
         "a distinct switch payload binding is independent of the outer mutable String borrow",
     );
 
-    let source = r#"enum Packet { case number(Int) } fn inspect(value: borrow Int) {} fn observe(value: borrow mutable String, later: Int) {} fn main() { var value = "original" const packet = Packet.number(1) observe(value, unsafe { switch packet { case .number(value) { inspect(value) } } 0 }) }"#;
+    let source = r#"enum Packet { case number(Int) } fn inspect(value: borrow Int) {} fn observe(value: borrow mutable String, later: Int) {} fn main() { var value = "original" const packet = Packet.number(1) observe(value, unsafe { switch packet { case .number(value): inspect(value)  } 0 }) }"#;
     let errors =
         analyze_source(source).expect_err("switch payloads cannot shadow an existing binding");
     assert!(

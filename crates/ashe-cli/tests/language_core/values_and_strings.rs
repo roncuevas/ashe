@@ -65,8 +65,8 @@ fn runs_payload_free_enum_switches_with_exhaustive_native_dispatch() {
         r#"enum Direction { case north case south }
 fn opposite(direction: Direction) -> Direction {
     switch direction {
-        case .north { return Direction.south }
-        case .south { return Direction.north }
+        case .north: return Direction.south
+        case .south: return Direction.north
     }
 }
 
@@ -76,8 +76,8 @@ fn main() {
     print(direction)
     print("direction=\(direction)")
     switch direction {
-        case .north { print("north") }
-        case .south { print("south") }
+        case .north: print("north")
+        case .south: print("south")
     }
 }"#,
     );

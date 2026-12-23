@@ -44,8 +44,8 @@ enum ArithmeticError {
 
 const result = value.checkedAdd(1) // Result<Int, ArithmeticError>
 switch result {
-case .success(sum) { print(sum) }
-case .failure(error) { print(error) }
+case .success(sum): print(sum)
+case .failure(error): print(error)
 }
 ```
 

@@ -154,8 +154,8 @@ fn checked_integer_operations_return_result_cases() {
     let source = SourceFile::new(
         r#"fn show(result: Result<Int, ArithmeticError>) {
     switch result {
-        case .success(value) { print("success \(value)") }
-        case .failure(error) { print("failure \(error)") }
+        case .success(value): print("success \(value)")
+        case .failure(error): print("failure \(error)")
     }
 }
 fn main() {
@@ -195,8 +195,8 @@ fn checked_array_access_returns_success_or_bounds_failure() {
     let source = SourceFile::new(
         r#"fn show(result: Result<Int, BoundsError>) {
     switch result {
-        case .success(value) { print("success \(value)") }
-        case .failure(error) { print("failure \(error)") }
+        case .success(value): print("success \(value)")
+        case .failure(error): print("failure \(error)")
     }
 }
 fn main() {
