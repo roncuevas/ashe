@@ -10,7 +10,7 @@ fn sink_with_operation() -> (Arc<WakeSink>, u64, u64) {
             failed: false,
             next_group: 2,
             next_operation: 2,
-            groups: HashSet::from([1]),
+            groups: HashMap::from([(1, 1)]),
             operations: HashMap::from([(
                 1,
                 Operation {
@@ -27,6 +27,12 @@ fn sink_with_operation() -> (Arc<WakeSink>, u64, u64) {
                     terminal_taken: false,
                 },
             )]),
+            operation_ids: HashSet::from([OperationId {
+                runtime_incarnation: 1,
+                group: 1,
+                slot: 0,
+                generation: 1,
+            }]),
             pending: VecDeque::new(),
             interrupt_pending: false,
         }),
@@ -280,6 +286,36 @@ fn operation_retirement_drops_old_wakes_without_dereferencing_owner_data() {
 }
 
 #[test]
+fn identity_indexes_reject_live_reuse_and_release_group_counts_on_retire() {
+    let (sink, group, operation) = sink_with_operation();
+    assert!(operation_register(&sink, group, 0, 1).is_err());
+    assert_eq!(group_destroy(&sink, group), STATUS_FAILED);
+    assert_eq!(notify(&sink, operation, 2), STATUS_OK);
+    assert_eq!(next_event(&sink), operation);
+    assert_eq!(take_event(&sink, operation), EVENT_COMPLETE);
+    assert_eq!(operation_retire(&sink, operation), STATUS_OK);
+    {
+        let state = lock_sink(&sink);
+        assert!(state.operation_ids.is_empty());
+        assert_eq!(state.groups.get(&group), Some(&0));
+    }
+    assert_eq!(group_destroy(&sink, group), STATUS_OK);
+}
+
+#[test]
+fn retirement_lazily_discards_stale_pending_cookie() {
+    let (sink, _, operation) = sink_with_operation();
+    assert_eq!(notify(&sink, operation, 2), STATUS_OK);
+    assert_eq!(next_event(&sink), operation);
+    assert_eq!(take_event(&sink, operation), EVENT_COMPLETE);
+    lock_sink(&sink).pending.push_back(operation);
+    assert_eq!(operation_retire(&sink, operation), STATUS_OK);
+    assert_eq!(sink.pending_count(), 1);
+    assert_eq!(try_next_event(&sink), 0);
+    assert_eq!(sink.pending_count(), 0);
+}
+
+#[test]
 fn operation_cookie_exhaustion_cannot_alias_sink_control_events() {
     let (sink, group, _) = sink_with_operation();
     {
@@ -323,8 +359,9 @@ fn old_generation_and_old_runtime_handle_cannot_reach_reused_identity() {
             failed: false,
             next_group: 2,
             next_operation: 1,
-            groups: HashSet::from([1]),
+            groups: HashMap::from([(1, 0)]),
             operations: HashMap::new(),
+            operation_ids: HashSet::new(),
             pending: VecDeque::new(),
             interrupt_pending: false,
         }),
@@ -562,7 +599,7 @@ fn last_handle_release_waits_for_an_in_flight_callback_reference() {
 fn panic_after_partial_owner_mutation_fails_closed_without_unwinding_to_c() {
     let owner = sink_create().unwrap();
     let result = owner_call(owner, STATUS_PANIC, |sink| -> i32 {
-        lock_sink(&sink).groups.insert(999);
+        lock_sink(&sink).groups.insert(999, 0);
         panic!("injected panic after partial state mutation");
     });
     assert_eq!(result, STATUS_PANIC);

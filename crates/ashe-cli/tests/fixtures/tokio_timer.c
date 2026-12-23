@@ -26,6 +26,7 @@ static int wrong_thread_count;
 static pthread_t owner_thread;
 static struct timespec first_start;
 static struct timespec finished_at;
+static struct timespec process_cpu_started;
 
 static void release_timer_handles(void) {
     for (size_t index = 0; index < job_count; ++index) {
@@ -46,7 +47,10 @@ static int32_t timer_poll(void *opaque, uint64_t handle) {
         return 1;
     }
     job->started = 1;
-    if (job_count == 1) clock_gettime(CLOCK_MONOTONIC, &first_start);
+    if (job_count == 1) {
+        clock_gettime(CLOCK_MONOTONIC, &first_start);
+        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &process_cpu_started);
+    }
     poll_count++;
     if (ashe_io_tokio_timer_start(handle, job->delay_ms) < 0) abort();
     return 0;
@@ -77,8 +81,15 @@ int64_t fixture_tokio_concurrent_ok(void) {
     clock_gettime(CLOCK_MONOTONIC, &finished_at);
     int64_t elapsed_ms = (finished_at.tv_sec - first_start.tv_sec) * 1000 +
         (finished_at.tv_nsec - first_start.tv_nsec) / 1000000;
+    struct timespec process_cpu_finished;
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &process_cpu_finished);
+    int64_t elapsed_ns = (finished_at.tv_sec - first_start.tv_sec) * INT64_C(1000000000) +
+        finished_at.tv_nsec - first_start.tv_nsec;
+    int64_t process_cpu_ns =
+        (process_cpu_finished.tv_sec - process_cpu_started.tv_sec) * INT64_C(1000000000) +
+        process_cpu_finished.tv_nsec - process_cpu_started.tv_nsec;
     release_timer_handles();
-    return job_count >= 2 && elapsed_ms < 500;
+    return job_count >= 2 && elapsed_ms < 500 && process_cpu_ns < elapsed_ns - elapsed_ns / 5;
 }
 
 int64_t fixture_tokio_poll_count(void) { return poll_count; }

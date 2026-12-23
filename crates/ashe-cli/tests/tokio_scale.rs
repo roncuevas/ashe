@@ -7,16 +7,15 @@ const FIXTURE: &str = include_str!("fixtures/tokio_scale.c");
 #[test]
 #[ignore = "run with ASHE_IO2_BENCH_INSTRUMENT=1 and --ignored for end-to-end scale data"]
 fn emits_real_ashe_tokio_scale_samples() {
-    assert_eq!(
+    assert!(matches!(
         std::env::var("ASHE_IO2_BENCH_INSTRUMENT").as_deref(),
-        Ok("1"),
-        "bridge instrumentation must be enabled for this benchmark"
-    );
+        Ok("0") | Ok("1")
+    ));
     let requested_runs = std::env::var("ASHE_IO2_SCALE_RUNS")
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(5usize);
-    let sizes = [1usize, 10, 100, 1_000, 10_000];
+    let sizes = [1usize, 10, 100, 250, 500, 1_000, 2_000, 5_000, 10_000];
     let selected = std::env::var("ASHE_IO2_SCALE_ONLY").ok();
     let mut records = String::new();
     let mut workloads = Vec::new();
@@ -34,7 +33,7 @@ fn emits_real_ashe_tokio_scale_samples() {
             let ashe_compile_ns = ashe_compile_started.elapsed().as_nanos();
             let runs = if std::env::var_os("ASHE_IO2_SCALE_RUNS").is_some() {
                 requested_runs
-            } else if count == 10_000 {
+            } else if count >= 5_000 {
                 3
             } else {
                 requested_runs
@@ -97,31 +96,8 @@ async fn timer(delay_ms: copy Int) -> Int {
 "#,
     );
     if mode == "concurrent" {
-        let depth = count.ilog10() as usize;
-        for level in 1..=depth {
-            let child = if level == 1 {
-                "timer(2)".to_owned()
-            } else {
-                format!("fanout_{}()", level - 1)
-            };
-            source.push_str(&format!(
-                "async fn fanout_{level}() -> Int {{\n taskgroup {{\n"
-            ));
-            for index in 0..10 {
-                source.push_str(&format!("  async const child_{index} = {child}\n"));
-            }
-            source.push_str(" }\n return 1\n}\n");
-        }
-        let root = if depth == 0 {
-            "timer(2)"
-        } else {
-            "fanout_root()"
-        };
-        if depth > 0 {
-            source.push_str(&format!(
-                "async fn fanout_root() -> Int {{ return await fanout_{depth}() }}\n"
-            ));
-        }
+        let mut emitted = std::collections::BTreeSet::new();
+        let root = append_fanout(&mut source, count, &mut emitted);
         source.push_str(&format!(
             "fn main() {{\n taskgroup {{\n  async const root = {root}\n  print(await root)\n }}\n print(unsafe {{ fixture_tokio_scale_report("
         ));
@@ -135,11 +111,43 @@ async fn timer(delay_ms: copy Int) -> Int {
     source
 }
 
+fn append_fanout(
+    source: &mut String,
+    count: usize,
+    emitted: &mut std::collections::BTreeSet<usize>,
+) -> String {
+    if count == 1 {
+        return "timer(2)".to_owned();
+    }
+    let name = format!("fanout_{count}");
+    if emitted.insert(count) {
+        let child_size = if count <= 10 { 1 } else { count.div_ceil(10) };
+        let mut children = Vec::new();
+        let mut remaining = count;
+        while remaining != 0 {
+            let child_count = remaining.min(child_size);
+            children.push(append_fanout(source, child_count, emitted));
+            remaining -= child_count;
+        }
+        source.push_str(&format!("async fn {name}() -> Int {{\n taskgroup {{\n"));
+        for (index, child) in children.iter().enumerate() {
+            source.push_str(&format!("  async const child_{index} = {child}\n"));
+        }
+        source.push_str(" }\n return 1\n}\n");
+    }
+    format!("{name}()")
+}
+
 fn compile_ashe(source: &str) -> String {
     let ast = ashe_parser::parse(source).expect("scale consumer parses");
     let analysis = ashe_semantics::analyze(source, &ast).expect("scale consumer checks");
     let program = ashe_ir::lower(&ast, &analysis).expect("scale consumer lowers");
-    ashe_codegen_llvm::emit_with_allocation_tracking(&program).expect("scale consumer emits")
+    if std::env::var("ASHE_IO2_ALLOCATION_TRACKING").as_deref() == Ok("0") {
+        ashe_codegen_llvm::emit(&program).expect("scale consumer emits")
+    } else {
+        ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+            .expect("scale consumer emits with allocation tracking")
+    }
 }
 
 fn assert_success(output: &Output, count: usize, mode: &str) -> String {
@@ -179,5 +187,24 @@ fn assert_success(output: &Output, count: usize, mode: &str) -> String {
         report.starts_with(&format!("{{\"operations\":{count},\"completed\":{count},")),
         "provider did not complete every real Ashe timer: {report}"
     );
+    if std::env::var("ASHE_IO2_DIAGNOSTICS").as_deref() == Ok("1") {
+        let metrics = report
+            .split_once("\"runtime_metrics\":[")
+            .and_then(|(_, values)| values.split_once(']'))
+            .map(|(values, _)| {
+                values
+                    .split(',')
+                    .map(|value| value.parse::<u64>().expect("numeric runtime metric"))
+                    .collect::<Vec<_>>()
+            })
+            .expect("consumer reports runtime diagnostics");
+        assert_eq!(metrics[6], 0, "sink event lookup scanned runtime groups");
+        assert_eq!(metrics[7], 0, "sink event lookup scanned operation slots");
+        assert!(
+            metrics[16] <= count as u64 * 16,
+            "operation hash index probe count exceeded the scale bound: {}",
+            metrics[16]
+        );
+    }
     report.to_owned()
 }

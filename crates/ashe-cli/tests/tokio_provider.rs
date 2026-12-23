@@ -3,6 +3,21 @@ mod common;
 use common::assert_ffi_sanitized_execution_with_real_bridge;
 
 const TOKIO_TIMER_FIXTURE: &str = include_str!("fixtures/tokio_timer.c");
+const TOKIO_MULTI_SINK_FIXTURE: &str = include_str!("fixtures/tokio_multi_sink.c");
+
+#[test]
+fn independent_sinks_run_together_and_repeated_shutdown_releases_drivers() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_tokio_multi_sink_stress() -> Int
+}
+fn main() {
+    print(unsafe { fixture_tokio_multi_sink_stress() })
+}
+"#;
+    let llvm_ir = compile_ashe(source);
+    assert_ffi_sanitized_execution_with_real_bridge(&llvm_ir, TOKIO_MULTI_SINK_FIXTURE, "1\n");
+}
 
 #[test]
 fn tokio_current_thread_timer_wakes_ashe_without_polling_and_cancels() {

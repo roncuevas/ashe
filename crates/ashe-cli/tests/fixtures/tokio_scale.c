@@ -15,8 +15,18 @@ extern int32_t ashe_io_tokio_timer_start(uint64_t, uint64_t);
 extern int32_t ashe_io_tokio_timer_cancel(uint64_t);
 extern uint64_t ashe_io_bench_metric(uint32_t);
 extern uint64_t ashe_io_bench_resume(uint64_t);
+extern uint64_t ashe_io_bench_profile_metric(uint32_t);
+extern uint64_t ashe_io_runtime_diagnostic_metric(uint32_t);
+#ifndef ASHE_IO2_BENCH_INSTRUMENT
+uint64_t ashe_io_bench_metric(uint32_t index) { (void)index; return 0; }
+uint64_t ashe_io_bench_profile_metric(uint32_t index) { (void)index; return 0; }
+uint64_t ashe_io_bench_resume(uint64_t handle) { (void)handle; return 1; }
+#endif
+#ifndef ASHE_IO2_DIAGNOSTICS
+uint64_t ashe_io_runtime_diagnostic_metric(uint32_t index) { (void)index; return 0; }
+#endif
 
-enum { MAX_JOBS = 10000, METRICS = 30 };
+enum { MAX_JOBS = 10000, METRICS = 30, PROFILE_METRICS = 7, RUNTIME_METRICS = 17 };
 typedef struct {
     uint64_t delay_ms;
     uint64_t handle;
@@ -33,6 +43,7 @@ static size_t job_count;
 static size_t completed_count;
 static size_t wake_resume_count;
 static size_t expected_count;
+static size_t expected_cancel_count;
 static size_t poll_count;
 static size_t cancel_count;
 static size_t released_handles;
@@ -103,9 +114,12 @@ int64_t fixture_tokio_scale_resumed(int64_t id) {
     if (!job->completed || job->resumed) abort();
     if (!pthread_equal(owner_thread, pthread_self())) ++wrong_thread_count;
     if (wake_resume_count == MAX_JOBS) abort();
+#ifdef ASHE_IO2_BENCH_INSTRUMENT
     uint64_t elapsed = ashe_io_bench_resume(job->handle);
     if (elapsed == 0) abort();
-    wake_resume_ns[wake_resume_count++] = elapsed;
+    wake_resume_ns[wake_resume_count] = elapsed;
+#endif
+    wake_resume_count++;
     job->resumed = 1;
     clock_gettime(CLOCK_MONOTONIC, &owner_finished);
     return 1;
@@ -118,17 +132,29 @@ int64_t fixture_tokio_scale_report(int64_t expected) {
     return (int64_t)completed_count;
 }
 
+int64_t fixture_tokio_scale_cancel_report(int64_t expected_completed, int64_t expected_cancelled) {
+    if (expected_completed < 0 || expected_cancelled < 0 ||
+        (uint64_t)expected_completed + (uint64_t)expected_cancelled != job_count) abort();
+    expected_count = (size_t)expected_completed;
+    expected_cancel_count = (size_t)expected_cancelled;
+    release_handles();
+    return (int64_t)completed_count;
+}
+
 static void print_final_report(void) {
     alarm(0);
-    if (job_count != expected_count || completed_count != expected_count ||
-        wake_resume_count != expected_count) {
-        fprintf(stderr, "scale mismatch: started=%zu completed=%zu resumed=%zu expected=%zu\n",
-                job_count, completed_count, wake_resume_count, expected_count);
+    if (job_count != expected_count + expected_cancel_count || completed_count != expected_count ||
+        cancel_count != expected_cancel_count || wake_resume_count != expected_count ||
+        released_handles != job_count) {
+        fprintf(stderr, "scale mismatch: started=%zu completed=%zu cancelled=%zu resumed=%zu released=%zu expected=%zu+%zu\n",
+                job_count, completed_count, cancel_count, wake_resume_count, released_handles,
+                expected_count, expected_cancel_count);
         abort();
     }
     uint64_t values[METRICS];
     for (uint32_t index = 0; index < METRICS; ++index) values[index] = ashe_io_bench_metric(index);
-    int64_t elapsed_ns = (int64_t)(owner_finished.tv_sec - first_start.tv_sec) * 1000000000LL +
+    int64_t elapsed_ns = expected_count == 0 ? 0 :
+        (int64_t)(owner_finished.tv_sec - first_start.tv_sec) * 1000000000LL +
         (owner_finished.tv_nsec - first_start.tv_nsec);
     clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &cpu_finished);
     int64_t cpu_ns = (int64_t)(cpu_finished.tv_sec - cpu_started.tv_sec) * 1000000000LL +
@@ -140,7 +166,18 @@ static void print_final_report(void) {
 #else
     uint64_t peak_rss_bytes = (uint64_t)usage.ru_maxrss * 1024;
 #endif
-    printf("{\"operations\":%zu,\"completed\":%zu,\"polls\":%zu,\"cancels\":%zu,\"handles_released\":%zu,\"wrong_thread_resumes\":%zu,\"owner_span_ns\":%" PRId64 ",\"process_cpu_ns\":%" PRId64 ",\"peak_rss_bytes\":%" PRIu64 ",\"wake_resume_count\":%zu,\"metrics\":[", job_count, completed_count, poll_count, cancel_count, released_handles, wrong_thread_count, elapsed_ns, cpu_ns, peak_rss_bytes, wake_resume_count);
+    printf("{\"operations\":%zu,\"completed\":%zu,\"polls\":%zu,\"cancels\":%zu,\"handles_released\":%zu,\"wrong_thread_resumes\":%zu,\"owner_span_ns\":%" PRId64 ",\"process_cpu_ns\":%" PRId64 ",\"peak_rss_bytes\":%" PRIu64 ",\"wake_resume_count\":%zu,\"bridge_metrics_enabled\":%s,\"runtime_diagnostics_enabled\":%s,\"metrics\":[", job_count, completed_count, poll_count, cancel_count, released_handles, wrong_thread_count, elapsed_ns, cpu_ns, peak_rss_bytes, wake_resume_count,
+#ifdef ASHE_IO2_BENCH_INSTRUMENT
+           "true",
+#else
+           "false",
+#endif
+#ifdef ASHE_IO2_DIAGNOSTICS
+           "true"
+#else
+           "false"
+#endif
+    );
     for (size_t index = 0; index < METRICS; ++index) printf("%s%" PRIu64, index ? "," : "", values[index]);
     uint64_t latency_count = ashe_io_bench_metric(29);
     printf("],\"wake_drain_ns\":[");
@@ -148,11 +185,21 @@ static void print_final_report(void) {
         printf("%s%" PRIu64, index ? "," : "", ashe_io_bench_metric((uint32_t)(30 + index)));
     }
     printf("],\"wake_resume_ns\":[");
+#ifdef ASHE_IO2_BENCH_INSTRUMENT
     for (size_t index = 0; index < wake_resume_count; ++index)
         printf("%s%" PRIu64, index ? "," : "", wake_resume_ns[index]);
+#endif
     printf("],\"provider_start_to_poll_ns\":[");
     for (size_t index = 0; index < completed_count; ++index)
         printf("%s%" PRIu64, index ? "," : "", provider_start_to_poll_ns[index]);
+#ifdef ASHE_IO2_DIAGNOSTICS
+    printf("],\"profile_metrics\":[");
+    for (size_t index = 0; index < PROFILE_METRICS; ++index)
+        printf("%s%" PRIu64, index ? "," : "", ashe_io_bench_profile_metric((uint32_t)index));
+    printf("],\"runtime_metrics\":[");
+    for (size_t index = 0; index < RUNTIME_METRICS; ++index)
+        printf("%s%" PRIu64, index ? "," : "", ashe_io_runtime_diagnostic_metric((uint32_t)index));
+#endif
     puts("]}");
 }
 

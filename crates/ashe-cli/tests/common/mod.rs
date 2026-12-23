@@ -386,6 +386,14 @@ pub(crate) fn build_real_bridge_consumer(
     let compile = Command::new("clang")
         .arg(optimization)
         .arg("-DASHE_IO_TESTING")
+        .args(
+            (std::env::var("ASHE_IO2_DIAGNOSTICS").as_deref() == Ok("1"))
+                .then_some("-DASHE_IO2_DIAGNOSTICS"),
+        )
+        .args(
+            (std::env::var("ASHE_IO2_BENCH_INSTRUMENT").as_deref() == Ok("1"))
+                .then_some("-DASHE_IO2_BENCH_INSTRUMENT"),
+        )
         .arg("-Wno-override-module")
         .arg("-x")
         .arg("ir")
