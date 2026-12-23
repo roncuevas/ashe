@@ -15,7 +15,7 @@ Reports: [`package build`](../benchmarks/results/macos-arm64-v0.5-package-build.
 
 Measure cold/warm compilation, incremental builds, peak RSS, runtime, startup, binary size, and memory usage. Compare equivalent programs with Rust and Swift. Record hardware, OS, toolchain, flags, workload, repetitions and variability.
 
-The nine-layer compilation and optimization strategy audit is in [`COMPILATION_OPTIMIZATION_STRATEGY.md`](COMPILATION_OPTIMIZATION_STRATEGY.md). It is a design study based on IO2-1a main and does not commit new compiler profiles or optimizations.
+The nine-layer compilation and optimization strategy audit is in [`COMPILATION_OPTIMIZATION_STRATEGY.md`](COMPILATION_OPTIMIZATION_STRATEGY.md). Its benchmark identities remain historical to IO2-1a `985a904`; its status was reconciled after IO2-1b integration. It does not commit new compiler profiles or optimizations.
 
 ## Post-v0.4 optimization audit (2026-12-17)
 
