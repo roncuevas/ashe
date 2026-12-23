@@ -58,8 +58,10 @@ def summarize(records: list[dict]) -> list[dict]:
         runtime_diagnostics_enabled = all(
             report["runtime_diagnostics_enabled"] for report in reports
         )
-        bridge_profile_metrics_available = runtime_diagnostics_enabled and all(
-            "profile_metrics" in report for report in reports
+        bridge_profile_metrics_available = (
+            bridge_metrics_enabled
+            and runtime_diagnostics_enabled
+            and all("profile_metrics" in report for report in reports)
         )
         profile_names = [
             "mutex_lock_count",
@@ -88,6 +90,7 @@ def summarize(records: list[dict]) -> list[dict]:
             "frame_resumes",
             "frame_resume_ns",
             "lookup_index_probes",
+            "resume_timing_dropped",
         ]
         summaries.append(
             {
@@ -259,6 +262,7 @@ def main() -> None:
                     "sink_event_ns", "owner_event_polls", "owner_event_poll_ns",
                     "mutex_lock_count", "mutex_wait_ns", "frame_resumes", "frame_resume_ns",
                     "lookup_index_probes",
+                    "resume_timing_dropped",
                 ],
                 "note": "C diagnostic counters are compiled only in the scale test consumer with ASHE_IO2_DIAGNOSTICS; time includes clock and atomic counter overhead",
             },
