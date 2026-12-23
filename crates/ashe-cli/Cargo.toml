@@ -30,6 +30,11 @@ sha2 = { version = "=0.11.3", default-features = false }
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 
+[build-dependencies]
+# Keep the private bridge's locked Tokio graph in the workspace dependency graph,
+# so normal Cargo vendoring also covers the nested bridge build.
+tokio = { version = "=1.54.2", default-features = false, features = ["rt", "sync", "time"] }
+
 [[bin]]
 name = "ashe"
 path = "src/main.rs"

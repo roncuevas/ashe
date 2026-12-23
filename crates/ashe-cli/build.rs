@@ -2,6 +2,8 @@ use std::env;
 use std::process::Command;
 
 fn main() {
+    // Keep Tokio in Cargo's outer resolved graph for vendoring the nested bridge manifest.
+    let _ = std::any::type_name::<tokio::runtime::Builder>();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/io_bridge.rs");
     println!("cargo:rerun-if-changed=src/tokio_provider.rs");
