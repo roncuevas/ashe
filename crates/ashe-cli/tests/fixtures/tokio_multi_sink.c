@@ -15,12 +15,18 @@ extern int32_t ashe_io_sink_group_destroy(uint64_t, uint64_t);
 extern int32_t ashe_io_sink_close(uint64_t);
 extern int32_t ashe_io_wake_handle_release(uint64_t);
 extern int32_t ashe_io_tokio_timer_start(uint64_t, uint64_t);
+#ifdef ASHE_IO2_DIAGNOSTICS
+extern uint64_t ashe_io_test_nested_resume_count(void);
+#endif
 
 enum { SINKS = 2, ROUNDS = 8 };
 #define CHECK_STAGE(condition, code) do { if (!(condition)) return (code); } while (0)
 
 int64_t fixture_tokio_multi_sink_stress(void) {
     alarm(15);
+#ifdef ASHE_IO2_DIAGNOSTICS
+    CHECK_STAGE(ashe_io_test_nested_resume_count() == 2, 99);
+#endif
     for (uint32_t round = 1; round <= ROUNDS; ++round) {
         uint64_t owners[SINKS];
         uint64_t groups[SINKS];

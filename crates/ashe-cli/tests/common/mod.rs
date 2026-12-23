@@ -365,6 +365,30 @@ pub(crate) fn build_real_bridge_consumer(
     c_source: &str,
     optimization: &str,
 ) -> RealBridgeConsumer {
+    build_real_bridge_consumer_with_instrumentation(
+        llvm_ir,
+        c_source,
+        optimization,
+        std::env::var("ASHE_IO2_DIAGNOSTICS").as_deref() == Ok("1"),
+        std::env::var("ASHE_IO2_BENCH_INSTRUMENT").as_deref() == Ok("1"),
+    )
+}
+
+pub(crate) fn build_diagnostic_real_bridge_consumer(
+    llvm_ir: &str,
+    c_source: &str,
+    optimization: &str,
+) -> RealBridgeConsumer {
+    build_real_bridge_consumer_with_instrumentation(llvm_ir, c_source, optimization, true, false)
+}
+
+fn build_real_bridge_consumer_with_instrumentation(
+    llvm_ir: &str,
+    c_source: &str,
+    optimization: &str,
+    diagnostics: bool,
+    bridge_bench_instrumentation: bool,
+) -> RealBridgeConsumer {
     assert!(matches!(optimization, "-O0" | "-O2"));
     let id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
     let stem = std::env::temp_dir().join(format!("ashe-io2-scale-{}-{id}", std::process::id()));
@@ -386,14 +410,8 @@ pub(crate) fn build_real_bridge_consumer(
     let compile = Command::new("clang")
         .arg(optimization)
         .arg("-DASHE_IO_TESTING")
-        .args(
-            (std::env::var("ASHE_IO2_DIAGNOSTICS").as_deref() == Ok("1"))
-                .then_some("-DASHE_IO2_DIAGNOSTICS"),
-        )
-        .args(
-            (std::env::var("ASHE_IO2_BENCH_INSTRUMENT").as_deref() == Ok("1"))
-                .then_some("-DASHE_IO2_BENCH_INSTRUMENT"),
-        )
+        .args(diagnostics.then_some("-DASHE_IO2_DIAGNOSTICS"))
+        .args(bridge_bench_instrumentation.then_some("-DASHE_IO2_BENCH_INSTRUMENT"))
         .arg("-Wno-override-module")
         .arg("-x")
         .arg("ir")

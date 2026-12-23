@@ -26,7 +26,7 @@ uint64_t ashe_io_bench_resume(uint64_t handle) { (void)handle; return 1; }
 uint64_t ashe_io_runtime_diagnostic_metric(uint32_t index) { (void)index; return 0; }
 #endif
 
-enum { MAX_JOBS = 10000, METRICS = 30, PROFILE_METRICS = 7, RUNTIME_METRICS = 17 };
+enum { MAX_JOBS = 10000, METRICS = 30, PROFILE_METRICS = 7, RUNTIME_METRICS = 18 };
 typedef struct {
     uint64_t delay_ms;
     uint64_t handle;

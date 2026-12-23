@@ -15,10 +15,10 @@ enum {
     ASHE_DIAG_OWNER_EVENT_POLLS, ASHE_DIAG_OWNER_EVENT_POLL_NS,
     ASHE_DIAG_MUTEX_LOCKS, ASHE_DIAG_MUTEX_WAIT_NS,
     ASHE_DIAG_FRAME_RESUMES, ASHE_DIAG_FRAME_RESUME_NS,
-    ASHE_DIAG_LOOKUP_INDEX_PROBES, ASHE_DIAG_COUNT,
+    ASHE_DIAG_LOOKUP_INDEX_PROBES, ASHE_DIAG_RESUME_TIMING_DROPPED,
+    ASHE_DIAG_COUNT,
 };
 static _Atomic uint64_t ashe_io_diagnostics[ASHE_DIAG_COUNT];
-static _Thread_local uint64_t ashe_io_resume_started_ns;
 
 static uint64_t ashe_io_diagnostic_now_ns(void) {
     struct timespec time;
@@ -110,6 +110,15 @@ typedef struct AsheIoResumeContext {
     uint32_t resumed_slot;
     bool resumed_valid;
 } AsheIoResumeContext;
+
+#ifdef ASHE_IO2_DIAGNOSTICS
+typedef struct AsheIoDiagnosticResume {
+    AsheIoResumeContext *context;
+    uint64_t started_ns;
+    struct AsheIoDiagnosticResume *previous;
+} AsheIoDiagnosticResume;
+static _Thread_local AsheIoDiagnosticResume *ashe_io_diagnostic_resume_stack;
+#endif
 
 enum AsheIoState {
     ASHE_IO_NOT_STARTED,
@@ -1088,10 +1097,18 @@ void ashe_io_select_frame_current(void *frame) {
 }
 
 void ashe_io_resume_begin(void *frame, AsheIoResumeContext *context) {
-#ifdef ASHE_IO2_DIAGNOSTICS
-    ashe_io_resume_started_ns = ashe_io_diagnostic_now_ns();
-#endif
     if (context == NULL) fail();
+#ifdef ASHE_IO2_DIAGNOSTICS
+    AsheIoDiagnosticResume *timing = malloc(sizeof(*timing));
+    if (timing == NULL) {
+        ashe_io_diagnostic_add(ASHE_DIAG_RESUME_TIMING_DROPPED, 1);
+    } else {
+        timing->context = context;
+        timing->started_ns = ashe_io_diagnostic_now_ns();
+        timing->previous = ashe_io_diagnostic_resume_stack;
+        ashe_io_diagnostic_resume_stack = timing;
+    }
+#endif
     context->previous = current_resume_context;
     context->saved_group = current_task.group;
     context->saved_slot = current_task.slot;
@@ -1119,17 +1136,35 @@ void ashe_io_resume_end(AsheIoResumeContext *context) {
     if (context == NULL || current_resume_context != context) fail();
     current_resume_context = context->previous;
 #ifdef ASHE_IO2_DIAGNOSTICS
-    if (ashe_io_resume_started_ns != 0) {
+    AsheIoDiagnosticResume *timing = ashe_io_diagnostic_resume_stack;
+    if (timing != NULL && timing->context == context) {
+        ashe_io_diagnostic_resume_stack = timing->previous;
         ashe_io_diagnostic_add(ASHE_DIAG_FRAME_RESUMES, 1);
         ashe_io_diagnostic_add(ASHE_DIAG_FRAME_RESUME_NS,
-                               ashe_io_diagnostic_now_ns() - ashe_io_resume_started_ns);
-        ashe_io_resume_started_ns = 0;
+                               ashe_io_diagnostic_now_ns() - timing->started_ns);
+        free(timing);
+    } else {
+        ashe_io_diagnostic_add(ASHE_DIAG_RESUME_TIMING_DROPPED, 1);
     }
 #endif
     current_task = context->saved_valid
         ? task_id(context->saved_group, context->saved_slot)
         : (AsheIoTaskId){0};
 }
+
+#ifdef ASHE_IO2_DIAGNOSTICS
+uint64_t ashe_io_test_nested_resume_count(void) {
+    AsheIoResumeContext outer = {0};
+    AsheIoResumeContext inner = {0};
+    uint64_t frame = 0;
+    uint64_t before = ashe_io_runtime_diagnostic_metric(ASHE_DIAG_FRAME_RESUMES);
+    ashe_io_resume_begin(&frame, &outer);
+    ashe_io_resume_begin(&frame, &inner);
+    ashe_io_resume_end(&inner);
+    ashe_io_resume_end(&outer);
+    return ashe_io_runtime_diagnostic_metric(ASHE_DIAG_FRAME_RESUMES) - before;
+}
+#endif
 
 bool ashe_io_prepare_park(void *waiter_frame, void *awaited_frame) {
     AsheIoTaskId waiter = find_frame_from_current(waiter_frame);

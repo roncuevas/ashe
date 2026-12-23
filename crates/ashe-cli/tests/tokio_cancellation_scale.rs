@@ -5,7 +5,8 @@ const OPERATIONS: usize = 1_000;
 
 #[test]
 fn mass_timer_cancellation_retires_all_handles_at_10_50_and_100_percent() {
-    for cancelled in [10, 50, 100] {
+    for percentage in [10, 50, 100] {
+        let cancelled = OPERATIONS * percentage / 100;
         let completed = OPERATIONS - cancelled + 1;
         let source = cancellation_source(OPERATIONS - cancelled, cancelled);
         let llvm = compile_ashe(&source);
@@ -13,7 +14,7 @@ fn mass_timer_cancellation_retires_all_handles_at_10_50_and_100_percent() {
         let (elapsed, output) = consumer.run();
         assert!(
             output.status.success(),
-            "{cancelled}% cancellation consumer failed after {elapsed:?}: stdout={} stderr={}",
+            "{percentage}% cancellation consumer failed after {elapsed:?}: stdout={} stderr={}",
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
