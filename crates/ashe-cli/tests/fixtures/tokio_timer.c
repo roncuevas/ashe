@@ -7,11 +7,13 @@
 
 extern uint64_t ashe_io_safe_register_current(void (*)(void *, uint64_t),
                                                int32_t (*)(void *, uint64_t), void *);
+extern int32_t ashe_io_safe_release(uint64_t);
 extern int32_t ashe_io_tokio_timer_start(uint64_t, uint64_t);
 extern int32_t ashe_io_tokio_timer_cancel(uint64_t);
 
 typedef struct {
     uint64_t delay_ms;
+    uint64_t handle;
     int started;
 } TokioTimerJob;
 
@@ -19,10 +21,22 @@ static TokioTimerJob jobs[8];
 static size_t job_count;
 static int poll_count;
 static int cancel_count;
+static int released_handle_count;
 static int wrong_thread_count;
 static pthread_t owner_thread;
 static struct timespec first_start;
 static struct timespec finished_at;
+
+static void release_timer_handles(void) {
+    for (size_t index = 0; index < job_count; ++index) {
+        TokioTimerJob *job = &jobs[index];
+        if (job->handle != 0) {
+            if (ashe_io_safe_release(job->handle) != 0) abort();
+            job->handle = 0;
+            released_handle_count++;
+        }
+    }
+}
 
 static int32_t timer_poll(void *opaque, uint64_t handle) {
     TokioTimerJob *job = opaque;
@@ -54,6 +68,7 @@ int64_t fixture_tokio_timer_begin(int64_t delay_ms) {
     job->delay_ms = (uint64_t)delay_ms;
     uint64_t handle = ashe_io_safe_register_current(timer_cancel, timer_poll, job);
     if (handle == 0) abort();
+    job->handle = handle;
     return 1;
 }
 
@@ -62,9 +77,15 @@ int64_t fixture_tokio_concurrent_ok(void) {
     clock_gettime(CLOCK_MONOTONIC, &finished_at);
     int64_t elapsed_ms = (finished_at.tv_sec - first_start.tv_sec) * 1000 +
         (finished_at.tv_nsec - first_start.tv_nsec) / 1000000;
+    release_timer_handles();
     return job_count >= 2 && elapsed_ms < 500;
 }
 
 int64_t fixture_tokio_poll_count(void) { return poll_count; }
-int64_t fixture_tokio_cancel_count(void) { alarm(0); return cancel_count; }
+int64_t fixture_tokio_cancel_count(void) {
+    alarm(0);
+    release_timer_handles();
+    return cancel_count;
+}
+int64_t fixture_tokio_released_handle_count(void) { return released_handle_count; }
 int64_t fixture_tokio_wrong_thread_count(void) { return wrong_thread_count; }

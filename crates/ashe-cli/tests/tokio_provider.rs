@@ -11,6 +11,7 @@ foreign "C" from "fixture" {
     fn fixture_tokio_timer_begin(delay_ms: Int) -> Int
     fn fixture_tokio_concurrent_ok() -> Int
     fn fixture_tokio_poll_count() -> Int
+    fn fixture_tokio_released_handle_count() -> Int
     fn fixture_tokio_wrong_thread_count() -> Int
 }
 async fn ready() -> Int { return 7 }
@@ -27,12 +28,17 @@ fn main() {
     print(unsafe { fixture_tokio_concurrent_ok() })
     print(unsafe { fixture_tokio_poll_count() })
     print(unsafe { fixture_tokio_wrong_thread_count() })
+    print(unsafe { fixture_tokio_released_handle_count() })
 }
 "#;
     let llvm_ir = compile_ashe(concurrent);
     assert!(llvm_ir.contains("call i1 @ashe_io_prepare_park(ptr"));
     common::assert_generated_llvm_has_sanitizer_hooks(&llvm_ir);
-    assert_ffi_sanitized_execution_with_real_bridge(&llvm_ir, TOKIO_TIMER_FIXTURE, "14\n1\n4\n0\n");
+    assert_ffi_sanitized_execution_with_real_bridge(
+        &llvm_ir,
+        TOKIO_TIMER_FIXTURE,
+        "14\n1\n4\n0\n2\n",
+    );
 }
 
 #[test]
@@ -41,6 +47,7 @@ fn tokio_current_thread_timer_cancellation_acknowledges_before_shutdown() {
 foreign "C" from "fixture" {
     fn fixture_tokio_timer_begin(delay_ms: Int) -> Int
     fn fixture_tokio_cancel_count() -> Int
+    fn fixture_tokio_released_handle_count() -> Int
     fn fixture_tokio_wrong_thread_count() -> Int
 }
 enum Failure { case failed }
@@ -61,13 +68,14 @@ fn main() {
     }
     print(unsafe { fixture_tokio_cancel_count() })
     print(unsafe { fixture_tokio_wrong_thread_count() })
+    print(unsafe { fixture_tokio_released_handle_count() })
 }
 "#;
     let llvm_ir = compile_ashe(cancellation);
     assert_ffi_sanitized_execution_with_real_bridge(
         &llvm_ir,
         TOKIO_TIMER_FIXTURE,
-        "cancelled\n1\n0\n",
+        "cancelled\n1\n0\n1\n",
     );
 }
 
@@ -77,6 +85,7 @@ fn completed_tokio_timer_is_not_replaced_by_later_group_cancellation() {
 foreign "C" from "fixture" {
     fn fixture_tokio_timer_begin(delay_ms: Int) -> Int
     fn fixture_tokio_cancel_count() -> Int
+    fn fixture_tokio_released_handle_count() -> Int
     fn fixture_tokio_wrong_thread_count() -> Int
 }
 enum Failure { case failed }
@@ -98,13 +107,14 @@ fn main() {
     }
     print(unsafe { fixture_tokio_cancel_count() })
     print(unsafe { fixture_tokio_wrong_thread_count() })
+    print(unsafe { fixture_tokio_released_handle_count() })
 }
 "#;
     let llvm_ir = compile_ashe(source);
     assert_ffi_sanitized_execution_with_real_bridge(
         &llvm_ir,
         TOKIO_TIMER_FIXTURE,
-        "7\nfailed\n0\n0\n",
+        "7\nfailed\n0\n0\n1\n",
     );
 }
 
