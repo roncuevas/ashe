@@ -2,6 +2,7 @@ use std::env;
 use std::process::Command;
 
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(io2_bench_instrumentation)");
     // Keep Tokio in Cargo's outer resolved graph for vendoring the nested bridge manifest.
     let _ = std::any::type_name::<tokio::runtime::Builder>();
     println!("cargo:rerun-if-changed=build.rs");
@@ -14,10 +15,20 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CARGO");
     println!("cargo:rerun-if-env-changed=ASHE_IO_BRIDGE_SANITIZER");
     println!("cargo:rerun-if-env-changed=ASHE_IO_BRIDGE_PANIC");
+    println!("cargo:rerun-if-env-changed=ASHE_IO2_BENCH_INSTRUMENT");
+    println!("cargo:rerun-if-env-changed=ASHE_IO2_BENCH_BRIDGE_PROFILE");
 
     let manifest_dir = env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets CARGO_MANIFEST_DIR");
     let target = env::var("TARGET").expect("Cargo sets TARGET for build scripts");
     let profile = env::var("PROFILE").expect("Cargo sets PROFILE for build scripts");
+    let benchmark_bridge_profile = env::var("ASHE_IO2_BENCH_BRIDGE_PROFILE").unwrap_or_default();
+    if !benchmark_bridge_profile.is_empty()
+        && !matches!(benchmark_bridge_profile.as_str(), "debug" | "release")
+    {
+        panic!("unsupported IO2 benchmark bridge profile: {benchmark_bridge_profile}");
+    }
+    let bridge_release = profile == "release" || benchmark_bridge_profile == "release";
+    let bridge_profile = if bridge_release { "release" } else { "debug" };
     let sanitizer = env::var("ASHE_IO_BRIDGE_SANITIZER").unwrap_or_default();
     let panic_strategy = env::var("ASHE_IO_BRIDGE_PANIC").unwrap_or_else(|_| "unwind".into());
     if !matches!(panic_strategy.as_str(), "abort" | "unwind") {
@@ -56,7 +67,7 @@ fn main() {
         .arg(&target)
         .arg("--target-dir")
         .arg(&bridge_target_dir);
-    if profile == "release" {
+    if bridge_release {
         command.arg("--release");
     }
     command
@@ -78,6 +89,10 @@ fn main() {
         }
         encoded_rustflags.push('\x1f');
         encoded_rustflags.push_str(&format!("-Zsanitizer={sanitizer}"));
+    }
+    encoded_rustflags.push_str("\x1f--check-cfg=cfg(io2_bench_instrumentation)");
+    if env::var_os("ASHE_IO2_BENCH_INSTRUMENT").is_some_and(|value| value == "1") {
+        encoded_rustflags.push_str("\x1f--cfg=io2_bench_instrumentation");
     }
     command.env("CARGO_ENCODED_RUSTFLAGS", encoded_rustflags);
     let output = command
@@ -110,7 +125,7 @@ fn main() {
     println!("cargo:rustc-env=ASHE_IO_BRIDGE_NATIVE_STATIC_LIBS={native_libs}");
     let archive = bridge_target_dir
         .join(&target)
-        .join(&profile)
+        .join(bridge_profile)
         .join("libashe_io_bridge.a");
     let bundled_archive = std::path::PathBuf::from(out_dir).join("libashe_io_bridge.a");
     std::fs::copy(&archive, &bundled_archive).unwrap_or_else(|error| {

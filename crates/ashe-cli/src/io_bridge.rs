@@ -2,6 +2,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 
+#[cfg(io2_bench_instrumentation)]
+mod io2_metrics;
+
 #[cfg(not(test))]
 mod tokio_provider;
 
@@ -50,6 +53,8 @@ struct Operation {
     terminal_taken: bool,
     #[cfg(not(test))]
     tokio_timer_started: bool,
+    #[cfg(io2_bench_instrumentation)]
+    wake_at: Option<std::time::Instant>,
 }
 
 struct SinkState {
@@ -112,9 +117,17 @@ fn registry() -> &'static Mutex<Registry> {
 }
 
 fn lock_registry() -> MutexGuard<'static, Registry> {
+    #[cfg(io2_bench_instrumentation)]
+    let started = std::time::Instant::now();
     match registry().lock() {
-        Ok(guard) => guard,
+        Ok(guard) => {
+            #[cfg(io2_bench_instrumentation)]
+            io2_metrics::mutex_wait(started.elapsed().as_nanos() as u64);
+            guard
+        }
         Err(poisoned) => {
+            #[cfg(io2_bench_instrumentation)]
+            io2_metrics::mutex_wait(started.elapsed().as_nanos() as u64);
             let mut guard = poisoned.into_inner();
             guard.failed = true;
             guard
@@ -123,9 +136,17 @@ fn lock_registry() -> MutexGuard<'static, Registry> {
 }
 
 fn lock_sink(sink: &WakeSink) -> MutexGuard<'_, SinkState> {
+    #[cfg(io2_bench_instrumentation)]
+    let started = std::time::Instant::now();
     match sink.state.lock() {
-        Ok(guard) => guard,
+        Ok(guard) => {
+            #[cfg(io2_bench_instrumentation)]
+            io2_metrics::mutex_wait(started.elapsed().as_nanos() as u64);
+            guard
+        }
         Err(poisoned) => {
+            #[cfg(io2_bench_instrumentation)]
+            io2_metrics::mutex_wait(started.elapsed().as_nanos() as u64);
             let mut guard = poisoned.into_inner();
             guard.failed = true;
             sink.changed.notify_all();
@@ -309,8 +330,12 @@ fn operation_register(sink: &WakeSink, group: u64, slot: u32, generation: u32) -
             terminal_taken: false,
             #[cfg(not(test))]
             tokio_timer_started: false,
+            #[cfg(io2_bench_instrumentation)]
+            wake_at: None,
         },
     );
+    #[cfg(io2_bench_instrumentation)]
+    io2_metrics::operation_added();
     Ok(cookie)
 }
 
@@ -342,7 +367,7 @@ fn enqueue(state: &mut SinkState, cookie: u64) -> i32 {
     STATUS_OK
 }
 
-fn notify(sink: &WakeSink, cookie: u64, event: u32) -> i32 {
+fn notify_inner(sink: &WakeSink, cookie: u64, event: u32) -> i32 {
     let mut state = lock_sink(sink);
     if state.failed {
         return STATUS_FAILED;
@@ -379,6 +404,10 @@ fn notify(sink: &WakeSink, cookie: u64, event: u32) -> i32 {
         },
         _ => return STATUS_FAILED,
     }
+    #[cfg(io2_bench_instrumentation)]
+    if event == 1 && operation.wake_at.is_none() {
+        operation.wake_at = Some(std::time::Instant::now());
+    }
     let should_wake = event != 1
         || state
             .operations
@@ -391,6 +420,15 @@ fn notify(sink: &WakeSink, cookie: u64, event: u32) -> i32 {
     } else {
         STATUS_OK
     }
+}
+
+fn notify(sink: &WakeSink, cookie: u64, event: u32) -> i32 {
+    let status = notify_inner(sink, cookie, event);
+    #[cfg(io2_bench_instrumentation)]
+    if event == 1 {
+        io2_metrics::wake(status);
+    }
+    status
 }
 
 fn operation_poll_or_register(sink: &WakeSink, cookie: u64) -> i32 {
@@ -413,6 +451,10 @@ fn operation_poll_or_register(sink: &WakeSink, cookie: u64) -> i32 {
     if operation.readiness {
         operation.readiness = false;
         operation.armed = false;
+        #[cfg(io2_bench_instrumentation)]
+        if let Some(started) = operation.wake_at.take() {
+            io2_metrics::wake_drained(sink.incarnation, cookie, started);
+        }
         STATUS_POLL_READY
     } else {
         operation.armed = true;
@@ -439,6 +481,10 @@ fn operation_rearm_after_pending(sink: &WakeSink, cookie: u64) -> i32 {
     }
     let readiness = operation.readiness;
     operation.armed = !readiness;
+    #[cfg(io2_bench_instrumentation)]
+    if readiness && let Some(started) = operation.wake_at.take() {
+        io2_metrics::wake_drained(sink.incarnation, cookie, started);
+    }
     if readiness {
         let status = enqueue(&mut state, cookie);
         if status != STATUS_OK && status != STATUS_DUPLICATE {
@@ -488,8 +534,16 @@ fn operation_retire(sink: &WakeSink, cookie: u64) -> i32 {
     {
         return STATUS_FAILED;
     }
+    #[cfg(io2_bench_instrumentation)]
+    let completed = operation.terminal == Terminal::Complete;
     state.operations.remove(&cookie);
     state.pending.retain(|pending| *pending != cookie);
+    drop(state);
+    #[cfg(io2_bench_instrumentation)]
+    {
+        io2_metrics::operation_removed();
+        io2_metrics::operation_retired(sink.incarnation, cookie, completed);
+    }
     STATUS_OK
 }
 
@@ -585,6 +639,10 @@ fn take_event(sink: &WakeSink, cookie: u64) -> i32 {
         }
     }
     operation.queued = false;
+    #[cfg(io2_bench_instrumentation)]
+    if let Some(started) = operation.wake_at.take() {
+        io2_metrics::wake_drained(sink.incarnation, cookie, started);
+    }
     events
 }
 
@@ -742,6 +800,8 @@ pub extern "C" fn ashe_io_wake_handle_release(handle: u64) -> i32 {
         match registry.handles.get(&handle) {
             Some(Handle::Producer(_)) => {
                 registry.handles.remove(&handle);
+                #[cfg(io2_bench_instrumentation)]
+                io2_metrics::handle_released();
                 STATUS_OK
             }
             _ => STATUS_STALE,
@@ -750,6 +810,26 @@ pub extern "C" fn ashe_io_wake_handle_release(handle: u64) -> i32 {
     result.unwrap_or_else(|_| {
         lock_registry().failed = true;
         STATUS_PANIC
+    })
+}
+
+#[cfg(io2_bench_instrumentation)]
+#[unsafe(no_mangle)]
+pub extern "C" fn ashe_io_bench_metric(index: u32) -> u64 {
+    if index == 28 {
+        return lock_registry().handles.len() as u64;
+    }
+    io2_metrics::get(index)
+}
+
+#[cfg(io2_bench_instrumentation)]
+#[unsafe(no_mangle)]
+pub extern "C" fn ashe_io_bench_resume(handle: u64) -> u64 {
+    producer_call(handle, 0, |producer| {
+        let Some(sink) = producer.sink.upgrade() else {
+            return 0;
+        };
+        io2_metrics::wake_resumed(sink.incarnation, producer.operation).unwrap_or(0)
     })
 }
 

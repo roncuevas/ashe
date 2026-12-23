@@ -340,6 +340,78 @@ pub(crate) fn assert_ffi_sanitized_execution_with_real_bridge(
     assert_ffi_sanitized_execution_inner(llvm_ir, c_source, expected_stdout, true);
 }
 
+pub(crate) fn measure_real_bridge_consumer(
+    llvm_ir: &str,
+    c_source: &str,
+    optimization: &str,
+    runs: usize,
+) -> (
+    std::time::Duration,
+    usize,
+    usize,
+    Vec<(std::time::Duration, Output)>,
+) {
+    assert!(matches!(optimization, "-O0" | "-O2"));
+    assert!(runs > 0);
+    let id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
+    let stem = std::env::temp_dir().join(format!("ashe-io2-scale-{}-{id}", std::process::id()));
+    let llvm_path = stem.with_extension("ll");
+    let c_path = stem.with_extension("c");
+    let bridge_path = stem.with_extension("a");
+    let executable_path = stem.with_extension(std::env::consts::EXE_EXTENSION);
+    let _llvm_file = BuiltFile(llvm_path.clone());
+    let _c_file = BuiltFile(c_path.clone());
+    let _bridge_file = BuiltFile(bridge_path.clone());
+    let _executable_file = BuiltFile(executable_path.clone());
+    fs::write(&llvm_path, llvm_ir).expect("write generated Ashe LLVM");
+    fs::write(&c_path, format!("{ASYNC_RUNTIME_C}\n{c_source}"))
+        .expect("write scalable timer fixture");
+    fs::write(&bridge_path, IO_BRIDGE_ARCHIVE).expect("stage real Rust bridge archive");
+    let started = std::time::Instant::now();
+    let compile = Command::new("clang")
+        .arg(optimization)
+        .arg("-DASHE_IO_TESTING")
+        .arg("-Wno-override-module")
+        .arg("-x")
+        .arg("ir")
+        .arg(&llvm_path)
+        .arg("-x")
+        .arg("c")
+        .arg(&c_path)
+        .arg("-pthread")
+        .arg("-x")
+        .arg("none")
+        .arg(&bridge_path)
+        .args(IO_BRIDGE_NATIVE_LIBS.split_whitespace())
+        .arg("-o")
+        .arg(&executable_path)
+        .output()
+        .expect("compile real bridge Ashe consumer");
+    let compile_elapsed = started.elapsed();
+    assert!(
+        compile.status.success(),
+        "real bridge consumer failed to link: {}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+    let consumer_bytes = fs::metadata(&executable_path)
+        .expect("inspect linked real bridge consumer")
+        .len() as usize;
+    let mut samples = Vec::with_capacity(runs);
+    for _ in 0..runs {
+        let started = std::time::Instant::now();
+        let output = Command::new(&executable_path)
+            .output()
+            .expect("run real bridge Ashe consumer");
+        samples.push((started.elapsed(), output));
+    }
+    (
+        compile_elapsed,
+        IO_BRIDGE_ARCHIVE.len(),
+        consumer_bytes,
+        samples,
+    )
+}
+
 fn assert_ffi_sanitized_execution_inner(
     llvm_ir: &str,
     c_source: &str,

@@ -31,12 +31,30 @@ fn drivers() -> &'static Mutex<HashMap<u64, Driver>> {
 }
 
 fn lock_drivers() -> std::sync::MutexGuard<'static, HashMap<u64, Driver>> {
-    drivers()
+    #[cfg(io2_bench_instrumentation)]
+    let started = std::time::Instant::now();
+    let guard = drivers()
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    #[cfg(io2_bench_instrumentation)]
+    super::io2_metrics::mutex_wait(started.elapsed().as_nanos() as u64);
+    guard
+}
+
+fn send_command(commands: &UnboundedSender<Command>, command: Command, kind: usize) -> bool {
+    #[cfg(io2_bench_instrumentation)]
+    super::io2_metrics::command_sent(kind);
+    if commands.send(command).is_ok() {
+        true
+    } else {
+        #[cfg(io2_bench_instrumentation)]
+        super::io2_metrics::command_send_failed();
+        false
+    }
 }
 
 fn build_driver(sink: &Arc<WakeSink>) -> Result<Driver, ()> {
+    let started = std::time::Instant::now();
     let (commands, receiver) = unbounded_channel();
     let weak_sink = Arc::downgrade(sink);
     let (ready_tx, ready_rx) = mpsc::sync_channel(1);
@@ -46,6 +64,8 @@ fn build_driver(sink: &Arc<WakeSink>) -> Result<Driver, ()> {
         .spawn(move || run_driver(weak_sink, worker_commands, receiver, ready_tx))
         .map_err(|_| ())?;
     ready_rx.recv().map_err(|_| ())??;
+    #[cfg(io2_bench_instrumentation)]
+    super::io2_metrics::driver_startup(started.elapsed().as_nanos() as u64);
     Ok(Driver { commands, thread })
 }
 
@@ -55,16 +75,30 @@ fn run_driver(
     receiver: UnboundedReceiver<Command>,
     ready: SyncSender<Result<(), ()>>,
 ) {
+    #[cfg(io2_bench_instrumentation)]
+    super::io2_metrics::thread_started();
+    #[cfg(io2_bench_instrumentation)]
+    let runtime_started = std::time::Instant::now();
     let runtime = match catch_unwind(AssertUnwindSafe(|| {
         Builder::new_current_thread().enable_time().build()
     })) {
         Ok(Ok(runtime)) => runtime,
         _ => {
             let _ = ready.send(Err(()));
+            #[cfg(io2_bench_instrumentation)]
+            super::io2_metrics::thread_finished();
             return;
         }
     };
+    #[cfg(io2_bench_instrumentation)]
+    super::io2_metrics::runtime_created(runtime_started.elapsed().as_nanos() as u64);
     if ready.send(Ok(())).is_err() {
+        let started = std::time::Instant::now();
+        drop(runtime);
+        #[cfg(io2_bench_instrumentation)]
+        super::io2_metrics::runtime_dropped(started.elapsed().as_nanos() as u64);
+        #[cfg(io2_bench_instrumentation)]
+        super::io2_metrics::thread_finished();
         return;
     }
     if catch_unwind(AssertUnwindSafe(|| {
@@ -75,6 +109,13 @@ fn run_driver(
     {
         fail_sink(&sink);
     }
+    let started = std::time::Instant::now();
+    drop(runtime);
+    #[cfg(io2_bench_instrumentation)]
+    {
+        super::io2_metrics::runtime_dropped(started.elapsed().as_nanos() as u64);
+        super::io2_metrics::thread_finished();
+    }
 }
 
 async fn dispatch(
@@ -84,6 +125,16 @@ async fn dispatch(
 ) {
     let mut tasks: HashMap<u64, TokioJoinHandle<()>> = HashMap::new();
     while let Some(command) = receiver.recv().await {
+        #[cfg(io2_bench_instrumentation)]
+        {
+            let kind = match &command {
+                Command::Start { .. } => 0,
+                Command::Cancel(_) => 1,
+                Command::Finished(_) => 2,
+                Command::Shutdown => 3,
+            };
+            super::io2_metrics::command_processed(kind);
+        }
         match command {
             Command::Start {
                 operation,
@@ -170,7 +221,7 @@ impl Drop for TaskCompletion {
         {
             fail_sink(&sink);
         }
-        let _ = self.commands.send(Command::Finished(self.operation));
+        let _ = send_command(&self.commands, Command::Finished(self.operation), 2);
     }
 }
 
@@ -211,14 +262,14 @@ pub(super) fn start(sink: &Arc<WakeSink>, operation: u64, delay_ms: u64) -> i32 
         fail_sink(sink);
         return STATUS_FAILED;
     };
-    if driver
-        .commands
-        .send(Command::Start {
+    if !send_command(
+        &driver.commands,
+        Command::Start {
             operation,
             delay_ms,
-        })
-        .is_err()
-    {
+        },
+        0,
+    ) {
         fail_sink(sink);
         return STATUS_FAILED;
     }
@@ -230,7 +281,7 @@ pub(super) fn cancel(sink: &Arc<WakeSink>, operation: u64) -> i32 {
     let Some(driver) = active.get(&sink.incarnation) else {
         return STATUS_STALE;
     };
-    if driver.commands.send(Command::Cancel(operation)).is_ok() {
+    if send_command(&driver.commands, Command::Cancel(operation), 1) {
         STATUS_OK
     } else {
         fail_sink(sink);
@@ -239,13 +290,17 @@ pub(super) fn cancel(sink: &Arc<WakeSink>, operation: u64) -> i32 {
 }
 
 pub(super) fn shutdown(incarnation: u64) -> i32 {
+    let started = std::time::Instant::now();
     let Some(driver) = lock_drivers().remove(&incarnation) else {
         return STATUS_OK;
     };
-    let _ = driver.commands.send(Command::Shutdown);
-    if driver.thread.join().is_ok() {
+    let sent = send_command(&driver.commands, Command::Shutdown, 3);
+    let result = if sent && driver.thread.join().is_ok() {
         STATUS_OK
     } else {
         STATUS_FAILED
-    }
+    };
+    #[cfg(io2_bench_instrumentation)]
+    super::io2_metrics::shutdown(started.elapsed().as_nanos() as u64);
+    result
 }
