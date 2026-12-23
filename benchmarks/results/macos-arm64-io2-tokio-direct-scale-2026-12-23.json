@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "benchmark": "direct Tokio current_thread timer fan-out reference",
+  "captured_at_local": "2026-12-23",
+  "source_commit_context": "6c2979f872ec5f3bcf3172426aa02158db4ab2aa",
+  "benchmark_source_sha256": "703f21c9c74dbef4ed31597190f56c5b3f00c3817657d563b1f7a014494f6a9e",
+  "host": "macOS ARM64; Darwin 27.3.0",
+  "toolchain": {
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "cargo": "cargo 1.99.1 (5f94df478 2026-08-27)",
+    "rust_llvm": "23.1.1",
+    "tokio": "1.54.2",
+    "profile": "release"
+  },
+  "method": {
+    "runs": 3,
+    "rounds_per_run_and_fanout": 25,
+    "run_orders": [[1, 10, 100, 1000, 10000], [10000, 1000, 100, 10, 1], [100, 10000, 10, 1000, 1]],
+    "timer_deadline_ms": 2,
+    "runtime": "one current_thread runtime reused across all operation batches in each process",
+    "tasks": "N Tokio tasks sleep_until a common per-batch deadline and return observed wake lag; JoinSet joins all tasks",
+    "throughput_denominator": "sum of 25 batch durations, including 2 ms timer wait, task creation, and join",
+    "max_pending_tasks": "JoinSet length immediately after spawning N tasks",
+    "worker_threads": 1,
+    "limitations": [
+      "No Ashe C/LLVM executor, wake sink, opaque FFI handle, dedicated provider thread, or Tokio command channel is present.",
+      "Queue depth is the direct benchmark JoinSet pending-task count, not the integrated provider command-channel depth.",
+      "No CPU idle, allocation count, RSS-under-load, cancellation storm, or shutdown-with-pending-work measurement.",
+      "Task samples within each batch are correlated; the three runs are descriptive replicates, not a confidence interval. p99 is not interpreted.",
+      "One host and one toolchain; no Fedora result is implied."
+    ]
+  },
+  "runtime_create_drop_microbenchmark": {
+    "samples_per_run_and_fanout": 25,
+    "runtime_create_p50_ns_by_run": [[708, 833, 750, 708, 708], [750, 708, 667, 750, 667], [709, 708, 750, 709, 709]],
+    "runtime_drop_p50_ns_by_run": [[916, 917, 875, 875, 916], [917, 917, 834, 958, 875], [875, 875, 875, 875, 875]],
+    "note": "Creation/drop loops run on the benchmark process thread and exclude the provider's dedicated OS thread and startup handshake. Fan-out order matches method.run_orders."
+  },
+  "fanout_runs": [
+    {"run": 1, "order": [1, 10, 100, 1000, 10000], "rows": [
+      {"n": 1, "operations": 25, "batch_p50_ns": 4518167, "batch_p95_ns": 6023208, "wake_lag_p50_ns": 2514958, "wake_lag_p95_ns": 4018416, "throughput_ops_s": 209},
+      {"n": 10, "operations": 250, "batch_p50_ns": 4923042, "batch_p95_ns": 6822291, "wake_lag_p50_ns": 2912916, "wake_lag_p95_ns": 6690458, "throughput_ops_s": 1843},
+      {"n": 100, "operations": 2500, "batch_p50_ns": 4575083, "batch_p95_ns": 5439708, "wake_lag_p50_ns": 2561208, "wake_lag_p95_ns": 3551875, "throughput_ops_s": 21468},
+      {"n": 1000, "operations": 25000, "batch_p50_ns": 5247833, "batch_p95_ns": 7263459, "wake_lag_p50_ns": 3061167, "wake_lag_p95_ns": 5469458, "throughput_ops_s": 191813},
+      {"n": 10000, "operations": 250000, "batch_p50_ns": 6590583, "batch_p95_ns": 8092875, "wake_lag_p50_ns": 3403916, "wake_lag_p95_ns": 6782041, "throughput_ops_s": 1488385}
+    ]},
+    {"run": 2, "order": [10000, 1000, 100, 10, 1], "rows": [
+      {"n": 10000, "operations": 250000, "batch_p50_ns": 7128417, "batch_p95_ns": 10620375, "wake_lag_p50_ns": 3802042, "wake_lag_p95_ns": 8340708, "throughput_ops_s": 1329762},
+      {"n": 1000, "operations": 25000, "batch_p50_ns": 4913625, "batch_p95_ns": 4949417, "wake_lag_p50_ns": 2792959, "wake_lag_p95_ns": 2913250, "throughput_ops_s": 215057},
+      {"n": 100, "operations": 2500, "batch_p50_ns": 4564583, "batch_p95_ns": 4698417, "wake_lag_p50_ns": 2549416, "wake_lag_p95_ns": 2696209, "throughput_ops_s": 21718},
+      {"n": 10, "operations": 250, "batch_p50_ns": 4520917, "batch_p95_ns": 4656666, "wake_lag_p50_ns": 2516791, "wake_lag_p95_ns": 2643833, "throughput_ops_s": 2277},
+      {"n": 1, "operations": 25, "batch_p50_ns": 4547209, "batch_p95_ns": 5026833, "wake_lag_p50_ns": 2540709, "wake_lag_p95_ns": 3021625, "throughput_ops_s": 208}
+    ]},
+    {"run": 3, "order": [100, 10000, 10, 1000, 1], "rows": [
+      {"n": 100, "operations": 2500, "batch_p50_ns": 4650083, "batch_p95_ns": 5199833, "wake_lag_p50_ns": 2629917, "wake_lag_p95_ns": 3224542, "throughput_ops_s": 22092},
+      {"n": 10000, "operations": 250000, "batch_p50_ns": 6132958, "batch_p95_ns": 7626500, "wake_lag_p50_ns": 3319542, "wake_lag_p95_ns": 5128458, "throughput_ops_s": 1543780},
+      {"n": 10, "operations": 250, "batch_p50_ns": 4546917, "batch_p95_ns": 5639167, "wake_lag_p50_ns": 2541542, "wake_lag_p95_ns": 4561792, "throughput_ops_s": 2138},
+      {"n": 1000, "operations": 25000, "batch_p50_ns": 4917292, "batch_p95_ns": 4979167, "wake_lag_p50_ns": 2808833, "wake_lag_p95_ns": 2925625, "throughput_ops_s": 211242},
+      {"n": 1, "operations": 25, "batch_p50_ns": 4525208, "batch_p95_ns": 4655417, "wake_lag_p50_ns": 2520250, "wake_lag_p95_ns": 2646834, "throughput_ops_s": 219}
+    ]}
+  ],
+  "artifacts": {
+    "integrated_ashe_cli_release_bytes": 11304496,
+    "integrated_ashe_tokio_bridge_archive_bytes": 6967344,
+    "direct_probe_release_bytes": 707472,
+    "measurement_note": "CLI and bridge sizes were measured from the integrated 6c2979f workspace build using the same local Cargo target directory. Probe size is a standalone Release binary; these are not paired deltas."
+  }
+}

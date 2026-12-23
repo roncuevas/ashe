@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 pub(crate) use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::process::Output;
 use std::sync::atomic::AtomicUsize;
@@ -338,6 +338,110 @@ pub(crate) fn assert_ffi_sanitized_execution_with_real_bridge(
     expected_stdout: &str,
 ) {
     assert_ffi_sanitized_execution_inner(llvm_ir, c_source, expected_stdout, true);
+}
+
+pub(crate) struct RealBridgeConsumer {
+    executable_path: PathBuf,
+    _files: [BuiltFile; 4],
+    pub(crate) compile_time: std::time::Duration,
+    pub(crate) archive_bytes: usize,
+    pub(crate) consumer_bytes: usize,
+    pub(crate) archive_sha256: String,
+    pub(crate) consumer_sha256: String,
+}
+
+impl RealBridgeConsumer {
+    pub(crate) fn run(&self) -> (std::time::Duration, Output) {
+        let started = std::time::Instant::now();
+        let output = Command::new(&self.executable_path)
+            .output()
+            .expect("run real bridge Ashe consumer");
+        (started.elapsed(), output)
+    }
+}
+
+pub(crate) fn build_real_bridge_consumer(
+    llvm_ir: &str,
+    c_source: &str,
+    optimization: &str,
+) -> RealBridgeConsumer {
+    assert!(matches!(optimization, "-O0" | "-O2"));
+    let id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
+    let stem = std::env::temp_dir().join(format!("ashe-io2-scale-{}-{id}", std::process::id()));
+    let llvm_path = stem.with_extension("ll");
+    let c_path = stem.with_extension("c");
+    let bridge_path = stem.with_extension("a");
+    let executable_path = stem.with_extension(std::env::consts::EXE_EXTENSION);
+    let files = [
+        BuiltFile(llvm_path.clone()),
+        BuiltFile(c_path.clone()),
+        BuiltFile(bridge_path.clone()),
+        BuiltFile(executable_path.clone()),
+    ];
+    fs::write(&llvm_path, llvm_ir).expect("write generated Ashe LLVM");
+    fs::write(&c_path, format!("{ASYNC_RUNTIME_C}\n{c_source}"))
+        .expect("write scalable timer fixture");
+    fs::write(&bridge_path, IO_BRIDGE_ARCHIVE).expect("stage real Rust bridge archive");
+    let started = std::time::Instant::now();
+    let compile = Command::new("clang")
+        .arg(optimization)
+        .arg("-DASHE_IO_TESTING")
+        .arg("-Wno-override-module")
+        .arg("-x")
+        .arg("ir")
+        .arg(&llvm_path)
+        .arg("-x")
+        .arg("c")
+        .arg(&c_path)
+        .arg("-pthread")
+        .arg("-x")
+        .arg("none")
+        .arg(&bridge_path)
+        .args(IO_BRIDGE_NATIVE_LIBS.split_whitespace())
+        .arg("-o")
+        .arg(&executable_path)
+        .output()
+        .expect("compile real bridge Ashe consumer");
+    let compile_elapsed = started.elapsed();
+    assert!(
+        compile.status.success(),
+        "real bridge consumer failed to link: {}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+    let consumer_bytes = fs::metadata(&executable_path)
+        .expect("inspect linked real bridge consumer")
+        .len() as usize;
+    let archive_sha256 = sha256_file(&bridge_path);
+    let consumer_sha256 = sha256_file(&executable_path);
+    RealBridgeConsumer {
+        executable_path,
+        _files: files,
+        compile_time: compile_elapsed,
+        archive_bytes: IO_BRIDGE_ARCHIVE.len(),
+        consumer_bytes,
+        archive_sha256,
+        consumer_sha256,
+    }
+}
+
+fn sha256_file(path: &Path) -> String {
+    for (program, arguments) in [("shasum", vec!["-a", "256"]), ("sha256sum", vec![])] {
+        let Ok(output) = Command::new(program).args(arguments).arg(path).output() else {
+            continue;
+        };
+        if output.status.success()
+            && let Some(digest) = String::from_utf8_lossy(&output.stdout)
+                .split_whitespace()
+                .next()
+            && digest.len() == 64
+        {
+            return digest.to_owned();
+        }
+    }
+    panic!(
+        "cannot fingerprint benchmark artifact with shasum or sha256sum: {}",
+        path.display()
+    );
 }
 
 fn assert_ffi_sanitized_execution_inner(
