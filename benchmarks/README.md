@@ -75,7 +75,7 @@ python3 benchmarks/io2-tokio-scale/run_ashe_e2e.py \
   --output benchmarks/results/<host>-io2-5-ashe-e2e-release.json
 ```
 
-The consumer is generated without grammar changes. Concurrent fanout uses nested taskgroups; sequential fanout awaits one timer at a time. The [interleaved macOS ARM64 report](results/macos-arm64-io2-5-ashe-e2e-scale-release-interleaved-2026-12-23.json) and [`IO2.5_SCALE_STUDY.md`](../docs/IO2.5_SCALE_STUDY.md) document measured latency, queue depth, CPU/RSS and shutdown cleanup. This benchmark does not cover mass cancellation, shutdown under pressure, multiple simultaneous sinks, or a comparable simulated-provider workload.
+The consumer is generated without grammar changes. Concurrent fanout uses nested taskgroups; sequential fanout awaits one timer at a time. The [fingerprinted interleaved macOS ARM64 report](results/macos-arm64-io2-5-ashe-e2e-scale-release-fingerprinted-2026-12-23.json) and [`IO2.5_SCALE_STUDY.md`](../docs/IO2.5_SCALE_STUDY.md) document measured latency, queue depth, CPU/RSS and shutdown cleanup. Raw samples contain SHA-256 values for the linked bridge archive and each executable. This benchmark does not cover mass cancellation, shutdown under pressure, multiple simultaneous sinks, or a comparable simulated-provider workload.
 
 ## C ABI call baseline
 
