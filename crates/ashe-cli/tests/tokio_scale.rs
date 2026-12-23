@@ -19,6 +19,7 @@ fn emits_real_ashe_tokio_scale_samples() {
     let sizes = [1usize, 10, 100, 1_000, 10_000];
     let selected = std::env::var("ASHE_IO2_SCALE_ONLY").ok();
     let mut records = String::new();
+    let mut workloads = Vec::new();
     for mode in ["concurrent", "sequential"] {
         for count in sizes {
             if selected
@@ -38,26 +39,35 @@ fn emits_real_ashe_tokio_scale_samples() {
             } else {
                 requested_runs
             };
-            let (compile_time, archive_bytes, consumer_bytes, samples) =
-                common::measure_real_bridge_consumer(&llvm, FIXTURE, "-O2", runs);
-            for (index, (run_time, output)) in samples.into_iter().enumerate() {
-                assert_success(&output, count);
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                let report = stdout
-                    .lines()
-                    .find(|line| line.starts_with('{'))
-                    .expect("fixture prints final provider metrics after runtime shutdown")
-                    .to_owned();
-                assert!(
-                    report.starts_with(&format!("{{\"operations\":{count},\"completed\":{count},")),
-                    "provider did not complete every real Ashe timer: {report}"
-                );
-                records.push_str(&format!(
-                    "{{\"mode\":\"{mode}\",\"operations\":{count},\"sample\":{index},\"ashe_compile_emit_ns\":{ashe_compile_ns},\"compile_link_ns\":{},\"archive_bytes\":{archive_bytes},\"consumer_bytes\":{consumer_bytes},\"process_run_ns\":{},\"consumer_report\":{report}}}\n",
-                    compile_time.as_nanos(),
+            let consumer = common::build_real_bridge_consumer(&llvm, FIXTURE, "-O2");
+            workloads.push((mode, count, ashe_compile_ns, runs, consumer));
+        }
+    }
+
+    let max_rounds = workloads
+        .iter()
+        .map(|workload| workload.3)
+        .max()
+        .unwrap_or(0);
+    for round in 0..max_rounds {
+        let mut order = (0..workloads.len()).collect::<Vec<_>>();
+        if round % 2 == 1 {
+            order.reverse();
+        }
+        for workload_index in order {
+            let (mode, count, ashe_compile_ns, runs, consumer) = &workloads[workload_index];
+            if round >= *runs {
+                continue;
+            }
+            let (run_time, output) = consumer.run();
+            let report = assert_success(&output, *count, mode);
+            records.push_str(&format!(
+                    "{{\"mode\":\"{mode}\",\"operations\":{count},\"round\":{round},\"sample\":{round},\"ashe_compile_emit_ns\":{ashe_compile_ns},\"compile_link_ns\":{},\"archive_bytes\":{},\"consumer_bytes\":{},\"process_run_ns\":{},\"consumer_report\":{report}}}\n",
+                    consumer.compile_time.as_nanos(),
+                    consumer.archive_bytes,
+                    consumer.consumer_bytes,
                     run_time.as_nanos(),
                 ));
-            }
         }
     }
     if let Some(path) = std::env::var_os("ASHE_IO2_SCALE_OUTPUT") {
@@ -130,13 +140,42 @@ fn compile_ashe(source: &str) -> String {
     ashe_codegen_llvm::emit_with_allocation_tracking(&program).expect("scale consumer emits")
 }
 
-fn assert_success(output: &Output, count: usize) {
+fn assert_success(output: &Output, count: usize, mode: &str) -> String {
     assert!(
         output.status.success(),
         "scale consumer failed: stdout={} stderr={}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(String::from_utf8_lossy(&output.stdout).contains(&format!("\"operations\":{count}")));
     assert!(output.stderr.is_empty());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut lines = stdout.lines();
+    let first = if mode == "concurrent" { "1" } else { "count" };
+    let expected_first = if first == "count" {
+        count.to_string()
+    } else {
+        first.into()
+    };
+    assert_eq!(
+        lines.next(),
+        Some(expected_first.as_str()),
+        "unexpected Ashe stdout: {stdout}"
+    );
+    assert_eq!(
+        lines.next(),
+        Some(count.to_string().as_str()),
+        "unexpected Ashe stdout: {stdout}"
+    );
+    let report = lines
+        .next()
+        .expect("fixture prints one metrics report at shutdown");
+    assert!(
+        lines.next().is_none(),
+        "unexpected additional Ashe output: {stdout}"
+    );
+    assert!(
+        report.starts_with(&format!("{{\"operations\":{count},\"completed\":{count},")),
+        "provider did not complete every real Ashe timer: {report}"
+    );
+    report.to_owned()
 }

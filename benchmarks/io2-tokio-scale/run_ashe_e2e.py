@@ -158,6 +158,7 @@ def main() -> None:
             "concurrent_shape": "nested Ashe taskgroups with a fixed 10-way fanout per level; all leaf timers are active together",
             "sequential_shape": "one Ashe async function awaits N timers serially",
             "timer_delay_ms": 2,
+            "measurement_order": "all consumers are compiled before execution; each round runs workloads in forward then reverse order, alternating by round",
             "consumer_optimization": f"Clang -O2; bridge {args.bridge_profile} profile with the private benchmark cfg enabled",
             "wake_latency": "Rust records notify-to-owner-take_event and retains the per-operation monotonic start through retirement; an Ashe continuation calls a test-only private FFI hook immediately after await, which records notify-to-Ashe-continuation. The timer-start-to-owner-ready-poll interval is measured separately.",
             "mutex_metric": "elapsed lock acquisition duration around standard Mutex lock calls, including non-contended call overhead; not a kernel-only blocked-time counter",

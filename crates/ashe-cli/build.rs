@@ -8,6 +8,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/io_bridge.rs");
     println!("cargo:rerun-if-changed=src/tokio_provider.rs");
+    println!("cargo:rerun-if-changed=src/io2_metrics.rs");
     println!("cargo:rerun-if-changed=io-bridge/Cargo.toml.in");
     println!("cargo:rerun-if-changed=io-bridge/Cargo.lock.in");
     println!("cargo:rerun-if-env-changed=PROFILE");

@@ -340,29 +340,42 @@ pub(crate) fn assert_ffi_sanitized_execution_with_real_bridge(
     assert_ffi_sanitized_execution_inner(llvm_ir, c_source, expected_stdout, true);
 }
 
-pub(crate) fn measure_real_bridge_consumer(
+pub(crate) struct RealBridgeConsumer {
+    executable_path: PathBuf,
+    _files: [BuiltFile; 4],
+    pub(crate) compile_time: std::time::Duration,
+    pub(crate) archive_bytes: usize,
+    pub(crate) consumer_bytes: usize,
+}
+
+impl RealBridgeConsumer {
+    pub(crate) fn run(&self) -> (std::time::Duration, Output) {
+        let started = std::time::Instant::now();
+        let output = Command::new(&self.executable_path)
+            .output()
+            .expect("run real bridge Ashe consumer");
+        (started.elapsed(), output)
+    }
+}
+
+pub(crate) fn build_real_bridge_consumer(
     llvm_ir: &str,
     c_source: &str,
     optimization: &str,
-    runs: usize,
-) -> (
-    std::time::Duration,
-    usize,
-    usize,
-    Vec<(std::time::Duration, Output)>,
-) {
+) -> RealBridgeConsumer {
     assert!(matches!(optimization, "-O0" | "-O2"));
-    assert!(runs > 0);
     let id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
     let stem = std::env::temp_dir().join(format!("ashe-io2-scale-{}-{id}", std::process::id()));
     let llvm_path = stem.with_extension("ll");
     let c_path = stem.with_extension("c");
     let bridge_path = stem.with_extension("a");
     let executable_path = stem.with_extension(std::env::consts::EXE_EXTENSION);
-    let _llvm_file = BuiltFile(llvm_path.clone());
-    let _c_file = BuiltFile(c_path.clone());
-    let _bridge_file = BuiltFile(bridge_path.clone());
-    let _executable_file = BuiltFile(executable_path.clone());
+    let files = [
+        BuiltFile(llvm_path.clone()),
+        BuiltFile(c_path.clone()),
+        BuiltFile(bridge_path.clone()),
+        BuiltFile(executable_path.clone()),
+    ];
     fs::write(&llvm_path, llvm_ir).expect("write generated Ashe LLVM");
     fs::write(&c_path, format!("{ASYNC_RUNTIME_C}\n{c_source}"))
         .expect("write scalable timer fixture");
@@ -396,20 +409,13 @@ pub(crate) fn measure_real_bridge_consumer(
     let consumer_bytes = fs::metadata(&executable_path)
         .expect("inspect linked real bridge consumer")
         .len() as usize;
-    let mut samples = Vec::with_capacity(runs);
-    for _ in 0..runs {
-        let started = std::time::Instant::now();
-        let output = Command::new(&executable_path)
-            .output()
-            .expect("run real bridge Ashe consumer");
-        samples.push((started.elapsed(), output));
-    }
-    (
-        compile_elapsed,
-        IO_BRIDGE_ARCHIVE.len(),
+    RealBridgeConsumer {
+        executable_path,
+        _files: files,
+        compile_time: compile_elapsed,
+        archive_bytes: IO_BRIDGE_ARCHIVE.len(),
         consumer_bytes,
-        samples,
-    )
+    }
 }
 
 fn assert_ffi_sanitized_execution_inner(
