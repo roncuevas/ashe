@@ -34,6 +34,7 @@ class SummaryTests(unittest.TestCase):
             "process_cpu_ns": 1,
             "operations": 1,
             "completed": 1,
+            "admission_rejected": 0,
             "wake_resume_count": 1,
             "wrong_thread_resumes": 0,
             "handles_released": 1,

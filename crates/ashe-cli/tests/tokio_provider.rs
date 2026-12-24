@@ -1,5 +1,8 @@
 mod common;
 
+#[path = "../src/io_bridge.rs"]
+mod bridge_under_test;
+
 use common::assert_ffi_sanitized_execution_with_real_bridge;
 use common::build_diagnostic_real_bridge_consumer;
 

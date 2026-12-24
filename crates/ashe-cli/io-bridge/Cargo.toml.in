@@ -11,4 +11,4 @@ path = "__ASHE_IO_BRIDGE_SOURCE__"
 crate-type = ["staticlib"]
 
 [dependencies]
-tokio = { version = "=1.54.2", default-features = false, features = ["rt", "sync", "time"] }
+tokio = { version = "=1.54.2", default-features = false, features = ["macros", "rt", "sync", "time"] }

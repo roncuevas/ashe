@@ -353,9 +353,21 @@ pub(crate) struct RealBridgeConsumer {
 impl RealBridgeConsumer {
     pub(crate) fn run(&self) -> (std::time::Duration, Output) {
         let started = std::time::Instant::now();
-        let output = Command::new(&self.executable_path)
-            .output()
-            .expect("run real bridge Ashe consumer");
+        let mut command = Command::new(&self.executable_path);
+        match IO_BRIDGE_SANITIZER {
+            "address" => {
+                command.env("ASAN_OPTIONS", "halt_on_error=1");
+                command.env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1");
+            }
+            "thread" => {
+                command.env("TSAN_OPTIONS", "halt_on_error=1:second_deadlock_stack=1");
+            }
+            "leak" => {
+                command.env("LSAN_OPTIONS", "exitcode=23:report_objects=1");
+            }
+            _ => {}
+        };
+        let output = command.output().expect("run real bridge Ashe consumer");
         (started.elapsed(), output)
     }
 }
@@ -402,17 +414,35 @@ fn build_real_bridge_consumer_with_instrumentation(
         BuiltFile(bridge_path.clone()),
         BuiltFile(executable_path.clone()),
     ];
-    fs::write(&llvm_path, llvm_ir).expect("write generated Ashe LLVM");
+    let instrumented_ir = match IO_BRIDGE_SANITIZER {
+        "address" => add_sanitizer_attribute(llvm_ir, "sanitize_address"),
+        "thread" => add_sanitizer_attribute(llvm_ir, "sanitize_thread"),
+        "" | "leak" => llvm_ir.to_owned(),
+        other => panic!("unsupported real bridge sanitizer mode: {other}"),
+    };
+    fs::write(&llvm_path, instrumented_ir).expect("write generated Ashe LLVM");
     fs::write(&c_path, format!("{ASYNC_RUNTIME_C}\n{c_source}"))
         .expect("write scalable timer fixture");
     fs::write(&bridge_path, IO_BRIDGE_ARCHIVE).expect("stage real Rust bridge archive");
     let started = std::time::Instant::now();
+    let sanitizer_flag = match IO_BRIDGE_SANITIZER {
+        "address" => Some("-fsanitize=address,undefined"),
+        "thread" => Some("-fsanitize=thread"),
+        "leak" => Some("-fsanitize=leak"),
+        "" => None,
+        other => panic!("unsupported real bridge sanitizer mode: {other}"),
+    };
     let compile = Command::new("clang")
         .arg(optimization)
         .arg("-DASHE_IO_TESTING")
         .args(diagnostics.then_some("-DASHE_IO2_DIAGNOSTICS"))
         .args(bridge_bench_instrumentation.then_some("-DASHE_IO2_BENCH_INSTRUMENT"))
         .arg("-Wno-override-module")
+        .args(sanitizer_flag)
+        .args(
+            (IO_BRIDGE_SANITIZER == "address")
+                .then_some("-fsanitize-address-outline-instrumentation"),
+        )
         .arg("-x")
         .arg("ir")
         .arg(&llvm_path)

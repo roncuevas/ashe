@@ -58,6 +58,11 @@ def summarize(records: list[dict]) -> list[dict]:
         runtime_diagnostics_enabled = all(
             report["runtime_diagnostics_enabled"] for report in reports
         )
+        provider_metrics_available = bridge_metrics_enabled and all(
+            len(report.get("provider_metrics", [])) == 14
+            and report["provider_metrics"][9] > 0
+            for report in reports
+        )
         bridge_profile_metrics_available = (
             bridge_metrics_enabled
             and runtime_diagnostics_enabled
@@ -134,6 +139,29 @@ def summarize(records: list[dict]) -> list[dict]:
                 "max_active_operations": max(report["metrics"][11] for report in reports)
                 if bridge_metrics_enabled
                 else None,
+                "provider_metrics_p50": {
+                    name: pct([report["provider_metrics"][index] for report in reports], 50)
+                    for index, name in enumerate(
+                        [
+                            "active_operations",
+                            "active_operations_max",
+                            "admitted_operations",
+                            "rejected_operations",
+                            "work_queue_depth_max",
+                            "control_queue_depth_max",
+                            "control_send_rejected",
+                            "work_queue_depth_final",
+                            "control_queue_depth_final",
+                            "operation_capacity",
+                            "work_queue_capacity",
+                            "control_queue_capacity",
+                            "provider_registry_mutex_locks",
+                            "provider_registry_mutex_wait_ns",
+                        ]
+                    )
+                }
+                if provider_metrics_available
+                else None,
                 "peak_rss_bytes_p50": int(statistics.median(report["peak_rss_bytes"] for report in reports)),
                 "process_cpu_ns_p50": int(statistics.median(report["process_cpu_ns"] for report in reports)),
                 "bridge_profile_p50": {
@@ -160,10 +188,11 @@ def summarize(records: list[dict]) -> list[dict]:
                 if bridge_metrics_enabled
                 else None,
                 "all_resources_released": all(
-                    report["operations"] == report["completed"]
-                    and report["wake_resume_count"] == operations
+                    report["operations"]
+                    == report["completed"] + report["admission_rejected"]
+                    and report["wake_resume_count"] == report["completed"]
                     and report["wrong_thread_resumes"] == 0
-                    and report["metrics"][12] == operations
+                    and report["metrics"][12] == report["completed"]
                     and report["handles_released"] == operations
                     and report["metrics"][8] == 0
                     and report["metrics"][10] == 0
@@ -171,11 +200,24 @@ def summarize(records: list[dict]) -> list[dict]:
                     and report["metrics"][18] == 0
                     and report["metrics"][27] == 0
                     and report["metrics"][28] == 0
+                    and (
+                        len(report.get("provider_metrics", [])) != 14
+                        or report["provider_metrics"][9] == 0
+                        or (
+                            report["provider_metrics"][0] == 0
+                            and report["provider_metrics"][2] == report["completed"]
+                            and report["provider_metrics"][3] == report["admission_rejected"]
+                            and report["provider_metrics"][6] == 0
+                            and report["provider_metrics"][7] == 0
+                            and report["provider_metrics"][8] == 0
+                        )
+                    )
                     for report in reports
                 ) if bridge_metrics_enabled else None,
                 "all_observable_resources_released": all(
-                    report["operations"] == report["completed"]
-                    and report["wake_resume_count"] == operations
+                    report["operations"]
+                    == report["completed"] + report["admission_rejected"]
+                    and report["wake_resume_count"] == report["completed"]
                     and report["wrong_thread_resumes"] == 0
                     and report["handles_released"] == operations
                     for report in reports
@@ -196,6 +238,13 @@ def main() -> None:
     parser.add_argument("--bridge-metrics", choices=("on", "off"), default="on")
     parser.add_argument("--runtime-diagnostics", choices=("on", "off"), default="on")
     parser.add_argument("--allocation-tracking", choices=("on", "off"), default="on")
+    parser.add_argument(
+        "--operation-capacity",
+        type=int,
+        choices=(64, 256, 1024, 4096, 16384),
+        default=16384,
+    )
+    parser.add_argument("--timer-delay-ms", type=int, default=2)
     args = parser.parse_args()
     args.output = args.output.resolve()
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -208,6 +257,8 @@ def main() -> None:
         environment["ASHE_IO2_BENCH_BRIDGE_PROFILE"] = args.bridge_profile
         environment["ASHE_IO2_SCALE_RUNS"] = str(args.runs)
         environment["ASHE_IO2_SCALE_OUTPUT"] = str(raw_path)
+        environment["ASHE_IO2_OPERATION_CAPACITY"] = str(args.operation_capacity)
+        environment["ASHE_IO2_SCALE_TIMER_DELAY_MS"] = str(args.timer_delay_ms)
         if args.only:
             environment["ASHE_IO2_SCALE_ONLY"] = args.only
         run = subprocess.run(
@@ -239,15 +290,16 @@ def main() -> None:
             "only": args.only,
             "concurrent_shape": "generated exact fanout in nested Ashe taskgroups, with at most ten children per group and all leaf timers active together",
             "sequential_shape": "one Ashe async function awaits N timers serially",
-            "timer_delay_ms": 2,
+            "timer_delay_ms": args.timer_delay_ms,
             "measurement_order": "all consumers are compiled before execution; each round runs workloads in forward then reverse order, alternating by round",
             "consumer_optimization": f"Clang -O2; bridge {args.bridge_profile} profile with the private benchmark cfg enabled",
             "bridge_metrics": args.bridge_metrics,
             "runtime_diagnostics": args.runtime_diagnostics,
             "allocation_tracking": args.allocation_tracking,
+            "operation_capacity": args.operation_capacity,
             "wake_latency": "Rust records notify-to-owner-take_event and retains the per-operation monotonic start through retirement; an Ashe continuation calls a test-only private FFI hook immediately after await, which records notify-to-Ashe-continuation. The timer-start-to-owner-ready-poll interval is measured separately.",
             "mutex_metric": "elapsed lock acquisition duration around standard Mutex lock calls, including non-contended call overhead; not a kernel-only blocked-time counter",
-            "queue_depth": "instrumented sends minus receives in the Tokio unbounded command channel; current and maximum observations are process-local",
+            "queue_depth": "separate bounded Tokio work/control channel depths; active-operation and work-queue capacities both use the selected per-driver operation capacity, while control capacity is exactly 2*operation_capacity+1 to reserve one Cancel and one Retire per admitted operation plus Shutdown",
             "cpu": "getrusage process CPU span from fixture constructor to process exit; includes owner and driver thread",
             "rss": "getrusage peak RSS normalized to bytes",
             "sample_note": "latency p95/p99 use individual timer observations, which share one provider/owner and are correlated; run-level p95 is omitted below 20 process samples",

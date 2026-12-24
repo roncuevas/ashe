@@ -14,6 +14,11 @@ extern int32_t ashe_io_safe_release(uint64_t);
 extern int32_t ashe_io_tokio_timer_start(uint64_t, uint64_t);
 extern int32_t ashe_io_tokio_timer_cancel(uint64_t);
 extern uint64_t ashe_io_bench_metric(uint32_t);
+extern uint64_t ashe_io_bench_provider_metric(uint32_t);
+__attribute__((weak, noinline)) uint64_t ashe_io_bench_provider_metric(uint32_t index) {
+    (void)index;
+    return 0;
+}
 extern uint64_t ashe_io_bench_resume(uint64_t);
 extern uint64_t ashe_io_bench_profile_metric(uint32_t);
 extern uint64_t ashe_io_runtime_diagnostic_metric(uint32_t);
@@ -26,12 +31,13 @@ uint64_t ashe_io_bench_resume(uint64_t handle) { (void)handle; return 1; }
 uint64_t ashe_io_runtime_diagnostic_metric(uint32_t index) { (void)index; return 0; }
 #endif
 
-enum { MAX_JOBS = 10000, METRICS = 30, PROFILE_METRICS = 7, RUNTIME_METRICS = 20 };
+enum { MAX_JOBS = 10000, METRICS = 30, PROVIDER_METRICS = 14, PROFILE_METRICS = 7, RUNTIME_METRICS = 20 };
 typedef struct {
     uint64_t delay_ms;
     uint64_t handle;
     int started;
     int completed;
+    int admission_rejected;
     int resumed;
     struct timespec start_at;
 } TimerJob;
@@ -44,6 +50,8 @@ static size_t completed_count;
 static size_t wake_resume_count;
 static size_t expected_count;
 static size_t expected_cancel_count;
+static size_t admission_rejected_count;
+static size_t rejected_continuation_count;
 static size_t poll_count;
 static size_t cancel_count;
 static size_t released_handles;
@@ -84,7 +92,13 @@ static int32_t timer_poll(void *opaque, uint64_t handle) {
     job->started = 1;
     if (job_count == 1) clock_gettime(CLOCK_MONOTONIC, &first_start);
     clock_gettime(CLOCK_MONOTONIC, &job->start_at);
-    if (ashe_io_tokio_timer_start(handle, job->delay_ms) < 0) abort();
+    int32_t status = ashe_io_tokio_timer_start(handle, job->delay_ms);
+    if (status == -2) {
+        job->admission_rejected = 1;
+        admission_rejected_count++;
+        return 1;
+    }
+    if (status != 0) abort();
     return 0;
 }
 
@@ -111,15 +125,19 @@ int64_t fixture_tokio_scale_timer_begin(int64_t delay_ms) {
 int64_t fixture_tokio_scale_resumed(int64_t id) {
     if (id < 0 || (size_t)id >= job_count) abort();
     TimerJob *job = &jobs[id];
-    if (!job->completed || job->resumed) abort();
+    if ((!job->completed && !job->admission_rejected) || job->resumed) abort();
     if (!pthread_equal(owner_thread, pthread_self())) ++wrong_thread_count;
-    if (wake_resume_count == MAX_JOBS) abort();
+    if (job->admission_rejected) {
+        rejected_continuation_count++;
+    } else {
+        if (wake_resume_count == MAX_JOBS) abort();
 #ifdef ASHE_IO2_BENCH_INSTRUMENT
-    uint64_t elapsed = ashe_io_bench_resume(job->handle);
-    if (elapsed == 0) abort();
-    wake_resume_ns[wake_resume_count] = elapsed;
+        uint64_t elapsed = ashe_io_bench_resume(job->handle);
+        if (elapsed == 0) abort();
+        wake_resume_ns[wake_resume_count] = elapsed;
 #endif
-    wake_resume_count++;
+        wake_resume_count++;
+    }
     job->resumed = 1;
     clock_gettime(CLOCK_MONOTONIC, &owner_finished);
     return 1;
@@ -127,9 +145,10 @@ int64_t fixture_tokio_scale_resumed(int64_t id) {
 
 int64_t fixture_tokio_scale_report(int64_t expected) {
     if (expected < 0 || (size_t)expected > MAX_JOBS || (size_t)expected != job_count) abort();
-    expected_count = (size_t)expected;
+    if (admission_rejected_count > (size_t)expected) abort();
+    expected_count = (size_t)expected - admission_rejected_count;
     release_handles();
-    return (int64_t)completed_count;
+    return expected;
 }
 
 int64_t fixture_tokio_scale_cancel_report(int64_t expected_completed, int64_t expected_cancelled) {
@@ -143,7 +162,8 @@ int64_t fixture_tokio_scale_cancel_report(int64_t expected_completed, int64_t ex
 
 static void print_final_report(void) {
     alarm(0);
-    if (job_count != expected_count + expected_cancel_count || completed_count != expected_count ||
+    if (job_count != expected_count + expected_cancel_count + admission_rejected_count ||
+        completed_count != expected_count || rejected_continuation_count != admission_rejected_count ||
         cancel_count != expected_cancel_count || wake_resume_count != expected_count ||
         released_handles != job_count) {
         fprintf(stderr, "scale mismatch: started=%zu completed=%zu cancelled=%zu resumed=%zu released=%zu expected=%zu+%zu\n",
@@ -166,7 +186,7 @@ static void print_final_report(void) {
 #else
     uint64_t peak_rss_bytes = (uint64_t)usage.ru_maxrss * 1024;
 #endif
-    printf("{\"operations\":%zu,\"completed\":%zu,\"polls\":%zu,\"cancels\":%zu,\"handles_released\":%zu,\"wrong_thread_resumes\":%zu,\"owner_span_ns\":%" PRId64 ",\"process_cpu_ns\":%" PRId64 ",\"peak_rss_bytes\":%" PRIu64 ",\"wake_resume_count\":%zu,\"bridge_metrics_enabled\":%s,\"runtime_diagnostics_enabled\":%s,\"metrics\":[", job_count, completed_count, poll_count, cancel_count, released_handles, wrong_thread_count, elapsed_ns, cpu_ns, peak_rss_bytes, wake_resume_count,
+    printf("{\"operations\":%zu,\"completed\":%zu,\"admission_rejected\":%zu,\"polls\":%zu,\"cancels\":%zu,\"handles_released\":%zu,\"wrong_thread_resumes\":%zu,\"owner_span_ns\":%" PRId64 ",\"process_cpu_ns\":%" PRId64 ",\"peak_rss_bytes\":%" PRIu64 ",\"wake_resume_count\":%zu,\"bridge_metrics_enabled\":%s,\"runtime_diagnostics_enabled\":%s,\"metrics\":[", job_count, completed_count, admission_rejected_count, poll_count, cancel_count, released_handles, wrong_thread_count, elapsed_ns, cpu_ns, peak_rss_bytes, wake_resume_count,
 #ifdef ASHE_IO2_BENCH_INSTRUMENT
            "true",
 #else
@@ -179,6 +199,12 @@ static void print_final_report(void) {
 #endif
     );
     for (size_t index = 0; index < METRICS; ++index) printf("%s%" PRIu64, index ? "," : "", values[index]);
+    printf("],\"provider_metrics\":[");
+    for (size_t index = 0; index < PROVIDER_METRICS; ++index) {
+        uint64_t value = ashe_io_bench_provider_metric != NULL
+            ? ashe_io_bench_provider_metric((uint32_t)index) : 0;
+        printf("%s%" PRIu64, index ? "," : "", value);
+    }
     uint64_t latency_count = ashe_io_bench_metric(29);
     printf("],\"wake_drain_ns\":[");
     for (uint64_t index = 0; index < latency_count; ++index) {
