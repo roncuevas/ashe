@@ -1,0 +1,339 @@
+use super::common::*;
+use std::process::{Command, Output};
+
+fn run_program(source: &SourceFile, release: bool) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ashe"));
+    command.arg("run").arg(source.path());
+    if release {
+        command.arg("--release");
+    }
+    command.output().expect("run integer kind program")
+}
+
+#[test]
+fn runs_boundary_values_of_every_integer_kind_in_debug_and_release() {
+    let source = SourceFile::new(
+        r#"fn take(value: Int8, bound: UInt64) -> UInt64 {
+    return bound + 1
+}
+fn main() {
+    const big: UInt64 = 18446744073709551615
+    print(big)
+    const half: UInt = 9223372036854775808
+    print(half > 9223372036854775807)
+    print(half - 1)
+    const low: Int64 = -9223372036854775808
+    print(low)
+    const byte: UInt8 = 255
+    print(byte)
+    print(byte > 127)
+    const signed: Int8 = -128
+    print(signed)
+    print(signed < 0)
+    print(take(-128, 18446744073709551614))
+    print("pixel \(byte) and \(signed)")
+}"#,
+    );
+    let expected = "18446744073709551615\ntrue\n9223372036854775807\n-9223372036854775808\n255\ntrue\n-128\ntrue\n18446744073709551615\npixel 255 and -128\n";
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(
+            output.status.success(),
+            "release={release}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "release={release}"
+        );
+    }
+}
+
+#[test]
+fn traps_on_narrow_and_unsigned_boundary_violations_in_debug_and_release() {
+    let cases = [
+        ("Int8 addition", "var a: Int8 = 127\n    print(a + 1)"),
+        ("Int8 subtraction", "var a: Int8 = -128\n    print(a - 1)"),
+        ("Int8 multiplication", "var a: Int8 = 64\n    print(a * 2)"),
+        (
+            "Int8 minimum over -1",
+            "var a: Int8 = -128\n    var b: Int8 = -1\n    print(a / b)",
+        ),
+        ("Int8 negated minimum", "var a: Int8 = -128\n    print(-a)"),
+        ("UInt8 addition", "var a: UInt8 = 200\n    print(a + 56)"),
+        ("UInt64 subtraction", "var a: UInt64 = 0\n    print(a - 1)"),
+        (
+            "UInt addition",
+            "var a: UInt = 18446744073709551615\n    print(a + 1)",
+        ),
+        (
+            "UInt8 division by zero",
+            "var a: UInt8 = 9\n    var b: UInt8 = 0\n    print(a / b)",
+        ),
+    ];
+    for (name, body) in cases {
+        let source = SourceFile::new(&format!("fn main() {{\n    {body}\n}}"));
+        for release in [false, true] {
+            let output = run_program(&source, release);
+            assert_eq!(
+                output.status.code(),
+                Some(1),
+                "{name} release={release}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(
+                output.stdout.is_empty(),
+                "{name} release={release} printed before trapping"
+            );
+        }
+    }
+}
+
+#[test]
+fn reports_out_of_range_literals_and_unsigned_negation_during_check() {
+    for (body, message) in [
+        (
+            "var u: UInt8 = 256",
+            "integer literal 256 is out of range for UInt8",
+        ),
+        (
+            "var u: UInt8 = -1",
+            "integer literal -1 is out of range for UInt8",
+        ),
+        (
+            "var u: UInt8 = 1\n    print(-u)",
+            "operator `-` cannot be applied to UInt8",
+        ),
+    ] {
+        let source = SourceFile::new(&format!("fn main() {{\n    {body}\n}}"));
+        let output = run_check(source.path());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{body}");
+        assert!(stderr.contains(message), "{body}: {stderr}");
+    }
+}
+
+#[test]
+fn loops_do_not_fold_mutable_integers_from_before_the_loop() {
+    let source = SourceFile::new(
+        r#"fn main() {
+    var total = 0
+    for index in 0..<3 {
+        const seen = total + 1
+        print(seen)
+        total = total + index
+    }
+    print(total)
+}"#,
+    );
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "1\n1\n2\n3\n",
+            "release={release}"
+        );
+    }
+}
+
+#[test]
+fn nil_coalescing_with_narrow_optionals_runs_in_debug_and_release() {
+    let source = SourceFile::new(
+        "fn main() {\n    const x: UInt8? = 255\n    print(x ?? 0)\n    const y: UInt8? = nil\n    print(y ?? 7)\n}",
+    );
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "255\n7\n",
+            "release={release}"
+        );
+    }
+}
+
+#[test]
+fn loop_forms_keep_mutable_integer_values_across_iterations_in_debug_and_release() {
+    let source = SourceFile::new(
+        r#"fn main() {
+    const items: Array<UInt8> = [3, 4, 5]
+    var total: UInt8 = 0
+    for item in items {
+        const seen = total + 1
+        print(seen)
+        total = total + item
+    }
+    print(total)
+    var count: Int8 = 0
+    do {
+        const peek = count + 1
+        print(peek)
+        count = count + 1
+    } while count < 2
+    var acc: Int8 = 0
+    for index in 0..<4 {
+        if index == 1 { continue }
+        const doubled = acc + 1
+        acc = acc + 1
+        if index == 3 { break }
+        print(doubled)
+    }
+    print(acc)
+    var outer: UInt8 = 0
+    for a in 0..<2 {
+        for b in 0..<2 {
+            const sum = outer + 1
+            outer = outer + 1
+            print(sum)
+        }
+    }
+    print(outer)
+    const after: Int8 = acc - 1
+    print(after)
+}"#,
+    );
+    let expected = "1\n4\n8\n12\n1\n2\n1\n2\n3\n1\n2\n3\n4\n4\n2\n";
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "release={release}"
+        );
+    }
+}
+
+#[test]
+fn provable_constant_overflow_inside_loops_is_still_diagnosed() {
+    for body in [
+        "const top: UInt8 = 255
+    for index in 0..<2 {\n        const bad = top + 1\n        print(bad)\n    }",
+        "for index in 0..<2 {\n        const bad: Int8 = 127 + 1\n        print(bad)\n    }",
+        "var m: UInt8 = 1\n    for index in 0..<2 {\n        m = m + 1\n    }\n    const bad: UInt8 = 255 + 1\n    print(bad)",
+        "const top: Int8 = -128\n    var t: Int8 = 0\n    for index in 0..<2 {\n        t = t + 1\n    }\n    print(-top)",
+    ] {
+        let source = SourceFile::new(&format!("fn main() {{\n    {body}\n}}"));
+        let output = run_check(source.path());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{body}");
+        assert!(
+            stderr.contains("integer overflow in constant expression"),
+            "{body}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn integer_families_run_with_the_expected_results_in_debug_and_release() {
+    let source = SourceFile::new(
+        r#"fn main() {
+    const a: UInt8 = 200
+    print(a.checkedAdd(55))
+    print(a.checkedAdd(56))
+    print(a.checkedSubtract(201))
+    print(a.checkedMultiply(2))
+    print(a.checkedDivide(0))
+    print(a.wrappingAdd(100))
+    print(a.wrappingSubtract(201))
+    print(a.saturatingAdd(100))
+    print(a.saturatingSubtract(201))
+    print(a.saturatingMultiply(2))
+    const b: Int8 = -128
+    print(b.saturatingSubtract(1))
+    print(b.saturatingMultiply(-1))
+    print(b.wrappingMultiply(-1))
+    print(b.checkedDivide(-1))
+    print(b.checkedDivide(2))
+    const c: UInt64 = 18446744073709551615
+    print(c.saturatingAdd(1))
+    print(c.wrappingAdd(2))
+    print(c.checkedDivide(2))
+    const d: Int = 9223372036854775807
+    print(d.saturatingAdd(1))
+    print(d.checkedAdd(1))
+}"#,
+    );
+    let expected = "success(255)\nfailure(overflow)\nfailure(overflow)\nfailure(overflow)\nfailure(divisionByZero)\n44\n255\n255\n0\n255\n-128\n127\n-128\nfailure(overflow)\nsuccess(-64)\n18446744073709551615\n1\nsuccess(9223372036854775807)\n9223372036854775807\nfailure(overflow)\n";
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "release={release}"
+        );
+    }
+}
+
+#[test]
+fn narrow_integers_cannot_cross_foreign_or_export_boundaries() {
+    for (declaration, message) in [
+        (
+            "foreign \"C\" from \"m\" {\n    fn f(value: UInt8) -> Int\n}",
+            "parameters must use `Int` or `Float64`",
+        ),
+        (
+            "foreign \"C\" from \"m\" {\n    fn f(value: Int) -> Int8\n}",
+            "results must use `Int`, `Float64`, or be omitted for `Void`",
+        ),
+        (
+            "foreign \"C\" from \"m\" {\n    fn f(value: UInt64) -> Int\n}",
+            "parameters must use `Int` or `Float64`",
+        ),
+        (
+            "@export(abi: \"C\", name: \"scale\")\nfn scale(value: UInt16) -> Int {\n    return 1\n}",
+            "parameters must use `Int`, `Float64`, or the approved String bridge",
+        ),
+        (
+            "@export(abi: \"C\", name: \"scale\")\nfn scale(value: Int) -> UInt32 {\n    return 1\n}",
+            "result must use `Int`, `Float64`, `String`, or `Void`",
+        ),
+    ] {
+        let source = SourceFile::new(&format!("{declaration}\nfn main() {{}}\n"));
+        let output = run_check(source.path());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{declaration}");
+        assert!(stderr.contains(message), "{declaration}: {stderr}");
+    }
+}
+
+#[test]
+fn int64_alias_is_still_accepted_at_the_foreign_boundary() {
+    let source = SourceFile::new(
+        "foreign \"C\" from \"m\" {\n    fn f(value: Int64) -> Int\n}\nfn main() {}\n",
+    );
+    let output = run_check(source.path());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn family_results_print_and_interpolate_in_debug_and_release() {
+    let source = SourceFile::new(
+        r#"fn main() {
+    const a: UInt64 = 18446744073709551615
+    const r = a.checkedAdd(1)
+    print("r=\(r) s=\(a.saturatingAdd(1)) w=\(a.wrappingAdd(2))")
+    const m: Int64 = -9223372036854775808
+    print("min=\(m.saturatingSubtract(1)) div=\(m.checkedDivide(-1))")
+    const small: Int16 = -300
+    print("\(small.checkedMultiply(100)) \(small.wrappingMultiply(200))")
+}"#,
+    );
+    let expected = "r=failure(overflow) s=18446744073709551615 w=1\nmin=-9223372036854775808 div=failure(overflow)\nsuccess(-30000) 5536\n";
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "release={release}"
+        );
+    }
+}
