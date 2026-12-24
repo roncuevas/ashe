@@ -4,6 +4,10 @@
 #include <string.h>
 #include <time.h>
 
+#ifdef ASHE_IO2_BENCH_INSTRUMENT
+extern uint64_t ashe_io_bench_provider_metric(uint32_t);
+#endif
+
 extern uint64_t ashe_io_safe_register_current(void (*)(void *, uint64_t),
                                                int32_t (*)(void *, uint64_t), void *);
 extern int32_t ashe_io_safe_release(uint64_t);
@@ -37,6 +41,22 @@ static int poll_count;
 static struct timespec benchmark_wall_started;
 static struct timespec benchmark_cpu_started;
 static int benchmark_clock_started;
+
+int64_t ashe_http_provider_live_operations(void) {
+#ifdef ASHE_IO2_BENCH_INSTRUMENT
+    return (int64_t)ashe_io_bench_provider_metric(0);
+#else
+    return -1;
+#endif
+}
+
+int64_t ashe_http_provider_max_operations(void) {
+#ifdef ASHE_IO2_BENCH_INSTRUMENT
+    return (int64_t)ashe_io_bench_provider_metric(1);
+#else
+    return -1;
+#endif
+}
 
 static int64_t elapsed_microseconds(struct timespec start, struct timespec end) {
     return (end.tv_sec - start.tv_sec) * INT64_C(1000000) +

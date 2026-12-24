@@ -561,8 +561,6 @@ fn send_control(driver: &Driver, command: Control, kind: usize) -> Result<(), Co
 fn enqueue_start(driver: &Driver, operation: u64, delay_ms: u64) -> i32 {
     let permit = match Arc::clone(&driver.admission).try_acquire_owned() {
         Ok(permit) => {
-            #[cfg(io2_bench_instrumentation)]
-            super::io2_metrics::provider_operation_added();
             let process = match process_admission().try_acquire_owned() {
                 Ok(permit) => permit,
                 Err(_) => return STATUS_SATURATED,
@@ -599,6 +597,7 @@ fn enqueue_start(driver: &Driver, operation: u64, delay_ms: u64) -> i32 {
     {
         super::io2_metrics::command_sent(0);
         super::io2_metrics::work_queued();
+        super::io2_metrics::provider_operation_added();
         super::io2_metrics::provider_operation_admitted();
     }
     queue_permit.send(Work::Start {
@@ -667,6 +666,7 @@ fn enqueue_http_start(driver: &mut Driver, operation: u64, url: &str, response_l
     {
         super::io2_metrics::command_sent(0);
         super::io2_metrics::work_queued();
+        super::io2_metrics::provider_operation_added();
         super::io2_metrics::provider_operation_admitted();
     }
     queue_permit.send(Work::StartHttp {

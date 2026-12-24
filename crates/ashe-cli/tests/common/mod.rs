@@ -606,6 +606,10 @@ fn assert_ffi_sanitized_execution_inner(
         command
             .arg("-g")
             .arg("-DASHE_IO_TESTING")
+            .args(
+                (std::env::var("ASHE_IO2_BENCH_INSTRUMENT").as_deref() == Ok("1"))
+                    .then_some("-DASHE_IO2_BENCH_INSTRUMENT"),
+            )
             .arg(optimization_flag)
             .arg("-fno-omit-frame-pointer")
             .arg("-Wno-override-module")

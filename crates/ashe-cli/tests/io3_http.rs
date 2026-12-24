@@ -59,6 +59,21 @@ fn response_header_count_limit_is_enforced() {
 }
 
 #[test]
+#[ignore = "diagnostic regression; run with ASHE_IO2_BENCH_INSTRUMENT=1"]
+fn instrumented_http_provider_live_operation_metrics_balance() {
+    assert_eq!(
+        std::env::var("ASHE_IO2_BENCH_INSTRUMENT").as_deref(),
+        Ok("1"),
+        "the embedded bridge must be built with diagnostic metrics"
+    );
+    let (url, server) = local_server(1, 200, 0);
+    let fixture = fixture(&url, 64);
+    let llvm = compile_http_metric_consumer();
+    assert_ffi_sanitized_execution_with_real_bridge(&llvm, &fixture, "1\n0\n1\n1\n");
+    server.join().expect("local HTTP metric server completed");
+}
+
+#[test]
 fn runtime_http_admission_sheds_excess_work_without_losing_progress() {
     let (url, server) = local_server(64, 200, 50);
     let fixture = fixture(&url, 64);
@@ -435,6 +450,29 @@ fn main() {
     print(unsafe { ashe_http_admission_summary() })
     print(unsafe { ashe_http_poll_count() })
     print(unsafe { ashe_http_wrong_thread_count() })
+    print(unsafe { ashe_http_release_handles() })
+}
+"#;
+    compile_ashe(source)
+}
+
+fn compile_http_metric_consumer() -> String {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn ashe_http_get(id: Int) -> Int
+    fn ashe_http_provider_live_operations() -> Int
+    fn ashe_http_provider_max_operations() -> Int
+    fn ashe_http_release_handles() -> Int
+}
+async fn ready(value: copy Int) -> Int { return value }
+async fn fetch() -> Int {
+    const id = unsafe { ashe_http_get(1) }
+    return await ready(id)
+}
+fn main() {
+    taskgroup { async const request = fetch() print(await request) }
+    print(unsafe { ashe_http_provider_live_operations() })
+    print(unsafe { ashe_http_provider_max_operations() })
     print(unsafe { ashe_http_release_handles() })
 }
 "#;
