@@ -130,3 +130,84 @@ El análisis estadístico informa muestras crudas, p50 y bootstrap CI del median
 El párrafo anterior registraba evidencia histórica anterior a PR #49 y a este trabajo de profiling. Para el baseline actual e IO2.5-B, usa los gates y fingerprints de la sección nueva; no combines esos conteos ni los resultados de código distintos.
 
 PR #49 integró el baseline de investigación en `e51723719c696937da3daa447cecbf7829165516`. La rama independiente `perf/io2-5-profiling` parte exactamente de ese commit y no mezcla cambios de switch D1. Los resultados iniciales de IO2.5 continúan anclados a `6c2979f` como evidencia histórica; los resultados nuevos de IO2.5-B registran el código y toolchain por artefacto. Esta fase se midió en macOS ARM64; no se afirma una validación Fedora nativa ni emulada del candidato.
+
+## IO2.5-C — Frame Lookup Optimization
+
+**Estado:** candidato local en `perf/io2-5c-frame-lookup`, basado en el merge de PR #50 `7e4967518024812af904603fdd5bdd19a246e5f1`. No está integrado. Las mediciones usan la misma base limpia y el mismo consumidor generado en ambos worktrees; el candidato añade el cambio funcional y sus pruebas. No se mezclan con el D1 switch migration.
+
+### Causa y arquitectura
+
+`ashe_io_queue_start(queue, slot, frame)` conoce el grupo y slot al registrar cada frame, pero las rutas de selección, resume, park y finish reciben o conservan solo el puntero del frame. `ashe_io_resume_begin`, `ashe_io_prepare_park`, `ashe_io_select_frame_current` y `ashe_io_queue_finish_frame` reconstruían la identidad escaneando slots y, en algunos caminos, taskgroups completos. Para N frames concurrentes, el trabajo acumulado crecía cuadráticamente: en el benchmark baseline, 1.000→10.000 operaciones (10×) multiplicó los slots inspeccionados aproximadamente 95,7×.
+
+Se reutiliza `AsheIoLookupIndex`, ya owner-only y generacional, con una tabla C adicional en la raíz del runtime: clave temporal por dirección del frame vivo; valor de grupo, slot y generación. Cada slot guarda el binding anterior del mismo frame para restaurar la relación de grupos anidados. El owner inserta al registrar y elimina antes de `llvm.coro.destroy`; `queue_destroy` retira cualquier binding restante. El lookup valida grupo, slot, puntero y generación antes de devolver una identidad. Un contador global por runtime falla explícitamente al agotarse `uint32_t`; no hay wrap silencioso. Los productores Tokio no leen ni escriben este índice.
+
+El puntero es una clave temporal del registro de una coroutine viva, no un handle persistido ni enviado a productores. La seguridad frente a reutilización depende del ownership existente y de retirar todos los bindings antes de destruir el frame; la generación valida que la asociación slot/frame restaurada siga siendo la registrada. El contrato del owner impide usar un Future después de su destrucción. Las búsquedas hash son O(1) esperado; la selección shallowest sigue los bindings del mismo frame y por ello cuesta O(d) en la profundidad de grupos anidados, sin recorrer slots no relacionados. No se afirma complejidad O(1) de peor caso para hashing ni O(1) en profundidad arbitraria.
+
+La capa de coroutine común emite `ashe_io_frame_destroying` solo cuando la IR del módulo usa el runtime de I/O. Coroutines frías/síncronas conservan su ruta de destroy original y no necesitan enlace del runtime. El executor, los taskgroups, las colas ready y la reanudación exclusiva en owner no cambian.
+
+### Alternativas revisadas
+
+| Enfoque | Evaluación |
+|---|---|
+| A. Barrido lineal | Baseline simple, pero queda confirmado como fuente del crecimiento cuadrático y no satisface el objetivo. |
+| B. Índice hash frame→binding generacional | Elegido. Reutiliza `AsheIoLookupIndex`, mantiene la tabla owner-only, resuelve el frame en un lookup esperado constante y requiere cambios locales en runtime/codegen. El hash no da una cota de peor caso. |
+| C. GroupId/slot/generation transportados directamente | Elimina también el lookup hash, pero hoy `queue_start` conoce identidad mientras los helpers comunes de resume reciben solo el frame. Requiere transportar/guardar el token generacional por el lowering y todas las continuaciones; es una ampliación arquitectónica no necesaria para retirar el barrido demostrado. |
+| D. Identidad en el contexto de resume | Dirección futura prometedora: el dispatcher ya conoce group/slot cuando selecciona un child. Haría falta propagar identidad por helpers y awaits de forma coherente, incluidas búsquedas de futures que no están siendo reanudados. No se adoptó sin un diseño de cobertura y medidas. |
+| E. Metadata privada dentro del frame | Evitaría la tabla externa, pero exige cambiar layout y acceso de los frames LLVM en todos los caminos de creación/destroy. La generación y owner context deben continuar siendo válidos. |
+| F. Índice existente | Se reutiliza la implementación hash/generacional existente en lugar de agregar otra estructura o dependencia. |
+| G. Búsqueda adaptativa por tamaño | No elegida: añade una bifurcación y conserva el camino lineal para grupos grandes. El coste de memoria medido se documenta, no se evita con umbrales especulativos. |
+
+Las referencias de arquitectura consultadas explican por qué los runtimes maduros transportan identidad de tarea/continuación en sus objetos o contextos en vez de reconstruirla mediante recorridos globales: [Rust `Future::poll`](https://doc.rust-lang.org/std/future/trait.Future.html), [Tokio `runtime/task/raw.rs`](https://github.com/tokio-rs/tokio/blob/master/tokio/src/runtime/task/raw.rs) y [`scheduler/current_thread/mod.rs`](https://github.com/tokio-rs/tokio/blob/master/tokio/src/runtime/scheduler/current_thread/mod.rs), [Swift `Task.cpp`](https://github.com/swiftlang/swift/blob/main/stdlib/public/Concurrency/Task.cpp), [Go `proc.go`](https://github.com/golang/go/blob/master/src/runtime/proc.go) y [`runtime2.go`](https://github.com/golang/go/blob/master/src/runtime/runtime2.go), y [LLVM Coroutines](https://llvm.org/docs/Coroutines.html) / [`CoroSplit.cpp`](https://github.com/llvm/llvm-project/blob/main/llvm/lib/Transforms/Coroutines/CoroSplit.cpp). Tokio y Go mantienen referencias/identidades de tareas en sus colas; LLVM define el coroutine handle como referencia al frame. Ashe conserva su propio executor y solo usa la tabla para una lookup interna que el contrato actual no transporta directamente.
+
+### Comparación de rendimiento
+
+El harness `benchmarks/compare_io2_frame_lookup.py` ejecutó cinco pares por tamaño, alternando baseline/candidato por ronda, con el consumidor concurrente de timers existente. Cada proceso verificó la salida y el cleanup. Se separaron dos campañas: producción equivalente con bridge metrics, runtime diagnostics y allocation tracking apagados; diagnóstico con los dos primeros activados y allocation tracking apagado. Los intervalos son bootstrap al 95% de la mediana de cinco diferencias emparejadas; muestras por timer comparten proceso, driver y owner. El RSS es peak process RSS, no memoria exclusiva del índice. Host: macOS 27.3.1 ARM64; Rust/Cargo 1.99.1 y Homebrew Clang 22.1.8.
+
+| Operaciones simultáneas | Owner p50 producción, baseline → candidato | Δ emparejado ms, IC 95% | RSS p50 MiB, baseline → candidato | Wake→Ashe p50/p95/p99 ms, diagnóstico, baseline → candidato |
+|---:|---:|---:|---:|---:|
+| 100 | 5,34 → 5,03 | −0,31 [−0,83; +0,06] | 2,16 → 2,17 | 0,88/1,26/1,28 → 0,25/0,29/0,29 |
+| 250 | 5,68 → 5,31 | −0,48 [−0,93; +0,11] | 2,47 → 2,59 | 12,08/13,42/13,63 → 0,64/0,78/0,78 |
+| 500 | 11,59 → 6,21 | −5,43 [−7,03; −4,34] | 2,88 → 3,08 | 42,88/46,75/47,02 → 1,15/1,42/1,42 |
+| 1.000 | 34,23 → 6,18 | −27,82 [−28,84; −27,78] | 3,53 → 3,97 | 132,30/143,46/143,87 → 1,52/2,30/2,35 |
+| 2.000 | 248,46 → 10,22 | −237,06 [−252,26; −228,23] | 5,02 → 6,33 | 1.095,49/1.189,51/1.190,51 → 13,11/13,89/14,03 |
+| 5.000 | 921,10 → 21,16 | −900,67 [−909,91; −898,27] | 7,47 → 9,16 | 4.063,08/4.412,94/4.415,33 → 23,58/25,51/25,96 |
+| 10.000 | 2.948,68 → 38,46 | −2.913,98 [−2.924,42; −2.869,56] | 11,56 → 14,23 | 12.797,52/13.929,70/13.941,83 → 39,41/47,74/48,40 |
+
+Los p95/p99 describen la distribución dentro de cinco batches, no una cola con miles de réplicas independientes. En la campaña diagnóstica, los scans de slots del baseline fueron 42.499, 321.730, 1.012.883, 3.283.623, 23.267.479, 94.920.875 y 314.316.867 para esos tamaños; el candidato registró cero `frame_lookup_scans`. A 10.000, el candidato hizo 127.195 frame-index lookups y 312.663 probes; a 1.000, 12.895 lookups y 37.257 probes. Los probes/hash y la cadena de bindings no se interpretan como scans de slots. Entre 1.000 y 10.000, owner span creció 86,2× en baseline frente a 6,2× en candidato; esto es una curva observada de este consumidor, no una prueba matemática de complejidad lineal.
+
+En el diagnóstico de 10.000, los locks del runtime acumularon 8,288 s alrededor de `pthread_mutex_lock` en baseline y 7,5 ms en candidato; el contador incluye adquisición no contenciosa y el coste del reloj/atomics, no es CPU bloqueada pura. `register_ns` p50 fue 9,55→7,37 ms y `retire_ns` 5,17→2,59 ms. El tiempo acumulado de `frame_resume_ns` (métrica inclusiva con reanudaciones anidadas) fue 113,12 s→400 ms; no es wall time. El tiempo de `sink_event_ns` fue 34,1→16,2 ms. El provider ejecutó un runtime y un driver por consumidor y el benchmark terminó sin operaciones/handles/resume timestamps pendientes. Esos contadores se leen de la campaña diagnóstica; no se introducen en producción.
+
+En la campaña de producción equivalente, a 10.000 el CPU p50 fue 2,983→50,1 ms, process run 3,067→148,8 ms y throughput derivado `N/owner_span` aproximadamente 3.391→260.000 operaciones/s. Ese throughput es un cociente calculado del batch, no un contador independiente. El link nativo p50 fue 721→753 ms; la emisión Ashe 3,70→3,65 ms. El archive embebido midió 6.971.920 B en ambos candidatos. El consumer tuvo 940,3→940,4 KiB a 10.000; en N=2.000 y 5.000 la diferencia fue +16,3 KiB. El coste de link no mejoró y en estos pares el delta de 10.000 fue +21,3 ms. Los cambios en binary size y link son observaciones de estos artefactos, no una atribución aislada a una sola instrucción.
+
+Con Clang 22.1.8 en macOS ARM64, `sizeof(AsheIoSlot)` pasó de 144 a 168 bytes (+24 bytes por slot) y `sizeof(AsheIoQueue)` de 256 a 296 bytes (+40 bytes por queue); cada `AsheIoLookupEntry` ocupa 32 bytes. El índice crece por capacidad y no se reportó su high-water capacity en el harness. RSS total mediano subió 2,92 MiB a 10.000; esa medición incluye frames, driver, allocator y todo el proceso, así que no se asigna todo el incremento al índice.
+
+Raw paired samples, conservados comprimidos sin pérdida: [producción](../benchmarks/results/macos-arm64-io2-5c-frame-lookup-production-paired.json.gz) y [diagnóstico](../benchmarks/results/macos-arm64-io2-5c-frame-lookup-diagnostic-paired.json.gz). Cada artefacto conserva los hashes de fuente, archive y ejecutable por muestra. El wrapper se documenta en [`benchmarks/README.md`](../benchmarks/README.md); se inspeccionan con `gzip -dc <archivo.json.gz | jq .`.
+
+La rama final añade después de esas campañas una condición exclusiva para TSan que invoca `cargo -Zbuild-std=std`; no cambia builds Release/Debug normales ni la ruta medida. Los campos host/toolchain se incorporaron a los JSON después de la corrida, sin modificar muestras, hashes ni valores medidos. El hash de `build.rs` registrado en cada muestra corresponde a la versión anterior a esa condición TSan; el resto de las fuentes funcionales de frame lookup coincide con el candidato final.
+
+### Regresiones, sanitizadores y límites
+
+La regresión `frame_index_preserves_nested_bindings_and_rejects_stale_addresses` valida que se retire un binding antes de destroy, que la misma dirección de frame no devuelva una asociación retirada, que una nueva generación se registre al reutilizarla, que el grupo profundo sea seleccionable/restaurable y que 64 taskgroups anidados no rompan el binding shallowest. El suite `async_external_wakeup` valida además la llamada codegen `frame_destroying`, el destroy de coroutines frías sin I/O, awaits anidados, cleanup y reanudación de owner. No se añadieron punteros a productores ni colas.
+
+En macOS ARM64, con nightly aislado `1.102.0-nightly (2c3183f9c, 2026-12-15)`, `rust-src`, sysroot TSan construido por Cargo `-Zbuild-std=std` y Clang 22.1.8, pasó el consumidor real `real_rust_wake_sink_drives_ashe_without_queue_pointers` con el bridge real instrumentado. `llvm-nm -u` confirmó hooks `__tsan_` en objetos del archive `ashe_io_bridge`; el helper también compila y ejecuta LLVM generado y runtime C con TSan. No se usó `unsafe-allow-abi-mismatch`. La suite completa focal `async_external_wakeup` pasó 25/25 con `ASHE_IO_BRIDGE_SANITIZER=address`; hooks ASan del objeto Rust se verifican y los consumers Debug/Release instrumentan C/LLVM. El build Address añade UBSan a Clang/C; no se atribuye UBSan a LLVM generado. Los fixtures existentes incluyen controles positivos de los sanitizadores. El workspace pasó 582 pruebas, 1 ignorada, y Clippy/fmt/diff-check no encontraron problemas.
+
+Reproducción del gate TSan real en macOS ARM64 (nightly aislado; requiere Clang 22 y un `CARGO_HOME` escribible con acceso a crates.io):
+
+```sh
+rustup toolchain install nightly-2026-12-16
+rustup component add rust-src --toolchain nightly-2026-12-16
+CARGO_HOME="${TMPDIR:-/tmp}/ashe-cargo-tsan" \
+RUSTUP_TOOLCHAIN=nightly-2026-12-16 \
+PATH=/opt/homebrew/opt/llvm@22/bin:$PATH \
+ASHE_IO_BRIDGE_SANITIZER=thread \
+cargo test -p ashe-cli --test async_external_wakeup \
+  real_rust_wake_sink_drives_ashe_without_queue_pointers --locked
+```
+
+El build-script añade `-Zbuild-std=std` solo en ese modo explícito para compilar `core`, `compiler_builtins` y `std` con el mismo ABI TSan. El stable predeterminado no se altera. Para ASan/UBSan real, cambia el sanitizer a `address` y ejecuta `cargo test -p ashe-cli --test async_external_wakeup --locked`.
+
+La evidencia es macOS ARM64 únicamente para este candidato. No se ejecutó Fedora 44/45 en esta rama; el baseline PR #50 sí tiene Fedora 44 CI y fuzz verdes, que no cubren el candidato. No se afirma ejecución Linux ni Fedora física. LSan no se ejecutó como gate separado. El TSan del bridge real cubre el caso consumidor citado, no toda la suite bajo TSan.
+
+Las fuentes consultadas para esta sección son referencias de diseño, no implementaciones copiadas. Tokio mantiene identidad y scheduling de `RawTask`/`Waker`; Swift Concurrency y Go mantienen objetos de tarea y colas de ejecución; LLVM expone coroutine handles/frame pointers y las transformaciones de split. Para Ashe, la alternativa directa de transportar identidad podría reducir el hash y la cadena de bindings, pero necesita modificación mayor del contexto de resume. El índice elegido elimina los scans medidos con el menor cambio que conserva el executor existente.
+
+**Dictamen IO2.5-C:** GO técnico limitado recomendado para el cambio de frame lookup, condicionado a revisión fresca del HEAD, CI Fedora 44 y fuzzing de PR, cero threads pendientes y sin regresiones. No equivale a prueba de complejidad lineal, memoria acotada del canal unbounded, compatibilidad Linux de este candidato ni GO global de v0.9. La ventaja observada es grande desde 500 operaciones y el coste persistente medido es +24 B/slot, +40 B/queue, hasta +2,92 MiB de RSS en el batch de 10.000 y un link aproximadamente +21 ms en ese tamaño. La cola unbounded y otros costes del provider quedan fuera de esta optimización.

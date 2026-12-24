@@ -59,8 +59,12 @@ fn main() {
     .expect("private I/O bridge lockfile template is included in the package");
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = Command::new(cargo);
+    command.arg("rustc");
+    if sanitizer == "thread" {
+        // TSan changes Rust crate ABI, so its sysroot must be built with the same flag.
+        command.arg("-Zbuild-std=std");
+    }
     command
-        .arg("rustc")
         .arg("--manifest-path")
         .arg(&bridge_manifest)
         .arg("--locked")

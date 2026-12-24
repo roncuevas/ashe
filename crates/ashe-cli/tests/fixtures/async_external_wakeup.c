@@ -256,6 +256,61 @@ int64_t fixture_owner_wait_preserved(void) {
 }
 int64_t fixture_live_queues(void) { return (int64_t)ashe_io_test_live_queues; }
 
+int64_t fixture_frame_index_generation_and_address_reuse(void) {
+    int owner_frame = 0;
+    int reused_frame = 0;
+    AsheIoQueue *root = ashe_io_queue_create(1);
+    ashe_io_queue_start(root, 0, &owner_frame);
+
+    AsheIoQueue *first = ashe_io_queue_create(2);
+    ashe_io_queue_start(first, 0, &owner_frame);
+    ashe_io_queue_start(first, 1, &reused_frame);
+    uintptr_t first_group_address = (uintptr_t)first;
+    uint32_t first_generation = first->slots[1].frame_generation;
+    AsheIoTaskId first_match = find_frame_from_current(&reused_frame);
+    AsheIoTaskId deepest_owner = find_frame_from_current(&owner_frame);
+    bool first_ok = first_match.valid && first_match.group == first && first_match.slot == 1 &&
+                    deepest_owner.valid && deepest_owner.group == first && deepest_owner.slot == 0;
+    ashe_io_queue_finish_frame(first, &reused_frame, 1);
+    ashe_io_frame_destroying(&reused_frame);
+    bool stale_missing = !find_frame_from_current(&reused_frame).valid;
+    ashe_io_queue_destroy(first);
+
+    AsheIoQueue *second = ashe_io_queue_create(2);
+    ashe_io_queue_start(second, 0, &owner_frame);
+    ashe_io_queue_start(second, 1, &reused_frame);
+    uint32_t second_generation = second->slots[1].frame_generation;
+    AsheIoTaskId second_match = find_frame_from_current(&reused_frame);
+    bool reused_ok = second_match.valid && second_match.group == second &&
+                     second_match.slot == 1 && second_generation > first_generation &&
+                     ((uintptr_t)second != first_group_address || second_generation != first_generation) &&
+                     find_frame_from_current(&owner_frame).group == second;
+    ashe_io_queue_finish_frame(second, &reused_frame, 1);
+    ashe_io_frame_destroying(&reused_frame);
+    ashe_io_queue_destroy(second);
+
+    bool restored_root = find_frame_from_current(&owner_frame).valid &&
+                         find_frame_from_current(&owner_frame).group == root;
+    AsheIoQueue *nested[64];
+    bool nested_ok = true;
+    for (size_t index = 0; index < 64; ++index) {
+        nested[index] = ashe_io_queue_create(1);
+        ashe_io_queue_start(nested[index], 0, &owner_frame);
+        AsheIoTaskId deepest = find_frame_from_current(&owner_frame);
+        if (!deepest.valid || deepest.group != nested[index] || deepest.slot != 0)
+            nested_ok = false;
+    }
+    AsheIoTaskId shallowest = find_future_task_from_current(&owner_frame);
+    nested_ok = nested_ok && shallowest.valid && shallowest.group == root && shallowest.slot == 0;
+    for (size_t index = 64; index > 0; --index) ashe_io_queue_destroy(nested[index - 1]);
+    AsheIoTaskId restored_after_nesting = find_frame_from_current(&owner_frame);
+    nested_ok = nested_ok && restored_after_nesting.valid &&
+                restored_after_nesting.group == root && restored_after_nesting.slot == 0;
+    ashe_io_frame_destroying(&owner_frame);
+    ashe_io_queue_destroy(root);
+    return first_ok && stale_missing && reused_ok && restored_root && nested_ok ? 1 : 0;
+}
+
 static void *complete_direct_operation(void *opaque) {
     FixtureJob *job = opaque;
     ashe_io_wake_complete(job->queue, job->token);

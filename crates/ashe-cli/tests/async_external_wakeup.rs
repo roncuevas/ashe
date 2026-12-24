@@ -94,6 +94,29 @@ fn main() {
 }
 
 #[test]
+fn frame_index_preserves_nested_bindings_and_rejects_stale_addresses() {
+    let source = r#"
+foreign "C" from "fixture" {
+    fn fixture_frame_index_generation_and_address_reuse() -> Int
+}
+async fn check_frame_index() {
+    print(unsafe { fixture_frame_index_generation_and_address_reuse() })
+}
+fn main() {
+    taskgroup {
+        async const check = check_frame_index()
+    }
+}
+"#;
+    let ast = ashe_parser::parse(source).expect("frame-index consumer parses");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("frame-index consumer checks");
+    let program = ashe_ir::lower(&ast, &analysis).expect("frame-index consumer lowers");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("frame-index consumer emits");
+    assert_ffi_sanitized_execution_with_real_bridge(&llvm_ir, C_FIXTURE, "1\n");
+}
+
+#[test]
 fn real_rust_wake_sink_acknowledges_cancel_before_group_cleanup() {
     let source = r#"
 foreign "C" from "fixture" {

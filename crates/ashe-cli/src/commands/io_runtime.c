@@ -5,6 +5,9 @@
 #include <stdlib.h>
 #include <time.h>
 
+_Static_assert(sizeof(uintptr_t) <= sizeof(uint64_t),
+               "frame lookup keys must fit in the internal index key");
+
 #ifdef ASHE_IO2_DIAGNOSTICS
 enum {
     ASHE_DIAG_READY_ENQUEUE_SCAN, ASHE_DIAG_READY_REMOVE_SCAN,
@@ -16,6 +19,7 @@ enum {
     ASHE_DIAG_MUTEX_LOCKS, ASHE_DIAG_MUTEX_WAIT_NS,
     ASHE_DIAG_FRAME_RESUMES, ASHE_DIAG_FRAME_RESUME_NS,
     ASHE_DIAG_LOOKUP_INDEX_PROBES, ASHE_DIAG_RESUME_TIMING_DROPPED,
+    ASHE_DIAG_FRAME_INDEX_LOOKUPS, ASHE_DIAG_FRAME_INDEX_PROBES,
     ASHE_DIAG_COUNT,
 };
 static _Atomic uint64_t ashe_io_diagnostics[ASHE_DIAG_COUNT];
@@ -131,6 +135,9 @@ enum AsheIoState {
 
 typedef struct {
     uint32_t generation;
+    uint32_t frame_generation;
+    AsheIoTaskId previous_frame_binding;
+    uint32_t previous_frame_generation;
     enum AsheIoState state;
     AsheCancelFn cancel;
     void *cancel_context;
@@ -168,6 +175,9 @@ struct AsheIoQueue {
     AsheIoQueue *runtime_groups;
     // Owner-only lookup; group destruction removes active operation entries before freeing it.
     AsheIoLookupIndex operation_index;
+    // Owner-only frame bindings are live only while their coroutine allocations are alive.
+    AsheIoLookupIndex frame_index;
+    uint32_t next_frame_generation;
     uint64_t bridge_owner;
     uint64_t bridge_group;
     size_t active_safe_operations;
@@ -279,7 +289,10 @@ static AsheIoLookupEntry *lookup_index_find(AsheIoQueue *root, AsheIoLookupIndex
     size_t index = lookup_index_hash(key) & mask;
     for (size_t probes = 0; probes < table->capacity; ++probes) {
 #ifdef ASHE_IO2_DIAGNOSTICS
-        ashe_io_diagnostic_add(ASHE_DIAG_LOOKUP_INDEX_PROBES, 1);
+        if (table == &root->operation_index)
+            ashe_io_diagnostic_add(ASHE_DIAG_LOOKUP_INDEX_PROBES, 1);
+        else if (table == &root->frame_index)
+            ashe_io_diagnostic_add(ASHE_DIAG_FRAME_INDEX_PROBES, 1);
 #endif
         AsheIoLookupEntry *entry = &table->entries[index];
         if (!entry->occupied && !entry->tombstone) return NULL;
@@ -468,35 +481,130 @@ static void propagate_task_progress(AsheIoTaskId task) {
 }
 
 static int32_t frame_slot_locked(AsheIoQueue *queue, const void *frame) {
-    for (size_t index = 0; index < queue->count; ++index) {
+    if (frame == NULL) return -1;
 #ifdef ASHE_IO2_DIAGNOSTICS
-        ashe_io_diagnostic_add(ASHE_DIAG_FRAME_SCAN, 1);
+    ashe_io_diagnostic_add(ASHE_DIAG_FRAME_INDEX_LOOKUPS, 1);
 #endif
-        if (queue->slots[index].frame == frame) return (int32_t)index;
-    }
-    return -1;
+    AsheIoQueue *root = queue->runtime_root;
+    AsheIoLookupEntry *indexed = lookup_index_find(
+        root, &root->frame_index, (uint64_t)(uintptr_t)frame);
+    if (indexed == NULL || indexed->group != queue || indexed->slot >= queue->count)
+        return -1;
+    AsheIoSlot *entry = &queue->slots[indexed->slot];
+    if (entry->frame != frame || entry->frame_generation != indexed->generation) fail();
+    return (int32_t)indexed->slot;
 }
 
 static AsheIoTaskId find_frame_task(AsheIoQueue *group, const void *frame, bool deepest) {
-    if (group == NULL) return (AsheIoTaskId){0};
-    if (pthread_mutex_lock(&group->mutex) != 0) fail();
-    int32_t slot = frame_slot_locked(group, frame);
-    size_t count = group->count;
-    AsheIoQueue *child = slot >= 0 ? group->slots[slot].child_queue : NULL;
-    if (pthread_mutex_unlock(&group->mutex) != 0) fail();
-    if (slot >= 0 && !deepest) return task_id(group, (uint32_t)slot);
-    if (slot >= 0) {
-        AsheIoTaskId nested = find_frame_task(child, frame, deepest);
-        return nested.valid ? nested : task_id(group, (uint32_t)slot);
+    if (group == NULL || frame == NULL) return (AsheIoTaskId){0};
+    AsheIoQueue *root = group->runtime_root;
+#ifdef ASHE_IO2_DIAGNOSTICS
+    ashe_io_diagnostic_add(ASHE_DIAG_FRAME_INDEX_LOOKUPS, 1);
+#endif
+    AsheIoLookupEntry *indexed = lookup_index_find(
+        root, &root->frame_index, (uint64_t)(uintptr_t)frame);
+    if (indexed == NULL) return (AsheIoTaskId){0};
+    AsheIoTaskId task = task_id(indexed->group, indexed->slot);
+    uint32_t generation = indexed->generation;
+    AsheIoSlot *entry = &task.group->slots[task.slot];
+    if (entry->frame != frame || entry->frame_generation != generation) fail();
+    if (!deepest) {
+        while (entry->previous_frame_binding.valid) {
+            task = entry->previous_frame_binding;
+            generation = entry->previous_frame_generation;
+            if (task.slot >= task.group->count) fail();
+            entry = &task.group->slots[task.slot];
+            if (entry->frame != frame || entry->frame_generation != generation) fail();
+        }
     }
-    for (size_t index = 0; index < count; ++index) {
-        if (pthread_mutex_lock(&group->mutex) != 0) fail();
-        child = group->slots[index].child_queue;
-        if (pthread_mutex_unlock(&group->mutex) != 0) fail();
-        AsheIoTaskId nested = find_frame_task(child, frame, deepest);
-        if (nested.valid) return nested;
+    return task;
+}
+
+static void bind_frame(AsheIoQueue *queue, uint32_t slot, void *frame) {
+    if (frame == NULL || slot >= queue->count) fail();
+    AsheIoSlot *entry = &queue->slots[slot];
+    AsheIoQueue *root = queue->runtime_root;
+    if (root->next_frame_generation == UINT32_MAX) fail();
+    entry->frame_generation = ++root->next_frame_generation;
+    uint64_t key = (uint64_t)(uintptr_t)frame;
+    AsheIoLookupEntry *previous = lookup_index_find(root, &root->frame_index, key);
+    if (previous == NULL) {
+        lookup_index_insert(root, &root->frame_index, key, queue, slot,
+                            entry->frame_generation);
+    } else {
+        if (previous->group == queue && previous->slot == slot) fail();
+        entry->previous_frame_binding = task_id(previous->group, previous->slot);
+        entry->previous_frame_generation = previous->generation;
+        previous->group = queue;
+        previous->slot = slot;
+        previous->generation = entry->frame_generation;
     }
-    return (AsheIoTaskId){0};
+    entry->frame = frame;
+}
+
+static void unbind_frame(AsheIoQueue *queue, uint32_t slot) {
+    AsheIoSlot *entry = &queue->slots[slot];
+    void *frame = entry->frame;
+    if (frame == NULL) return;
+    AsheIoQueue *root = queue->runtime_root;
+    uint64_t key = (uint64_t)(uintptr_t)frame;
+    AsheIoLookupEntry *indexed = lookup_index_find(root, &root->frame_index, key);
+    if (indexed == NULL || indexed->group != queue || indexed->slot != slot ||
+        indexed->generation != entry->frame_generation) fail();
+    if (entry->previous_frame_binding.valid) {
+        AsheIoTaskId previous = entry->previous_frame_binding;
+        if (previous.slot >= previous.group->count) fail();
+        AsheIoSlot *previous_entry = &previous.group->slots[previous.slot];
+        if (previous_entry->frame != frame ||
+            previous_entry->frame_generation != entry->previous_frame_generation) fail();
+        indexed->group = previous.group;
+        indexed->slot = previous.slot;
+        indexed->generation = entry->previous_frame_generation;
+    } else {
+        lookup_index_remove(root, &root->frame_index, key);
+    }
+    entry->frame = NULL;
+    entry->previous_frame_binding = (AsheIoTaskId){0};
+    entry->previous_frame_generation = 0;
+}
+
+static AsheIoQueue *current_runtime_root(void) {
+    if (current_task.valid) return current_task.group->runtime_root;
+    for (AsheIoResumeContext *context = current_resume_context; context != NULL;
+         context = context->previous) {
+        if (context->resumed_valid && context->resumed_group != NULL)
+            return context->resumed_group->runtime_root;
+        if (context->saved_valid && context->saved_group != NULL)
+            return context->saved_group->runtime_root;
+    }
+    return NULL;
+}
+
+void ashe_io_frame_destroying(void *frame) {
+    if (frame == NULL) return;
+    AsheIoQueue *root = current_runtime_root();
+    if (root == NULL || root->bridge_owner == 0) return;
+    uint64_t key = (uint64_t)(uintptr_t)frame;
+#ifdef ASHE_IO2_DIAGNOSTICS
+    ashe_io_diagnostic_add(ASHE_DIAG_FRAME_INDEX_LOOKUPS, 1);
+#endif
+    AsheIoLookupEntry *indexed = lookup_index_find(root, &root->frame_index, key);
+    if (indexed == NULL) return;
+    AsheIoTaskId task = task_id(indexed->group, indexed->slot);
+    uint32_t generation = indexed->generation;
+    while (task.valid) {
+        if (task.slot >= task.group->count) fail();
+        AsheIoSlot *entry = &task.group->slots[task.slot];
+        if (entry->frame != frame || entry->frame_generation != generation) fail();
+        AsheIoTaskId previous = entry->previous_frame_binding;
+        uint32_t previous_generation = entry->previous_frame_generation;
+        entry->frame = NULL;
+        entry->previous_frame_binding = (AsheIoTaskId){0};
+        entry->previous_frame_generation = 0;
+        task = previous;
+        generation = previous_generation;
+    }
+    lookup_index_remove(root, &root->frame_index, key);
 }
 
 static AsheIoQueue *outermost_group(AsheIoQueue *group) {
@@ -562,15 +670,18 @@ void ashe_io_queue_destroy(void *opaque) {
         wait_for_sink_progress(queue);
     if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
     AsheIoQueue *root = queue->runtime_root;
+    for (uint32_t slot = 0; slot < queue->count; ++slot) unbind_frame(queue, slot);
     if (ashe_io_sink_group_destroy(queue->bridge_owner, queue->bridge_group) != 0) fail();
     if (queue == root) {
         if (root->runtime_groups != root || root->active_safe_operations != 0 ||
-            root->operation_index.count != 0) fail();
+            root->operation_index.count != 0 || root->frame_index.count != 0) fail();
         root->runtime_groups = NULL;
         if (ashe_io_sink_close(root->bridge_owner) != 0) fail();
         root->bridge_owner = 0;
         free(root->operation_index.entries);
         root->operation_index = (AsheIoLookupIndex){0};
+        free(root->frame_index.entries);
+        root->frame_index = (AsheIoLookupIndex){0};
     } else {
         AsheIoQueue **link = &root->runtime_groups;
         while (*link != NULL && *link != queue) link = &(*link)->runtime_next;
@@ -634,6 +745,7 @@ void ashe_io_queue_start(void *opaque, uint32_t slot, void *frame) {
         }
     }
     if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
+    bind_frame(queue, slot, frame);
     if (slot == 0 && queue->parent_task.valid &&
         queue->parent_task.slot < queue->parent_task.group->count) {
         AsheIoQueue *parent = queue->parent_task.group;
@@ -1090,6 +1202,8 @@ int32_t ashe_io_queue_wait_current(void) {
     if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
     return ready;
 }
+
+void ashe_io_frame_destroying(void *frame);
 
 void ashe_io_select_frame_current(void *frame) {
     AsheIoTaskId found = find_frame_from_current(frame);

@@ -77,6 +77,26 @@ python3 benchmarks/io2-tokio-scale/run_ashe_e2e.py \
 
 The consumer is generated without grammar changes. Concurrent fanout uses nested taskgroups; sequential fanout awaits one timer at a time. The [fingerprinted interleaved macOS ARM64 report](results/macos-arm64-io2-5-ashe-e2e-scale-release-fingerprinted-2026-12-23.json) and [`IO2.5_SCALE_STUDY.md`](../docs/IO2.5_SCALE_STUDY.md) document measured latency, queue depth, CPU/RSS and shutdown cleanup. Raw samples contain SHA-256 values for the linked bridge archive and each executable. This benchmark does not cover mass cancellation, shutdown under pressure, multiple simultaneous sinks, or a comparable simulated-provider workload.
 
+`compare_io2_frame_lookup.py` reuses that end-to-end harness for five alternating paired runs at each of 100, 250, 500, 1,000, 2,000, 5,000 and 10,000 concurrent timers. Run it from the candidate worktree with a clean baseline worktree at the integrated IO2.5-B commit and the candidate worktree:
+
+```sh
+PATH=/path/to/compatible/llvm-22/bin:$PATH \
+python3 benchmarks/compare_io2_frame_lookup.py \
+  --baseline /path/to/ashe-io25c-baseline \
+  --candidate /path/to/ashe-io25c-frame-lookup \
+  --runs 5 \
+  --output benchmarks/results/<host>-io2-5c-frame-lookup-production-paired.json
+
+PATH=/path/to/compatible/llvm-22/bin:$PATH \
+python3 benchmarks/compare_io2_frame_lookup.py \
+  --baseline /path/to/ashe-io25c-baseline \
+  --candidate /path/to/ashe-io25c-frame-lookup \
+  --runs 5 --diagnostic \
+  --output benchmarks/results/<host>-io2-5c-frame-lookup-diagnostic-paired.json
+```
+
+Production-equivalent mode disables bridge metrics, C runtime diagnostics and allocation tracking. Diagnostic mode enables bridge/runtime counters and still disables allocation tracking; it is for counts and hotspots, not production latency. The wrapper alternates the first variant by round, records baseline/candidate commit and dirty status, sample/source/artifact hashes, host/toolchain and the raw per-process reports. The paired reports [production](results/macos-arm64-io2-5c-frame-lookup-production-paired.json.gz) and [diagnostic](results/macos-arm64-io2-5c-frame-lookup-diagnostic-paired.json.gz) are macOS ARM64 only. Baseline is `7e4967518024812af904603fdd5bdd19a246e5f1`; candidate source and executable hashes in the JSON identify its local diff. Per-timer percentiles within one batch are correlated. For compact PR evidence, gzip the raw JSON with `gzip -9`; inspect it with `gzip -dc <file.json.gz> | jq .`.
+
 ## C ABI call baseline
 
 `fixtures/ffi/` compares a 5,000,000-iteration loop calling an Ashe `identity(Int)` function with the same loop calling C `int64_t c_identity(int64_t)` through `foreign` and `unsafe`. The harness builds a temporary shared library and both Debug executables, validates exact stdout, empty stderr, and success for warmups and every timed run, and alternates measurement order. It records raw samples, p50/p95, a paired bootstrap interval, toolchain/host metadata, and source/artifact hashes:

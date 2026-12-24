@@ -199,6 +199,11 @@ fn emit_module(
         }
     }
 
+    let uses_io_runtime = functions.iter().any(|function| {
+        function.contains("call ptr @ashe_io_queue_create")
+            || function.contains("call i1 @ashe_io_prepare_park(ptr")
+    });
+
     if !module.errors.is_empty() {
         return Err(module.errors);
     }
@@ -289,7 +294,7 @@ fn emit_module(
     if !async_output_types.is_empty() {
         output.push_str(COROUTINE_INTRINSICS);
         output.push('\n');
-        async_runtime::emit_interface(&mut output);
+        async_runtime::emit_interface(&mut output, uses_io_runtime);
     }
     output.push_str("declare { i64, i1 } @llvm.uadd.with.overflow.i64(i64, i64)\n");
     output.push_str("declare { i64, i1 } @llvm.umul.with.overflow.i64(i64, i64)\n");
