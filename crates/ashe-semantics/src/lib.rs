@@ -34,13 +34,76 @@ impl IntegerKind {
         bits: 64,
     };
 
-    /// The source spelling of this kind, used in diagnostics.
+    /// The canonical source spelling of this kind, used in diagnostics.
+    /// `Int` and `UInt` are the canonical 64-bit names; `Int64` and `UInt64`
+    /// are equivalent aliases that resolve to them.
     pub fn name(self) -> String {
         match (self.signed, self.bits) {
             (true, 64) => "Int".to_owned(),
             (true, bits) => format!("Int{bits}"),
+            (false, 64) => "UInt".to_owned(),
             (false, bits) => format!("UInt{bits}"),
         }
+    }
+
+    /// The kind named by a builtin integer type name. `Int64` and `UInt64`
+    /// are aliases of `Int` and `UInt`.
+    pub fn from_type_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "Int" | "Int64" => Self::INT,
+            "Int8" => Self {
+                signed: true,
+                bits: 8,
+            },
+            "Int16" => Self {
+                signed: true,
+                bits: 16,
+            },
+            "Int32" => Self {
+                signed: true,
+                bits: 32,
+            },
+            "UInt" | "UInt64" => Self {
+                signed: false,
+                bits: 64,
+            },
+            "UInt8" => Self {
+                signed: false,
+                bits: 8,
+            },
+            "UInt16" => Self {
+                signed: false,
+                bits: 16,
+            },
+            "UInt32" => Self {
+                signed: false,
+                bits: 32,
+            },
+            _ => return None,
+        })
+    }
+
+    /// The smallest value representable in this kind.
+    pub fn minimum(self) -> i128 {
+        if self.signed {
+            -(1i128 << (self.bits - 1))
+        } else {
+            0
+        }
+    }
+
+    /// The largest value representable in this kind.
+    pub fn maximum(self) -> i128 {
+        if self.signed {
+            (1i128 << (self.bits - 1)) - 1
+        } else {
+            (1i128 << self.bits) - 1
+        }
+    }
+
+    /// Whether `value` is representable in this kind.
+    pub fn contains(self, value: i128) -> bool {
+        (self.minimum()..=self.maximum()).contains(&value)
     }
 }
 
@@ -73,7 +136,7 @@ pub enum Type {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Analysis {
     pub expression_types: HashMap<Span, Type>,
-    pub constant_integers: HashMap<Span, i64>,
+    pub constant_integers: HashMap<Span, i128>,
     pub type_aliases: HashMap<String, Type>,
     pub enum_payloads: HashMap<(String, String), Vec<Type>>,
     pub synthetic_enums: Vec<SyntheticEnum>,
@@ -196,17 +259,14 @@ fn const_integer_value(
             let value = value
                 .parse::<i128>()
                 .map_err(|_| ConstIntError::Overflow(expression.span))?;
-            if fits_int(value) {
-                Ok(Some(value))
-            } else {
-                Err(ConstIntError::Overflow(expression.span))
-            }
+            Ok(Some(value))
         }
-        ExpressionKind::Identifier(name) => Ok(symbols.get(name).and_then(|binding| {
-            (binding.type_ == Some(Type::Integer(IntegerKind::INT)))
-                .then_some(binding.constant_integer)
-                .flatten()
-        })),
+        ExpressionKind::Identifier(name) => {
+            Ok(symbols.get(name).and_then(|binding| match binding.type_ {
+                Some(Type::Integer(_)) => binding.constant_integer,
+                _ => None,
+            }))
+        }
         ExpressionKind::Unary { operator, operand } => {
             // The magnitude of the most-negative Int is one greater than
             // Int::MAX, so allow it while evaluating a directly negated literal.
@@ -233,11 +293,7 @@ fn const_integer_value(
                     .ok_or(ConstIntError::Overflow(expression.span))?,
                 UnaryOperator::Not => return Ok(None),
             };
-            if fits_int(value) {
-                Ok(Some(value))
-            } else {
-                Err(ConstIntError::Overflow(expression.span))
-            }
+            Ok(Some(value))
         }
         ExpressionKind::Binary {
             left,
@@ -267,18 +323,10 @@ fn const_integer_value(
                 BinaryOperator::Divide => left.checked_div(right),
             }
             .ok_or(ConstIntError::Overflow(expression.span))?;
-            if fits_int(value) {
-                Ok(Some(value))
-            } else {
-                Err(ConstIntError::Overflow(expression.span))
-            }
+            Ok(Some(value))
         }
         _ => Ok(None),
     }
-}
-
-fn fits_int(value: i128) -> bool {
-    (i64::MIN as i128..=i64::MAX as i128).contains(&value)
 }
 
 fn expression_children(expression: &Expression) -> Vec<&Expression> {
@@ -340,6 +388,19 @@ fn assignment_root_name(expression: &Expression) -> Option<&str> {
     }
 }
 
+/// The value of an integer expression when it is known at compile time and
+/// representable in `kind`, the kind of the binding that will hold it.
+fn known_integer_in(
+    expression: &Expression,
+    symbols: &HashMap<String, LocalBinding>,
+    kind: IntegerKind,
+) -> Option<i128> {
+    const_integer_value(expression, symbols)
+        .ok()
+        .flatten()
+        .filter(|value| kind.contains(*value))
+}
+
 fn clear_mutable_constants(symbols: &mut HashMap<String, LocalBinding>) {
     for binding in symbols.values_mut().filter(|binding| binding.mutable) {
         binding.constant_integer = None;
@@ -347,7 +408,7 @@ fn clear_mutable_constants(symbols: &mut HashMap<String, LocalBinding>) {
 }
 
 fn is_numeric(type_: &Type) -> bool {
-    matches!(type_, Type::Integer(IntegerKind::INT) | Type::Float64)
+    matches!(type_, Type::Integer(_) | Type::Float64)
 }
 
 fn is_comparison(operator: BinaryOperator) -> bool {
@@ -367,12 +428,7 @@ fn is_ordering(operator: BinaryOperator) -> bool {
 fn is_comparable(type_: &Type) -> bool {
     matches!(
         type_,
-        Type::Integer(IntegerKind::INT)
-            | Type::Float64
-            | Type::Bool
-            | Type::Char
-            | Type::String
-            | Type::Enum(_)
+        Type::Integer(_) | Type::Float64 | Type::Bool | Type::Char | Type::String | Type::Enum(_)
     )
 }
 

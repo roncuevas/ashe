@@ -5,5 +5,7 @@ mod common;
 mod control_flow;
 #[path = "language_core/functions.rs"]
 mod functions;
+#[path = "language_core/integer_kinds.rs"]
+mod integer_kinds;
 #[path = "language_core/values_and_strings.rs"]
 mod values_and_strings;

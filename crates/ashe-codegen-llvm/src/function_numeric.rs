@@ -11,7 +11,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         _span: Span,
     ) -> Value {
         let ty = llvm_integer(kind);
-        let intrinsic = signed_overflow_intrinsic(operation, kind);
+        let intrinsic = overflow_intrinsic(operation, kind);
         let pair = self.temp();
         let _ = writeln!(
             self.output,
@@ -57,44 +57,54 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let check_overflow_label = self.label("division.check.overflow");
         let overflow_label = self.label("division.overflow");
         let success_label = self.label("division.ok");
+        // Only signed division can overflow (`MIN / -1`), so unsigned kinds
+        // go straight from the zero check to the quotient.
+        let next_label = if kind.signed {
+            check_overflow_label.clone()
+        } else {
+            success_label.clone()
+        };
         let _ = writeln!(
             self.output,
-            "  br i1 {divisor_is_zero}, label %{division_by_zero_label}, label %{check_overflow_label}"
+            "  br i1 {divisor_is_zero}, label %{division_by_zero_label}, label %{next_label}"
         );
         self.terminated = true;
 
         self.start_block(&division_by_zero_label);
         self.emit_integer_trap();
 
-        self.start_block(&check_overflow_label);
-        let numerator_is_min = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {numerator_is_min} = icmp eq {ty} {left}, {}",
-            signed_minimum(kind)
-        );
-        let divisor_is_negative_one = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {divisor_is_negative_one} = icmp eq {ty} {right}, -1"
-        );
-        let overflows = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {overflows} = and i1 {numerator_is_min}, {divisor_is_negative_one}"
-        );
-        let _ = writeln!(
-            self.output,
-            "  br i1 {overflows}, label %{overflow_label}, label %{success_label}"
-        );
-        self.terminated = true;
+        if kind.signed {
+            self.start_block(&next_label);
+            let numerator_is_min = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {numerator_is_min} = icmp eq {ty} {left}, {}",
+                signed_minimum(kind)
+            );
+            let divisor_is_negative_one = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {divisor_is_negative_one} = icmp eq {ty} {right}, -1"
+            );
+            let overflows = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {overflows} = and i1 {numerator_is_min}, {divisor_is_negative_one}"
+            );
+            let _ = writeln!(
+                self.output,
+                "  br i1 {overflows}, label %{overflow_label}, label %{success_label}"
+            );
+            self.terminated = true;
 
-        self.start_block(&overflow_label);
-        self.emit_integer_trap();
+            self.start_block(&overflow_label);
+            self.emit_integer_trap();
+        }
 
         self.start_block(&success_label);
+        let opcode = if kind.signed { "sdiv" } else { "udiv" };
         let result = self.temp();
-        let _ = writeln!(self.output, "  {result} = sdiv {ty} {left}, {right}");
+        let _ = writeln!(self.output, "  {result} = {opcode} {ty} {left}, {right}");
         Value {
             type_: Type::Integer(kind),
             operand: result,
@@ -237,7 +247,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             };
         }
 
-        let intrinsic = signed_overflow_intrinsic(operation, kind);
+        let intrinsic = overflow_intrinsic(operation, kind);
         let pair = self.temp();
         let _ = writeln!(
             self.output,

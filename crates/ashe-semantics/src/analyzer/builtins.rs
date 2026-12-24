@@ -3,8 +3,17 @@
 //! string lists or comparing protocol names as raw strings.
 
 /// Type names reserved by the compiler. User declarations may not reuse them.
-const BUILTIN_TYPE_NAMES: [&str; 15] = [
+const BUILTIN_TYPE_NAMES: [&str; 24] = [
     "Int",
+    "Int8",
+    "Int16",
+    "Int32",
+    "Int64",
+    "UInt",
+    "UInt8",
+    "UInt16",
+    "UInt32",
+    "UInt64",
     "Float",
     "Float64",
     "Bool",

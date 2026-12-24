@@ -14,16 +14,96 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             Err(ConstIntError::DivisionByZero(span)) => {
                 self.error(SemanticErrorKind::IntegerDivisionByZero, span)
             }
-            Ok(Some(value))
-                if self.expression_types.get(&expression.span)
-                    == Some(&Type::Integer(IntegerKind::INT)) =>
-            {
-                self.constant_integers.insert(expression.span, value as i64);
-            }
-            Ok(_) => {}
+            // Each node is checked against its own integer kind, so a value
+            // that is representable in `Int` but not in `UInt8` is rejected.
+            Ok(Some(value)) => match self.expression_types.get(&expression.span) {
+                Some(Type::Integer(kind)) if kind.contains(value) => {
+                    self.constant_integers.insert(expression.span, value);
+                }
+                Some(Type::Integer(_)) => {
+                    self.error(SemanticErrorKind::IntegerOverflow, expression.span)
+                }
+                _ => {}
+            },
+            Ok(None) => {}
         }
         for child in expression_children(expression) {
             self.check_constant_overflows(child, symbols);
+        }
+    }
+
+    /// Types an integer literal from its context. A literal takes the integer
+    /// kind it is expected to have when that kind can represent it; otherwise
+    /// it defaults to `Int`. `negative` marks a literal written directly under
+    /// unary minus, so that `-128` is representable as `Int8`.
+    fn integer_literal_type(
+        &mut self,
+        expression: &Expression,
+        digits: &str,
+        negative: bool,
+        expected: Option<&Type>,
+    ) -> Option<Type> {
+        let value = digits
+            .parse::<i128>()
+            .ok()
+            .map(|magnitude| if negative { -magnitude } else { magnitude });
+        // An optional context (`UInt8?`) types the literal by its wrapped type.
+        let expected = match expected {
+            Some(Type::Optional(inner)) => Some(inner.as_ref()),
+            other => other,
+        };
+        match expected {
+            Some(Type::Integer(kind)) => {
+                if value.is_some_and(|value| kind.contains(value)) {
+                    Some(Type::Integer(*kind))
+                } else {
+                    let literal = if negative {
+                        format!("-{digits}")
+                    } else {
+                        digits.to_owned()
+                    };
+                    self.error(
+                        SemanticErrorKind::IntegerLiteralOutOfRange {
+                            literal,
+                            kind: *kind,
+                        },
+                        expression.span,
+                    );
+                    None
+                }
+            }
+            _ => Some(Type::Integer(IntegerKind::INT)),
+        }
+    }
+
+    /// Types both operands of a binary operator. A literal-like operand takes
+    /// its type from the other operand, so `x + 1` with `x: UInt8` types the
+    /// `1` as `UInt8`.
+    fn binary_operand_types(
+        &mut self,
+        left: &Expression,
+        right: &Expression,
+        symbols: &HashMap<String, LocalBinding>,
+        expected: Option<&Type>,
+    ) -> (Option<Type>, Option<Type>) {
+        match (is_literal_like(left), is_literal_like(right)) {
+            (true, false) => {
+                let right_type = self.expression_type_expected(right, symbols, expected);
+                let left_expected = right_type.as_ref().or(expected);
+                let left_type = self.expression_type_expected(left, symbols, left_expected);
+                (left_type, right_type)
+            }
+            (false, true) => {
+                let left_type = self.expression_type_expected(left, symbols, expected);
+                let right_expected = left_type.as_ref().or(expected);
+                let right_type = self.expression_type_expected(right, symbols, right_expected);
+                (left_type, right_type)
+            }
+            _ => {
+                let left_type = self.expression_type_expected(left, symbols, expected);
+                let right_type = self.expression_type_expected(right, symbols, expected);
+                (left_type, right_type)
+            }
         }
     }
 
@@ -102,7 +182,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     }
                 }
             },
-            ExpressionKind::IntegerLiteral(_) => Some(Type::Integer(IntegerKind::INT)),
+            ExpressionKind::IntegerLiteral(digits) => {
+                self.integer_literal_type(expression, digits, false, expected)
+            }
             ExpressionKind::FloatLiteral(_) => Some(Type::Float64),
             ExpressionKind::CharacterLiteral(_) => Some(Type::Char),
             ExpressionKind::StringLiteral(_) => Some(Type::String),
@@ -321,7 +403,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
             ExpressionKind::NilCoalescing { optional, fallback } => {
                 let left = self.expression_type(optional, symbols);
-                let right = self.expression_type(fallback, symbols);
+                // The fallback is typed by the optional's wrapped type, so `x ?? 0`
+                // with `x: UInt8?` makes `0` a `UInt8`.
+                let fallback_expected = match &left {
+                    Some(Type::Optional(inner)) => Some((**inner).clone()),
+                    _ => None,
+                };
+                let right =
+                    self.expression_type_expected(fallback, symbols, fallback_expected.as_ref());
                 match (left, right.clone()) {
                     (Some(Type::Optional(inner)), Some(right)) if *inner == right => Some(right),
                     (Some(actual), _) => {
@@ -339,7 +428,17 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 }
             }
             ExpressionKind::Unary { operator, operand } => {
-                let operand_type = self.expression_type(operand, symbols)?;
+                let operand_type = match (operator, &operand.kind) {
+                    (UnaryOperator::Negative, ExpressionKind::IntegerLiteral(digits)) => {
+                        let literal_type =
+                            self.integer_literal_type(operand, digits, true, expected)?;
+                        self.expression_types
+                            .insert(operand.span, literal_type.clone());
+                        literal_type
+                    }
+                    (UnaryOperator::Not, _) => self.expression_type(operand, symbols)?,
+                    _ => self.expression_type_expected(operand, symbols, expected)?,
+                };
                 if *operator == UnaryOperator::Not {
                     if operand_type == Type::Bool {
                         Some(Type::Bool)
@@ -354,7 +453,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         );
                         None
                     }
-                } else if is_numeric(&operand_type) {
+                } else if is_numeric(&operand_type)
+                    && !matches!(
+                        (operator, &operand_type),
+                        (UnaryOperator::Negative, Type::Integer(kind)) if !kind.signed
+                    )
+                {
                     Some(operand_type)
                 } else {
                     self.error(
@@ -373,8 +477,21 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 operator,
                 right,
             } => {
-                let left_type = self.expression_type(left, symbols);
-                let right_type = self.expression_type(right, symbols);
+                // Comparisons and logical operators do not pass their result type
+                // to operands; arithmetic operands share the expected type.
+                let operand_expected = match operator {
+                    BinaryOperator::Equal
+                    | BinaryOperator::NotEqual
+                    | BinaryOperator::Less
+                    | BinaryOperator::LessEqual
+                    | BinaryOperator::Greater
+                    | BinaryOperator::GreaterEqual
+                    | BinaryOperator::LogicalAnd
+                    | BinaryOperator::LogicalOr => None,
+                    _ => expected,
+                };
+                let (left_type, right_type) =
+                    self.binary_operand_types(left, right, symbols, operand_expected);
                 match (left_type, right_type) {
                     (Some(Type::Bool), Some(Type::Bool))
                         if matches!(
@@ -598,5 +715,27 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
         }
         result
+    }
+}
+
+/// Whether an expression's integer type comes from its context: an integer
+/// literal, or arithmetic and unary signs applied only to such literals.
+fn is_literal_like(expression: &Expression) -> bool {
+    match &expression.kind {
+        ExpressionKind::IntegerLiteral(_) => true,
+        ExpressionKind::Unary {
+            operator: UnaryOperator::Positive | UnaryOperator::Negative,
+            operand,
+        } => is_literal_like(operand),
+        ExpressionKind::Binary {
+            left,
+            operator:
+                BinaryOperator::Add
+                | BinaryOperator::Subtract
+                | BinaryOperator::Multiply
+                | BinaryOperator::Divide,
+            right,
+        } => is_literal_like(left) && is_literal_like(right),
+        _ => false,
     }
 }

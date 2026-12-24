@@ -20,7 +20,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         };
         let result = self.temp();
         match left.type_.clone() {
-            Type::Integer(IntegerKind::INT) | Type::Bool | Type::Char => {
+            Type::Integer(kind) => {
+                let predicate = integer_comparison_predicate(predicate, kind);
+                let ty = llvm_integer(kind);
+                let _ = writeln!(
+                    self.output,
+                    "  {result} = icmp {predicate} {ty} {}, {}",
+                    left.operand, right.operand
+                );
+            }
+            Type::Bool | Type::Char => {
                 let ty = llvm_type(&left.type_).expect("comparable primitive type");
                 let _ = writeln!(
                     self.output,
@@ -426,17 +435,15 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     pub(super) fn constant_negated_literal(
         &mut self,
         operand: &Expression,
-        span: Span,
+        kind: IntegerKind,
     ) -> Option<Value> {
         let ExpressionKind::IntegerLiteral(value) = &operand.kind else {
             return None;
         };
         let value = value.parse::<i128>().ok()?.checked_neg()?;
-        let value = i64::try_from(value).ok()?;
-        let _ = span;
-        Some(Value {
-            type_: Type::Integer(IntegerKind::INT),
-            operand: value.to_string(),
+        kind.contains(value).then(|| Value {
+            type_: Type::Integer(kind),
+            operand: llvm_integer_constant(value, kind),
         })
     }
 }

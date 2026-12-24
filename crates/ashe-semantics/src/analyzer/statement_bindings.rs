@@ -1,6 +1,5 @@
 use super::builtins::BuiltinProtocol;
 use super::*;
-use crate::IntegerKind;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
     pub(super) fn check_function(&mut self, function: &FunctionDecl, signature: &Signature) {
@@ -95,9 +94,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             );
         }
 
-        self.check_constant_overflows(&assignment.value, symbols);
+        // Type the value first: the constant check reads the recorded kinds.
         let actual_type =
             self.expression_type_expected(&assignment.value, symbols, target_type.as_ref());
+        self.check_constant_overflows(&assignment.value, symbols);
         if assignment.is_try
             && self.error_type_of_expression(&assignment.target).is_none()
             && self.error_type_of_expression(&assignment.value).is_none()
@@ -134,11 +134,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
         if matches!(&assignment.target.kind, ExpressionKind::Identifier(_))
             && binding.mutable
-            && binding.type_ == Some(Type::Integer(IntegerKind::INT))
+            && let Some(Type::Integer(kind)) = binding.type_
         {
-            let constant_integer = const_integer_value(&assignment.value, symbols)
-                .ok()
-                .flatten();
+            let constant_integer = known_integer_in(&assignment.value, symbols, kind);
             if let Some(updated) = symbols.get_mut(root_name) {
                 updated.constant_integer = constant_integer;
             }

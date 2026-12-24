@@ -9,7 +9,7 @@ pub(super) struct Analyzer<'source, 'program> {
     errors: Vec<SemanticError>,
     expression_types: HashMap<Span, Type>,
     single_use_future_expressions: HashSet<Span>,
-    constant_integers: HashMap<Span, i64>,
+    constant_integers: HashMap<Span, i128>,
     current_function_throws: Option<Type>,
     current_function_is_async: bool,
     taskgroup_depth: usize,
