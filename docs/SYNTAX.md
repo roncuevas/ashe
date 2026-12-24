@@ -165,7 +165,7 @@ move(from: 1, to: 3)
 log("ready", at: 2)
 ```
 
-Labels compose with generic type inference and protocol constraints. Parameter ownership forms are not implemented yet; when added, labels will remain independent of ownership. The parser and type checker validate labels in declaration order, and lowering erases them before code generation, so they add no runtime cost. See [`ARGUMENT_LABELS.md`](ARGUMENT_LABELS.md) for overload identity and Swift/Kotlin binding rules. Repeated function names remain unsupported until overload resolution is implemented.
+Labels compose with generic type inference and protocol constraints. Parameter ownership forms (`borrow`, `borrow mutable`, `own`, `copy`) are implemented; labels remain independent of ownership. The parser and type checker validate labels in declaration order, and lowering erases them before code generation, so they add no runtime cost. See [`ARGUMENT_LABELS.md`](ARGUMENT_LABELS.md) for overload identity and Swift/Kotlin binding rules. Repeated function names remain unsupported until overload resolution is implemented.
 
 Recursive functions may call themselves. Ordinary arithmetic needs no error annotations or per-operation markers:
 
@@ -245,6 +245,8 @@ do {
 The condition sees enclosing bindings, not names declared in the body. In the provisional loop-control slice, `break` exits and `continue` advances the innermost enclosing loop; both are errors outside loops, and loop labels are unsupported.
 
 ## Closures
+
+Proposal only: closures are not implemented, and the syntax below is not accepted by the current compiler. Stage plan and open decisions are in [`CORE_LANGUAGE_II.md`](CORE_LANGUAGE_II.md).
 
 ```ashe
 const values = [1, 2, 3]
