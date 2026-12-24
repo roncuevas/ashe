@@ -50,6 +50,15 @@ fn chunked_response_limit_is_checked_while_reading_the_body() {
 }
 
 #[test]
+fn response_header_count_limit_is_enforced() {
+    let (url, server) = local_header_overflow_server();
+    let fixture = fixture(&url, 64);
+    let llvm = compile_consumer(1, false);
+    assert_ffi_sanitized_execution_with_real_bridge(&llvm, &fixture, "1\n2\n0\n0\n2\n0\n1\n");
+    server.join().expect("local header limit server completed");
+}
+
+#[test]
 fn runtime_http_admission_sheds_excess_work_without_losing_progress() {
     let (url, server) = local_server(64, 200, 50);
     let fixture = fixture(&url, 64);
@@ -64,7 +73,7 @@ fn benchmark_http_get_size_link_latency_and_cpu() {
     const SAMPLES: usize = 5;
     let request_counts = [1, 10, 32];
     let requests = request_counts.iter().sum::<usize>() * SAMPLES;
-    let (url, server) = local_server(requests, 200, 0);
+    let (url, server) = local_server_with_timeout(requests, 200, 0, Duration::from_secs(300));
     let fixture = fixture(&url, 64);
     for request_count in request_counts {
         let llvm = compile_consumer(request_count, true);
@@ -180,13 +189,22 @@ fn main() {
 }
 
 fn local_server(requests: usize, status: u16, delay_ms: u64) -> (String, JoinHandle<()>) {
+    local_server_with_timeout(requests, status, delay_ms, Duration::from_secs(60))
+}
+
+fn local_server_with_timeout(
+    requests: usize,
+    status: u16,
+    delay_ms: u64,
+    accept_timeout: Duration,
+) -> (String, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind deterministic loopback server");
     listener
         .set_nonblocking(true)
         .expect("set deterministic server accept mode");
     let address = listener.local_addr().expect("read loopback address");
     let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + accept_timeout;
         for _ in 0..requests {
             let mut stream = accept_before(&listener, deadline);
             stream
@@ -211,6 +229,34 @@ fn local_server(requests: usize, status: u16, delay_ms: u64) -> (String, JoinHan
         }
     });
     (format!("http://{address}/response"), server)
+}
+
+fn local_header_overflow_server() -> (String, JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind local header limit server");
+    listener
+        .set_nonblocking(true)
+        .expect("set local header listener nonblocking");
+    let address = listener
+        .local_addr()
+        .expect("read local header server address");
+    let server = thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut stream = accept_before(&listener, deadline);
+        stream
+            .set_nonblocking(false)
+            .expect("set local header stream blocking");
+        let mut request = [0u8; 2048];
+        let _ = stream.read(&mut request).expect("read local HTTP request");
+        let mut response = String::from("HTTP/1.1 200 OK\r\n");
+        for header in 0..65 {
+            response.push_str(&format!("X-Overflow-{header}: x\r\n"));
+        }
+        response.push_str("Content-Length: 0\r\nConnection: close\r\n\r\n");
+        stream
+            .write_all(response.as_bytes())
+            .expect("write oversized HTTP header list");
+    });
+    (format!("http://{address}/headers"), server)
 }
 
 fn local_chunked_server(requests: usize) -> (String, JoinHandle<()>) {

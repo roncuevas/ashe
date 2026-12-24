@@ -425,6 +425,7 @@ fn build_http_client() -> Result<reqwest::Client, ()> {
         .timeout(Duration::from_secs(30))
         .pool_idle_timeout(Duration::from_secs(15))
         .pool_max_idle_per_host(2)
+        .http1_only()
         .http1_max_headers(64)
         .build()
         .map_err(|_| ())
