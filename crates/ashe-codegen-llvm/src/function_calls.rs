@@ -8,10 +8,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         function: &str,
         arguments: &[Expression],
     ) -> Value {
-        let integer_target = IntegerKind::from_type_name(function);
-        if (integer_target.is_some() || matches!(function, "Float" | "Float64"))
+        // A declared or foreign function of the same name takes precedence over
+        // the builtin conversion, as it does in call resolution.
+        let shadowed = self.module.functions.contains_key(function)
+            || self.module.foreign_functions.contains_key(function);
+        let integer_target = IntegerKind::from_type_name(function).filter(|_| !shadowed);
+        if (integer_target.is_some() || (!shadowed && matches!(function, "Float" | "Float64")))
             && arguments.len() == 1
-            && !self.module.functions.contains_key(function)
         {
             let value = self.expression(&arguments[0]);
             if let Some(target) = integer_target

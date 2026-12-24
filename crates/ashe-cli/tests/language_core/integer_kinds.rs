@@ -489,3 +489,27 @@ fn user_function_named_like_an_integer_conversion_is_not_folded() {
         );
     }
 }
+
+#[test]
+fn foreign_function_named_like_an_integer_conversion_is_called_not_converted() {
+    let source = "foreign \"C\" from \"helper\" {\n    fn Int8(v: Int) -> Int\n}\nfn main() {\n    print(unsafe { Int8(42) })\n}\n";
+    let ast = ashe_parser::parse(source).expect("parse foreign shadow program");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("check foreign shadow program");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower foreign shadow program");
+    let ir = ashe_codegen_llvm::emit(&program).expect("emit foreign shadow program");
+    assert!(ir.contains("@Int8("), "{ir}");
+    assert!(!ir.contains("trunc i64"), "{ir}");
+}
+
+#[test]
+fn user_function_named_int64_keeps_its_declared_error_type() {
+    let source = SourceFile::new(
+        "enum Failure { case failed }\nfn Int64(v: Float64) throws Failure -> Int64 { throw Failure.failed() }\nfn f() throws Failure -> Int64 { return try Int64(1.5) }\nfn main() {}",
+    );
+    let output = run_check(source.path());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
