@@ -8,8 +8,22 @@ static SENT: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 static PROCESSED: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 static QUEUE_CURRENT: AtomicU64 = AtomicU64::new(0);
 static QUEUE_MAX: AtomicU64 = AtomicU64::new(0);
+static WORK_QUEUE_CURRENT: AtomicU64 = AtomicU64::new(0);
+static WORK_QUEUE_MAX: AtomicU64 = AtomicU64::new(0);
+static CONTROL_QUEUE_CURRENT: AtomicU64 = AtomicU64::new(0);
+static CONTROL_QUEUE_MAX: AtomicU64 = AtomicU64::new(0);
 static ACTIVE_OPERATIONS: AtomicU64 = AtomicU64::new(0);
 static ACTIVE_OPERATIONS_MAX: AtomicU64 = AtomicU64::new(0);
+static PROVIDER_OPERATIONS: AtomicU64 = AtomicU64::new(0);
+static PROVIDER_OPERATIONS_MAX: AtomicU64 = AtomicU64::new(0);
+static PROVIDER_ADMITTED: AtomicU64 = AtomicU64::new(0);
+static PROVIDER_REJECTED: AtomicU64 = AtomicU64::new(0);
+static PROVIDER_CONTROL_REJECTED: AtomicU64 = AtomicU64::new(0);
+static PROVIDER_OPERATION_CAPACITY: AtomicU64 = AtomicU64::new(0);
+static PROVIDER_WORK_CAPACITY: AtomicU64 = AtomicU64::new(0);
+static PROVIDER_CONTROL_CAPACITY: AtomicU64 = AtomicU64::new(0);
+static PROVIDER_REGISTRY_MUTEX_WAIT_NS: AtomicU64 = AtomicU64::new(0);
+static PROVIDER_REGISTRY_MUTEX_LOCKS: AtomicU64 = AtomicU64::new(0);
 static WAKES: AtomicU64 = AtomicU64::new(0);
 static DUPLICATE_WAKES: AtomicU64 = AtomicU64::new(0);
 static DISCARDED_WAKES: AtomicU64 = AtomicU64::new(0);
@@ -46,13 +60,67 @@ pub(super) fn command_sent(kind: usize) {
     );
 }
 
-pub(super) fn command_send_failed() {
-    QUEUE_CURRENT.fetch_sub(1, Ordering::Relaxed);
-}
-
 pub(super) fn command_processed(kind: usize) {
     QUEUE_CURRENT.fetch_sub(1, Ordering::Relaxed);
     PROCESSED[kind].fetch_add(1, Ordering::Relaxed);
+}
+
+pub(super) fn work_queued() {
+    add_max(
+        &WORK_QUEUE_MAX,
+        WORK_QUEUE_CURRENT.fetch_add(1, Ordering::Relaxed) + 1,
+    );
+}
+
+pub(super) fn work_dequeued() {
+    WORK_QUEUE_CURRENT.fetch_sub(1, Ordering::Relaxed);
+    command_processed(0);
+}
+
+pub(super) fn control_queued() {
+    add_max(
+        &CONTROL_QUEUE_MAX,
+        CONTROL_QUEUE_CURRENT.fetch_add(1, Ordering::Relaxed) + 1,
+    );
+}
+
+pub(super) fn control_dequeued(kind: usize) {
+    CONTROL_QUEUE_CURRENT.fetch_sub(1, Ordering::Relaxed);
+    command_processed(kind);
+}
+
+pub(super) fn provider_operation_added() {
+    add_max(
+        &PROVIDER_OPERATIONS_MAX,
+        PROVIDER_OPERATIONS.fetch_add(1, Ordering::Relaxed) + 1,
+    );
+}
+
+pub(super) fn provider_operation_removed() {
+    PROVIDER_OPERATIONS.fetch_sub(1, Ordering::Relaxed);
+}
+
+pub(super) fn provider_operation_admitted() {
+    PROVIDER_ADMITTED.fetch_add(1, Ordering::Relaxed);
+}
+
+pub(super) fn provider_operation_rejected() {
+    PROVIDER_REJECTED.fetch_add(1, Ordering::Relaxed);
+}
+
+pub(super) fn provider_control_rejected() {
+    PROVIDER_CONTROL_REJECTED.fetch_add(1, Ordering::Relaxed);
+}
+
+pub(super) fn provider_capacities(operations: usize, work: usize, control: usize) {
+    PROVIDER_OPERATION_CAPACITY.fetch_max(operations as u64, Ordering::Relaxed);
+    PROVIDER_WORK_CAPACITY.fetch_max(work as u64, Ordering::Relaxed);
+    PROVIDER_CONTROL_CAPACITY.fetch_max(control as u64, Ordering::Relaxed);
+}
+
+pub(super) fn provider_registry_mutex_wait(elapsed_ns: u64) {
+    PROVIDER_REGISTRY_MUTEX_LOCKS.fetch_add(1, Ordering::Relaxed);
+    PROVIDER_REGISTRY_MUTEX_WAIT_NS.fetch_add(elapsed_ns, Ordering::Relaxed);
 }
 
 pub(super) fn operation_added() {
@@ -199,6 +267,26 @@ pub(super) fn get(index: u32) -> u64 {
             .get((index - 30) as usize)
             .copied()
             .unwrap_or(0),
+    }
+}
+
+pub(super) fn provider_get(index: u32) -> u64 {
+    match index {
+        0 => PROVIDER_OPERATIONS.load(Ordering::Relaxed),
+        1 => PROVIDER_OPERATIONS_MAX.load(Ordering::Relaxed),
+        2 => PROVIDER_ADMITTED.load(Ordering::Relaxed),
+        3 => PROVIDER_REJECTED.load(Ordering::Relaxed),
+        4 => WORK_QUEUE_MAX.load(Ordering::Relaxed),
+        5 => CONTROL_QUEUE_MAX.load(Ordering::Relaxed),
+        6 => PROVIDER_CONTROL_REJECTED.load(Ordering::Relaxed),
+        7 => WORK_QUEUE_CURRENT.load(Ordering::Relaxed),
+        8 => CONTROL_QUEUE_CURRENT.load(Ordering::Relaxed),
+        9 => PROVIDER_OPERATION_CAPACITY.load(Ordering::Relaxed),
+        10 => PROVIDER_WORK_CAPACITY.load(Ordering::Relaxed),
+        11 => PROVIDER_CONTROL_CAPACITY.load(Ordering::Relaxed),
+        12 => PROVIDER_REGISTRY_MUTEX_LOCKS.load(Ordering::Relaxed),
+        13 => PROVIDER_REGISTRY_MUTEX_WAIT_NS.load(Ordering::Relaxed),
+        _ => 0,
     }
 }
 

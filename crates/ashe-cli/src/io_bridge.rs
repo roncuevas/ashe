@@ -5,7 +5,6 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 #[cfg(io2_bench_instrumentation)]
 mod io2_metrics;
 
-#[cfg(not(test))]
 mod tokio_provider;
 
 const EVENT_FAILED: u64 = u64::MAX;
@@ -26,6 +25,7 @@ const STATUS_POLL_READY: i32 = 8;
 const STATUS_POLL_COMPLETE: i32 = 9;
 const STATUS_POLL_CANCELLED: i32 = 10;
 const STATUS_FAILED: i32 = -1;
+const STATUS_SATURATED: i32 = -2;
 const STATUS_PANIC: i32 = -127;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -51,8 +51,8 @@ struct Operation {
     armed: bool,
     queued: bool,
     terminal_taken: bool,
-    #[cfg(not(test))]
     tokio_timer_started: bool,
+    tokio_cancel_queued: bool,
     #[cfg(io2_bench_instrumentation)]
     wake_at: Option<std::time::Instant>,
 }
@@ -328,8 +328,8 @@ fn operation_register(sink: &WakeSink, group: u64, slot: u32, generation: u32) -
             armed: false,
             queued: false,
             terminal_taken: false,
-            #[cfg(not(test))]
             tokio_timer_started: false,
+            tokio_cancel_queued: false,
             #[cfg(io2_bench_instrumentation)]
             wake_at: None,
         },
@@ -538,11 +538,19 @@ fn operation_retire(sink: &WakeSink, cookie: u64) -> i32 {
     }
     #[cfg(io2_bench_instrumentation)]
     let completed = operation.terminal == Terminal::Complete;
+    #[cfg(not(test))]
+    let timer_started = operation.tokio_timer_started;
     let id = operation.id;
     let Some(active_group_operations) = state.groups.get(&id.group).copied() else {
         return STATUS_FAILED;
     };
     if active_group_operations == 0 || !state.operation_ids.contains(&id) {
+        return STATUS_FAILED;
+    }
+    #[cfg(not(test))]
+    if timer_started && tokio_provider::retire(sink, cookie) != STATUS_OK {
+        state.failed = true;
+        sink.changed.notify_all();
         return STATUS_FAILED;
     }
     state.operations.remove(&cookie);
@@ -672,7 +680,6 @@ fn sink_close(handle: u64, sink: &WakeSink) -> i32 {
         state.closed = true;
         sink.changed.notify_all();
     }
-    #[cfg(not(test))]
     if tokio_provider::shutdown(sink.incarnation) != STATUS_OK {
         fail_sink(sink);
         return STATUS_FAILED;
@@ -841,6 +848,12 @@ pub extern "C" fn ashe_io_bench_metric(index: u32) -> u64 {
         return lock_registry().handles.len() as u64;
     }
     io2_metrics::get(index)
+}
+
+#[cfg(io2_bench_instrumentation)]
+#[unsafe(no_mangle)]
+pub extern "C" fn ashe_io_bench_provider_metric(index: u32) -> u64 {
+    io2_metrics::provider_get(index)
 }
 
 #[cfg(io2_bench_instrumentation)]

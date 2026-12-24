@@ -25,6 +25,8 @@ fn sink_with_operation() -> (Arc<WakeSink>, u64, u64) {
                     armed: false,
                     queued: false,
                     terminal_taken: false,
+                    tokio_timer_started: false,
+                    tokio_cancel_queued: false,
                 },
             )]),
             operation_ids: HashSet::from([OperationId {
