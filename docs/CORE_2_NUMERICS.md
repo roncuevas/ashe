@@ -421,6 +421,41 @@ Open:
 
 ---
 
+## 14. Integer family verification (CORE-2A-1b)
+
+### 12.1 Runtime harness
+
+`scripts/integer_families_check.py` generates Ashe programs, runs them in Debug and Release, and compares stdout and exit status with an exact reference computed with Python integers. The generated programs contain no absolute paths.
+
+| Mode | Scope | Pairs | Measured cost (macOS arm64, debug `ashe`) |
+| --- | --- | --- | --- |
+| `exhaustive` | `Int8`, `UInt8`: every operand pair, ten families | 1,310,720 | 14.4 s |
+| `boundary` | `Int16`, `UInt16`, `Int32`, `UInt32`, `Int`/`Int64`, `UInt`/`UInt64`: MIN, MIN+1, −1, 0, 1, MAX−1, MAX, midpoints, and 8 seeded values (seed 20261224) | 22,010 | 51.8 s |
+
+Reproduce from the repository root after `cargo build -p ashe-cli`:
+
+```sh
+python3 scripts/integer_families_check.py --mode exhaustive
+python3 scripts/integer_families_check.py --mode boundary
+python3 scripts/integer_families_check.py --mode boundary --kinds UInt64 --families checkedDivide
+```
+
+Use `--keep DIR` to keep the generated programs. `--ashe PATH` selects another executable.
+
+**CI decision:** the harness is an on-demand suite, not part of ordinary CI. Its full run takes about 66 s on a development machine, most of it in `boundary`. The ordinary suite keeps permanent runtime tests for the same families (`integer_kinds.rs`, about 1 s). The harness has been checked against a mutated executable that changes one result, and it reports the mismatch.
+
+### 12.2 Sanitizers
+
+| Component | Covered by | Status |
+| --- | --- | --- |
+| Generated LLVM for families and narrow results | `executes_narrow_integer_families_and_results_under_sanitizers`: ASan through injected `sanitize_address` attributes; Debug and Release | instrumented |
+| UBSan on generated LLVM | none | **not instrumented**. Clang with `-x ir` and `-fsanitize=undefined` adds no checks to hand-written IR (verified with a `nsw` overflow probe that did not trap). The UBSan runtime is linked only. |
+| Ashe-generated `ashe` compiler itself | existing workspace tests | not run under sanitizers in this stage |
+
+### 12.3 FFI boundary
+
+Narrow types (`Int8`–`Int32`, `UInt8`–`UInt32`, `UInt`, `UInt64`) are rejected in `foreign` parameters and results and in `@export` parameters and results. `Int64` is accepted because it is an alias of `Int`. The negative cases are in `integer_kinds.rs`. No public ABI is added. Before exposing any narrow type through FFI, the following must be audited: signed and unsigned extension rules, layout and alignment, and calling conventions.
+
 ## Appendix A: probes
 
 Built from `origin/main` at `4e29dbb`, and from the PR #56 candidate for the comparison runs.
