@@ -1,13 +1,17 @@
 use super::*;
 
 fn test_admission(runtime: &Arc<Semaphore>) -> AdmissionPermit {
+    let runtime = Arc::clone(runtime)
+        .try_acquire_owned()
+        .expect("runtime admission");
+    let process = process_admission()
+        .try_acquire_owned()
+        .expect("process admission");
+    #[cfg(io2_bench_instrumentation)]
+    super::super::io2_metrics::provider_operation_added();
     AdmissionPermit {
-        _runtime: Arc::clone(runtime)
-            .try_acquire_owned()
-            .expect("runtime admission"),
-        _process: process_admission()
-            .try_acquire_owned()
-            .expect("process admission"),
+        _runtime: runtime,
+        _process: process,
         _http_runtime: None,
         _http_process: None,
         _bytes_runtime: None,
@@ -140,6 +144,8 @@ fn owner_close_waits_for_cancel_ack_and_operation_retirement() {
 #[test]
 fn rejected_start_releases_admission_and_never_enters_the_work_queue() {
     let (driver, mut receiver, _) = driver(1, 2);
+    #[cfg(io2_bench_instrumentation)]
+    let live_before = super::super::io2_metrics::provider_get(0);
     assert!(
         driver
             .work
@@ -154,9 +160,19 @@ fn rejected_start_releases_admission_and_never_enters_the_work_queue() {
     assert_eq!(enqueue_start(&driver, 2, 1), STATUS_SATURATED);
     assert_eq!(driver.admission.available_permits(), 1);
     assert_eq!(receiver.len(), 1);
+    #[cfg(io2_bench_instrumentation)]
+    assert_eq!(
+        super::super::io2_metrics::provider_get(0),
+        live_before + 1,
+        "full-queue rejection must not decrement the queued operation's live metric"
+    );
     drop(receiver.try_recv().expect("remove the first queued start"));
+    #[cfg(io2_bench_instrumentation)]
+    assert_eq!(super::super::io2_metrics::provider_get(0), live_before);
     assert_eq!(enqueue_start(&driver, 2, 1), STATUS_OK);
     assert_eq!(receiver.len(), 1);
+    #[cfg(io2_bench_instrumentation)]
+    assert_eq!(super::super::io2_metrics::provider_get(0), live_before + 1);
 }
 
 #[test]
@@ -295,6 +311,8 @@ fn panicking_task_reports_failure_and_drops_its_admission_on_dispatch_cleanup() 
     state.task_operations.insert(task_id, operation);
     let admission = Arc::new(Semaphore::new(1));
     let permit = admission.clone().try_acquire_owned().unwrap();
+    #[cfg(io2_bench_instrumentation)]
+    super::super::io2_metrics::provider_operation_added();
     state.permits.insert(
         operation,
         AdmissionPermit {

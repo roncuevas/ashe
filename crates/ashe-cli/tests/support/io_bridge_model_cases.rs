@@ -28,8 +28,12 @@ fn sink_with_operation() -> (Arc<WakeSink>, u64, u64) {
                     tokio_timer_started: false,
                     tokio_http_started: false,
                     tokio_cancel_queued: false,
+                    #[cfg(io2_bench_instrumentation)]
+                    wake_at: None,
                 },
             )]),
+            #[cfg(feature = "http")]
+            http_results: HashMap::new(),
             operation_ids: HashSet::from([OperationId {
                 runtime_incarnation: 1,
                 group: 1,
@@ -41,6 +45,8 @@ fn sink_with_operation() -> (Arc<WakeSink>, u64, u64) {
         }),
         changed: Condvar::new(),
     });
+    #[cfg(io2_bench_instrumentation)]
+    io2_metrics::operation_added();
     (sink, 1, 1)
 }
 
@@ -364,6 +370,8 @@ fn old_generation_and_old_runtime_handle_cannot_reach_reused_identity() {
             next_operation: 1,
             groups: HashMap::from([(1, 0)]),
             operations: HashMap::new(),
+            #[cfg(feature = "http")]
+            http_results: HashMap::new(),
             operation_ids: HashSet::new(),
             pending: VecDeque::new(),
             interrupt_pending: false,

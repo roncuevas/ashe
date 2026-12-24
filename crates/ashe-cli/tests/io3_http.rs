@@ -66,10 +66,14 @@ fn instrumented_http_provider_live_operation_metrics_balance() {
         Ok("1"),
         "the embedded bridge must be built with diagnostic metrics"
     );
-    let (url, server) = local_server(1, 200, 0);
+    let (url, server) = local_server(2, 200, 0);
     let fixture = fixture(&url, 64);
     let llvm = compile_http_metric_consumer();
-    assert_ffi_sanitized_execution_with_real_bridge(&llvm, &fixture, "1\n0\n1\n1\n");
+    assert_ffi_sanitized_execution_with_real_bridge(
+        &llvm,
+        &fixture,
+        "1\n0\n200\n1\n0\n1\n2\n0\n1\n",
+    );
     server.join().expect("local HTTP metric server completed");
 }
 
@@ -460,6 +464,11 @@ fn compile_http_metric_consumer() -> String {
     let source = r#"
 foreign "C" from "fixture" {
     fn ashe_http_get(id: Int) -> Int
+    fn ashe_http_result_code(id: Int) -> Int
+    fn ashe_http_status(id: Int) -> Int
+    fn ashe_http_body_matches(id: Int) -> Int
+    fn ashe_http_poll_count() -> Int
+    fn ashe_http_wrong_thread_count() -> Int
     fn ashe_http_provider_live_operations() -> Int
     fn ashe_http_provider_max_operations() -> Int
     fn ashe_http_release_handles() -> Int
@@ -471,8 +480,13 @@ async fn fetch() -> Int {
 }
 fn main() {
     taskgroup { async const request = fetch() print(await request) }
+    print(unsafe { ashe_http_result_code(1) })
+    print(unsafe { ashe_http_status(1) })
+    print(unsafe { ashe_http_body_matches(1) })
     print(unsafe { ashe_http_provider_live_operations() })
     print(unsafe { ashe_http_provider_max_operations() })
+    print(unsafe { ashe_http_poll_count() })
+    print(unsafe { ashe_http_wrong_thread_count() })
     print(unsafe { ashe_http_release_handles() })
 }
 "#;

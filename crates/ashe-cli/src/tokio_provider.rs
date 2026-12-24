@@ -559,39 +559,26 @@ fn send_control(driver: &Driver, command: Control, kind: usize) -> Result<(), Co
 }
 
 fn enqueue_start(driver: &Driver, operation: u64, delay_ms: u64) -> i32 {
-    let permit = match Arc::clone(&driver.admission).try_acquire_owned() {
-        Ok(permit) => {
-            let process = match process_admission().try_acquire_owned() {
-                Ok(permit) => permit,
-                Err(_) => return STATUS_SATURATED,
-            };
-            AdmissionPermit {
-                _runtime: permit,
-                _process: process,
-                _http_runtime: None,
-                _http_process: None,
-                _bytes_runtime: None,
-                _bytes_process: None,
-            }
-        }
+    let runtime = match Arc::clone(&driver.admission).try_acquire_owned() {
+        Ok(permit) => permit,
         Err(_) => {
             #[cfg(io2_bench_instrumentation)]
             super::io2_metrics::provider_operation_rejected();
             return STATUS_SATURATED;
         }
     };
+    let process = match process_admission().try_acquire_owned() {
+        Ok(permit) => permit,
+        Err(_) => return STATUS_SATURATED,
+    };
     let queue_permit = match driver.work.try_reserve() {
         Ok(permit) => permit,
         Err(tokio_mpsc::error::TrySendError::Full(())) => {
-            drop(permit);
             #[cfg(io2_bench_instrumentation)]
             super::io2_metrics::provider_operation_rejected();
             return STATUS_SATURATED;
         }
-        Err(tokio_mpsc::error::TrySendError::Closed(())) => {
-            drop(permit);
-            return STATUS_CLOSED;
-        }
+        Err(tokio_mpsc::error::TrySendError::Closed(())) => return STATUS_CLOSED,
     };
     #[cfg(io2_bench_instrumentation)]
     {
@@ -600,6 +587,14 @@ fn enqueue_start(driver: &Driver, operation: u64, delay_ms: u64) -> i32 {
         super::io2_metrics::provider_operation_added();
         super::io2_metrics::provider_operation_admitted();
     }
+    let permit = AdmissionPermit {
+        _runtime: runtime,
+        _process: process,
+        _http_runtime: None,
+        _http_process: None,
+        _bytes_runtime: None,
+        _bytes_process: None,
+    };
     queue_permit.send(Work::Start {
         operation,
         delay_ms,
