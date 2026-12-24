@@ -254,3 +254,26 @@ fn nil_coalescing_fallbacks_take_the_wrapped_integer_kind() {
     analyze_source("fn main() { const x: UInt8? = 255 const y = x ?? 0 const z: Int8? = nil const w = z ?? -1 }")
         .expect("the fallback literal is typed by the optional's wrapped kind");
 }
+
+#[test]
+fn equality_on_every_integer_kind_produces_bool() {
+    analyze_source(
+        "fn main() { const x: UInt8 = 2 if x == 2 { const same = x != 2 } const y: Int8 = -1 const z = y == -1 }",
+    )
+    .expect("equality over any integer kind is a Bool comparison");
+}
+
+#[test]
+fn contexts_that_are_still_int_only_reject_narrow_kinds() {
+    for source in [
+        "fn main() { const x: UInt8 = 2 print(x.checkedAdd(3)) }",
+        "fn main() { const x: Int8 = 2 print(Int(x)) }",
+        "fn main() { const e: Int8 = 3 for i in 0..<e { print(i) } }",
+        "fn main() { const n: Int8 = 1 const xs: Array<Int> = [1, 2] print(xs[n]) }",
+    ] {
+        assert!(
+            analyze_source(source).is_err(),
+            "{source} should be rejected until CORE-2A-1b"
+        );
+    }
+}

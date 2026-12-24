@@ -428,12 +428,7 @@ fn is_ordering(operator: BinaryOperator) -> bool {
 fn is_comparable(type_: &Type) -> bool {
     matches!(
         type_,
-        Type::Integer(IntegerKind::INT)
-            | Type::Float64
-            | Type::Bool
-            | Type::Char
-            | Type::String
-            | Type::Enum(_)
+        Type::Integer(_) | Type::Float64 | Type::Bool | Type::Char | Type::String | Type::Enum(_)
     )
 }
 
