@@ -15,6 +15,10 @@ fn emits_real_ashe_tokio_scale_samples() {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(5usize);
+    let timer_delay_ms = std::env::var("ASHE_IO2_SCALE_TIMER_DELAY_MS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(2u64);
     let sizes = [1usize, 10, 100, 250, 500, 1_000, 2_000, 5_000, 10_000];
     let selected = std::env::var("ASHE_IO2_SCALE_ONLY").ok();
     let mut records = String::new();
@@ -27,7 +31,7 @@ fn emits_real_ashe_tokio_scale_samples() {
             {
                 continue;
             }
-            let source = ashe_source(count, mode);
+            let source = ashe_source(count, mode, timer_delay_ms);
             let ashe_compile_started = std::time::Instant::now();
             let llvm = compile_ashe(&source);
             let ashe_compile_ns = ashe_compile_started.elapsed().as_nanos();
@@ -78,7 +82,7 @@ fn emits_real_ashe_tokio_scale_samples() {
     }
 }
 
-fn ashe_source(count: usize, mode: &str) -> String {
+fn ashe_source(count: usize, mode: &str, timer_delay_ms: u64) -> String {
     let mut source = String::from(
         r#"
 foreign "C" from "fixture" {
@@ -106,6 +110,7 @@ async fn timer(delay_ms: copy Int) -> Int {
         source.push_str(&count.to_string());
         source.push_str(")) }\n print(unsafe { fixture_tokio_scale_report(");
     }
+    source = source.replace("timer(2)", &format!("timer({timer_delay_ms})"));
     source.push_str(&count.to_string());
     source.push_str(") })\n}\n");
     source
@@ -183,10 +188,56 @@ fn assert_success(output: &Output, count: usize, mode: &str) -> String {
         lines.next().is_none(),
         "unexpected additional Ashe output: {stdout}"
     );
-    assert!(
-        report.starts_with(&format!("{{\"operations\":{count},\"completed\":{count},")),
-        "provider did not complete every real Ashe timer: {report}"
+    let metrics_report: serde_json::Value =
+        serde_json::from_str(report).expect("fixture report is JSON");
+    assert_eq!(metrics_report["operations"], count as u64, "{report}");
+    let provider_metrics = metrics_report["provider_metrics"]
+        .as_array()
+        .expect("provider metrics are present");
+    if metrics_report["bridge_metrics_enabled"].as_bool() == Some(true)
+        && provider_metrics.len() == 14
+    {
+        let metric = |index: usize| {
+            provider_metrics[index]
+                .as_u64()
+                .expect("provider metric is an unsigned integer")
+        };
+        assert!(
+            metric(1) <= metric(9),
+            "active operations exceeded admission capacity: {report}"
+        );
+        assert!(
+            metric(4) <= metric(10),
+            "work queue exceeded its capacity: {report}"
+        );
+        assert!(
+            metric(5) <= metric(11),
+            "control queue exceeded its capacity: {report}"
+        );
+        assert_eq!(
+            metric(2) + metric(3),
+            count as u64,
+            "provider admission accounting did not balance: {report}"
+        );
+        assert_eq!(metric(6), 0, "provider control send was rejected: {report}");
+        assert_eq!(metric(7), 0, "work queue remained pending: {report}");
+        assert_eq!(metric(8), 0, "control queue remained pending: {report}");
+        assert_eq!(metric(0), 0, "operation permits remained pending: {report}");
+    }
+    assert_eq!(
+        metrics_report["completed"].as_u64().unwrap()
+            + metrics_report["admission_rejected"].as_u64().unwrap(),
+        count as u64,
+        "{report}"
     );
+    assert_eq!(
+        metrics_report["polls"],
+        metrics_report["completed"].as_u64().unwrap() * 2
+            + metrics_report["admission_rejected"].as_u64().unwrap(),
+        "consumer polled outside initial registration and one readiness wake: {report}"
+    );
+    assert_eq!(metrics_report["handles_released"], count as u64, "{report}");
+    assert_eq!(metrics_report["wrong_thread_resumes"], 0, "{report}");
     if std::env::var("ASHE_IO2_DIAGNOSTICS").as_deref() == Ok("1") {
         let metrics = report
             .split_once("\"runtime_metrics\":[")
