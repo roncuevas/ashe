@@ -1,7 +1,11 @@
 # Core Language II: architectural audit and plan (CORE-0)
 
-Status: **proposal, documentation only**. No functional code is changed by this document.
-Owner approval is required before CORE-1 starts (see [§13](#13-decisions-pending-from-the-owner) and [§14](#14-core-1-proposal)).
+Status: **design decisions approved by the owner** (recorded in [§13](#13-decisions-pending-from-the-owner)). This document changes no functional code. CORE-1 was authorized after this approval (see [§14](#14-core-1-proposal)).
+
+Scope notes from the owner's approval:
+
+- Decision 14 is closed: every existing operator and its semantic equivalence is kept (`??`/`otherwise`, `||`/`or`).
+- The Ashe Source, Compact, Semantic, and Context architecture is deferred to a later stage. No additional lexers, compact representations, or AI-agent tooling are part of Core Language II. The language core keeps the possibility of adding them later.
 
 Baseline: `origin/main` at `3066814` (`docs(io2.5): close frame lookup integration (#52)`).
 Scope boundary: this line does not touch the concurrent runtime, wake sink, Tokio bridge, IO2.5-D, networking, Reqwest, Axum, I/O benchmarks, or other worktrees.
@@ -544,9 +548,9 @@ Stage-specific criteria:
 
 ---
 
-## 13. Decisions pending from the owner
+## 13. Owner decisions
 
-Each item states the recommendation. None is implemented until approved.
+Status: approved by the owner on 2026-12-23 as recommended below, except item 14, which is closed as stated in the header (all existing operators are kept). Implementation of each item happens only in its stage.
 
 1. **Generic syntax:** `struct Box<T>` with the same `<T: Protocol>` constraints as functions. *Recommended.*
 2. **Empty literals:** `[]` typed by annotation for `Set`; `[:]` for `Dictionary`. Alternatively require explicit initializers. *Recommended: annotation-typed literals with `[:]`.*
