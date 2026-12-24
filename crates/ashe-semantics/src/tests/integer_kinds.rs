@@ -363,3 +363,38 @@ fn exactly_conversion_is_reported_as_unavailable() {
         "{errors:?}"
     );
 }
+
+#[test]
+fn nested_and_bound_conversions_of_known_values_are_checked_at_compile_time() {
+    for source in [
+        "fn main() { print(Int8(Int16(128))) }",
+        "fn main() { const wide = Int16(128) print(Int8(wide)) }",
+    ] {
+        let errors = analyze_source(source).expect_err(source);
+        assert_eq!(
+            errors
+                .iter()
+                .filter(|error| error.kind == SemanticErrorKind::IntegerOverflow)
+                .count(),
+            1,
+            "{source}: {errors:?}"
+        );
+    }
+    analyze_source("fn main() { print(Int8(Int16(127))) print(UInt8(Int16(200))) }")
+        .expect("in-range nested conversions are accepted");
+}
+
+#[test]
+fn exactly_label_is_rejected_even_for_a_failable_float_conversion() {
+    let errors = analyze_source(
+        "fn read() throws ConversionError -> Float64 { return 1.5 }\nfn main() {}\nfn f() throws ConversionError -> Int { return try Int(exactly: read()) }",
+    )
+    .expect_err("exactly form is unavailable");
+    assert!(
+        errors.iter().any(|error| matches!(
+            &error.kind,
+            SemanticErrorKind::UnsupportedIntegerConversion(_)
+        )),
+        "{errors:?}"
+    );
+}

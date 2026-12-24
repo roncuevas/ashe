@@ -267,6 +267,23 @@ fn const_integer_value(
                 _ => None,
             }))
         }
+        ExpressionKind::Call { callee, arguments } => {
+            // An ordinary integer conversion of a known value is known too. A
+            // value outside the target range is an overflow at this conversion.
+            let (ExpressionKind::Identifier(name), [argument]) =
+                (&callee.kind, arguments.as_slice())
+            else {
+                return Ok(None);
+            };
+            let Some(target) = IntegerKind::from_type_name(name) else {
+                return Ok(None);
+            };
+            match const_integer_value(argument, symbols)? {
+                Some(value) if target.contains(value) => Ok(Some(value)),
+                Some(_) => Err(ConstIntError::Overflow(expression.span)),
+                None => Ok(None),
+            }
+        }
         ExpressionKind::Unary { operator, operand } => {
             // The magnitude of the most-negative Int is one greater than
             // Int::MAX, so allow it while evaluating a directly negated literal.

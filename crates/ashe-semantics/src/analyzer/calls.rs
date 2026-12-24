@@ -265,22 +265,27 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 return None;
             }
 
+            // Labels are checked before the argument so that every integer
+            // conversion, including `Int(Float64)`, reports the same error.
+            if let Some(target) = integer_target
+                && let Some(label) = argument_labels
+                    .and_then(|labels| labels.first())
+                    .and_then(|label| label.as_deref())
+            {
+                self.expression_type(&arguments[0], symbols);
+                self.error(
+                    SemanticErrorKind::UnsupportedIntegerConversion(format!(
+                        "the `{label}:` form of `{name}(...)` is not available yet"
+                    )),
+                    call_span,
+                );
+                return Some(Type::Integer(target));
+            }
+
             let argument_type = self.expression_type(&arguments[0], symbols)?;
             if let Some(target) = integer_target
                 && !(target == IntegerKind::INT && argument_type == Type::Float64)
             {
-                if let Some(label) = argument_labels
-                    .and_then(|labels| labels.first())
-                    .and_then(|label| label.as_deref())
-                {
-                    self.error(
-                        SemanticErrorKind::UnsupportedIntegerConversion(format!(
-                            "the `{label}:` form of `{name}(...)` is not available yet"
-                        )),
-                        call_span,
-                    );
-                    return Some(Type::Integer(target));
-                }
                 let Type::Integer(_) = argument_type else {
                     self.error(
                         SemanticErrorKind::TypeMismatch {
@@ -291,12 +296,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     );
                     return None;
                 };
-                // A provably out-of-range constant is rejected at compile time.
-                if let Ok(Some(value)) = const_integer_value(&arguments[0], symbols)
-                    && !target.contains(value)
-                {
-                    self.error(SemanticErrorKind::IntegerOverflow, arguments[0].span);
-                }
+                // Out-of-range constants are reported by the constant evaluator
+                // at the conversion node (see `const_integer_value`).
                 return Some(Type::Integer(target));
             }
 
