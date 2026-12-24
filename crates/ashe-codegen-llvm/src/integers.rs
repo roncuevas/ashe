@@ -3,7 +3,7 @@
 //! Lowering takes the width and signedness from an `IntegerKind` instead of
 //! spelling `i64`, `sdiv`, or `slt` at each site.
 
-use ashe_ir::IntegerKind;
+use ashe_ir::{IntegerKind, Type};
 
 /// The LLVM integer type with the kind's width, such as `i64`.
 pub(super) fn llvm_integer(kind: IntegerKind) -> String {
@@ -18,6 +18,26 @@ pub(super) fn overflow_intrinsic(operation: &str, kind: IntegerKind) -> String {
         "llvm.{prefix}{operation}.with.overflow.{}",
         llvm_integer(kind)
     )
+}
+
+/// The saturating intrinsic for `operation` (`add` or `sub`) with the kind's
+/// signedness, such as `llvm.usub.sat.i8`. LLVM has no saturating multiply.
+pub(super) fn saturating_intrinsic(operation: &str, kind: IntegerKind) -> String {
+    let prefix = if kind.signed { "s" } else { "u" };
+    format!("llvm.{prefix}{operation}.sat.{}", llvm_integer(kind))
+}
+
+/// The one integer kind shared by every operand, or `None` when the operands
+/// are not all integers of that kind. Family methods take their kind from the
+/// receiver, so a mismatch is a lowering fault rather than a value to guess.
+pub(super) fn shared_integer_kind(types: &[&Type]) -> Option<IntegerKind> {
+    let Some(Type::Integer(kind)) = types.first() else {
+        return None;
+    };
+    types
+        .iter()
+        .all(|type_| **type_ == Type::Integer(*kind))
+        .then_some(*kind)
 }
 
 /// The `icmp` predicate for an ordering comparison on `kind`: `slt` for signed

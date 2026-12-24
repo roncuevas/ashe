@@ -159,52 +159,51 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             )
         {
             let receiver_type = self.expression_type(target, symbols);
+            let kind = match &receiver_type {
+                Some(Type::Integer(kind)) => *kind,
+                Some(actual) => {
+                    self.error(
+                        SemanticErrorKind::TypeMismatch {
+                            expected: Type::Integer(IntegerKind::INT),
+                            actual: actual.clone(),
+                        },
+                        target.span,
+                    );
+                    IntegerKind::INT
+                }
+                None => IntegerKind::INT,
+            };
+            let result_type = Type::Integer(kind);
             if arguments.len() != 1 {
                 for argument in arguments {
                     self.expression_type(argument, symbols);
                 }
                 self.error(
                     SemanticErrorKind::ArgumentCount {
-                        function: format!("Int.{member}"),
+                        function: format!("{}.{member}", kind.name()),
                         expected: 1,
                         actual: arguments.len(),
                     },
                     call_span,
                 );
-                return Some(Type::Integer(IntegerKind::INT));
+                return Some(result_type);
             }
-            let argument_type = self.expression_type(&arguments[0], symbols);
-            if receiver_type
-                .as_ref()
-                .is_some_and(|type_| *type_ != Type::Integer(IntegerKind::INT))
+            if let Some(actual) =
+                self.expression_type_expected(&arguments[0], symbols, Some(&result_type))
+                && actual != result_type
             {
                 self.error(
                     SemanticErrorKind::TypeMismatch {
-                        expected: Type::Integer(IntegerKind::INT),
-                        actual: receiver_type.expect("checked receiver type exists"),
-                    },
-                    target.span,
-                );
-            }
-            if argument_type
-                .as_ref()
-                .is_some_and(|type_| *type_ != Type::Integer(IntegerKind::INT))
-            {
-                self.error(
-                    SemanticErrorKind::TypeMismatch {
-                        expected: Type::Integer(IntegerKind::INT),
-                        actual: argument_type.expect("checked argument type exists"),
+                        expected: result_type.clone(),
+                        actual,
                     },
                     arguments[0].span,
                 );
             }
             return if member.starts_with("checked") {
-                Some(self.result_enum_type(
-                    Type::Integer(IntegerKind::INT),
-                    Type::Enum("ArithmeticError".to_owned()),
-                ))
+                Some(self.result_enum_type(result_type, Type::Enum("ArithmeticError".to_owned())))
             } else {
-                Some(Type::Integer(IntegerKind::INT))
+                Some(result_type)
             };
         }
 

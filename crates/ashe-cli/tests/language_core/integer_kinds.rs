@@ -225,3 +225,45 @@ fn provable_constant_overflow_inside_loops_is_still_diagnosed() {
         );
     }
 }
+
+#[test]
+fn integer_families_run_with_the_expected_results_in_debug_and_release() {
+    let source = SourceFile::new(
+        r#"fn main() {
+    const a: UInt8 = 200
+    print(a.checkedAdd(55))
+    print(a.checkedAdd(56))
+    print(a.checkedSubtract(201))
+    print(a.checkedMultiply(2))
+    print(a.checkedDivide(0))
+    print(a.wrappingAdd(100))
+    print(a.wrappingSubtract(201))
+    print(a.saturatingAdd(100))
+    print(a.saturatingSubtract(201))
+    print(a.saturatingMultiply(2))
+    const b: Int8 = -128
+    print(b.saturatingSubtract(1))
+    print(b.saturatingMultiply(-1))
+    print(b.wrappingMultiply(-1))
+    print(b.checkedDivide(-1))
+    print(b.checkedDivide(2))
+    const c: UInt64 = 18446744073709551615
+    print(c.saturatingAdd(1))
+    print(c.wrappingAdd(2))
+    print(c.checkedDivide(2))
+    const d: Int = 9223372036854775807
+    print(d.saturatingAdd(1))
+    print(d.checkedAdd(1))
+}"#,
+    );
+    let expected = "success(255)\nfailure(overflow)\nfailure(overflow)\nfailure(overflow)\nfailure(divisionByZero)\n44\n255\n255\n0\n255\n-128\n127\n-128\nfailure(overflow)\nsuccess(-64)\n18446744073709551615\n1\nsuccess(9223372036854775807)\n9223372036854775807\nfailure(overflow)\n";
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "release={release}"
+        );
+    }
+}

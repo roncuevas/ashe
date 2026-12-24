@@ -1,5 +1,4 @@
 use super::*;
-use ashe_ir::IntegerKind;
 
 impl FunctionEmitter<'_, '_, '_> {
     pub(super) fn checked_integer_method(
@@ -8,15 +7,14 @@ impl FunctionEmitter<'_, '_, '_> {
         function: &str,
         arguments: &[Expression],
     ) -> Value {
-        if arguments.len() != 2
-            || arguments
-                .iter()
-                .any(|argument| argument.type_ != Type::Integer(IntegerKind::INT))
-            || !matches!(expression.type_, Type::Enum(_))
-        {
+        let operand_types: Vec<&Type> = arguments.iter().map(|argument| &argument.type_).collect();
+        let kind = shared_integer_kind(&operand_types);
+        let Some(kind) =
+            kind.filter(|_| arguments.len() == 2 && matches!(expression.type_, Type::Enum(_)))
+        else {
             self.report(
                 CodegenErrorKind::UnsupportedExpression(
-                    "checked integer operation requires Int operands and a Result type",
+                    "checked integer operation requires two operands of one integer kind and a Result type",
                 ),
                 expression.span,
             );
@@ -24,11 +22,11 @@ impl FunctionEmitter<'_, '_, '_> {
                 type_: expression.type_.clone(),
                 operand: "undef".to_owned(),
             };
-        }
+        };
         let left = self.expression(&arguments[0]);
         let right = self.expression(&arguments[1]);
         let result_type = llvm_type(&expression.type_).expect("Result enum has LLVM type");
-        let kind = IntegerKind::INT;
+        let payload_type = Type::Integer(kind);
         let ty = llvm_integer(kind);
         let operation = match function {
             "__ashe_int_checkedAdd" => "add",
@@ -53,29 +51,35 @@ impl FunctionEmitter<'_, '_, '_> {
         if operation == "div" {
             let zero = self.temp();
             let _ = writeln!(self.output, "  {zero} = icmp eq {ty} {}, 0", right.operand);
-            let is_min = self.temp();
-            let _ = writeln!(
-                self.output,
-                "  {is_min} = icmp eq {ty} {}, {}",
-                left.operand,
-                signed_minimum(kind)
-            );
-            let is_negative_one = self.temp();
-            let _ = writeln!(
-                self.output,
-                "  {is_negative_one} = icmp eq {ty} {}, -1",
-                right.operand
-            );
-            let quotient_overflow = self.temp();
-            let _ = writeln!(
-                self.output,
-                "  {quotient_overflow} = and i1 {is_min}, {is_negative_one}"
-            );
-            let invalid = self.temp();
-            let _ = writeln!(
-                self.output,
-                "  {invalid} = or i1 {zero}, {quotient_overflow}"
-            );
+            // Unsigned quotients cannot overflow, so only division by zero fails.
+            let invalid = if kind.signed {
+                let is_min = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {is_min} = icmp eq {ty} {}, {}",
+                    left.operand,
+                    signed_minimum(kind)
+                );
+                let is_negative_one = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {is_negative_one} = icmp eq {ty} {}, -1",
+                    right.operand
+                );
+                let quotient_overflow = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {quotient_overflow} = and i1 {is_min}, {is_negative_one}"
+                );
+                let invalid = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {invalid} = or i1 {zero}, {quotient_overflow}"
+                );
+                invalid
+            } else {
+                zero.clone()
+            };
             let _ = writeln!(
                 self.output,
                 "  br i1 {invalid}, label %{failure_label}, label %{success_label}"
@@ -100,14 +104,16 @@ impl FunctionEmitter<'_, '_, '_> {
 
             self.start_block(&success_label);
             let quotient = self.temp();
+            let division = if kind.signed { "sdiv" } else { "udiv" };
             let _ = writeln!(
                 self.output,
-                "  {quotient} = sdiv {ty} {}, {}",
+                "  {quotient} = {division} {ty} {}, {}",
                 left.operand, right.operand
             );
             let success_value = self.emit_checked_result_success(
                 &expression.type_,
                 &result_type,
+                &payload_type,
                 &quotient,
                 expression.span,
             );
@@ -163,6 +169,7 @@ impl FunctionEmitter<'_, '_, '_> {
             let success_value = self.emit_checked_result_success(
                 &expression.type_,
                 &result_type,
+                &payload_type,
                 &wrapped,
                 expression.span,
             );
@@ -187,13 +194,14 @@ impl FunctionEmitter<'_, '_, '_> {
         &mut self,
         result_type: &Type,
         result_llvm_type: &str,
+        payload_type: &Type,
         value: &str,
         span: Span,
     ) -> String {
         self.build_enum_aggregate(
             result_type,
             "0",
-            Some((0, &Type::Integer(IntegerKind::INT), value)),
+            Some((0, payload_type, value)),
             result_llvm_type,
             span,
         )

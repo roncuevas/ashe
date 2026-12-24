@@ -266,7 +266,6 @@ fn equality_on_every_integer_kind_produces_bool() {
 #[test]
 fn contexts_that_are_still_int_only_reject_narrow_kinds() {
     for source in [
-        "fn main() { const x: UInt8 = 2 print(x.checkedAdd(3)) }",
         "fn main() { const x: Int8 = 2 print(Int(x)) }",
         "fn main() { const e: Int8 = 3 for i in 0..<e { print(i) } }",
         "fn main() { const n: Int8 = 1 const xs: Array<Int> = [1, 2] print(xs[n]) }",
@@ -274,6 +273,28 @@ fn contexts_that_are_still_int_only_reject_narrow_kinds() {
         assert!(
             analyze_source(source).is_err(),
             "{source} should be rejected until CORE-2A-1b"
+        );
+    }
+}
+
+#[test]
+fn integer_families_take_their_kind_from_the_receiver() {
+    analyze_source(
+        "fn main() { const x: UInt8 = 2 const y: Int8 = -3 const z: UInt64 = 9 const a = x.checkedAdd(255) const b = y.wrappingMultiply(-2) const c = z.saturatingSubtract(10) const d = x.checkedDivide(0) }",
+    )
+    .expect("families accept literals adopted from the receiver kind");
+}
+
+#[test]
+fn integer_families_reject_operands_of_another_kind() {
+    for source in [
+        "fn main() { const x: UInt8 = 2 const y: Int8 = 1 print(x.checkedAdd(y)) }",
+        "fn main() { const x: UInt8 = 2 print(x.saturatingAdd(256)) }",
+        "fn main() { const x: Int8 = 2 const y: Int = 3 print(x.wrappingSubtract(y)) }",
+    ] {
+        assert!(
+            analyze_source(source).is_err(),
+            "{source} should be rejected"
         );
     }
 }
