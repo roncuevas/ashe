@@ -1,9 +1,10 @@
+use super::builtins::{BuiltinProtocol, is_builtin_type_name};
 use super::*;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
     pub(super) fn collect_protocols(&mut self) {
         for protocol in &self.program.protocols {
-            if matches!(protocol.name.as_str(), "Equatable" | "Copyable") {
+            if BuiltinProtocol::from_name(&protocol.name).is_some() {
                 self.error(
                     SemanticErrorKind::UnsupportedProtocol(protocol.name.clone()),
                     protocol.span,
@@ -43,25 +44,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 
     pub(super) fn collect_enums(&mut self) {
-        let builtin_names = [
-            "Int",
-            "Float",
-            "Float64",
-            "Bool",
-            "Char",
-            "String",
-            "Array",
-            "OverflowError",
-            "DivisionError",
-            "ConversionError",
-            "BoundsError",
-            "ArithmeticError",
-            "Result",
-            "Error",
-            "Unit",
-        ];
         for enum_decl in &self.program.enums {
-            if builtin_names.contains(&enum_decl.name.as_str())
+            if is_builtin_type_name(&enum_decl.name)
                 || self.enum_cases.contains_key(&enum_decl.name)
             {
                 self.error(
@@ -86,25 +70,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 
     pub(super) fn collect_struct_names(&mut self) {
-        let builtin_names = [
-            "Int",
-            "Float",
-            "Float64",
-            "Bool",
-            "Char",
-            "String",
-            "Array",
-            "OverflowError",
-            "DivisionError",
-            "ConversionError",
-            "BoundsError",
-            "ArithmeticError",
-            "Result",
-            "Error",
-            "Unit",
-        ];
         for declaration in &self.program.structs {
-            if builtin_names.contains(&declaration.name.as_str())
+            if is_builtin_type_name(&declaration.name)
                 || self.enum_cases.contains_key(&declaration.name)
                 || !self.struct_names.insert(declaration.name.clone())
             {
@@ -117,26 +84,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 
     pub(super) fn collect_type_aliases(&mut self) {
-        let builtin_names = [
-            "Int",
-            "Float",
-            "Float64",
-            "Bool",
-            "Char",
-            "String",
-            "Array",
-            "OverflowError",
-            "DivisionError",
-            "ConversionError",
-            "BoundsError",
-            "ArithmeticError",
-            "Result",
-            "Error",
-            "Unit",
-        ];
         for declaration in &self.program.type_aliases {
             let name = &declaration.name;
-            if builtin_names.contains(&name.as_str())
+            if is_builtin_type_name(name)
                 || self.enum_cases.contains_key(name)
                 || self.struct_names.contains(name)
                 || self.protocol_names.contains(name)
@@ -237,16 +187,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     );
                     continue;
                 }
-                if !matches!(protocol.as_str(), "Equatable" | "Copyable")
-                    && !self.protocol_names.contains(protocol)
-                {
+                let builtin = BuiltinProtocol::from_name(protocol);
+                if builtin.is_none() && !self.protocol_names.contains(protocol) {
                     self.error(
                         SemanticErrorKind::UnsupportedProtocol(protocol.clone()),
                         span,
                     );
                     continue;
                 }
-                if !matches!(protocol.as_str(), "Equatable" | "Copyable") {
+                if builtin.is_none() {
                     let requirements = self
                         .protocol_properties
                         .get(protocol)
@@ -276,7 +225,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         continue;
                     }
                 }
-                if protocol == "Equatable" && !self.is_comparable_type(&type_) {
+                if builtin == Some(BuiltinProtocol::Equatable) && !self.is_comparable_type(&type_) {
                     self.error(
                         SemanticErrorKind::TypeDoesNotConform {
                             type_: type_.clone(),
@@ -286,10 +235,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     );
                     continue;
                 }
-                if protocol == "Equatable" {
+                if builtin == Some(BuiltinProtocol::Equatable) {
                     self.equatable_types.insert(name.to_owned());
                 }
-                if protocol == "Copyable" && !self.is_copyable_type(&type_) {
+                if builtin == Some(BuiltinProtocol::Copyable) && !self.is_copyable_type(&type_) {
                     self.error(
                         SemanticErrorKind::TypeDoesNotConform {
                             type_: type_.clone(),

@@ -1,3 +1,4 @@
+use super::builtins::BuiltinProtocol;
 use super::*;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
@@ -13,7 +14,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             .filter_map(|(name, protocols)| {
                 protocols
                     .iter()
-                    .any(|protocol| protocol == "Equatable")
+                    .any(|protocol| {
+                        BuiltinProtocol::from_name(protocol) == Some(BuiltinProtocol::Equatable)
+                    })
                     .then_some(name.clone())
             })
             .collect();
