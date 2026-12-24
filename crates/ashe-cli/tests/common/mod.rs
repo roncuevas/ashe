@@ -209,6 +209,16 @@ int32_t ashe_io_wake_notify(uint64_t handle, uint32_t event) { (void)handle; (vo
 
 const IO_BRIDGE_ARCHIVE: &[u8] = include_bytes!(env!("ASHE_IO_BRIDGE_ARCHIVE"));
 const IO_BRIDGE_NATIVE_LIBS: &str = env!("ASHE_IO_BRIDGE_NATIVE_STATIC_LIBS");
+const IO_HTTP_BRIDGE_ARCHIVE: &[u8] = include_bytes!(env!("ASHE_IO_HTTP_BRIDGE_ARCHIVE"));
+const IO_HTTP_BRIDGE_NATIVE_LIBS: &str = env!("ASHE_IO_HTTP_BRIDGE_NATIVE_STATIC_LIBS");
+
+fn bridge_archive(llvm_ir: &str) -> (&'static [u8], &'static str) {
+    if llvm_ir.contains("@ashe_http_") {
+        (IO_HTTP_BRIDGE_ARCHIVE, IO_HTTP_BRIDGE_NATIVE_LIBS)
+    } else {
+        (IO_BRIDGE_ARCHIVE, IO_BRIDGE_NATIVE_LIBS)
+    }
+}
 const IO_BRIDGE_SANITIZER: &str = env!("ASHE_IO_BRIDGE_SANITIZER");
 
 pub(crate) const LIVE_ALLOCATIONS_PROBE: &str = r#"
@@ -319,7 +329,12 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
             String::from_utf8_lossy(&output.stderr),
             String::from_utf8_lossy(&output.stdout)
         );
-        assert_eq!(String::from_utf8_lossy(&output.stdout), expected_stdout);
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected_stdout,
+            "unexpected FFI consumer stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         assert!(
             output.stderr.is_empty(),
             "unexpected FFI test stderr: {}",
@@ -423,7 +438,8 @@ fn build_real_bridge_consumer_with_instrumentation(
     fs::write(&llvm_path, instrumented_ir).expect("write generated Ashe LLVM");
     fs::write(&c_path, format!("{ASYNC_RUNTIME_C}\n{c_source}"))
         .expect("write scalable timer fixture");
-    fs::write(&bridge_path, IO_BRIDGE_ARCHIVE).expect("stage real Rust bridge archive");
+    let (bridge_archive, bridge_native_libs) = bridge_archive(llvm_ir);
+    fs::write(&bridge_path, bridge_archive).expect("stage real Rust bridge archive");
     let started = std::time::Instant::now();
     let sanitizer_flag = match IO_BRIDGE_SANITIZER {
         "address" => Some("-fsanitize=address,undefined"),
@@ -453,7 +469,7 @@ fn build_real_bridge_consumer_with_instrumentation(
         .arg("-x")
         .arg("none")
         .arg(&bridge_path)
-        .args(IO_BRIDGE_NATIVE_LIBS.split_whitespace())
+        .args(bridge_native_libs.split_whitespace())
         .arg("-o")
         .arg(&executable_path)
         .output()
@@ -473,7 +489,7 @@ fn build_real_bridge_consumer_with_instrumentation(
         executable_path,
         _files: files,
         compile_time: compile_elapsed,
-        archive_bytes: IO_BRIDGE_ARCHIVE.len(),
+        archive_bytes: bridge_archive.len(),
         consumer_bytes,
         archive_sha256,
         consumer_sha256,
@@ -553,7 +569,8 @@ fn assert_ffi_sanitized_execution_inner(
     };
     fs::write(&c_path, full_c_source).expect("write FFI sanitizer C source");
     if real_bridge {
-        fs::write(&bridge_path, IO_BRIDGE_ARCHIVE).expect("stage the real Rust bridge archive");
+        let (bridge_archive, _) = bridge_archive(llvm_ir);
+        fs::write(&bridge_path, bridge_archive).expect("stage the real Rust bridge archive");
         if bridge_instrumented && (sanitizer == "address" || sanitizer == "thread") {
             let symbols = Command::new("llvm-nm")
                 .arg("-u")
@@ -609,11 +626,12 @@ fn assert_ffi_sanitized_execution_inner(
             command.arg("-fsanitize-address-outline-instrumentation");
         }
         if real_bridge {
+            let (_, bridge_native_libs) = bridge_archive(llvm_ir);
             command
                 .arg("-x")
                 .arg("none")
                 .arg(&bridge_path)
-                .args(IO_BRIDGE_NATIVE_LIBS.split_whitespace());
+                .args(bridge_native_libs.split_whitespace());
         }
         let compile = command
             .arg("-o")
@@ -642,7 +660,12 @@ fn assert_ffi_sanitized_execution_inner(
             String::from_utf8_lossy(&output.stderr),
             String::from_utf8_lossy(&output.stdout)
         );
-        assert_eq!(String::from_utf8_lossy(&output.stdout), expected_stdout);
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected_stdout,
+            "unexpected FFI consumer stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         assert!(
             output.stderr.is_empty(),
             "unexpected FFI test stderr: {}",

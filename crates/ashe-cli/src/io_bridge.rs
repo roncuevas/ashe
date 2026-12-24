@@ -26,7 +26,18 @@ const STATUS_POLL_COMPLETE: i32 = 9;
 const STATUS_POLL_CANCELLED: i32 = 10;
 const STATUS_FAILED: i32 = -1;
 const STATUS_SATURATED: i32 = -2;
+#[cfg(feature = "http")]
+const STATUS_INVALID: i32 = -3;
 const STATUS_PANIC: i32 = -127;
+
+#[cfg(feature = "http")]
+const HTTP_RESULT_OK: i32 = 0;
+#[cfg(feature = "http")]
+const HTTP_RESULT_TOO_LARGE: i32 = 1;
+#[cfg(feature = "http")]
+const HTTP_RESULT_TRANSPORT: i32 = 2;
+#[cfg(feature = "http")]
+const HTTP_RESPONSE_LIMIT: u32 = 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 struct OperationId {
@@ -52,9 +63,17 @@ struct Operation {
     queued: bool,
     terminal_taken: bool,
     tokio_timer_started: bool,
+    tokio_http_started: bool,
     tokio_cancel_queued: bool,
     #[cfg(io2_bench_instrumentation)]
     wake_at: Option<std::time::Instant>,
+}
+
+#[cfg(feature = "http")]
+struct HttpResult {
+    code: i32,
+    status: u16,
+    body: Vec<u8>,
 }
 
 struct SinkState {
@@ -64,6 +83,8 @@ struct SinkState {
     next_operation: u64,
     groups: HashMap<u64, usize>,
     operations: HashMap<u64, Operation>,
+    #[cfg(feature = "http")]
+    http_results: HashMap<u64, HttpResult>,
     operation_ids: HashSet<OperationId>,
     pending: VecDeque<u64>,
     interrupt_pending: bool,
@@ -244,6 +265,8 @@ fn sink_create() -> Result<u64, ()> {
             next_operation: 1,
             groups: HashMap::new(),
             operations: HashMap::new(),
+            #[cfg(feature = "http")]
+            http_results: HashMap::new(),
             operation_ids: HashSet::new(),
             pending: VecDeque::new(),
             interrupt_pending: false,
@@ -329,6 +352,7 @@ fn operation_register(sink: &WakeSink, group: u64, slot: u32, generation: u32) -
             queued: false,
             terminal_taken: false,
             tokio_timer_started: false,
+            tokio_http_started: false,
             tokio_cancel_queued: false,
             #[cfg(io2_bench_instrumentation)]
             wake_at: None,
@@ -431,6 +455,31 @@ fn notify(sink: &WakeSink, cookie: u64, event: u32) -> i32 {
         io2_metrics::wake(status);
     }
     status
+}
+
+#[cfg(feature = "http")]
+fn publish_http_result(sink: &WakeSink, cookie: u64, result: HttpResult) {
+    let inserted = {
+        let mut state = lock_sink(sink);
+        if state.failed || state.closed || !state.operations.contains_key(&cookie) {
+            false
+        } else if state.http_results.contains_key(&cookie) {
+            false
+        } else if state.http_results.try_reserve(1).is_err() {
+            state.failed = true;
+            sink.changed.notify_all();
+            false
+        } else {
+            state.http_results.insert(cookie, result);
+            true
+        }
+    };
+    if inserted {
+        let status = notify(sink, cookie, EVENT_READY as u32);
+        if !matches!(status, STATUS_OK | STATUS_DUPLICATE | STATUS_CANCEL_WON) {
+            fail_sink(sink);
+        }
+    }
 }
 
 fn operation_poll_or_register(sink: &WakeSink, cookie: u64) -> i32 {
@@ -539,7 +588,7 @@ fn operation_retire(sink: &WakeSink, cookie: u64) -> i32 {
     #[cfg(io2_bench_instrumentation)]
     let completed = operation.terminal == Terminal::Complete;
     #[cfg(not(test))]
-    let timer_started = operation.tokio_timer_started;
+    let provider_started = operation.tokio_timer_started || operation.tokio_http_started;
     let id = operation.id;
     let Some(active_group_operations) = state.groups.get(&id.group).copied() else {
         return STATUS_FAILED;
@@ -548,12 +597,14 @@ fn operation_retire(sink: &WakeSink, cookie: u64) -> i32 {
         return STATUS_FAILED;
     }
     #[cfg(not(test))]
-    if timer_started && tokio_provider::retire(sink, cookie) != STATUS_OK {
+    if provider_started && tokio_provider::retire(sink, cookie) != STATUS_OK {
         state.failed = true;
         sink.changed.notify_all();
         return STATUS_FAILED;
     }
     state.operations.remove(&cookie);
+    #[cfg(feature = "http")]
+    state.http_results.remove(&cookie);
     state.operation_ids.remove(&id);
     state.groups.insert(id.group, active_group_operations - 1);
     // Event queues can contain only one cookie per operation; popped stale cookies are skipped.
@@ -896,6 +947,82 @@ pub extern "C" fn ashe_io_tokio_timer_cancel(handle: u64) -> i32 {
             return STATUS_CLOSED;
         };
         tokio_provider::cancel(&sink, producer.operation)
+    })
+}
+
+#[cfg(all(feature = "http", not(test)))]
+#[unsafe(no_mangle)]
+pub extern "C" fn ashe_io_tokio_http_get(
+    handle: u64,
+    url: *const u8,
+    url_length: u32,
+    response_limit: u32,
+) -> i32 {
+    producer_call(handle, STATUS_PANIC, |producer| {
+        let length = url_length as usize;
+        if url.is_null()
+            || length == 0
+            || length > tokio_provider::HTTP_MAX_URL_BYTES
+            || response_limit == 0
+            || response_limit > HTTP_RESPONSE_LIMIT
+        {
+            return STATUS_INVALID;
+        }
+        // The C fixture owns this input for the duration of this synchronous call.
+        let bytes = unsafe { std::slice::from_raw_parts(url, length) };
+        let Ok(url) = std::str::from_utf8(bytes) else {
+            return STATUS_INVALID;
+        };
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            return STATUS_INVALID;
+        }
+        let Some(sink) = producer.sink.upgrade() else {
+            return STATUS_CLOSED;
+        };
+        tokio_provider::start_http(&sink, producer.operation, url, response_limit)
+    })
+}
+
+#[cfg(all(feature = "http", not(test)))]
+#[unsafe(no_mangle)]
+pub extern "C" fn ashe_io_tokio_http_take_result(
+    handle: u64,
+    output: *mut u8,
+    output_capacity: u32,
+    output_length: *mut u32,
+    http_status: *mut u16,
+) -> i32 {
+    producer_call(handle, STATUS_PANIC, |producer| {
+        if output_length.is_null() || http_status.is_null() {
+            return STATUS_INVALID;
+        }
+        let Some(sink) = producer.sink.upgrade() else {
+            return STATUS_CLOSED;
+        };
+        let mut state = lock_sink(&sink);
+        let Some(result) = state.http_results.get(&producer.operation) else {
+            return STATUS_STALE;
+        };
+        if result.body.len() > output_capacity as usize
+            || (!result.body.is_empty() && output.is_null())
+        {
+            return STATUS_SATURATED;
+        }
+        let code = result.code;
+        let status = result.status;
+        let body_length = result.body.len() as u32;
+        if !result.body.is_empty() {
+            // The caller provides a writable buffer of `output_capacity` bytes.
+            unsafe {
+                std::ptr::copy_nonoverlapping(result.body.as_ptr(), output, result.body.len());
+            }
+        }
+        unsafe {
+            output_length.write(body_length);
+            http_status.write(status);
+        }
+        state.http_results.remove(&producer.operation);
+        code
     })
 }
 

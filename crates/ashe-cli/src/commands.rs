@@ -158,6 +158,7 @@ fn build_file_inner(path: &Path, output: &Path, settings: BuildSettings<'_>) -> 
     ) else {
         return false;
     };
+    let uses_http_runtime = emitted.llvm_ir.contains("@ashe_http_");
 
     let llvm_file = temporary_path("ashe", ".ll");
     let _cleanup_llvm = TemporaryPath(llvm_file.clone());
@@ -203,6 +204,7 @@ fn build_file_inner(path: &Path, output: &Path, settings: BuildSettings<'_>) -> 
             profile: settings.profile,
             library_mode: settings.library_mode,
             uses_async_runtime: emitted.uses_async_runtime,
+            uses_http_runtime,
             libraries: &emitted.foreign_libraries,
             exported_symbols: &emitted.exported_symbols,
         },

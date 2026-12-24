@@ -26,14 +26,20 @@ ashe-modules = { path = "../ashe-modules", version = "0.1.0" }
 ashe-package = { path = "../ashe-package", version = "0.1.0" }
 ashe-parser = { path = "../ashe-parser", version = "0.1.0" }
 ashe-semantics = { path = "../ashe-semantics", version = "0.1.0" }
+# Resolved for vendoring the nested embedded bridge; the CLI does not link it.
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"], optional = true }
 sha2 = { version = "=0.11.3", default-features = false }
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 
+[features]
+default = []
+http = ["dep:reqwest"]
+
 [build-dependencies]
 # Keep the private bridge's locked Tokio graph in the workspace dependency graph,
 # so normal Cargo vendoring also covers the nested bridge build.
-tokio = { version = "=1.54.2", default-features = false, features = ["macros", "rt", "sync", "time"] }
+tokio = { version = "=1.54.2", default-features = false, features = ["macros", "net", "rt", "sync", "time"] }
 
 [dev-dependencies]
 tokio = { version = "=1.54.2", default-features = false, features = ["macros", "rt", "sync", "time"] }
