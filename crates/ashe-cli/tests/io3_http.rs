@@ -258,20 +258,22 @@ fn local_header_overflow_server() -> (String, JoinHandle<()>) {
         .expect("read local header server address");
     let server = thread::spawn(move || {
         let deadline = Instant::now() + Duration::from_secs(60);
-        let mut stream = accept_before(&listener, deadline);
-        stream
-            .set_nonblocking(false)
-            .expect("set local header stream blocking");
-        let mut request = [0u8; 2048];
-        let _ = stream.read(&mut request).expect("read local HTTP request");
         let mut response = String::from("HTTP/1.1 200 OK\r\n");
         for header in 0..65 {
             response.push_str(&format!("X-Overflow-{header}: x\r\n"));
         }
         response.push_str("Content-Length: 0\r\nConnection: close\r\n\r\n");
-        stream
-            .write_all(response.as_bytes())
-            .expect("write oversized HTTP header list");
+        for _ in 0..2 {
+            let mut stream = accept_before(&listener, deadline);
+            stream
+                .set_nonblocking(false)
+                .expect("set local header stream blocking");
+            let mut request = [0u8; 2048];
+            let _ = stream.read(&mut request).expect("read local HTTP request");
+            stream
+                .write_all(response.as_bytes())
+                .expect("write oversized HTTP header list");
+        }
     });
     (format!("http://{address}/headers"), server)
 }
