@@ -248,12 +248,13 @@ enum ConstIntError {
     DivisionByZero(Span),
 }
 
-fn const_integer_value(
+fn const_integer_value<S>(
     expression: &Expression,
     symbols: &HashMap<String, LocalBinding>,
+    signatures: &HashMap<String, S>,
 ) -> Result<Option<i128>, ConstIntError> {
     match &expression.kind {
-        ExpressionKind::Try(expression) => const_integer_value(expression, symbols),
+        ExpressionKind::Try(expression) => const_integer_value(expression, symbols, signatures),
         ExpressionKind::Await(_) => Ok(None),
         ExpressionKind::IntegerLiteral(value) => {
             let value = value
@@ -275,10 +276,14 @@ fn const_integer_value(
             else {
                 return Ok(None);
             };
+            // A user-declared function of the same name takes precedence.
+            if signatures.contains_key(name) {
+                return Ok(None);
+            }
             let Some(target) = IntegerKind::from_type_name(name) else {
                 return Ok(None);
             };
-            match const_integer_value(argument, symbols)? {
+            match const_integer_value(argument, symbols, signatures)? {
                 Some(value) if target.contains(value) => Ok(Some(value)),
                 Some(_) => Err(ConstIntError::Overflow(expression.span)),
                 None => Ok(None),
@@ -295,10 +300,10 @@ fn const_integer_value(
                             .map_err(|_| ConstIntError::Overflow(expression.span))?,
                     )
                 } else {
-                    const_integer_value(operand, symbols)?
+                    const_integer_value(operand, symbols, signatures)?
                 }
             } else {
-                const_integer_value(operand, symbols)?
+                const_integer_value(operand, symbols, signatures)?
             };
             let Some(value) = value else {
                 return Ok(None);
@@ -317,10 +322,10 @@ fn const_integer_value(
             operator,
             right,
         } => {
-            let Some(left) = const_integer_value(left, symbols)? else {
+            let Some(left) = const_integer_value(left, symbols, signatures)? else {
                 return Ok(None);
             };
-            let Some(right) = const_integer_value(right, symbols)? else {
+            let Some(right) = const_integer_value(right, symbols, signatures)? else {
                 return Ok(None);
             };
             let value = match operator {
@@ -407,12 +412,13 @@ fn assignment_root_name(expression: &Expression) -> Option<&str> {
 
 /// The value of an integer expression when it is known at compile time and
 /// representable in `kind`, the kind of the binding that will hold it.
-fn known_integer_in(
+fn known_integer_in<S>(
     expression: &Expression,
     symbols: &HashMap<String, LocalBinding>,
+    signatures: &HashMap<String, S>,
     kind: IntegerKind,
 ) -> Option<i128> {
-    const_integer_value(expression, symbols)
+    const_integer_value(expression, symbols, signatures)
         .ok()
         .flatten()
         .filter(|value| kind.contains(*value))

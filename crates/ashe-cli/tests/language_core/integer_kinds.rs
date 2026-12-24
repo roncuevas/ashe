@@ -473,3 +473,19 @@ fn main() {}\n";
     assert_eq!(body("noop").matches("icmp").count(), 0);
     assert_eq!(body("noop").matches("conversion").count(), 0);
 }
+
+#[test]
+fn user_function_named_like_an_integer_conversion_is_not_folded() {
+    let source = SourceFile::new(
+        "fn Int(v: Int) -> Int {\n    print(v)\n    return 7\n}\nfn main() {\n    const n = Int(128)\n    print(n + 1)\n}",
+    );
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "128\n8\n",
+            "release={release}"
+        );
+    }
+}
