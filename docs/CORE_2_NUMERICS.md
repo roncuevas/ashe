@@ -1,6 +1,6 @@
 # Core Language II, CORE-2: numerics design
 
-Status: **decisions D1–D15 approved by the owner (2026-12-23)**. CORE-2A-0 is implemented in PR #56 and awaits merge authorization. CORE-2A-1, CORE-2A-2, CORE-2B, and CORE-3 are **not** started.
+Status: **decisions D1–D15 approved by the owner (2026-12-23)**. CORE-2A-0 is merged (PR #56, `78f76ec`). CORE-2A-1a is implemented on branch `feat/core-2a-1a-integer-types` (types, aliases, literals, comparisons, checked arithmetic, negation, printing), awaiting review. CORE-2A-1b, CORE-2A-2, CORE-2B, and CORE-3 are **not** started.
 
 Parent document: [`CORE_LANGUAGE_II.md`](CORE_LANGUAGE_II.md). This document refines CORE-2 into CORE-2A (integers) and CORE-2B (floats and operators).
 
@@ -99,8 +99,8 @@ PR #56 (`refactor/core-2a-0-integer-kind`) implements this decision with no beha
 | --- | --- | --- | --- |
 | `Int`, `Int64` | signed 64 | `i64` | **Equivalent aliases**: same kind, same type. Prefer aliasing because no technical reason to distinguish them was found |
 | `UInt`, `UInt64` | unsigned 64 | `i64` with unsigned operations | **Equivalent aliases** |
-| `Int8`, `Int16`, `Int32` | signed 8/16/32 | `i8`, `i16`, `i32` | Added in CORE-2A-1 |
-| `UInt8`, `UInt16`, `UInt32` | unsigned 8/16/32 | same widths | Added in CORE-2A-1 |
+| `Int8`, `Int16`, `Int32` | signed 8/16/32 | `i8`, `i16`, `i32` | Added in CORE-2A-1a |
+| `UInt8`, `UInt16`, `UInt32` | unsigned 8/16/32 | same widths | Added in CORE-2A-1a |
 
 Decisions and rules:
 
@@ -111,7 +111,7 @@ Decisions and rules:
 ### 4.2 Literals
 
 - An integer literal takes the **expected integer type from context** if the value is representable: binding annotation, parameter, return type, or the other operand of a binary operator. Without context it is `Int` (D8).
-- A literal that does not fit the target is a **semantic error at the literal's span**, for example `literal 300 does not fit UInt8`. Today the `i64` range check happens in codegen (`CodegenErrorKind::InvalidLiteral`); moving it to semantics is part of CORE-2A-1.
+- A literal that does not fit the target is a **semantic error at the literal's span**, `semantic.integer_literal_out_of_range` (CORE-2A-1a). Codegen keeps a defensive check only.
 - A negative literal for an unsigned type is an error: `const x: UInt8 = -1` is rejected.
 - No implicit literal conversion from `Float` literals to integer types.
 
@@ -333,8 +333,9 @@ The IO line depends on byte buffers. Its readiness document on `origin/docs/io25
 
 | Stage | Scope | Status |
 | --- | --- | --- |
-| **CORE-2A-0** | `IntegerKind`; `Type::Integer(IntegerKind::INT)`; lowering by kind; behavior-preserving | **PR #56**, awaiting merge authorization |
-| **CORE-2A-1** | `Int8…Int64`, `UInt8…UInt64`, `UInt`; `Int64`/`UInt64` aliases; literal context and span diagnostics; signed and unsigned comparisons and arithmetic; trapping and `exactly:` conversions; checked, wrapping, saturating families | not started |
+| **CORE-2A-0** | `IntegerKind`; `Type::Integer(IntegerKind::INT)`; lowering by kind; behavior-preserving | **Merged**, PR #56 (`78f76ec`) |
+| **CORE-2A-1a** | `Int8…Int32`, `UInt8…UInt32`, `Int64`/`UInt64` aliases; literal context and span diagnostics; signed and unsigned comparisons; checked arithmetic and division for every width; negation rules; printing for every width | **Implemented**, branch `feat/core-2a-1a-integer-types` |
+| **CORE-2A-1b** | Explicit conversions; `exactly:` conversions returning `Result`; checked, wrapping, and saturating families for every width | not started |
 | **CORE-2A-2** | Bitwise operators and shifts per §6 | not started; needs owner confirmation of §6.2 and §6.4 |
 | **CORE-2B-0** | Shortest round-trip `Float64` printing; exact integer printing | not started; reuse evaluation first (§5.1) |
 | **CORE-2B-1** | `Float32`, literals, explicit rounding, `Float32(exactly:)` | not started |
@@ -365,7 +366,7 @@ Benchmarks follow `docs/performance.md`: fixed fixtures with expected output, ex
 
 ## 11. Decisions
 
-Status of each decision after the owner's review on 2026-12-23.
+Status of each decision after the owner's review on 2026-12-23 and the authorization of 2026-12-24 (CORE-2A-1).
 
 | ID | Topic | Decision | Notes |
 | --- | --- | --- | --- |
@@ -380,18 +381,23 @@ Status of each decision after the owner's review on 2026-12-23.
 | D9 | Float printing | **Approved:** shortest round-trip per width, implemented in CORE-2B-0 with reuse evaluation first | §5.1 |
 | D10 | `Float(exactly:)` | **Approved:** deferred | §5.2 |
 | D11 | New widths in `@export`, ABI, bindings | **Approved:** deferred to a separate decision | §8 |
-| D12 | Bitwise operators | **Approved as direction:** `& \| ^ ~ << >>`; `&` prefix kept for borrows; no `and`/`or` for bitwise; CORE-2A-2. **Open:** prefix borrow form (§6.2); precedence (§6.3) and shift policy (§6.4) need explicit approval | §6 |
+| D12 | Bitwise operators | **Approved:** `& \| ^ ~ << >>`; no `and`/`or` for bitwise; CORE-2A-2. Prefix borrow form: **not introduced**, reserved for a future decision. Precedence (§6.3) and shift policy (§6.4) **approved** on 2026-12-24 | §6 |
 | D13 | Subscript index type | **Approved:** `Int` only, initially | §4.6 |
 | D14 | Unary minus on unsigned | **Approved:** compile error | §4.3 |
 | D15 | Numeric protocols | **Approved:** deferred until after CORE-4 | §4.7 |
 
-### 11.1 Open items raised by this review
+### 11.1 Items raised by this review
 
-1. **Prefix borrow spelling with `&`.** The owner asked to keep `&` as the borrow prefix. No such expression exists today; ownership uses keywords. Confirm whether a prefix form is wanted.
-2. **Bitwise precedence (§6.3).** Confirm the proposed order, especially that bitwise operators bind tighter than comparisons, which departs from C.
-3. **Shift and bit-loss policy (§6.4).** Confirm that `<<` discards bits without a trap, while counts out of range trap.
-4. **Float shortest printing reuse (§5.1).** Choose the implementation and record it in `docs/reuse-decisions.md` before CORE-2B-0.
-5. **Diagnostic spelling of `Int64`/`UInt64` sources (§4.1).** Confirm before CORE-2A-1.
+Resolved on 2026-12-24:
+
+1. **Borrow prefix `&`.** Not introduced. `borrow` and `borrow mutable` remain the only borrow forms. `&` stays the protocol-constraint separator (`T: A & B`) and may later be used as binary AND. A future prefix form needs its own decision and must not compromise the current grammar.
+2. **Bitwise precedence (§6.3).** Approved, highest to lowest: unary `~`; `* / %`; `+ -`; `<< >>`; `&`; `^`; `|`; `== != < > <= >=`; `&&`; `||`. Bitwise operators bind tighter than comparisons, which departs from C. Existing operator behavior is unchanged.
+3. **Shift and bit-loss policy (§6.4).** Approved: `<<` discards bits that leave the width without a trap. `>>` is logical for unsigned and arithmetic for signed. Negative counts and counts at or above the width produce a diagnostic when statically provable and trap at run time. No poison, no LLVM undefined behavior, no `nsw`/`nuw` without a proof, and no silent masking.
+5. **Diagnostic spelling for `Int64`/`UInt64`.** Canonical names are used: `Int` and `UInt`. Preserving the written alias spelling is deferred because it would add type-system state that the current code does not need.
+
+Open:
+
+4. **Float shortest-printing reuse (§5.1).** Still open. Compare Ryu, Dragonbox, `std::to_chars`, and the C and Rust alternatives, and record the choice in `docs/reuse-decisions.md` before CORE-2B-0. No runtime C++ dependency for float printing unless no simpler adequate option exists.
 
 ## 12. Risks
 
