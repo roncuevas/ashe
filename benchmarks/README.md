@@ -99,7 +99,16 @@ Production-equivalent mode disables bridge metrics, C runtime diagnostics and al
 
 ## IO2.5-D bounded provider
 
-The paired harness above was reused with IO2.5-C as baseline and IO2.5-D as candidate. The final five-pair production report is [`macOS ARM64 IO2.5-D production`](results/macos-arm64-io25d-final-io25c-paired-20261224.json); the separate five-pair diagnostic report is [`macOS ARM64 IO2.5-D diagnostics`](results/macos-arm64-io25d-final-diagnostic-paired-20261224.json). Both record per-sample source hashes, exact commits, toolchains, process metrics and output checks. The 13-case admission matrix is [`macOS ARM64 capacity matrix`](results/macos-arm64-io25d-capacity-matrix-final-20261224.json). Older IO2.5-D experiment files remain local history and are not the final comparison.
+The paired harness above was reused with IO2.5-C as baseline and IO2.5-D as candidate. The final five-pair production report is [`macOS ARM64 IO2.5-D production`](results/macos-arm64-io25d-final-io25c-paired-20261224.json.gz); the separate five-pair diagnostic report is [`macOS ARM64 IO2.5-D diagnostics`](results/macos-arm64-io25d-final-diagnostic-paired-20261224.json.gz). Both contain the original JSON stream compressed losslessly and record per-sample source hashes, exact commits, toolchains, process metrics and output checks. `gzip -dc <artifact.json.gz> | jq .` inspects the original JSON structure. The 13-case admission matrix remains [`macOS ARM64 capacity matrix`](results/macos-arm64-io25d-capacity-matrix-final-20261224.json). Older IO2.5-D experiment files remain local history and are not the final comparison.
+
+The raw JSON bytes are retained exactly in the gzip streams. Reproducible compression uses `gzip -n -9 -c <raw.json> > <raw.json.gz>`. The original and compressed SHA-256 values are:
+
+| Artifact | Uncompressed bytes / SHA-256 | Gzip bytes / SHA-256 |
+|---|---:|---:|
+| Production | 4,300,153 / `ccaa4e8409ce28c749b1b72902468cb4b370ade8f8448e4867bf3b780ca2aadc` | 470,869 / `d4c84bcae31cc9d2571223369d04368780f72b4364aa198c5a6b2257732ca770` |
+| Diagnostics | 7,410,906 / `8cf3d5e6dcb7cfffeff9de64847859cf1c433f3d86a966de267035b2059608d4` | 1,033,635 / `408289d363c340bb58ccebb66ac8d3f123b4135d3a40647f3ca25cfe5ba3b5d0` |
+
+For each file, `gzip -dc <file.json.gz> | cmp - <original.json>` passed before deleting the uncompressed working-tree copy. The original JSON blobs remain available in the preceding PR commit for direct Git history inspection.
 
 Reproduce the paired measurement with worktrees at IO2.5-C `067aa600f7aeb87d37b5e7b603bc82d5ab2f7c10` and the candidate under review:
 
