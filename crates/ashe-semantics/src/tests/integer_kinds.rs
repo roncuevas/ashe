@@ -231,3 +231,20 @@ fn optional_integer_context_types_literals_by_the_wrapped_kind() {
         "{errors:?}"
     );
 }
+
+#[test]
+fn constant_assignments_are_diagnosed_for_every_integer_kind() {
+    for source in [
+        "fn main() { var x: Int = 0 x = 9223372036854775807 + 1 }",
+        "fn main() { var x: UInt8 = 0 x = 200 + 100 }",
+        "fn main() { var x: Int8 = 0 x = -128 - 1 }",
+    ] {
+        let errors = analyze_source(source).expect_err("the assigned constant overflows its kind");
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::IntegerOverflow)),
+            "{source}: {errors:?}"
+        );
+    }
+}

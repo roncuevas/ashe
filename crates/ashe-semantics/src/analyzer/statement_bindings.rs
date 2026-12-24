@@ -94,9 +94,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             );
         }
 
-        self.check_constant_overflows(&assignment.value, symbols);
+        // Type the value first: the constant check reads the recorded kinds.
         let actual_type =
             self.expression_type_expected(&assignment.value, symbols, target_type.as_ref());
+        self.check_constant_overflows(&assignment.value, symbols);
         if assignment.is_try
             && self.error_type_of_expression(&assignment.target).is_none()
             && self.error_type_of_expression(&assignment.value).is_none()
