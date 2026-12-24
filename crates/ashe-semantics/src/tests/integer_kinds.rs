@@ -202,3 +202,32 @@ fn a_literal_takes_the_type_of_the_other_operand() {
         "{errors:?}"
     );
 }
+
+#[test]
+fn constant_bindings_of_every_kind_are_diagnosed_when_their_arithmetic_overflows() {
+    let errors = analyze_source("fn main() { const a: Int8 = 127 const b: Int8 = a + 1 }")
+        .expect_err("a known Int8 constant plus one overflows Int8");
+    assert!(
+        errors
+            .iter()
+            .any(|error| matches!(error.kind, SemanticErrorKind::IntegerOverflow)),
+        "{errors:?}"
+    );
+    analyze_source("fn main() { const a: UInt8 = 200 const b: UInt8 = a + 55 }")
+        .expect("a known UInt8 constant that fits is accepted");
+}
+
+#[test]
+fn optional_integer_context_types_literals_by_the_wrapped_kind() {
+    analyze_source("fn main() { const value: UInt8? = 255 const other: Int8? = -128 }")
+        .expect("optional contexts take the wrapped integer kind");
+    let errors = analyze_source("fn main() { const value: UInt8? = 256 }")
+        .expect_err("256 is outside UInt8 even inside an optional");
+    assert!(
+        errors.iter().any(|error| matches!(
+            error.kind,
+            SemanticErrorKind::IntegerLiteralOutOfRange { .. }
+        )),
+        "{errors:?}"
+    );
+}

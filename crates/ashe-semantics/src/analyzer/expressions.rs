@@ -47,6 +47,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             .parse::<i128>()
             .ok()
             .map(|magnitude| if negative { -magnitude } else { magnitude });
+        // An optional context (`UInt8?`) types the literal by its wrapped type.
+        let expected = match expected {
+            Some(Type::Optional(inner)) => Some(inner.as_ref()),
+            other => other,
+        };
         match expected {
             Some(Type::Integer(kind)) => {
                 if value.is_some_and(|value| kind.contains(value)) {

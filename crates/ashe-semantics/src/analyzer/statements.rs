@@ -67,15 +67,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                                 binding.span,
                             );
                         } else {
-                            let constant_integer =
-                                if binding_type == Some(Type::Integer(IntegerKind::INT)) {
-                                    const_integer_value(&binding.initializer, symbols)
-                                        .ok()
-                                        .flatten()
-                                        .filter(|value| IntegerKind::INT.contains(*value))
-                                } else {
-                                    None
-                                };
+                            let constant_integer = match &binding_type {
+                                Some(Type::Integer(kind)) => {
+                                    known_integer_in(&binding.initializer, symbols, *kind)
+                                }
+                                _ => None,
+                            };
                             // Keep invalidly typed bindings in scope to avoid cascaded unknown-name errors.
                             symbols.insert(
                                 name.clone(),

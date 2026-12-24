@@ -261,11 +261,12 @@ fn const_integer_value(
                 .map_err(|_| ConstIntError::Overflow(expression.span))?;
             Ok(Some(value))
         }
-        ExpressionKind::Identifier(name) => Ok(symbols.get(name).and_then(|binding| {
-            (binding.type_ == Some(Type::Integer(IntegerKind::INT)))
-                .then_some(binding.constant_integer)
-                .flatten()
-        })),
+        ExpressionKind::Identifier(name) => {
+            Ok(symbols.get(name).and_then(|binding| match binding.type_ {
+                Some(Type::Integer(_)) => binding.constant_integer,
+                _ => None,
+            }))
+        }
         ExpressionKind::Unary { operator, operand } => {
             // The magnitude of the most-negative Int is one greater than
             // Int::MAX, so allow it while evaluating a directly negated literal.
@@ -385,6 +386,19 @@ fn assignment_root_name(expression: &Expression) -> Option<&str> {
         ExpressionKind::Subscript { target, .. } => assignment_root_name(target),
         _ => None,
     }
+}
+
+/// The value of an integer expression when it is known at compile time and
+/// representable in `kind`, the kind of the binding that will hold it.
+fn known_integer_in(
+    expression: &Expression,
+    symbols: &HashMap<String, LocalBinding>,
+    kind: IntegerKind,
+) -> Option<i128> {
+    const_integer_value(expression, symbols)
+        .ok()
+        .flatten()
+        .filter(|value| kind.contains(*value))
 }
 
 fn clear_mutable_constants(symbols: &mut HashMap<String, LocalBinding>) {
