@@ -563,6 +563,8 @@ Each stage is a finite slice with its own acceptance criteria (§12). Structural
 | **Public Bytes** | `Bytes` public type, coordinated with IO. | CORE-2A; coordination (§15) |
 | **Later** | `deinit`, value generics, full `comptime`, `extension`, formatter. | owner decisions |
 
+The CORE-2 technical design (integers, floats, operators, IO coordination, pending decisions D1–D15) is in [`CORE_2_NUMERICS.md`](CORE_2_NUMERICS.md).
+
 Changes from the first draft: the first draft placed typed catch inside CORE-3 and numbered switch expressions as CORE-6. Typed catch is now CORE-6 and switch expressions CORE-7 onward.
 
 ---
