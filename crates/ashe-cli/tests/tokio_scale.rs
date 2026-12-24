@@ -200,6 +200,7 @@ fn assert_success(output: &Output, count: usize, mode: &str) -> String {
             .expect("consumer reports runtime diagnostics");
         assert_eq!(metrics[6], 0, "sink event lookup scanned runtime groups");
         assert_eq!(metrics[7], 0, "sink event lookup scanned operation slots");
+        assert_eq!(metrics[5], 0, "frame lookup fell back to a slot scan");
         assert_eq!(
             metrics[17], 0,
             "resume timing instrumentation dropped samples"
@@ -208,6 +209,10 @@ fn assert_success(output: &Output, count: usize, mode: &str) -> String {
             metrics[16] <= count as u64 * 16,
             "operation hash index probe count exceeded the scale bound: {}",
             metrics[16]
+        );
+        assert!(
+            metrics[18] >= count as u64,
+            "frame lookups were not instrumented"
         );
     }
     report.to_owned()
