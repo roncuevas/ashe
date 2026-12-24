@@ -213,7 +213,7 @@ mod tests {
             .push(TemporaryCleanupScope::default());
         let expression = Expression {
             kind: ExpressionKind::ArrayLiteral(Vec::new()),
-            type_: Type::Array(Box::new(Type::Int)),
+            type_: Type::Array(Box::new(Type::Integer(IntegerKind::INT))),
             ownership: ValueOwnership::Owned,
             span: Span { start: 4, end: 9 },
         };

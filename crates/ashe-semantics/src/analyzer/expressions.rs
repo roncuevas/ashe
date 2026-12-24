@@ -1,4 +1,5 @@
 use super::*;
+use crate::IntegerKind;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
     pub(super) fn check_constant_overflows(
@@ -13,7 +14,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             Err(ConstIntError::DivisionByZero(span)) => {
                 self.error(SemanticErrorKind::IntegerDivisionByZero, span)
             }
-            Ok(Some(value)) if self.expression_types.get(&expression.span) == Some(&Type::Int) => {
+            Ok(Some(value))
+                if self.expression_types.get(&expression.span)
+                    == Some(&Type::Integer(IntegerKind::INT)) =>
+            {
                 self.constant_integers.insert(expression.span, value as i64);
             }
             Ok(_) => {}
@@ -98,7 +102,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     }
                 }
             },
-            ExpressionKind::IntegerLiteral(_) => Some(Type::Int),
+            ExpressionKind::IntegerLiteral(_) => Some(Type::Integer(IntegerKind::INT)),
             ExpressionKind::FloatLiteral(_) => Some(Type::Float64),
             ExpressionKind::CharacterLiteral(_) => Some(Type::Char),
             ExpressionKind::StringLiteral(_) => Some(Type::String),
@@ -444,11 +448,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 let target_type = self.expression_type(target, symbols);
                 let index_type = self.expression_type(index, symbols);
                 if let Some(actual) = &index_type
-                    && *actual != Type::Int
+                    && *actual != Type::Integer(IntegerKind::INT)
                 {
                     self.error(
                         SemanticErrorKind::TypeMismatch {
-                            expected: Type::Int,
+                            expected: Type::Integer(IntegerKind::INT),
                             actual: actual.clone(),
                         },
                         index.span,
@@ -505,7 +509,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     }
                 } else {
                     match self.expression_type(target, symbols) {
-                        Some(Type::Array(_)) if member == "count" => Some(Type::Int),
+                        Some(Type::Array(_)) if member == "count" => {
+                            Some(Type::Integer(IntegerKind::INT))
+                        }
                         Some(Type::Tuple(elements)) => member
                             .parse::<usize>()
                             .ok()

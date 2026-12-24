@@ -1,5 +1,6 @@
 //! Controlled injection point for generated synchronous Rust adapters.
 
+use ashe_ir::IntegerKind;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -610,11 +611,13 @@ fn apply_manifest(
         }
         AdapterKind::RustScalar => {
             function.parameters.iter().all(|parameter| {
-                matches!(&parameter.type_, Type::Int | Type::Float64)
-                    && parameter.ownership == ParameterOwnership::Borrow
+                matches!(
+                    &parameter.type_,
+                    Type::Integer(IntegerKind::INT) | Type::Float64
+                ) && parameter.ownership == ParameterOwnership::Borrow
             }) && matches!(
                 &function.return_type,
-                Type::Int | Type::Float64 | Type::Unit
+                Type::Integer(IntegerKind::INT) | Type::Float64 | Type::Unit
             )
         }
     };
@@ -718,7 +721,7 @@ fn metadata_signature_matches(
                 .parameters
                 .iter()
                 .map(|parameter| match (&parameter.type_, parameter.ownership) {
-                    (Type::Int, ParameterOwnership::Borrow) => Some("i64"),
+                    (Type::Integer(IntegerKind::INT), ParameterOwnership::Borrow) => Some("i64"),
                     (Type::Float64, ParameterOwnership::Borrow) => Some("f64"),
                     _ => None,
                 })
@@ -727,7 +730,7 @@ fn metadata_signature_matches(
                 return false;
             };
             let result = match &function.return_type {
-                Type::Int => "i64",
+                Type::Integer(IntegerKind::INT) => "i64",
                 Type::Float64 => "f64",
                 Type::Unit => "()",
                 _ => return false,

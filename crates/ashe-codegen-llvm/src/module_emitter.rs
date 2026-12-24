@@ -36,7 +36,11 @@ impl ModuleEmitter {
         let layout = match type_ {
             Type::Bool => Some((1, 1)),
             Type::Char => Some((4, 4)),
-            Type::Int | Type::Float64 => Some((8, 8)),
+            Type::Integer(kind) => {
+                let bytes = u128::from(kind.bits / 8);
+                Some((bytes, bytes))
+            }
+            Type::Float64 => Some((8, 8)),
             Type::String
             | Type::Error
             | Type::OverflowError
@@ -451,7 +455,7 @@ mod tests {
                 name: "Point".to_owned(),
                 fields: vec![ashe_ir::StructField {
                     name: "x".to_owned(),
-                    type_: Type::Int,
+                    type_: Type::Integer(IntegerKind::INT),
                 }],
             },
         );
@@ -463,7 +467,7 @@ mod tests {
         assert!(module.contains_owned_storage(&Type::Struct("Node".to_owned())));
         assert!(module.contains_owned_storage(&Type::Tuple(vec![
             Type::Struct("Point".to_owned()),
-            Type::Future(Box::new(Type::Int), None),
+            Type::Future(Box::new(Type::Integer(IntegerKind::INT)), None),
         ])));
         assert!(!module.contains_owned_storage(&Type::Struct("Point".to_owned())));
         assert_eq!(module.owned_storage_visiting.capacity(), retained_capacity);

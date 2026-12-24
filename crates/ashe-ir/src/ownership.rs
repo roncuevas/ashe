@@ -470,6 +470,7 @@ fn rewrite_owned_scope(
 mod tests {
     use super::*;
     use crate::Function;
+    use crate::IntegerKind;
 
     fn binding(type_: Type) -> Statement {
         let kind = if type_ == Type::String {
@@ -505,7 +506,7 @@ mod tests {
                 parameters: Vec::new(),
                 return_type: Type::Unit,
                 throws_type: None,
-                body: vec![binding(Type::Int)],
+                body: vec![binding(Type::Integer(IntegerKind::INT))],
                 span: Span { start: 0, end: 1 },
             }],
         };
@@ -526,7 +527,7 @@ mod tests {
                 name: "Point".to_owned(),
                 fields: vec![crate::StructField {
                     name: "x".to_owned(),
-                    type_: Type::Int,
+                    type_: Type::Integer(IntegerKind::INT),
                 }],
             }],
             foreign_functions: Vec::new(),

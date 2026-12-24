@@ -17,10 +17,37 @@ use ashe_ast::{
     Program, Span, Statement, StringPart, TypeAliasDecl, TypeName, TypeNameKind, UnaryOperator,
 };
 
+/// Width and signedness of a built-in integer type.
+///
+/// `Int` is the signed 64-bit kind. Each integer type is one `Type::Integer`
+/// value, so lowering is parameterized by this kind rather than by a variant.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct IntegerKind {
+    pub signed: bool,
+    pub bits: u8,
+}
+
+impl IntegerKind {
+    /// The built-in `Int` type.
+    pub const INT: Self = Self {
+        signed: true,
+        bits: 64,
+    };
+
+    /// The source spelling of this kind, used in diagnostics.
+    pub fn name(self) -> String {
+        match (self.signed, self.bits) {
+            (true, 64) => "Int".to_owned(),
+            (true, bits) => format!("Int{bits}"),
+            (false, bits) => format!("UInt{bits}"),
+        }
+    }
+}
+
 /// The primitive types checked in the current v0.1 implementation slice.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Type {
-    Int,
+    Integer(IntegerKind),
     Float64,
     Bool,
     Char,
@@ -176,7 +203,7 @@ fn const_integer_value(
             }
         }
         ExpressionKind::Identifier(name) => Ok(symbols.get(name).and_then(|binding| {
-            (binding.type_ == Some(Type::Int))
+            (binding.type_ == Some(Type::Integer(IntegerKind::INT)))
                 .then_some(binding.constant_integer)
                 .flatten()
         })),
@@ -320,7 +347,7 @@ fn clear_mutable_constants(symbols: &mut HashMap<String, LocalBinding>) {
 }
 
 fn is_numeric(type_: &Type) -> bool {
-    matches!(type_, Type::Int | Type::Float64)
+    matches!(type_, Type::Integer(IntegerKind::INT) | Type::Float64)
 }
 
 fn is_comparison(operator: BinaryOperator) -> bool {
@@ -340,7 +367,12 @@ fn is_ordering(operator: BinaryOperator) -> bool {
 fn is_comparable(type_: &Type) -> bool {
     matches!(
         type_,
-        Type::Int | Type::Float64 | Type::Bool | Type::Char | Type::String | Type::Enum(_)
+        Type::Integer(IntegerKind::INT)
+            | Type::Float64
+            | Type::Bool
+            | Type::Char
+            | Type::String
+            | Type::Enum(_)
     )
 }
 

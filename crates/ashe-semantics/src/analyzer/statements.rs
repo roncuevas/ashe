@@ -1,4 +1,5 @@
 use super::*;
+use crate::IntegerKind;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
     pub(super) fn check_statement(
@@ -66,13 +67,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                                 binding.span,
                             );
                         } else {
-                            let constant_integer = if binding_type == Some(Type::Int) {
-                                const_integer_value(&binding.initializer, symbols)
-                                    .ok()
-                                    .flatten()
-                            } else {
-                                None
-                            };
+                            let constant_integer =
+                                if binding_type == Some(Type::Integer(IntegerKind::INT)) {
+                                    const_integer_value(&binding.initializer, symbols)
+                                        .ok()
+                                        .flatten()
+                                } else {
+                                    None
+                                };
                             // Keep invalidly typed bindings in scope to avoid cascaded unknown-name errors.
                             symbols.insert(
                                 name.clone(),
@@ -226,11 +228,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     let endpoint_type = self.expression_type(endpoint, symbols);
                     self.check_constant_overflows(endpoint, symbols);
                     if let Some(actual) = endpoint_type
-                        && actual != Type::Int
+                        && actual != Type::Integer(IntegerKind::INT)
                     {
                         self.error(
                             SemanticErrorKind::TypeMismatch {
-                                expected: Type::Int,
+                                expected: Type::Integer(IntegerKind::INT),
                                 actual,
                             },
                             endpoint.span,
@@ -241,7 +243,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 body_symbols.insert(
                     name.clone(),
                     LocalBinding {
-                        type_: Some(Type::Int),
+                        type_: Some(Type::Integer(IntegerKind::INT)),
                         mutable: false,
                         constant_integer: None,
                     },

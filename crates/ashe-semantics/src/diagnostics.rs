@@ -455,7 +455,7 @@ impl SemanticError {
 impl fmt::Display for Type {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Type::Int => formatter.write_str("Int"),
+            Type::Integer(kind) => formatter.write_str(&kind.name()),
             Type::Float64 => formatter.write_str("Float64"),
             Type::Bool => formatter.write_str("Bool"),
             Type::Char => formatter.write_str("Char"),

@@ -1,4 +1,5 @@
 use super::*;
+use crate::IntegerKind;
 
 #[test]
 fn type_checks_interpolation_expressions() {
@@ -107,7 +108,7 @@ fn checks_array_append_types_and_mutable_roots() {
         (
             "fn main() { var values = [1] values.append(true) }",
             SemanticErrorKind::TypeMismatch {
-                expected: Type::Int,
+                expected: Type::Integer(IntegerKind::INT),
                 actual: Type::Bool,
             },
         ),
@@ -233,7 +234,7 @@ fn range_loop_variables_are_immutable_and_scoped() {
     assert!(invalid.iter().any(|error| matches!(
         error.kind,
         SemanticErrorKind::TypeMismatch {
-            expected: Type::Int,
+            expected: Type::Integer(IntegerKind::INT),
             ..
         }
     )));
@@ -257,7 +258,7 @@ fn collection_loop_variables_are_typed_immutable_and_scoped() {
         ),
         (
             "fn main() { for value in 1 { print(value) } }",
-            SemanticErrorKind::ForInRequiresIterable(Type::Int),
+            SemanticErrorKind::ForInRequiresIterable(Type::Integer(IntegerKind::INT)),
         ),
         (
             "fn main() { const values = [1] for value in values { print(value) } print(value) }",
@@ -303,7 +304,7 @@ fn do_while_checks_its_condition_after_the_body() {
         error.kind,
         SemanticErrorKind::TypeMismatch {
             expected: Type::Bool,
-            actual: Type::Int
+            actual: Type::Integer(IntegerKind::INT)
         }
     )));
 }
