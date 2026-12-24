@@ -1,4 +1,5 @@
 use super::*;
+use ashe_ir::IntegerKind;
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     pub(super) fn emit_while(&mut self, condition: &Expression, body: &[Statement], _span: Span) {
@@ -85,7 +86,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     ) {
         let start_value = self.expression(start);
         let end_value = self.expression(end);
-        if start_value.type_ != Type::Int || end_value.type_ != Type::Int {
+        if start_value.type_ != Type::Integer(IntegerKind::INT)
+            || end_value.type_ != Type::Integer(IntegerKind::INT)
+        {
             self.report(
                 CodegenErrorKind::UnsupportedExpression("range endpoints must be Int"),
                 span,
@@ -133,7 +136,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.locals.insert(
             name.to_owned(),
             Local {
-                type_: Type::Int,
+                type_: Type::Integer(IntegerKind::INT),
                 pointer: induction_slot.clone(),
             },
         );

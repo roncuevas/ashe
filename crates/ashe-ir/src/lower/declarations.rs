@@ -1,4 +1,5 @@
 use super::*;
+use crate::IntegerKind;
 
 impl Lowerer<'_> {
     pub(super) fn function(
@@ -99,7 +100,7 @@ impl Lowerer<'_> {
                     .collect(),
             )),
             TypeNameKind::Named { name, arguments } => match name.as_str() {
-                "Int" => Some(Type::Int),
+                "Int" => Some(Type::Integer(IntegerKind::INT)),
                 "Float" | "Float64" => Some(Type::Float64),
                 "Bool" => Some(Type::Bool),
                 "Char" => Some(Type::Char),

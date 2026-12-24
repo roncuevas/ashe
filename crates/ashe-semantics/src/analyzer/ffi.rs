@@ -1,4 +1,5 @@
 use super::*;
+use crate::IntegerKind;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
     pub(super) fn collect_foreign_signatures(&mut self) {
@@ -93,10 +94,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         );
                         valid = false;
                     }
-                    if type_
-                        .as_ref()
-                        .is_some_and(|type_| !matches!(type_, Type::Int | Type::Float64))
-                    {
+                    if type_.as_ref().is_some_and(|type_| {
+                        !matches!(type_, Type::Integer(IntegerKind::INT) | Type::Float64)
+                    }) {
                         self.error(
                             SemanticErrorKind::UnsupportedForeignDeclaration(
                                 "parameters must use `Int` or `Float64`".to_owned(),
@@ -110,10 +110,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     .return_type
                     .as_ref()
                     .and_then(|type_name| self.resolve_type(type_name));
-                if return_type
-                    .as_ref()
-                    .is_some_and(|type_| !matches!(type_, Type::Int | Type::Float64))
-                {
+                if return_type.as_ref().is_some_and(|type_| {
+                    !matches!(type_, Type::Integer(IntegerKind::INT) | Type::Float64)
+                }) {
                     self.error(
                         SemanticErrorKind::UnsupportedForeignDeclaration(
                             "results must use `Int`, `Float64`, or be omitted for `Void`"
@@ -249,9 +248,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 .map(Option::as_ref)
                 .collect::<Option<Vec<_>>>();
             if parameter_types.as_ref().is_none_or(|types| {
-                types
-                    .iter()
-                    .any(|type_| !matches!(type_, Type::Int | Type::Float64 | Type::String))
+                types.iter().any(|type_| {
+                    !matches!(
+                        type_,
+                        Type::Integer(IntegerKind::INT) | Type::Float64 | Type::String
+                    )
+                })
             }) {
                 self.error(
                     SemanticErrorKind::InvalidExport(
@@ -265,7 +267,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             let result = signature.return_type.unwrap_or(Type::Unit);
             if !matches!(
                 result,
-                Type::Unit | Type::Int | Type::Float64 | Type::String
+                Type::Unit | Type::Integer(IntegerKind::INT) | Type::Float64 | Type::String
             ) {
                 self.error(
                     SemanticErrorKind::InvalidExport(

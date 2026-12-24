@@ -1,4 +1,5 @@
 use super::*;
+use ashe_ir::IntegerKind;
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     pub(super) fn expression(&mut self, expression: &Expression) -> Value {
@@ -72,7 +73,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                         expression.span,
                     );
                     Value {
-                        type_: Type::Int,
+                        type_: Type::Integer(IntegerKind::INT),
                         operand: "0".to_owned(),
                     }
                 }
@@ -180,7 +181,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                             self.emit_drop_value(&base);
                         }
                         Value {
-                            type_: Type::Int,
+                            type_: Type::Integer(IntegerKind::INT),
                             operand: count,
                         }
                     }
@@ -273,7 +274,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             }
             ExpressionKind::Unary { operator, operand } => {
                 if *operator == UnaryOperator::Negative
-                    && expression.type_ == Type::Int
+                    && expression.type_ == Type::Integer(IntegerKind::INT)
                     && let Some(value) = self.constant_negated_literal(operand, expression.span)
                 {
                     return value;
@@ -301,9 +302,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 let result = self.temp();
                 let opcode = match (operator, &operand.type_) {
                     (UnaryOperator::Positive, _) => return operand,
-                    (UnaryOperator::Negative, Type::Int) => {
+                    (UnaryOperator::Negative, Type::Integer(kind)) => {
                         return self.checked_integer_operation(
-                            "llvm.ssub.with.overflow.i64",
+                            *kind,
+                            "sub",
                             "0",
                             &operand.operand,
                             expression.span,

@@ -1,4 +1,5 @@
 use super::*;
+use crate::IntegerKind;
 
 impl Lowerer<'_> {
     pub(super) fn expression(&mut self, expression: &AstExpression) -> Expression {
@@ -15,7 +16,7 @@ impl Lowerer<'_> {
         };
         let transfers_ownership = self.analysis.ownership_transfers.contains(&expression.span);
         let kind = if !transfers_ownership
-            && semantic_type == Some(SemanticType::Int)
+            && semantic_type == Some(SemanticType::Integer(IntegerKind::INT))
             && let Some(value) = self.analysis.constant_integers.get(&expression.span)
         {
             ExpressionKind::IntegerLiteral(value.to_string())

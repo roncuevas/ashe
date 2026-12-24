@@ -1,5 +1,6 @@
 use super::builtins::BuiltinProtocol;
 use super::*;
+use crate::IntegerKind;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
     pub(super) fn check_function(&mut self, function: &FunctionDecl, signature: &Signature) {
@@ -133,7 +134,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
         if matches!(&assignment.target.kind, ExpressionKind::Identifier(_))
             && binding.mutable
-            && binding.type_ == Some(Type::Int)
+            && binding.type_ == Some(Type::Integer(IntegerKind::INT))
         {
             let constant_integer = const_integer_value(&assignment.value, symbols)
                 .ok()

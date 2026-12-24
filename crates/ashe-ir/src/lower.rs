@@ -640,7 +640,7 @@ fn assignment_target(expression: &AstExpression) -> AssignmentTarget {
 
 fn from_semantic_type(type_: SemanticType) -> Type {
     match type_ {
-        SemanticType::Int => Type::Int,
+        SemanticType::Integer(kind) => Type::Integer(kind),
         SemanticType::Float64 => Type::Float64,
         SemanticType::Bool => Type::Bool,
         SemanticType::Char => Type::Char,

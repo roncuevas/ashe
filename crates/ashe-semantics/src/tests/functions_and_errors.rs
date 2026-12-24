@@ -1,4 +1,5 @@
 use super::*;
+use crate::IntegerKind;
 
 #[test]
 fn checks_async_calls_as_single_owner_futures_and_await_unwraps_them() {
@@ -11,7 +12,10 @@ fn checks_async_calls_as_single_owner_futures_and_await_unwraps_them() {
     };
     assert_eq!(
         analysis.type_of(&binding.initializer),
-        Some(Type::Future(Box::new(Type::Int), None))
+        Some(Type::Future(
+            Box::new(Type::Integer(IntegerKind::INT)),
+            None
+        ))
     );
     let ashe_ast::Statement::Return {
         value: Some(await_expression),
@@ -20,7 +24,10 @@ fn checks_async_calls_as_single_owner_futures_and_await_unwraps_them() {
     else {
         panic!("expected awaited return");
     };
-    assert_eq!(analysis.type_of(await_expression), Some(Type::Int));
+    assert_eq!(
+        analysis.type_of(await_expression),
+        Some(Type::Integer(IntegerKind::INT))
+    );
 }
 
 #[test]
@@ -73,7 +80,7 @@ fn await_requires_an_async_call_and_async_main_is_rejected() {
         .expect_err("await must consume a future");
     assert!(errors.iter().any(|error| matches!(
         error.kind,
-        SemanticErrorKind::AwaitRequiresFuture(Type::Int)
+        SemanticErrorKind::AwaitRequiresFuture(Type::Integer(IntegerKind::INT))
     )));
 
     let errors =
@@ -97,7 +104,10 @@ fn async_signatures_compose_with_generic_inference_and_typed_errors() {
     else {
         panic!("expected awaited generic return");
     };
-    assert_eq!(analysis.type_of(result), Some(Type::Int));
+    assert_eq!(
+        analysis.type_of(result),
+        Some(Type::Integer(IntegerKind::INT))
+    );
     assert_eq!(
         analysis.generic_instances.len(),
         1,
@@ -406,12 +416,18 @@ fn async_const_is_typed_as_a_single_use_child_future_in_a_taskgroup() {
     };
     assert_eq!(
         analysis.type_of(&child.initializer),
-        Some(Type::Future(Box::new(Type::Int), None))
+        Some(Type::Future(
+            Box::new(Type::Integer(IntegerKind::INT)),
+            None
+        ))
     );
     let ashe_ast::Statement::Binding(result) = &body.statements[1] else {
         panic!("expected awaited result binding");
     };
-    assert_eq!(analysis.type_of(&result.initializer), Some(Type::Int));
+    assert_eq!(
+        analysis.type_of(&result.initializer),
+        Some(Type::Integer(IntegerKind::INT))
+    );
 
     let repeated = "async fn load() -> Int { return 42 } fn main() { taskgroup { async const result = load() const first = await result const second = await result } }";
     analyze_source(repeated).expect("a Copyable child result may be read more than once");
@@ -433,7 +449,7 @@ fn async_const_requires_a_group_and_an_async_initializer() {
         .expect_err("async const cannot store the result of a synchronous call");
     assert!(errors.iter().any(|error| matches!(
         error.kind,
-        SemanticErrorKind::AsyncConstRequiresAsyncCall(Type::Int)
+        SemanticErrorKind::AsyncConstRequiresAsyncCall(Type::Integer(IntegerKind::INT))
     )));
 }
 
@@ -453,7 +469,10 @@ fn taskgroup_provides_an_await_context_inside_synchronous_main() {
         let ashe_ast::Statement::Binding(binding) = &body.statements[0] else {
             panic!("expected awaited value binding");
         };
-        assert_eq!(analysis.type_of(&binding.initializer), Some(Type::Int));
+        assert_eq!(
+            analysis.type_of(&binding.initializer),
+            Some(Type::Integer(IntegerKind::INT))
+        );
     }
 }
 
@@ -518,7 +537,10 @@ fn checks_function_arguments_and_return_types() {
     let Statement::Binding(sum) = &program.functions[1].body.statements[0] else {
         panic!("expected sum binding in do block");
     };
-    assert_eq!(analysis.type_of(&sum.initializer), Some(Type::Int));
+    assert_eq!(
+        analysis.type_of(&sum.initializer),
+        Some(Type::Integer(IntegerKind::INT))
+    );
 }
 
 #[test]
@@ -788,7 +810,7 @@ fn checks_call_arity_and_argument_types() {
     assert!(errors.iter().any(|error| matches!(
         error.kind,
         SemanticErrorKind::TypeMismatch {
-            expected: Type::Int,
+            expected: Type::Integer(IntegerKind::INT),
             actual: Type::String
         }
     )));
@@ -817,7 +839,7 @@ fn validates_assignment_mutability_and_type() {
     assert!(errors.iter().any(|error| matches!(
         error.kind,
         SemanticErrorKind::TypeMismatch {
-            expected: Type::Int,
+            expected: Type::Integer(IntegerKind::INT),
             actual: Type::String
         }
     )));
@@ -873,5 +895,8 @@ fn does_not_confuse_literal_values_with_expression_nodes() {
         binding.initializer.kind,
         ExpressionKind::IntegerLiteral(_)
     ));
-    assert_eq!(analysis.type_of(&binding.initializer), Some(Type::Int));
+    assert_eq!(
+        analysis.type_of(&binding.initializer),
+        Some(Type::Integer(IntegerKind::INT))
+    );
 }

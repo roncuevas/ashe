@@ -54,8 +54,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             return result;
         }
         self.finish_temporary_cleanup_scope();
-        if left_value.type_ == Type::Int {
-            let intrinsic = match operator {
+        if let Type::Integer(kind) = left_value.type_ {
+            let operation = match operator {
                 BinaryOperator::Equal
                 | BinaryOperator::NotEqual
                 | BinaryOperator::Less
@@ -65,11 +65,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 BinaryOperator::LogicalAnd | BinaryOperator::LogicalOr => {
                     unreachable!("logical operators use short-circuit lowering")
                 }
-                BinaryOperator::Add => "llvm.sadd.with.overflow.i64",
-                BinaryOperator::Subtract => "llvm.ssub.with.overflow.i64",
-                BinaryOperator::Multiply => "llvm.smul.with.overflow.i64",
+                BinaryOperator::Add => "add",
+                BinaryOperator::Subtract => "sub",
+                BinaryOperator::Multiply => "mul",
                 BinaryOperator::Divide => {
                     return self.checked_integer_division(
+                        kind,
                         &left_value.operand,
                         &right_value.operand,
                         expression.span,
@@ -77,7 +78,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 }
             };
             return self.checked_integer_operation(
-                intrinsic,
+                kind,
+                operation,
                 &left_value.operand,
                 &right_value.operand,
                 expression.span,

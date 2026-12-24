@@ -1,6 +1,7 @@
 //! Generated synchronous foreign adapter calls.
 
 use super::*;
+use ashe_ir::IntegerKind;
 
 #[derive(Clone)]
 pub(super) struct ForeignFunctionSignature {
@@ -18,7 +19,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         arguments: &[Expression],
         foreign: &ForeignFunctionSignature,
     ) -> Value {
-        let valid_scalar = |type_: &Type| matches!(type_, Type::Int | Type::Float64);
+        let valid_scalar =
+            |type_: &Type| matches!(type_, Type::Integer(IntegerKind::INT) | Type::Float64);
         let signature = &foreign.signature;
         if arguments.len() != signature.parameters.len()
             || signature

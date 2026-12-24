@@ -1,4 +1,5 @@
 use super::*;
+use ashe_ir::IntegerKind;
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     pub(super) fn call(
@@ -14,13 +15,14 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             let value = self.expression(&arguments[0]);
             match (function, &value.type_) {
                 ("Int", Type::Float64) => {
-                    return self.checked_float_to_integer(value, expression.span);
+                    return self.checked_float_to_integer(IntegerKind::INT, value, expression.span);
                 }
-                ("Float" | "Float64", Type::Int) => {
+                ("Float" | "Float64", Type::Integer(kind)) => {
                     let result = self.temp();
                     let _ = writeln!(
                         self.output,
-                        "  {result} = sitofp i64 {} to double",
+                        "  {result} = sitofp {} {} to double",
+                        llvm_integer(*kind),
                         value.operand
                     );
                     return Value {
@@ -28,7 +30,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                         operand: result,
                     };
                 }
-                (_, Type::Int | Type::Float64) => return value,
+                (_, Type::Integer(IntegerKind::INT) | Type::Float64) => return value,
                 _ => {
                     self.report(
                         CodegenErrorKind::UnsupportedExpression("numeric conversion operand"),

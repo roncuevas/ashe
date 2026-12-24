@@ -1,3 +1,4 @@
+use crate::IntegerKind;
 use ashe_parser::parse;
 use ashe_semantics::analyze;
 
@@ -14,7 +15,7 @@ fn preserves_async_function_and_await_in_typed_ir_without_emitting_sync_body() {
     let ir = lower(&ast, &analysis).expect("async source lowers to typed IR");
     assert_eq!(
         ir.functions[1].return_type,
-        Type::Future(Box::new(Type::Int), None)
+        Type::Future(Box::new(Type::Integer(IntegerKind::INT)), None)
     );
     let Statement::Return {
         value: Some(value), ..
@@ -45,7 +46,10 @@ fn lowers_unsafe_block_body_and_final_value_into_the_expression_ir() {
     };
     assert_eq!(body.len(), 1);
     assert!(matches!(body[0], Statement::Binding { ref name, .. } if name == "base"));
-    assert_eq!(value.as_deref().map(|value| &value.type_), Some(&Type::Int));
+    assert_eq!(
+        value.as_deref().map(|value| &value.type_),
+        Some(&Type::Integer(IntegerKind::INT))
+    );
     assert!(value.is_some());
 }
 
@@ -456,7 +460,10 @@ fn main() {
     assert_eq!(assignments[0].len(), 1);
     assert_eq!(assignments[0][0].name, "box");
     assert_eq!(assignments[0][0].path, ["values"]);
-    assert_eq!(assignments[0][0].type_, Type::Array(Box::new(Type::Int)));
+    assert_eq!(
+        assignments[0][0].type_,
+        Type::Array(Box::new(Type::Integer(IntegerKind::INT)))
+    );
     assert_eq!(assignments[1].len(), 1);
     assert_eq!(assignments[1][0].name, "values");
     assert!(assignments[1][0].path.is_empty());
@@ -476,7 +483,9 @@ fn detects_owned_storage_through_nominal_and_structural_types() {
             name: "Payload".to_owned(),
             fields: vec![StructField {
                 name: "items".to_owned(),
-                type_: Type::Optional(Box::new(Type::Array(Box::new(Type::Int)))),
+                type_: Type::Optional(Box::new(Type::Array(Box::new(Type::Integer(
+                    IntegerKind::INT,
+                ))))),
             }],
         }],
         foreign_functions: Vec::new(),
@@ -485,7 +494,9 @@ fn detects_owned_storage_through_nominal_and_structural_types() {
         functions: vec![],
     };
 
-    assert!(program.contains_owned_storage(&Type::Array(Box::new(Type::Int))));
+    assert!(
+        program.contains_owned_storage(&Type::Array(Box::new(Type::Integer(IntegerKind::INT))))
+    );
     assert!(program.contains_owned_storage(&Type::Tuple(vec![
         Type::Bool,
         Type::Enum("Envelope".to_owned()),

@@ -1,5 +1,6 @@
 mod common;
 use ashe_codegen_llvm::{CodegenErrorKind, emit};
+use ashe_ir::IntegerKind;
 use ashe_ir::{ExpressionKind, Statement, Type, lower};
 use ashe_parser::parse;
 use ashe_semantics::{SemanticErrorKind, analyze};
@@ -14,12 +15,15 @@ fn async_await_source_lowers_to_native_coroutine_ir() {
 
     assert_eq!(
         ir.functions[1].return_type,
-        Type::Future(Box::new(Type::Int), None)
+        Type::Future(Box::new(Type::Integer(IntegerKind::INT)), None)
     );
     let Statement::Binding { value, .. } = &ir.functions[1].body[0] else {
         panic!("expected local Future binding");
     };
-    assert_eq!(value.type_, Type::Future(Box::new(Type::Int), None));
+    assert_eq!(
+        value.type_,
+        Type::Future(Box::new(Type::Integer(IntegerKind::INT)), None)
+    );
     let Statement::Return {
         value: Some(value), ..
     } = &ir.functions[1].body[1]
@@ -639,7 +643,7 @@ fn main() {
                 && message.type_ == Type::String
                 && number.name == "number"
                 && number.ownership == ashe_ir::ParameterOwnership::Copy
-                && number.type_ == Type::Int
+                && number.type_ == Type::Integer(IntegerKind::INT)
     ));
     let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
         .expect("captured task uses the existing async and ownership lowering");
@@ -664,7 +668,7 @@ fn task_captures_propagate_through_nested_task_analysis_and_lowering() {
         [parameter]
             if parameter.name == "value"
                 && parameter.ownership == ashe_ir::ParameterOwnership::Copy
-                && parameter.type_ == Type::Int
+                && parameter.type_ == Type::Integer(IntegerKind::INT)
     )));
 }
 
@@ -684,7 +688,7 @@ fn copyable_generic_captures_use_the_parent_specialization() {
         [parameter]
             if parameter.name == "value"
                 && parameter.ownership == ashe_ir::ParameterOwnership::Copy
-                && parameter.type_ == Type::Int
+                && parameter.type_ == Type::Integer(IntegerKind::INT)
     ));
 }
 

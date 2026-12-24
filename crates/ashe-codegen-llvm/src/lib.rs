@@ -1,5 +1,6 @@
 //! LLVM IR text emission for the initial native compilation slice.
 
+use ashe_ir::IntegerKind;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
@@ -33,6 +34,8 @@ mod function_ffi;
 mod function_loops;
 mod function_move_tracking;
 mod function_numeric;
+mod integers;
+use integers::*;
 mod function_operators;
 mod function_statements;
 mod function_string_format;
@@ -779,7 +782,7 @@ struct FunctionEmitter<'function, 'module, 'debug> {
 
 fn llvm_type(type_: &Type) -> Option<String> {
     match type_ {
-        Type::Int => Some("i64".to_owned()),
+        Type::Integer(kind) => Some(llvm_integer(*kind)),
         Type::Float64 => Some("double".to_owned()),
         Type::Bool => Some("i1".to_owned()),
         Type::Char => Some("i32".to_owned()),
@@ -877,7 +880,8 @@ fn async_promise_alignment(output: &Type, module: &ModuleEmitter) -> Option<u128
 
 fn mangle_type(type_: &Type) -> String {
     match type_ {
-        Type::Int => "i".to_owned(),
+        Type::Integer(kind) if *kind == IntegerKind::INT => "i".to_owned(),
+        Type::Integer(kind) => format!("i{}{}", if kind.signed { "s" } else { "u" }, kind.bits),
         Type::Float64 => "f".to_owned(),
         Type::Bool => "b".to_owned(),
         Type::Char => "c".to_owned(),

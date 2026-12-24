@@ -1,4 +1,5 @@
 use super::*;
+use ashe_ir::IntegerKind;
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     pub(super) fn string_data(&mut self, descriptor: &str) -> String {
@@ -54,7 +55,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             | Type::ConversionError
             | Type::BoundsError
             | Type::Error => ("%s\n", "ptr", value.operand),
-            Type::Int => ("%lld\n", "i64", value.operand),
+            Type::Integer(IntegerKind::INT) => ("%lld\n", "i64", value.operand),
             Type::Float64 => ("%.15g\n", "double", value.operand),
             Type::Bool => {
                 let string = self.boolean_string_pointer(&value.operand);
@@ -121,7 +122,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                                 self.write_string(&value.operand, "@stdout");
                                 None
                             }
-                            Type::Int => Some(("%lld", "i64", value.operand.clone())),
+                            Type::Integer(IntegerKind::INT) => {
+                                Some(("%lld", "i64", value.operand.clone()))
+                            }
                             Type::Float64 => Some(("%.15g", "double", value.operand.clone())),
                             Type::Bool => {
                                 let string = self.boolean_string_pointer(&value.operand);
@@ -221,7 +224,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 operand: value.operand,
                 owned: false,
             }),
-            Type::Int => Some(StringValue {
+            Type::Integer(IntegerKind::INT) => Some(StringValue {
                 operand: self.emit_asprintf("%lld", &[("i64".to_owned(), value.operand)]),
                 owned: true,
             }),

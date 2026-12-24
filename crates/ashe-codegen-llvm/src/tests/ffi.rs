@@ -1,4 +1,5 @@
 use super::*;
+use ashe_ir::IntegerKind;
 
 #[test]
 fn emits_typed_c_declarations_and_explicit_export_wrappers_without_main() {
@@ -16,10 +17,10 @@ fn emits_typed_c_declarations_and_explicit_export_wrappers_without_main() {
             Function {
                 name: "sum".to_owned(),
                 parameters: vec![
-                    scalar_parameter("lhs", Type::Int),
-                    scalar_parameter("rhs", Type::Int),
+                    scalar_parameter("lhs", Type::Integer(IntegerKind::INT)),
+                    scalar_parameter("rhs", Type::Integer(IntegerKind::INT)),
                 ],
-                return_type: Type::Int,
+                return_type: Type::Integer(IntegerKind::INT),
                 throws_type: None,
                 body: vec![Statement::Return {
                     value: Some(Expression {
@@ -28,19 +29,19 @@ fn emits_typed_c_declarations_and_explicit_export_wrappers_without_main() {
                             arguments: vec![
                                 Expression {
                                     kind: ExpressionKind::Identifier("lhs".to_owned()),
-                                    type_: Type::Int,
+                                    type_: Type::Integer(IntegerKind::INT),
                                     ownership: ValueOwnership::Borrowed,
                                     span: source_span,
                                 },
                                 Expression {
                                     kind: ExpressionKind::Identifier("rhs".to_owned()),
-                                    type_: Type::Int,
+                                    type_: Type::Integer(IntegerKind::INT),
                                     ownership: ValueOwnership::Borrowed,
                                     span: source_span,
                                 },
                             ],
                         },
-                        type_: Type::Int,
+                        type_: Type::Integer(IntegerKind::INT),
                         ownership: ValueOwnership::Owned,
                         span: source_span,
                     }),
@@ -73,10 +74,10 @@ fn emits_typed_c_declarations_and_explicit_export_wrappers_without_main() {
                 symbol: "c_add".to_owned(),
                 library: "math".to_owned(),
                 parameters: vec![
-                    scalar_parameter("lhs", Type::Int),
-                    scalar_parameter("rhs", Type::Int),
+                    scalar_parameter("lhs", Type::Integer(IntegerKind::INT)),
+                    scalar_parameter("rhs", Type::Integer(IntegerKind::INT)),
                 ],
-                return_type: Type::Int,
+                return_type: Type::Integer(IntegerKind::INT),
                 abi: ashe_ir::ForeignAbi::C,
                 throws_type: None,
                 status_errors: Vec::new(),

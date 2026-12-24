@@ -1,4 +1,5 @@
 use super::*;
+use ashe_ir::IntegerKind;
 
 impl FunctionEmitter<'_, '_, '_> {
     pub(super) fn checked_integer_method(
@@ -8,7 +9,9 @@ impl FunctionEmitter<'_, '_, '_> {
         arguments: &[Expression],
     ) -> Value {
         if arguments.len() != 2
-            || arguments.iter().any(|argument| argument.type_ != Type::Int)
+            || arguments
+                .iter()
+                .any(|argument| argument.type_ != Type::Integer(IntegerKind::INT))
             || !matches!(expression.type_, Type::Enum(_))
         {
             self.report(
@@ -25,11 +28,13 @@ impl FunctionEmitter<'_, '_, '_> {
         let left = self.expression(&arguments[0]);
         let right = self.expression(&arguments[1]);
         let result_type = llvm_type(&expression.type_).expect("Result enum has LLVM type");
-        let (operation, intrinsic) = match function {
-            "__ashe_int_checkedAdd" => ("add", Some("llvm.sadd.with.overflow.i64")),
-            "__ashe_int_checkedSubtract" => ("sub", Some("llvm.ssub.with.overflow.i64")),
-            "__ashe_int_checkedMultiply" => ("mul", Some("llvm.smul.with.overflow.i64")),
-            "__ashe_int_checkedDivide" => ("div", None),
+        let kind = IntegerKind::INT;
+        let ty = llvm_integer(kind);
+        let operation = match function {
+            "__ashe_int_checkedAdd" => "add",
+            "__ashe_int_checkedSubtract" => "sub",
+            "__ashe_int_checkedMultiply" => "mul",
+            "__ashe_int_checkedDivide" => "div",
             _ => {
                 self.report(
                     CodegenErrorKind::UnsupportedExpression("unknown checked integer operation"),
@@ -47,17 +52,18 @@ impl FunctionEmitter<'_, '_, '_> {
         let merge_label = self.label("checked.integer.end");
         if operation == "div" {
             let zero = self.temp();
-            let _ = writeln!(self.output, "  {zero} = icmp eq i64 {}, 0", right.operand);
+            let _ = writeln!(self.output, "  {zero} = icmp eq {ty} {}, 0", right.operand);
             let is_min = self.temp();
             let _ = writeln!(
                 self.output,
-                "  {is_min} = icmp eq i64 {}, -9223372036854775808",
-                left.operand
+                "  {is_min} = icmp eq {ty} {}, {}",
+                left.operand,
+                signed_minimum(kind)
             );
             let is_negative_one = self.temp();
             let _ = writeln!(
                 self.output,
-                "  {is_negative_one} = icmp eq i64 {}, -1",
+                "  {is_negative_one} = icmp eq {ty} {}, -1",
                 right.operand
             );
             let quotient_overflow = self.temp();
@@ -96,7 +102,7 @@ impl FunctionEmitter<'_, '_, '_> {
             let quotient = self.temp();
             let _ = writeln!(
                 self.output,
-                "  {quotient} = sdiv i64 {}, {}",
+                "  {quotient} = sdiv {ty} {}, {}",
                 left.operand, right.operand
             );
             let success_value = self.emit_checked_result_success(
@@ -120,22 +126,22 @@ impl FunctionEmitter<'_, '_, '_> {
                 operand: result,
             }
         } else {
-            let intrinsic = intrinsic.expect("non-division checked operations use LLVM intrinsics");
+            let intrinsic = signed_overflow_intrinsic(operation, kind);
             let pair = self.temp();
             let _ = writeln!(
                 self.output,
-                "  {pair} = call {{ i64, i1 }} @{intrinsic}(i64 {}, i64 {})",
+                "  {pair} = call {{ {ty}, i1 }} @{intrinsic}({ty} {}, {ty} {})",
                 left.operand, right.operand
             );
             let wrapped = self.temp();
             let _ = writeln!(
                 self.output,
-                "  {wrapped} = extractvalue {{ i64, i1 }} {pair}, 0"
+                "  {wrapped} = extractvalue {{ {ty}, i1 }} {pair}, 0"
             );
             let overflow = self.temp();
             let _ = writeln!(
                 self.output,
-                "  {overflow} = extractvalue {{ i64, i1 }} {pair}, 1"
+                "  {overflow} = extractvalue {{ {ty}, i1 }} {pair}, 1"
             );
             let _ = writeln!(
                 self.output,
@@ -187,7 +193,7 @@ impl FunctionEmitter<'_, '_, '_> {
         self.build_enum_aggregate(
             result_type,
             "0",
-            Some((0, &Type::Int, value)),
+            Some((0, &Type::Integer(IntegerKind::INT), value)),
             result_llvm_type,
             span,
         )

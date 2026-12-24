@@ -168,9 +168,11 @@ pub enum ParameterOwnership {
     Copy,
 }
 
+pub use ashe_semantics::IntegerKind;
+
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Type {
-    Int,
+    Integer(IntegerKind),
     Float64,
     Bool,
     Char,

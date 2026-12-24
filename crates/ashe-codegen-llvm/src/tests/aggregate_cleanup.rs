@@ -1,13 +1,14 @@
 use super::*;
+use ashe_ir::IntegerKind;
 
 #[test]
 fn cleans_up_earlier_owned_values_when_later_aggregate_children_throw() {
-    let int_array = Type::Array(Box::new(Type::Int));
+    let int_array = Type::Array(Box::new(Type::Integer(IntegerKind::INT)));
     let nested_array = Type::Array(Box::new(int_array.clone()));
     let owned_array = |value: &str| Expression {
         kind: ExpressionKind::ArrayLiteral(vec![Expression {
             kind: ExpressionKind::IntegerLiteral(value.to_owned()),
-            type_: Type::Int,
+            type_: Type::Integer(IntegerKind::INT),
             ownership: ValueOwnership::Owned,
             span: span(),
         }]),
@@ -78,12 +79,12 @@ fn cleans_up_earlier_owned_values_when_later_aggregate_children_throw() {
             Function {
                 name: "failIndex".to_owned(),
                 parameters: vec![],
-                return_type: Type::Int,
+                return_type: Type::Integer(IntegerKind::INT),
                 throws_type: Some(Type::BoundsError),
                 body: vec![Statement::Return {
                     value: Some(Expression {
                         kind: ExpressionKind::IntegerLiteral("0".to_owned()),
-                        type_: Type::Int,
+                        type_: Type::Integer(IntegerKind::INT),
                         ownership: ValueOwnership::Owned,
                         span: span(),
                     }),
@@ -141,18 +142,18 @@ fn cleans_up_earlier_owned_values_when_later_aggregate_children_throw() {
                                             function: "failIndex".to_owned(),
                                             arguments: vec![],
                                         },
-                                        type_: Type::Int,
+                                        type_: Type::Integer(IntegerKind::INT),
                                         ownership: ValueOwnership::Owned,
                                         span: span(),
                                     }),
                                     error_drops: vec![],
                                 },
-                                type_: Type::Int,
+                                type_: Type::Integer(IntegerKind::INT),
                                 ownership: ValueOwnership::Owned,
                                 span: span(),
                             }),
                         },
-                        type_: Type::Int,
+                        type_: Type::Integer(IntegerKind::INT),
                         ownership: ValueOwnership::Owned,
                         span: span(),
                     }),
