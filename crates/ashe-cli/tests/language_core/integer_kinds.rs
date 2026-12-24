@@ -153,3 +153,75 @@ fn nil_coalescing_with_narrow_optionals_runs_in_debug_and_release() {
         );
     }
 }
+
+#[test]
+fn loop_forms_keep_mutable_integer_values_across_iterations_in_debug_and_release() {
+    let source = SourceFile::new(
+        r#"fn main() {
+    const items: Array<UInt8> = [3, 4, 5]
+    var total: UInt8 = 0
+    for item in items {
+        const seen = total + 1
+        print(seen)
+        total = total + item
+    }
+    print(total)
+    var count: Int8 = 0
+    do {
+        const peek = count + 1
+        print(peek)
+        count = count + 1
+    } while count < 2
+    var acc: Int8 = 0
+    for index in 0..<4 {
+        if index == 1 { continue }
+        const doubled = acc + 1
+        acc = acc + 1
+        if index == 3 { break }
+        print(doubled)
+    }
+    print(acc)
+    var outer: UInt8 = 0
+    for a in 0..<2 {
+        for b in 0..<2 {
+            const sum = outer + 1
+            outer = outer + 1
+            print(sum)
+        }
+    }
+    print(outer)
+    const after: Int8 = acc - 1
+    print(after)
+}"#,
+    );
+    let expected = "1\n4\n8\n12\n1\n2\n1\n2\n3\n1\n2\n3\n4\n4\n2\n";
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "release={release}"
+        );
+    }
+}
+
+#[test]
+fn provable_constant_overflow_inside_loops_is_still_diagnosed() {
+    for body in [
+        "const top: UInt8 = 255
+    for index in 0..<2 {\n        const bad = top + 1\n        print(bad)\n    }",
+        "for index in 0..<2 {\n        const bad: Int8 = 127 + 1\n        print(bad)\n    }",
+        "var m: UInt8 = 1\n    for index in 0..<2 {\n        m = m + 1\n    }\n    const bad: UInt8 = 255 + 1\n    print(bad)",
+        "const top: Int8 = -128\n    var t: Int8 = 0\n    for index in 0..<2 {\n        t = t + 1\n    }\n    print(-top)",
+    ] {
+        let source = SourceFile::new(&format!("fn main() {{\n    {body}\n}}"));
+        let output = run_check(source.path());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{body}");
+        assert!(
+            stderr.contains("integer overflow in constant expression"),
+            "{body}: {stderr}"
+        );
+    }
+}
