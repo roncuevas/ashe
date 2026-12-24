@@ -69,6 +69,7 @@ struct TaskCaptureBinding {
     copyable: bool,
 }
 
+mod builtins;
 mod calls;
 mod declarations;
 mod expressions;
