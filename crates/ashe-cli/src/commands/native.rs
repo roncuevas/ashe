@@ -143,15 +143,19 @@ pub(super) fn compile_native(
             .arg("-Xlinker")
             .arg(oso_prefix)
             .arg(&object_file)
-            .args(async_runtime_object.iter())
-            .args(io_bridge_archive.iter())
-            .arg("-o")
-            .arg(output);
+            .args(async_runtime_object.iter());
+        if uses_async_runtime {
+            // Foreign static wrappers can introduce bridge references; GNU ld will not rescan an archive.
+            append_libraries(&mut linker, libraries);
+        }
+        linker.args(io_bridge_archive.iter()).arg("-o").arg(output);
         if uses_async_runtime {
             linker.arg("-pthread");
             append_io_bridge_native_libs(&mut linker, uses_http_runtime);
         }
-        append_libraries(&mut linker, libraries);
+        if !uses_async_runtime {
+            append_libraries(&mut linker, libraries);
+        }
         run_tool(&mut linker, "clang", "linking the native executable")?;
 
         let output_name = output.file_name().unwrap_or(OsStr::new("ashe-output"));
@@ -185,14 +189,20 @@ pub(super) fn compile_native(
             // `-x ir` otherwise applies to absolute shared-library paths too,
             // making Clang parse Rust `.so` inputs as textual LLVM IR.
             .arg("-x")
-            .arg("none")
-            .args(io_bridge_archive.iter());
+            .arg("none");
+        if uses_async_runtime {
+            // Resolve C wrapper references before GNU ld scans the Rust archive.
+            append_libraries(&mut clang, libraries);
+        }
+        clang.args(io_bridge_archive.iter());
         append_debug_prefix_map(&mut clang);
         if uses_async_runtime {
             clang.arg("-pthread");
             append_io_bridge_native_libs(&mut clang, uses_http_runtime);
         }
-        append_libraries(&mut clang, libraries);
+        if !uses_async_runtime {
+            append_libraries(&mut clang, libraries);
+        }
         run_tool(
             &mut clang,
             "clang",
