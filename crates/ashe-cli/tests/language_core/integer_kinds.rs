@@ -113,3 +113,27 @@ fn reports_out_of_range_literals_and_unsigned_negation_during_check() {
         assert!(stderr.contains(message), "{body}: {stderr}");
     }
 }
+
+#[test]
+fn loops_do_not_fold_mutable_integers_from_before_the_loop() {
+    let source = SourceFile::new(
+        r#"fn main() {
+    var total = 0
+    for index in 0..<3 {
+        const seen = total + 1
+        print(seen)
+        total = total + index
+    }
+    print(total)
+}"#,
+    );
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "1\n1\n2\n3\n",
+            "release={release}"
+        );
+    }
+}

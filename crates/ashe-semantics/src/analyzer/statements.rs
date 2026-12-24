@@ -205,6 +205,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             Statement::DoWhile {
                 body, condition, ..
             } => {
+                // The body may reassign mutable bindings before any later iteration.
+                clear_mutable_constants(symbols);
                 let mut body_symbols = symbols.clone();
                 self.loop_depth += 1;
                 for statement in &body.statements {
@@ -237,6 +239,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         );
                     }
                 }
+                // The body may reassign mutable bindings before any later iteration.
+                clear_mutable_constants(symbols);
                 let mut body_symbols = symbols.clone();
                 body_symbols.insert(
                     name.clone(),
@@ -274,6 +278,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         return;
                     }
                 };
+                // The body may reassign mutable bindings before any later iteration.
+                clear_mutable_constants(symbols);
                 let mut body_symbols = symbols.clone();
                 body_symbols.insert(
                     name.clone(),
