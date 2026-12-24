@@ -7,6 +7,7 @@ fn main() {
     let _ = std::any::type_name::<tokio::runtime::Builder>();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/io_bridge.rs");
+    println!("cargo:rerun-if-changed=src/io_bridge_http.rs");
     println!("cargo:rerun-if-changed=src/tokio_provider.rs");
     println!("cargo:rerun-if-changed=src/io2_metrics.rs");
     println!("cargo:rerun-if-changed=io-bridge/Cargo.toml.in");

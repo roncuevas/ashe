@@ -110,15 +110,32 @@ fn benchmark_http_get_size_link_latency_and_cpu() {
             assert!(output.stderr.is_empty());
             let values = String::from_utf8(output.stdout).expect("consumer output is UTF-8");
             let lines = values.lines().collect::<Vec<_>>();
-            let expected_total = (request_count * (request_count + 1) / 2).to_string();
-            assert_eq!(lines.first(), Some(&expected_total.as_str()));
+            let mut expected = vec![(request_count * (request_count + 1) / 2).to_string()];
+            for _ in 0..request_count {
+                expected.extend(["0".into(), "200".into(), "1".into()]);
+            }
+            expected.extend([
+                (request_count * 2).to_string(),
+                "0".into(),
+                request_count.to_string(),
+            ]);
+            assert_eq!(
+                &lines[..expected.len()],
+                expected,
+                "benchmark sample must contain only successful HTTP responses, two owner polls per request, no wrong-thread callback, and balanced handle release"
+            );
+            assert_eq!(
+                lines.len(),
+                expected.len() + 2,
+                "wall and CPU metrics follow the exact result record"
+            );
             wall_times.push(
-                lines[lines.len() - 2]
+                lines[expected.len()]
                     .parse::<u64>()
                     .expect("wall time in microseconds"),
             );
             cpu_times.push(
-                lines[lines.len() - 1]
+                lines[expected.len() + 1]
                     .parse::<u64>()
                     .expect("CPU time in microseconds"),
             );
