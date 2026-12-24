@@ -88,6 +88,15 @@ fn main() {
         encoded_rustflags.push('\x1f');
     }
     encoded_rustflags.push_str(&format!("--remap-path-prefix={}=.", manifest_dir.display()));
+    if let Some(cargo_home) = env::var_os("CARGO_HOME")
+        && let Ok(cargo_home) = std::path::PathBuf::from(cargo_home).canonicalize()
+    {
+        encoded_rustflags.push('\x1f');
+        encoded_rustflags.push_str(&format!(
+            "--remap-path-prefix={}=.cargo-home",
+            cargo_home.display()
+        ));
+    }
     if !sanitizer.is_empty() {
         if !matches!(sanitizer.as_str(), "address" | "thread" | "leak") {
             panic!("unsupported private I/O bridge sanitizer: {sanitizer}");
