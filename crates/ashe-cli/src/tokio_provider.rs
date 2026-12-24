@@ -677,6 +677,76 @@ mod tests {
     }
 
     #[test]
+    fn start_queue_saturation_rolls_back_provisional_operation_state() {
+        let owner = super::super::sink_create().expect("create owner");
+        let sink = super::super::owner_handle(owner).expect("owner sink");
+        let group = super::super::group_create(&sink).expect("create group");
+        let operation =
+            super::super::operation_register(&sink, group, 0, 1).expect("register operation");
+        assert_eq!(
+            super::super::operation_poll_or_register(&sink, operation),
+            super::super::STATUS_POLL_PENDING
+        );
+
+        let (driver, mut work_receiver, control_receiver) = driver(1, 1);
+        let unrelated_admission = Arc::new(Semaphore::new(1));
+        driver
+            .work
+            .try_send(Work::Start {
+                operation: u64::MAX,
+                delay_ms: 0,
+                permit: AdmissionPermit {
+                    _permit: unrelated_admission
+                        .clone()
+                        .try_acquire_owned()
+                        .expect("hold work queue slot"),
+                },
+            })
+            .expect("fill work queue");
+        assert!(drivers().lock().unwrap().insert(sink.incarnation, driver).is_none());
+
+        assert_eq!(start(&sink, operation, 1), STATUS_SATURATED);
+        assert!(!lock_sink(&sink)
+            .operations
+            .get(&operation)
+            .expect("rejected operation remains owner-managed")
+            .tokio_timer_started);
+        let driver = drivers()
+            .lock()
+            .unwrap()
+            .remove(&sink.incarnation)
+            .expect("remove fake driver");
+        assert_eq!(driver.admission.available_permits(), 1);
+        assert_eq!(work_receiver.len(), 1);
+        let Driver {
+            work,
+            control,
+            thread,
+            ..
+        } = driver;
+        drop(work);
+        drop(control);
+        drop(work_receiver.try_recv().expect("discard unrelated start"));
+        drop(control_receiver);
+        assert!(thread.join().is_ok());
+        assert_eq!(unrelated_admission.available_permits(), 1);
+
+        assert_eq!(
+            super::super::operation_cancel(&sink, operation),
+            STATUS_CANCEL_WON
+        );
+        assert_eq!(notify(&sink, operation, 3), STATUS_OK);
+        assert_eq!(super::super::next_event(&sink), operation);
+        assert_eq!(
+            super::super::take_event(&sink, operation),
+            super::super::EVENT_CANCELLED
+        );
+        assert_eq!(super::super::operation_retire(&sink, operation), STATUS_OK);
+        assert_eq!(super::super::group_destroy(&sink, group), STATUS_OK);
+        assert_eq!(super::super::sink_close(owner, &sink), STATUS_OK);
+    }
+
+    #[test]
     fn admission_saturation_never_registers_or_queues_a_start() {
         let (driver, receiver, _) = driver(2, 1);
         let permit = driver
