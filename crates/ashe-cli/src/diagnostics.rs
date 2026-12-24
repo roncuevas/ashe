@@ -257,6 +257,9 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                     "semantic.recursive_generic_instantiation"
                 }
                 SemanticErrorKind::UnsupportedProtocol(_) => "semantic.unsupported_protocol",
+                SemanticErrorKind::UnsupportedIntegerConversion(_) => {
+                    "semantic.unsupported_integer_conversion"
+                }
                 SemanticErrorKind::DuplicateProtocolConformance(_) => {
                     "semantic.duplicate_protocol_conformance"
                 }

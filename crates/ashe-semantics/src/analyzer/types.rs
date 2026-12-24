@@ -11,7 +11,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             },
             ExpressionKind::Call { callee, arguments } => {
                 if let ExpressionKind::Identifier(name) = &callee.kind
-                    && name == "Int"
+                    && IntegerKind::from_type_name(name) == Some(IntegerKind::INT)
                     && arguments.first().is_some_and(|argument| {
                         self.expression_types.get(&argument.span) == Some(&Type::Float64)
                     })

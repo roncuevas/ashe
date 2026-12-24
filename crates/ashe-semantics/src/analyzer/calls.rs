@@ -37,7 +37,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     );
                 }
             }
-        } else if argument_labels.is_some() {
+        } else if argument_labels.is_some()
+            && !name.is_some_and(|name| IntegerKind::from_type_name(name).is_some())
+        {
+            // Integer conversions report their own label diagnostics below.
             for (index, actual) in actual_labels.iter().enumerate() {
                 if let Some(actual) = actual {
                     self.error(
@@ -243,7 +246,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             return Some(Type::Unit);
         }
 
-        if matches!(name.as_str(), "Int" | "Float" | "Float64")
+        let integer_target = IntegerKind::from_type_name(name);
+        if (integer_target.is_some() || matches!(name.as_str(), "Float" | "Float64"))
             && !self.signatures.contains_key(name)
         {
             if arguments.len() != 1 {
@@ -262,24 +266,53 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
 
             let argument_type = self.expression_type(&arguments[0], symbols)?;
-            let result = match (name.as_str(), argument_type) {
-                ("Int", Type::Float64) => {
+            if let Some(target) = integer_target
+                && !(target == IntegerKind::INT && argument_type == Type::Float64)
+            {
+                if let Some(label) = argument_labels
+                    .and_then(|labels| labels.first())
+                    .and_then(|label| label.as_deref())
+                {
+                    self.error(
+                        SemanticErrorKind::UnsupportedIntegerConversion(format!(
+                            "the `{label}:` form of `{name}(...)` is not available yet"
+                        )),
+                        call_span,
+                    );
+                    return Some(Type::Integer(target));
+                }
+                let Type::Integer(_) = argument_type else {
+                    self.error(
+                        SemanticErrorKind::TypeMismatch {
+                            expected: Type::Integer(target),
+                            actual: argument_type,
+                        },
+                        arguments[0].span,
+                    );
+                    return None;
+                };
+                // A provably out-of-range constant is rejected at compile time.
+                if let Ok(Some(value)) = const_integer_value(&arguments[0], symbols)
+                    && !target.contains(value)
+                {
+                    self.error(SemanticErrorKind::IntegerOverflow, arguments[0].span);
+                }
+                return Some(Type::Integer(target));
+            }
+
+            let result = match (integer_target, argument_type) {
+                (Some(_), Type::Float64) => {
                     if self.try_depth == 0 {
                         self.error(SemanticErrorKind::MissingTry, call_span);
                     }
                     Type::Integer(IntegerKind::INT)
                 }
-                ("Float" | "Float64", Type::Integer(IntegerKind::INT)) => Type::Float64,
-                ("Int", Type::Integer(IntegerKind::INT)) => Type::Integer(IntegerKind::INT),
-                ("Float" | "Float64", Type::Float64) => Type::Float64,
+                (None, Type::Integer(IntegerKind::INT)) => Type::Float64,
+                (None, Type::Float64) => Type::Float64,
                 (_, actual) => {
                     self.error(
                         SemanticErrorKind::TypeMismatch {
-                            expected: if name == "Int" {
-                                Type::Float64
-                            } else {
-                                Type::Integer(IntegerKind::INT)
-                            },
+                            expected: Type::Integer(IntegerKind::INT),
                             actual,
                         },
                         arguments[0].span,
