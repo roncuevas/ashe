@@ -1,4 +1,5 @@
 use super::*;
+use ashe_ir::IntegerKind;
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     pub(super) fn comparison(
@@ -19,7 +20,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         };
         let result = self.temp();
         match left.type_.clone() {
-            Type::Int | Type::Bool | Type::Char => {
+            Type::Integer(IntegerKind::INT) | Type::Bool | Type::Char => {
                 let ty = llvm_type(&left.type_).expect("comparable primitive type");
                 let _ = writeln!(
                     self.output,
@@ -434,7 +435,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let value = i64::try_from(value).ok()?;
         let _ = span;
         Some(Value {
-            type_: Type::Int,
+            type_: Type::Integer(IntegerKind::INT),
             operand: value.to_string(),
         })
     }

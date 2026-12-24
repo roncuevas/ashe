@@ -65,7 +65,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 seen.remove(name);
                 copyable
             }
-            Type::Int
+            Type::Integer(_)
             | Type::Float64
             | Type::Bool
             | Type::Char
@@ -202,21 +202,30 @@ mod tests {
         let program = ashe_parser::parse(source).expect("test program parses");
         let mut analyzer = Analyzer::new(source, &program, true);
 
-        assert!(analyzer.is_repeatable_future_type(&Type::Future(Box::new(Type::Int), None)));
         assert!(analyzer.is_repeatable_future_type(&Type::Future(
-            Box::new(Type::Int),
+            Box::new(Type::Integer(IntegerKind::INT)),
+            None
+        )));
+        assert!(analyzer.is_repeatable_future_type(&Type::Future(
+            Box::new(Type::Integer(IntegerKind::INT)),
             Some(Box::new(Type::Error))
         )));
         assert!(!analyzer.is_repeatable_future_type(&Type::Future(
-            Box::new(Type::Int),
-            Some(Box::new(Type::Future(Box::new(Type::Int), None)))
+            Box::new(Type::Integer(IntegerKind::INT)),
+            Some(Box::new(Type::Future(
+                Box::new(Type::Integer(IntegerKind::INT)),
+                None
+            )))
         )));
         assert!(!analyzer.is_repeatable_future_type(&Type::Future(
-            Box::new(Type::Future(Box::new(Type::Int), None)),
+            Box::new(Type::Future(
+                Box::new(Type::Integer(IntegerKind::INT)),
+                None
+            )),
             Some(Box::new(Type::Error))
         )));
         let generic_future = Type::Future(
-            Box::new(Type::Int),
+            Box::new(Type::Integer(IntegerKind::INT)),
             Some(Box::new(Type::TypeParameter("E".to_owned()))),
         );
         assert!(!analyzer.is_repeatable_future_type(&generic_future));

@@ -1,4 +1,5 @@
 use super::*;
+use crate::IntegerKind;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
     pub(super) fn error_type_of_expression(&self, expression: &Expression) -> Option<Type> {
@@ -111,7 +112,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     _ if arguments.is_empty() && self.current_type_parameters.contains(name) => {
                         Some(Type::TypeParameter(name.clone()))
                     }
-                    "Int" => Some(Type::Int),
+                    "Int" => Some(Type::Integer(IntegerKind::INT)),
                     "Float" | "Float64" => Some(Type::Float64),
                     "Bool" => Some(Type::Bool),
                     "Char" => Some(Type::Char),

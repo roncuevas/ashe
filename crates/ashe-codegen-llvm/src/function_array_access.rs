@@ -1,4 +1,5 @@
 use super::*;
+use ashe_ir::IntegerKind;
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     pub(super) fn checked_array_access(
@@ -30,7 +31,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 operand: "undef".to_owned(),
             };
         };
-        if index_expression.type_ != Type::Int {
+        if index_expression.type_ != Type::Integer(IntegerKind::INT) {
             self.report(
                 CodegenErrorKind::UnsupportedExpression("checkedAt index must be Int"),
                 index_expression.span,

@@ -1,4 +1,5 @@
 use super::*;
+use ashe_ir::IntegerKind;
 
 #[test]
 fn frees_asprintf_buffer_after_copying_interpolated_value() {
@@ -17,7 +18,7 @@ fn frees_asprintf_buffer_after_copying_interpolated_value() {
                 kind: ExpressionKind::StringInterpolation(vec![StringPart::Interpolation(
                     Expression {
                         kind: ExpressionKind::IntegerLiteral("42".to_owned()),
-                        type_: Type::Int,
+                        type_: Type::Integer(IntegerKind::INT),
                         ownership: ValueOwnership::Owned,
                         span: span(),
                     },
@@ -313,7 +314,7 @@ fn evaluates_interpolation_expressions_before_opening_stream() {
 
 #[test]
 fn drops_discarded_owned_array_expressions() {
-    let array_type = Type::Array(Box::new(Type::Int));
+    let array_type = Type::Array(Box::new(Type::Integer(IntegerKind::INT)));
     let program = Program {
         enums: vec![],
         structs: vec![],
@@ -328,7 +329,7 @@ fn drops_discarded_owned_array_expressions() {
             body: vec![Statement::Expression(Expression {
                 kind: ExpressionKind::ArrayLiteral(vec![Expression {
                     kind: ExpressionKind::IntegerLiteral("1".to_owned()),
-                    type_: Type::Int,
+                    type_: Type::Integer(IntegerKind::INT),
                     ownership: ValueOwnership::Owned,
                     span: span(),
                 }]),
@@ -348,11 +349,11 @@ fn drops_discarded_owned_array_expressions() {
 
 #[test]
 fn drops_owned_tuple_fields_discarded_by_nested_patterns() {
-    let array_type = Type::Array(Box::new(Type::Int));
+    let array_type = Type::Array(Box::new(Type::Integer(IntegerKind::INT)));
     let array = |value: &str| Expression {
         kind: ExpressionKind::ArrayLiteral(vec![Expression {
             kind: ExpressionKind::IntegerLiteral(value.to_owned()),
-            type_: Type::Int,
+            type_: Type::Integer(IntegerKind::INT),
             ownership: ValueOwnership::Owned,
             span: span(),
         }]),
@@ -400,7 +401,7 @@ fn drops_owned_tuple_fields_discarded_by_nested_patterns() {
 
 #[test]
 fn releases_owned_array_arguments_after_the_call() {
-    let array_type = Type::Array(Box::new(Type::Int));
+    let array_type = Type::Array(Box::new(Type::Integer(IntegerKind::INT)));
     let program = Program {
         enums: vec![],
         structs: vec![],
@@ -432,7 +433,7 @@ fn releases_owned_array_arguments_after_the_call() {
                         arguments: vec![Expression {
                             kind: ExpressionKind::ArrayLiteral(vec![Expression {
                                 kind: ExpressionKind::IntegerLiteral("1".to_owned()),
-                                type_: Type::Int,
+                                type_: Type::Integer(IntegerKind::INT),
                                 ownership: ValueOwnership::Owned,
                                 span: span(),
                             }]),

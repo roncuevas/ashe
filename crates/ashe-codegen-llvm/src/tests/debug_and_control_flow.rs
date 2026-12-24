@@ -1,4 +1,5 @@
 use super::*;
+use ashe_ir::IntegerKind;
 
 #[test]
 fn emits_function_and_statement_source_locations() {
@@ -19,10 +20,10 @@ fn emits_function_and_statement_source_locations() {
                 name: "value".to_owned(),
                 mutable: false,
                 async_child: false,
-                type_: Type::Int,
+                type_: Type::Integer(IntegerKind::INT),
                 value: Expression {
                     kind: ExpressionKind::IntegerLiteral("1".to_owned()),
-                    type_: Type::Int,
+                    type_: Type::Integer(IntegerKind::INT),
                     ownership: ValueOwnership::Owned,
                     span: statement_span,
                 },
@@ -73,10 +74,10 @@ fn hoists_loop_body_slots_into_the_function_entry_block() {
                     name: "iterationValue".to_owned(),
                     mutable: false,
                     async_child: false,
-                    type_: Type::Int,
+                    type_: Type::Integer(IntegerKind::INT),
                     value: Expression {
                         kind: ExpressionKind::IntegerLiteral("1".to_owned()),
-                        type_: Type::Int,
+                        type_: Type::Integer(IntegerKind::INT),
                         ownership: ValueOwnership::Owned,
                         span: span(),
                     },

@@ -1,4 +1,5 @@
 use super::*;
+use crate::IntegerKind;
 
 #[test]
 fn checks_struct_fields_initialization_and_member_types() {
@@ -22,7 +23,10 @@ fn checks_struct_fields_initialization_and_member_types() {
         analysis.type_of(&copied.initializer),
         Some(Type::Struct("Point".into()))
     );
-    assert_eq!(analysis.type_of(&x.initializer), Some(Type::Int));
+    assert_eq!(
+        analysis.type_of(&x.initializer),
+        Some(Type::Integer(IntegerKind::INT))
+    );
 }
 
 #[test]
@@ -87,7 +91,7 @@ fn enforces_mutable_roots_for_aggregate_member_assignments() {
         (
             "struct Point { x: Int } fn main() { var point = Point(x: 1) point.x = true }",
             SemanticErrorKind::TypeMismatch {
-                expected: Type::Int,
+                expected: Type::Integer(IntegerKind::INT),
                 actual: Type::Bool,
             },
         ),
@@ -106,7 +110,7 @@ fn enforces_mutable_roots_for_aggregate_member_assignments() {
         (
             "fn main() { var pair = (1, 2) pair.0 = true }",
             SemanticErrorKind::TypeMismatch {
-                expected: Type::Int,
+                expected: Type::Integer(IntegerKind::INT),
                 actual: Type::Bool,
             },
         ),
@@ -170,7 +174,7 @@ fn rejects_invalid_struct_definitions_and_initializers() {
         (
             "struct Point { x: Int } fn main() { const p = Point(x: true) }",
             SemanticErrorKind::TypeMismatch {
-                expected: Type::Int,
+                expected: Type::Integer(IntegerKind::INT),
                 actual: Type::Bool,
             },
         ),
@@ -242,11 +246,10 @@ fn checks_enum_construction_and_switch_exhaustiveness() {
 
     let wrong_type = analyze_source("fn main() { switch 1 { case .north: } }")
         .expect_err("switch should require enum values");
-    assert!(
-        wrong_type
-            .iter()
-            .any(|error| matches!(error.kind, SemanticErrorKind::SwitchRequiresEnum(Type::Int)))
-    );
+    assert!(wrong_type.iter().any(|error| matches!(
+        error.kind,
+        SemanticErrorKind::SwitchRequiresEnum(Type::Integer(IntegerKind::INT))
+    )));
 
     let unknown_case = analyze_source(
         "enum Direction { case north } fn main() { const direction = Direction.west }",

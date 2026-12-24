@@ -1,4 +1,5 @@
 use super::*;
+use crate::IntegerKind;
 
 #[test]
 fn infers_expression_body_return_types_through_forward_and_generic_calls() {
@@ -6,7 +7,7 @@ fn infers_expression_body_return_types_through_forward_and_generic_calls() {
     let analysis = analyze_source(source).expect("expression body types should infer");
     assert_eq!(
         analysis.inferred_function_returns.get("forward"),
-        Some(&Type::Int)
+        Some(&Type::Integer(IntegerKind::INT))
     );
     assert_eq!(
         analysis.inferred_function_returns.get("identity"),
@@ -26,7 +27,7 @@ fn infers_and_records_concrete_generic_function_instances() {
     assert_eq!(analysis.generic_instances.len(), 2);
     assert_eq!(
         analysis.generic_instances[0].type_arguments,
-        vec![Type::Int]
+        vec![Type::Integer(IntegerKind::INT)]
     );
     assert_eq!(
         analysis.generic_instances[1].type_arguments,
@@ -188,7 +189,7 @@ fn checks_protocol_property_requirements_and_generic_reads() {
         error.kind,
         SemanticErrorKind::TypeMismatch {
             expected: Type::String,
-            actual: Type::Int
+            actual: Type::Integer(IntegerKind::INT)
         }
     )));
 
@@ -282,7 +283,7 @@ fn rejects_ambiguous_or_incompatible_generic_arguments() {
             .iter()
             .map(|instance| instance.type_arguments.clone())
             .collect::<Vec<_>>(),
-        [vec![Type::String], vec![Type::Int]]
+        [vec![Type::String], vec![Type::Integer(IntegerKind::INT)]]
     );
 
     let finite_aggregate_change =

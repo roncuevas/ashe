@@ -417,7 +417,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 }
                 self.start_block(&merge_label);
             }
-            Type::Int
+            Type::Integer(_)
             | Type::Float64
             | Type::Bool
             | Type::Char

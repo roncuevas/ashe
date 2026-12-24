@@ -1,3 +1,4 @@
+use ashe_ir::IntegerKind;
 use std::collections::HashSet;
 use std::fs;
 use std::io;
@@ -168,7 +169,7 @@ pub(super) fn signatures_from_ir(program: &Program) -> Result<Vec<ExportSignatur
                 ));
             }
             parameters.push(match &parameter.type_ {
-                Type::Int => CAbiType::Int64,
+                Type::Integer(IntegerKind::INT) => CAbiType::Int64,
                 Type::Float64 => CAbiType::Float64,
                 type_ => {
                     return Err(CModuleError::new(
@@ -183,7 +184,7 @@ pub(super) fn signatures_from_ir(program: &Program) -> Result<Vec<ExportSignatur
             });
         }
         let result = match &function.return_type {
-            Type::Int => CAbiType::Int64,
+            Type::Integer(IntegerKind::INT) => CAbiType::Int64,
             Type::Float64 => CAbiType::Float64,
             Type::Unit => CAbiType::Void,
             type_ => {
@@ -480,9 +481,16 @@ mod tests {
     fn renders_scalar_signatures_and_module_map_deterministically() {
         let ir = program(
             vec![
-                function("notify", vec![Type::Int], Type::Unit),
+                function("notify", vec![Type::Integer(IntegerKind::INT)], Type::Unit),
                 function("scale", vec![Type::Float64], Type::Float64),
-                function("add", vec![Type::Int, Type::Int], Type::Int),
+                function(
+                    "add",
+                    vec![
+                        Type::Integer(IntegerKind::INT),
+                        Type::Integer(IntegerKind::INT),
+                    ],
+                    Type::Integer(IntegerKind::INT),
+                ),
                 function("ping", Vec::new(), Type::Unit),
             ],
             vec![
@@ -614,7 +622,11 @@ mod tests {
         );
 
         let mut bad_ownership = program(
-            vec![function("bad", vec![Type::Int], Type::Unit)],
+            vec![function(
+                "bad",
+                vec![Type::Integer(IntegerKind::INT)],
+                Type::Unit,
+            )],
             vec![("bad", "ashe_bad")],
         );
         bad_ownership.functions[0].parameters[0].ownership = ParameterOwnership::Own;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::IntegerKind;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
     pub(super) fn call_type(
@@ -80,11 +81,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 return Some(self.result_enum_type(*element_type, Type::BoundsError));
             }
             if let Some(actual) = self.expression_type(&arguments[0], symbols)
-                && actual != Type::Int
+                && actual != Type::Integer(IntegerKind::INT)
             {
                 self.error(
                     SemanticErrorKind::TypeMismatch {
-                        expected: Type::Int,
+                        expected: Type::Integer(IntegerKind::INT),
                         actual,
                     },
                     arguments[0].span,
@@ -170,16 +171,16 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     },
                     call_span,
                 );
-                return Some(Type::Int);
+                return Some(Type::Integer(IntegerKind::INT));
             }
             let argument_type = self.expression_type(&arguments[0], symbols);
             if receiver_type
                 .as_ref()
-                .is_some_and(|type_| *type_ != Type::Int)
+                .is_some_and(|type_| *type_ != Type::Integer(IntegerKind::INT))
             {
                 self.error(
                     SemanticErrorKind::TypeMismatch {
-                        expected: Type::Int,
+                        expected: Type::Integer(IntegerKind::INT),
                         actual: receiver_type.expect("checked receiver type exists"),
                     },
                     target.span,
@@ -187,20 +188,23 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
             if argument_type
                 .as_ref()
-                .is_some_and(|type_| *type_ != Type::Int)
+                .is_some_and(|type_| *type_ != Type::Integer(IntegerKind::INT))
             {
                 self.error(
                     SemanticErrorKind::TypeMismatch {
-                        expected: Type::Int,
+                        expected: Type::Integer(IntegerKind::INT),
                         actual: argument_type.expect("checked argument type exists"),
                     },
                     arguments[0].span,
                 );
             }
             return if member.starts_with("checked") {
-                Some(self.result_enum_type(Type::Int, Type::Enum("ArithmeticError".to_owned())))
+                Some(self.result_enum_type(
+                    Type::Integer(IntegerKind::INT),
+                    Type::Enum("ArithmeticError".to_owned()),
+                ))
             } else {
-                Some(Type::Int)
+                Some(Type::Integer(IntegerKind::INT))
             };
         }
 
@@ -264,10 +268,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     if self.try_depth == 0 {
                         self.error(SemanticErrorKind::MissingTry, call_span);
                     }
-                    Type::Int
+                    Type::Integer(IntegerKind::INT)
                 }
-                ("Float" | "Float64", Type::Int) => Type::Float64,
-                ("Int", Type::Int) => Type::Int,
+                ("Float" | "Float64", Type::Integer(IntegerKind::INT)) => Type::Float64,
+                ("Int", Type::Integer(IntegerKind::INT)) => Type::Integer(IntegerKind::INT),
                 ("Float" | "Float64", Type::Float64) => Type::Float64,
                 (_, actual) => {
                     self.error(
@@ -275,7 +279,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                             expected: if name == "Int" {
                                 Type::Float64
                             } else {
-                                Type::Int
+                                Type::Integer(IntegerKind::INT)
                             },
                             actual,
                         },

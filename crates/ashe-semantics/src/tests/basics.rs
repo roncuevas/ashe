@@ -1,4 +1,5 @@
 use super::*;
+use crate::IntegerKind;
 
 #[test]
 fn checks_and_infers_the_initial_program() {
@@ -16,18 +17,24 @@ fn checks_file_level_type_aliases_as_transparent_types() {
     let source = "typealias UserKey = Key typealias Key = Int typealias Keys = Array<UserKey> typealias MaybeKey = UserKey? typealias KeyLabel = (UserKey, String) struct User { key: UserKey } fn identity(value: UserKey) -> UserKey { return value } fn select(value: MaybeKey) -> Key { return value otherwise 0 } fn main() { const user = User(key: identity(42)) const keys: Keys = [user.key] const label: KeyLabel = (user.key, \"id\") const same: UserKey = keys[0] print(select(nil)) print(label.1) print(same) }";
     let program = parse(source).expect("type alias program should parse");
     let analysis = analyze(source, &program).expect("type aliases should resolve transparently");
-    assert_eq!(analysis.type_aliases.get("UserKey"), Some(&Type::Int));
+    assert_eq!(
+        analysis.type_aliases.get("UserKey"),
+        Some(&Type::Integer(IntegerKind::INT))
+    );
     assert_eq!(
         analysis.type_aliases.get("Keys"),
-        Some(&Type::Array(Box::new(Type::Int)))
+        Some(&Type::Array(Box::new(Type::Integer(IntegerKind::INT))))
     );
     assert_eq!(
         analysis.type_aliases.get("MaybeKey"),
-        Some(&Type::Optional(Box::new(Type::Int)))
+        Some(&Type::Optional(Box::new(Type::Integer(IntegerKind::INT))))
     );
     assert_eq!(
         analysis.type_aliases.get("KeyLabel"),
-        Some(&Type::Tuple(vec![Type::Int, Type::String]))
+        Some(&Type::Tuple(vec![
+            Type::Integer(IntegerKind::INT),
+            Type::String
+        ]))
     );
 }
 

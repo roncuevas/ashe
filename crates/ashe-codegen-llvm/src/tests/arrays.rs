@@ -1,8 +1,9 @@
 use super::*;
+use ashe_ir::IntegerKind;
 
 #[test]
 fn array_storage_header_tracks_references_and_capacity() {
-    let array_type = Type::Array(Box::new(Type::Int));
+    let array_type = Type::Array(Box::new(Type::Integer(IntegerKind::INT)));
     let program = Program {
         enums: vec![],
         structs: vec![],
@@ -22,7 +23,7 @@ fn array_storage_header_tracks_references_and_capacity() {
                 value: Expression {
                     kind: ExpressionKind::ArrayLiteral(vec![Expression {
                         kind: ExpressionKind::IntegerLiteral("42".to_owned()),
-                        type_: Type::Int,
+                        type_: Type::Integer(IntegerKind::INT),
                         ownership: ValueOwnership::Owned,
                         span: span(),
                     }]),
@@ -75,7 +76,7 @@ fn array_storage_header_tracks_references_and_capacity() {
 #[test]
 fn rejects_array_elements_larger_than_the_target_pointer_range() {
     let mut structs = Vec::new();
-    let mut element_type = Type::Int;
+    let mut element_type = Type::Integer(IntegerKind::INT);
     for index in 0..160 {
         let name = format!("Huge{index}");
         structs.push(Struct {
@@ -84,11 +85,11 @@ fn rejects_array_elements_larger_than_the_target_pointer_range() {
                 vec![
                     StructField {
                         name: "left".to_owned(),
-                        type_: Type::Int,
+                        type_: Type::Integer(IntegerKind::INT),
                     },
                     StructField {
                         name: "right".to_owned(),
-                        type_: Type::Int,
+                        type_: Type::Integer(IntegerKind::INT),
                     },
                 ]
             } else {
@@ -150,7 +151,7 @@ fn rejects_array_elements_larger_than_the_target_pointer_range() {
 
 #[test]
 fn emits_bounds_traps_and_drops_owned_values_after_return_evaluation() {
-    let array_type = Type::Array(Box::new(Type::Int));
+    let array_type = Type::Array(Box::new(Type::Integer(IntegerKind::INT)));
     let values = DropBinding {
         name: "values".to_owned(),
         type_: array_type.clone(),
@@ -167,7 +168,7 @@ fn emits_bounds_traps_and_drops_owned_values_after_return_evaluation() {
             Function {
                 name: "read".to_owned(),
                 parameters: vec![],
-                return_type: Type::Int,
+                return_type: Type::Integer(IntegerKind::INT),
                 throws_type: Some(Type::BoundsError),
                 body: vec![
                     Statement::Binding {
@@ -178,7 +179,7 @@ fn emits_bounds_traps_and_drops_owned_values_after_return_evaluation() {
                         value: Expression {
                             kind: ExpressionKind::ArrayLiteral(vec![Expression {
                                 kind: ExpressionKind::IntegerLiteral("1".to_owned()),
-                                type_: Type::Int,
+                                type_: Type::Integer(IntegerKind::INT),
                                 ownership: ValueOwnership::Owned,
                                 span: span(),
                             }]),
@@ -195,24 +196,26 @@ fn emits_bounds_traps_and_drops_owned_values_after_return_evaluation() {
                                     kind: ExpressionKind::Subscript {
                                         target: Box::new(Expression {
                                             kind: ExpressionKind::Identifier("values".to_owned()),
-                                            type_: Type::Array(Box::new(Type::Int)),
+                                            type_: Type::Array(Box::new(Type::Integer(
+                                                IntegerKind::INT,
+                                            ))),
                                             ownership: ValueOwnership::Borrowed,
                                             span: span(),
                                         }),
                                         index: Box::new(Expression {
                                             kind: ExpressionKind::IntegerLiteral("2".to_owned()),
-                                            type_: Type::Int,
+                                            type_: Type::Integer(IntegerKind::INT),
                                             ownership: ValueOwnership::Owned,
                                             span: span(),
                                         }),
                                     },
-                                    type_: Type::Int,
+                                    type_: Type::Integer(IntegerKind::INT),
                                     ownership: ValueOwnership::Owned,
                                     span: span(),
                                 }),
                                 error_drops: vec![values.clone()],
                             },
-                            type_: Type::Int,
+                            type_: Type::Integer(IntegerKind::INT),
                             ownership: ValueOwnership::Owned,
                             span: span(),
                         }),

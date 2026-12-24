@@ -1,27 +1,31 @@
 use super::*;
+use ashe_ir::IntegerKind;
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     pub(super) fn checked_integer_operation(
         &mut self,
-        intrinsic: &str,
+        kind: IntegerKind,
+        operation: &str,
         left: &str,
         right: &str,
         _span: Span,
     ) -> Value {
+        let ty = llvm_integer(kind);
+        let intrinsic = signed_overflow_intrinsic(operation, kind);
         let pair = self.temp();
         let _ = writeln!(
             self.output,
-            "  {pair} = call {{ i64, i1 }} @{intrinsic}(i64 {left}, i64 {right})"
+            "  {pair} = call {{ {ty}, i1 }} @{intrinsic}({ty} {left}, {ty} {right})"
         );
         let result = self.temp();
         let _ = writeln!(
             self.output,
-            "  {result} = extractvalue {{ i64, i1 }} {pair}, 0"
+            "  {result} = extractvalue {{ {ty}, i1 }} {pair}, 0"
         );
         let overflow = self.temp();
         let _ = writeln!(
             self.output,
-            "  {overflow} = extractvalue {{ i64, i1 }} {pair}, 1"
+            "  {overflow} = extractvalue {{ {ty}, i1 }} {pair}, 1"
         );
         let error_label = self.label("overflow.trap");
         let success_label = self.label("overflow.ok");
@@ -34,19 +38,21 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.emit_integer_trap();
         self.start_block(&success_label);
         Value {
-            type_: Type::Int,
+            type_: Type::Integer(kind),
             operand: result,
         }
     }
 
     pub(super) fn checked_integer_division(
         &mut self,
+        kind: IntegerKind,
         left: &str,
         right: &str,
         _span: Span,
     ) -> Value {
+        let ty = llvm_integer(kind);
         let divisor_is_zero = self.temp();
-        let _ = writeln!(self.output, "  {divisor_is_zero} = icmp eq i64 {right}, 0");
+        let _ = writeln!(self.output, "  {divisor_is_zero} = icmp eq {ty} {right}, 0");
         let division_by_zero_label = self.label("division.zero.trap");
         let check_overflow_label = self.label("division.check.overflow");
         let overflow_label = self.label("division.overflow");
@@ -64,12 +70,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let numerator_is_min = self.temp();
         let _ = writeln!(
             self.output,
-            "  {numerator_is_min} = icmp eq i64 {left}, -9223372036854775808"
+            "  {numerator_is_min} = icmp eq {ty} {left}, {}",
+            signed_minimum(kind)
         );
         let divisor_is_negative_one = self.temp();
         let _ = writeln!(
             self.output,
-            "  {divisor_is_negative_one} = icmp eq i64 {right}, -1"
+            "  {divisor_is_negative_one} = icmp eq {ty} {right}, -1"
         );
         let overflows = self.temp();
         let _ = writeln!(
@@ -87,9 +94,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
         self.start_block(&success_label);
         let result = self.temp();
-        let _ = writeln!(self.output, "  {result} = sdiv i64 {left}, {right}");
+        let _ = writeln!(self.output, "  {result} = sdiv {ty} {left}, {right}");
         Value {
-            type_: Type::Int,
+            type_: Type::Integer(kind),
             operand: result,
         }
     }
@@ -100,17 +107,26 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
     }
 
-    pub(super) fn checked_float_to_integer(&mut self, value: Value, span: Span) -> Value {
+    pub(super) fn checked_float_to_integer(
+        &mut self,
+        kind: IntegerKind,
+        value: Value,
+        span: Span,
+    ) -> Value {
+        let ty = llvm_integer(kind);
+        let half_range_exponent = u32::from(kind.bits) - 1;
+        let minimum = double_power_of_two(half_range_exponent, true);
+        let maximum_exclusive = double_power_of_two(half_range_exponent, false);
         let at_or_above_minimum = self.temp();
         let _ = writeln!(
             self.output,
-            "  {at_or_above_minimum} = fcmp oge double {}, 0xC3E0000000000000",
+            "  {at_or_above_minimum} = fcmp oge double {}, {minimum}",
             value.operand
         );
         let below_maximum = self.temp();
         let _ = writeln!(
             self.output,
-            "  {below_maximum} = fcmp olt double {}, 0x43E0000000000000",
+            "  {below_maximum} = fcmp olt double {}, {maximum_exclusive}",
             value.operand
         );
         let in_range = self.temp();
@@ -134,13 +150,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let truncated = self.temp();
         let _ = writeln!(
             self.output,
-            "  {truncated} = fptosi double {} to i64",
+            "  {truncated} = fptosi double {} to {ty}",
             value.operand
         );
         let round_trip = self.temp();
         let _ = writeln!(
             self.output,
-            "  {round_trip} = sitofp i64 {truncated} to double"
+            "  {round_trip} = sitofp {ty} {truncated} to double"
         );
         let integral = self.temp();
         let _ = writeln!(
@@ -161,7 +177,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.route_error(&error, span);
         self.start_block(&success);
         Value {
-            type_: Type::Int,
+            type_: Type::Integer(kind),
             operand: truncated,
         }
     }
@@ -172,11 +188,17 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         function: &str,
         arguments: &[Expression],
     ) -> Value {
+        let kind = IntegerKind::INT;
+        let ty = llvm_integer(kind);
         let invalid = || Value {
-            type_: Type::Int,
+            type_: Type::Integer(kind),
             operand: "0".to_owned(),
         };
-        if arguments.len() != 2 || arguments.iter().any(|argument| argument.type_ != Type::Int) {
+        if arguments.len() != 2
+            || arguments
+                .iter()
+                .any(|argument| argument.type_ != Type::Integer(kind))
+        {
             self.report(
                 CodegenErrorKind::UnsupportedExpression(
                     "integer operation requires two Int operands",
@@ -187,13 +209,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
         let left = self.expression(&arguments[0]);
         let right = self.expression(&arguments[1]);
-        let (opcode, intrinsic, operation) = match function {
-            "__ashe_int_wrappingAdd" => (Some("add"), None, "add"),
-            "__ashe_int_wrappingSubtract" => (Some("sub"), None, "sub"),
-            "__ashe_int_wrappingMultiply" => (Some("mul"), None, "mul"),
-            "__ashe_int_saturatingAdd" => (None, Some("llvm.sadd.with.overflow.i64"), "add"),
-            "__ashe_int_saturatingSubtract" => (None, Some("llvm.ssub.with.overflow.i64"), "sub"),
-            "__ashe_int_saturatingMultiply" => (None, Some("llvm.smul.with.overflow.i64"), "mul"),
+        let (opcode, operation) = match function {
+            "__ashe_int_wrappingAdd" => (Some("add"), "add"),
+            "__ashe_int_wrappingSubtract" => (Some("sub"), "sub"),
+            "__ashe_int_wrappingMultiply" => (Some("mul"), "mul"),
+            "__ashe_int_saturatingAdd" => (None, "add"),
+            "__ashe_int_saturatingSubtract" => (None, "sub"),
+            "__ashe_int_saturatingMultiply" => (None, "mul"),
             _ => {
                 self.report(
                     CodegenErrorKind::UnsupportedExpression("unknown built-in integer operation"),
@@ -206,31 +228,31 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             let result = self.temp();
             let _ = writeln!(
                 self.output,
-                "  {result} = {opcode} i64 {}, {}",
+                "  {result} = {opcode} {ty} {}, {}",
                 left.operand, right.operand
             );
             return Value {
-                type_: Type::Int,
+                type_: Type::Integer(kind),
                 operand: result,
             };
         }
 
-        let intrinsic = intrinsic.expect("saturating operations use an overflow intrinsic");
+        let intrinsic = signed_overflow_intrinsic(operation, kind);
         let pair = self.temp();
         let _ = writeln!(
             self.output,
-            "  {pair} = call {{ i64, i1 }} @{intrinsic}(i64 {}, i64 {})",
+            "  {pair} = call {{ {ty}, i1 }} @{intrinsic}({ty} {}, {ty} {})",
             left.operand, right.operand
         );
         let wrapped = self.temp();
         let _ = writeln!(
             self.output,
-            "  {wrapped} = extractvalue {{ i64, i1 }} {pair}, 0"
+            "  {wrapped} = extractvalue {{ {ty}, i1 }} {pair}, 0"
         );
         let overflow = self.temp();
         let _ = writeln!(
             self.output,
-            "  {overflow} = extractvalue {{ i64, i1 }} {pair}, 1"
+            "  {overflow} = extractvalue {{ {ty}, i1 }} {pair}, 1"
         );
         let positive_overflow = self.temp();
         if operation == "mul" {
@@ -239,28 +261,30 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             let signs_differ = self.temp();
             let _ = writeln!(
                 self.output,
-                "  {left_negative} = icmp slt i64 {}, 0\n  {right_negative} = icmp slt i64 {}, 0\n  {signs_differ} = xor i1 {left_negative}, {right_negative}\n  {positive_overflow} = xor i1 {signs_differ}, true",
+                "  {left_negative} = icmp slt {ty} {}, 0\n  {right_negative} = icmp slt {ty} {}, 0\n  {signs_differ} = xor i1 {left_negative}, {right_negative}\n  {positive_overflow} = xor i1 {signs_differ}, true",
                 left.operand, right.operand
             );
         } else {
             let _ = writeln!(
                 self.output,
-                "  {positive_overflow} = icmp sge i64 {}, 0",
+                "  {positive_overflow} = icmp sge {ty} {}, 0",
                 left.operand
             );
         }
         let saturation = self.temp();
         let _ = writeln!(
             self.output,
-            "  {saturation} = select i1 {positive_overflow}, i64 9223372036854775807, i64 -9223372036854775808"
+            "  {saturation} = select i1 {positive_overflow}, {ty} {}, {ty} {}",
+            signed_maximum(kind),
+            signed_minimum(kind)
         );
         let result = self.temp();
         let _ = writeln!(
             self.output,
-            "  {result} = select i1 {overflow}, i64 {saturation}, i64 {wrapped}"
+            "  {result} = select i1 {overflow}, {ty} {saturation}, {ty} {wrapped}"
         );
         Value {
-            type_: Type::Int,
+            type_: Type::Integer(kind),
             operand: result,
         }
     }
