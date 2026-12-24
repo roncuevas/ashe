@@ -97,6 +97,41 @@ python3 benchmarks/compare_io2_frame_lookup.py \
 
 Production-equivalent mode disables bridge metrics, C runtime diagnostics and allocation tracking. Diagnostic mode enables bridge/runtime counters and still disables allocation tracking; it is for counts and hotspots, not production latency. The wrapper alternates the first variant by round, records baseline/candidate commit and dirty status, sample/source/artifact hashes, host/toolchain and the raw per-process reports. The paired reports [production](results/macos-arm64-io2-5c-frame-lookup-production-paired.json.gz) and [diagnostic](results/macos-arm64-io2-5c-frame-lookup-diagnostic-paired.json.gz) are macOS ARM64 only. Baseline is `7e4967518024812af904603fdd5bdd19a246e5f1`; candidate source and executable hashes in the JSON identify its local diff. Per-timer percentiles within one batch are correlated. For compact PR evidence, gzip the raw JSON with `gzip -9`; inspect it with `gzip -dc <file.json.gz> | jq .`.
 
+## IO2.5-D bounded provider
+
+The paired harness above was reused with IO2.5-C as baseline and IO2.5-D as candidate. The final five-pair production report is [`macOS ARM64 IO2.5-D production`](results/macos-arm64-io25d-final-io25c-paired-20261224.json); the separate five-pair diagnostic report is [`macOS ARM64 IO2.5-D diagnostics`](results/macos-arm64-io25d-final-diagnostic-paired-20261224.json). Both record per-sample source hashes, exact commits, toolchains, process metrics and output checks. The 13-case admission matrix is [`macOS ARM64 capacity matrix`](results/macos-arm64-io25d-capacity-matrix-final-20261224.json). Older IO2.5-D experiment files remain local history and are not the final comparison.
+
+Reproduce the paired measurement with worktrees at IO2.5-C `067aa600f7aeb87d37b5e7b603bc82d5ab2f7c10` and the candidate under review:
+
+```sh
+PATH=/opt/homebrew/opt/llvm@22/bin:$PATH \
+python3 benchmarks/compare_io2_frame_lookup.py \
+  --baseline /path/to/ashe-io25c-baseline \
+  --candidate /path/to/ashe-io25d-candidate \
+  --runs 5 \
+  --output benchmarks/results/<host>-io25d-production-paired.json
+
+PATH=/opt/homebrew/opt/llvm@22/bin:$PATH \
+python3 benchmarks/compare_io2_frame_lookup.py \
+  --baseline /path/to/ashe-io25c-baseline \
+  --candidate /path/to/ashe-io25d-candidate \
+  --runs 5 --diagnostic \
+  --output benchmarks/results/<host>-io25d-diagnostic-paired.json
+```
+
+Capacity diagnostics reuse `run_ashe_e2e.py` with `--operation-capacity`, `--timer-delay-ms`, and `--only concurrent:<N>`. For example:
+
+```sh
+PATH=/opt/homebrew/opt/llvm@22/bin:$PATH \
+python3 benchmarks/io2-tokio-scale/run_ashe_e2e.py \
+  --runs 3 --operation-capacity 16384 --timer-delay-ms 500 \
+  --only concurrent:10000 --bridge-metrics on \
+  --runtime-diagnostics off --allocation-tracking off \
+  --output benchmarks/results/<host>-io25d-capacity-16384-10000.json
+```
+
+The capacity override is diagnostic-only; normal builds keep 16,384. Capacity is a per-sink operation bound, not a byte/RSS budget. `getrusage` measures total process peak RSS; timer operations retain no variable payload. Per-timer latency observations within a batch are correlated and do not give independent process-level p99 evidence.
+
 ## C ABI call baseline
 
 `fixtures/ffi/` compares a 5,000,000-iteration loop calling an Ashe `identity(Int)` function with the same loop calling C `int64_t c_identity(int64_t)` through `foreign` and `unsafe`. The harness builds a temporary shared library and both Debug executables, validates exact stdout, empty stderr, and success for warmups and every timed run, and alternates measurement order. It records raw samples, p50/p95, a paired bootstrap interval, toolchain/host metadata, and source/artifact hashes:
