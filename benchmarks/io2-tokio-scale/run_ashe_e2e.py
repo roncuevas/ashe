@@ -91,6 +91,8 @@ def summarize(records: list[dict]) -> list[dict]:
             "frame_resume_ns",
             "lookup_index_probes",
             "resume_timing_dropped",
+            "frame_index_lookups",
+            "frame_index_probes",
         ]
         summaries.append(
             {
@@ -263,6 +265,7 @@ def main() -> None:
                     "mutex_lock_count", "mutex_wait_ns", "frame_resumes", "frame_resume_ns",
                     "lookup_index_probes",
                     "resume_timing_dropped",
+                    "frame_index_lookups", "frame_index_probes",
                 ],
                 "note": "C diagnostic counters are compiled only in the scale test consumer with ASHE_IO2_DIAGNOSTICS; time includes clock and atomic counter overhead",
             },

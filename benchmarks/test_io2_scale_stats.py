@@ -29,7 +29,7 @@ class SummaryTests(unittest.TestCase):
             "bridge_metrics_enabled": False,
             "runtime_diagnostics_enabled": True,
             "profile_metrics": [0] * 7,
-            "runtime_metrics": [0] * 18,
+            "runtime_metrics": [0] * 20,
             "peak_rss_bytes": 1,
             "process_cpu_ns": 1,
             "operations": 1,
