@@ -1,3 +1,4 @@
+use super::builtins::BuiltinProtocol;
 use super::*;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
@@ -84,7 +85,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                                 SemanticErrorKind::DuplicateProtocolConstraint(constraint.clone()),
                                 parameter.span,
                             );
-                        } else if matches!(constraint.as_str(), "Equatable" | "Copyable")
+                        } else if BuiltinProtocol::from_name(constraint).is_some()
                             || self.protocol_names.contains(constraint)
                         {
                             supported_constraints.push(constraint.clone());
@@ -122,14 +123,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     );
                 }
                 if parameter.ownership == ashe_ast::ParameterOwnership::Copy
-                    && type_
-                        .as_ref()
-                        .is_some_and(|type_| !self.type_conforms_to_protocol(type_, "Copyable"))
+                    && type_.as_ref().is_some_and(|type_| {
+                        !self.type_conforms_to_protocol(type_, BuiltinProtocol::Copyable.name())
+                    })
                 {
                     self.error(
                         SemanticErrorKind::TypeDoesNotConform {
                             type_: type_.clone().expect("checked parameter type is present"),
-                            protocol: "Copyable".to_owned(),
+                            protocol: BuiltinProtocol::Copyable.name().to_owned(),
                         },
                         parameter.span,
                     );
@@ -238,7 +239,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     .filter_map(|(name, protocols)| {
                         protocols
                             .iter()
-                            .any(|protocol| protocol == "Equatable")
+                            .any(|protocol| {
+                                BuiltinProtocol::from_name(protocol)
+                                    == Some(BuiltinProtocol::Equatable)
+                            })
                             .then_some(name.clone())
                     })
                     .collect();

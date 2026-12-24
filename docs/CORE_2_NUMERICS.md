@@ -1,0 +1,461 @@
+# Core Language II, CORE-2: numerics design
+
+Status: **decisions D1–D15 approved by the owner (2026-12-23)**. CORE-2A-0 is implemented in PR #56 and awaits merge authorization. CORE-2A-1, CORE-2A-2, CORE-2B, and CORE-3 are **not** started.
+
+Parent document: [`CORE_LANGUAGE_II.md`](CORE_LANGUAGE_II.md). This document refines CORE-2 into CORE-2A (integers) and CORE-2B (floats and operators).
+
+Baseline for this revision: `origin/main` at `4e29dbb` (CORE-0 and CORE-1 merged).
+
+Constraints (unchanged): every existing operator and equivalence is kept. Ordinary arithmetic traps on overflow in Debug and Release. Checked operations return `Result`. No implicit numeric conversion. Unverified claims are not used as a basis for decisions.
+
+---
+
+## 1. Current state, verified
+
+Each row was checked against source or probes at `4e29dbb`.
+
+| Area | Current behavior | Evidence |
+| --- | --- | --- |
+| Integer types | Only `Int`, lowered as `i64`. After PR #56: `Type::Integer(IntegerKind::INT)` | `ashe-semantics`, `ashe-ir` |
+| Hard-coded width | Before CORE-2A-0: 342 `i64` and 15 `double` in codegen. After: integer language-value lowering reads width from `IntegerKind`; 306 `i64` remain for runtime, ABI, indices, and constants (see §3.3) | `grep` on `crates/ashe-codegen-llvm` |
+| Literals | Parsed as `i64` in codegen; out-of-range in constant expressions is a semantic error | `function_expressions.rs`; probe `literal_overflow` |
+| Constant folding | Overflow and division by zero in constant expressions are reported at check time | probes `neg_min`, `div_zero` |
+| Division | Traps on zero divisor and on `Int.min / -1` (runtime) | `function_numeric.rs` |
+| Checked methods | `value.checkedAdd/Subtract/Multiply/Divide(y)` return `Result<Int, ArithmeticError>` | `tests/language_core/arithmetic_and_conversions.rs` |
+| Wrapping and saturating | Builtins `__ashe_int_wrapping*` and `__ashe_int_saturating*` | `function_numeric.rs` |
+| Mixed operands | `Int + Float64` is rejected | probe `mixed_add` |
+| `Int(Float64)` | Requires `try`. Rejects NaN, out-of-range, and fractional values. Error is text `"conversion error"`, not the `ConversionError` enum | probe `float_to_int_frac` |
+| `Float(Int)` | Explicit; rounds beyond 2^53 | probe `int_to_float_precision` |
+| `Float64` printing | 15 significant digits, not round-trip exact. `-0.0` prints `-0`, NaN prints `nan` | probes `float_special`, `int_to_float_precision` |
+| Bitwise operators | Absent. Lexer has `&` (`Ampersand`) and `||`, but no `\|`, `^`, `~`, `<<`, `>>` tokens | `ashe-lexer` token set |
+| Float remainder | Absent | `function_operators.rs` has `fadd`, `fsub`, `fmul`, `fdiv` only |
+| `UInt`, `Float32` | Absent | probes |
+
+Two existing rules must not change silently:
+
+1. `Int(Float64)` throws text `"conversion error"`, so existing `catch error` bindings print that text (CORE-0 §3.5). D5 keeps it.
+2. `ConversionError` exists as a builtin enum but is not used by the existing conversion. D5 keeps that observable behavior and uses the typed error only for new recoverable conversions.
+
+---
+
+## 2. Research with primary sources
+
+Sources are in [Appendix B](#appendix-b-sources). **Verified** means a primary or official page was read, quoted, or reliably summarized in this pass. **Unverified** claims are not used for any decision.
+
+| Topic | Rust | Swift | Go | C | C++ | Kotlin | Nim | Zig |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Signed overflow | Not re-read | Not re-read | Integer overflow wraps (spec). **Verified** | Undefined. **Verified** (CERT, Autoconf) | Undefined (same rule as C). **Not re-read** | Int wraps around: "the result wraps around because the value no longer fits." **Verified** (official numbers page); the compiler produces no error. **Verified** | Checked at runtime in default builds for signed ints. **Not verified** (manual not read verbatim) | Traps in Debug and ReleaseSafe; unchecked in ReleaseFast and ReleaseSmall. **Verified** (langref) |
+| Unsigned overflow | Not re-read | Not re-read | Wraps. **Verified** (spec) | Wraps. **Verified** | Wraps. **Not re-read** | Not stated on official unsigned page. **Unverified** | Wraps, per a summary of the manual; not quoted verbatim. **Unverified** | Same checks as signed in safe modes (langref). **Verified** in safe modes |
+| `MIN % -1` | `checked_rem` returns `None` (doc example in the page summary). `wrapping_rem` returns `0`. `%` operator panic not stated on that page. **Partially verified** | `remainderReportingOverflow` reports overflow; partial value not read. **Unverified** | Quotient is the dividend, remainder `0` (spec). **Verified** | Undefined behavior. **Verified** | Undefined (same as C). **Not re-read** | Not checked | Not checked | `@divTrunc`, `@divFloor`, `@divCeil` list it as a caller guarantee; violation behavior not stated. **Verified** as not stated |
+| Division by zero | Checked method `None`. **Partially verified** | Not re-read | Runtime panic (spec). **Not re-read** | Undefined. **Verified** (CERT INT33-C) | Undefined. **Not re-read** | Not checked | Not checked | Safety-checked in safe modes. **Verified** |
+| Remainder sign | Truncated division. **Not re-read** | Not re-read | Sign of dividend (spec). **Verified** | Truncated since C99. **Not re-read** | Same as C. **Not re-read** | Not checked | Not checked | `@rem(-5, 3) == -2`: sign of numerator. **Verified** |
+| Shift count ≥ width | `checked_shl` returns `None` (page summary, example `0x1i64.checked_shl(129)`). **Partially verified** | Not re-read | Not re-read | Undefined. **Not re-read** | Undefined. **Not re-read** | Not checked | Not checked | Operator behavior not stated; `@shlExact`/`@shrExact` are safety-checked illegal behavior. **Verified** as not stated for the operator |
+| Float to integer | `as` saturates; NaN becomes `0`. **Verified** | `init(exactly:)` returns `nil` on loss, `init(clamping:)` clamps, `init(truncatingIfNeeded:)` wraps. **Verified** | Not re-read | Undefined when out of range. **Verified** (CERT) | Same as C. **Not re-read** | Not checked | Not checked | Not checked |
+| Float shortest round-trip printing | Not checked | Not checked | Not checked | No standard shortest printing; `%.17g` is not shortest. **Not verified** | `std::to_chars` without format argument produces the shortest round-trip representation, C++17, locale-independent. **Verified** (cppreference, summary) | Not checked | Not checked | Not checked |
+| `Hashable` for floats | `Hash` contract requires equal values to hash equally. **Verified** | `Double` is `Hashable`. Normalization of `-0.0` not confirmed. **Unverified** | Not checked | Not checked | Not checked | Not checked | Not checked | Not checked |
+
+**Problems known from these sources:**
+
+- `MIN % -1` is undefined in C and defined as `0` in Go. Ashe cannot follow C. D3 chooses a trap for `%` and `.failure(overflow)` from `checkedRemainder`.
+- Float to integer conversion is undefined in C and silently clamped in Rust `as`. Ashe keeps its strict rule.
+- Swift splits conversion into three initializers, so the choice between failing, clamping, and wrapping is visible at the call site. D7 adopts the same separation with Ashe syntax.
+- Kotlin's official numbers page says the compiler does not produce an error on integer overflow. Ashe keeps the opposite policy, which is the reason for D5's trap rule.
+
+---
+
+## 3. Representation (D1, implemented in CORE-2A-0)
+
+### 3.1 Decision
+
+**D1: `Integer(IntegerKind)`, by gradual refactor.** `IntegerKind { signed, bits }` replaces the `Int` variant in both the semantic and IR `Type` enums. `IntegerKind::INT` is signed 64-bit. Each new width is a value of the same variant, so lowering is parameterized once.
+
+Rejected alternatives:
+
+- One variant per type: duplicates lowering, literals, comparisons, conversions, and tests for every width.
+- Parallel `Integer` variant next to `Int`: two representations for one concept.
+
+### 3.2 Implementation status
+
+PR #56 (`refactor/core-2a-0-integer-kind`) implements this decision with no behavior change. Evidence and classification are in that PR.
+
+### 3.3 Classification of remaining `i64`
+
+| Class | Where | Decision |
+| --- | --- | --- |
+| Language integer values | arithmetic, comparisons, checked and saturating families, division, float↔integer conversion, unary negation | Lowered through `IntegerKind` (done in PR #56) |
+| Runtime layout and ABI | array and string headers, `ashe_string_length`, `memcmp` size, C `int64_t` mapping, Rust bindings | Kept. New widths are not exposed (D11) |
+| Indices and lengths | array subscripts, loop counters, array count | Kept `Int`-typed; storage layout is runtime-defined |
+| Constant representation | `Analysis::constant_integers`, literal parsing | Kept `i64`; revisited in CORE-2A-1 for literal diagnostics |
+| Defensive fallbacks | `unwrap_or_else` to `"i64"` on validated `Int` operands | Kept; removed when the owning code is touched in CORE-2A-1 |
+| Debug metadata | no integer width spelling | Nothing to change |
+
+---
+
+## 4. CORE-2A: integers
+
+### 4.1 Types and identity (D2)
+
+| Type | Kind | LLVM | Notes |
+| --- | --- | --- | --- |
+| `Int`, `Int64` | signed 64 | `i64` | **Equivalent aliases**: same kind, same type. Prefer aliasing because no technical reason to distinguish them was found |
+| `UInt`, `UInt64` | unsigned 64 | `i64` with unsigned operations | **Equivalent aliases** |
+| `Int8`, `Int16`, `Int32` | signed 8/16/32 | `i8`, `i16`, `i32` | Added in CORE-2A-1 |
+| `UInt8`, `UInt16`, `UInt32` | unsigned 8/16/32 | same widths | Added in CORE-2A-1 |
+
+Decisions and rules:
+
+- `Int` and `Int64` have the same semantics and layout. The language documentation should describe `Int64` as an alias of `Int`. Diagnostics print the canonical name `Int`; the exact diagnostic spelling for an `Int64` source is a detail to confirm in CORE-2A-1.
+- `UInt` and `UInt64` likewise.
+- **Platform-dependent sizes** (pointer-width, memory sizes, offsets) are a separate future type family. They are **not** aliased to `Int` or `UInt`, even though both are 64-bit on supported hosts. This keeps the C boundary and memory-layout decisions explicit.
+
+### 4.2 Literals
+
+- An integer literal takes the **expected integer type from context** if the value is representable: binding annotation, parameter, return type, or the other operand of a binary operator. Without context it is `Int` (D8).
+- A literal that does not fit the target is a **semantic error at the literal's span**, for example `literal 300 does not fit UInt8`. Today the `i64` range check happens in codegen (`CodegenErrorKind::InvalidLiteral`); moving it to semantics is part of CORE-2A-1.
+- A negative literal for an unsigned type is an error: `const x: UInt8 = -1` is rejected.
+- No implicit literal conversion from `Float` literals to integer types.
+
+### 4.3 Operators
+
+| Operator | Signed | Unsigned | Trap |
+| --- | --- | --- | --- |
+| `+`, `-`, `*` | `sadd/ssub/smul.with.overflow` | `uadd/usub/umul.with.overflow` | Overflow traps in Debug and Release |
+| `/` | `sdiv` with explicit guards | `udiv` with zero guard | Zero traps; `MIN / -1` traps (signed) |
+| `%` (CORE-2B-2) | `srem` with explicit guards (see §5.3) | `urem` with zero guard | Zero traps; `MIN % -1` traps (signed) |
+| unary `-` | overflow on `MIN` traps | not allowed (D14) | compile error for unsigned |
+| `==`, `!=` | `icmp eq/ne` | same | none |
+| `<`, `<=`, `>`, `>=` | `icmp slt/sle/sgt/sge` | `icmp ult/ule/ugt/uge` | none |
+
+**Critical point:** unsigned comparisons must use unsigned predicates. A signed predicate on `UInt64` values above `2^63` gives wrong results with no diagnostic. CORE-2A-1 needs tests with values above the signed maximum.
+
+**Mixed signedness and width:** `Int + UInt8`, `UInt8 + UInt16`, and cross-type comparisons are compile errors. The diagnostic names both types. Only literals are exempt, through §4.2.
+
+### 4.4 Conversions (D5, D7, D8)
+
+Three explicit forms, with different failure models. The owner asked to distinguish **trap, throws, and Result** clearly:
+
+| Form | Example | Failure model | Failure value |
+| --- | --- | --- | --- |
+| Trapping integer conversion | `UInt8(x)` where `x: Int` | **trap** (programmer fault; same policy as overflow) | process aborts in Debug and Release |
+| Recoverable conversion (typed) | `try UInt8(f)` where `f: Float64` | **throws** typed `ConversionError` | propagates via `try` / `catch` |
+| Checked conversion | `UInt8(exactly: x)` | **Result** `Result<UInt8, ConversionError>` | `.failure(ConversionError)` |
+
+Rules:
+
+- Widening between integers is explicit, even when lossless (D8). No implicit widening.
+- `Int(Float64)` **keeps its current observable behavior** (D5): `try` is required, the error is text `"conversion error"`. This is documented compatibility debt. A migration to the typed error belongs to the typed-catch work (CORE-6, decision 7a) and needs its own approval.
+- New recoverable conversions use the typed `ConversionError`, not text.
+- `truncatingIfNeeded:` and `clamping:` are not part of CORE-2A. They can be added later with a demonstrated use.
+
+### 4.5 Checked, wrapping, saturating
+
+Each integer type gets the same method families as `Int`:
+
+- `checkedAdd`, `checkedSubtract`, `checkedMultiply`, `checkedDivide`, `checkedRemainder` (2B): `Result<T, ArithmeticError>`.
+- `wrappingAdd`, `wrappingSubtract`, `wrappingMultiply`.
+- `saturatingAdd`, `saturatingSubtract`, `saturatingMultiply`.
+
+`ArithmeticError` is reused without change. Division by zero and quotient overflow stay distinct.
+
+### 4.6 Arrays and indices (D13)
+
+- **Subscripts require `Int`** for now. `values[index]` with a `UInt8` index is a compile error; the caller converts explicitly. A later decision may broaden this.
+- `checkedAt(index)` keeps `Int`.
+- `Array<UInt8>` is the provisional storage for `Bytes` (CORE-0 decision 6). The element stride for one-byte elements must be verified, not assumed.
+
+### 4.7 Generics and protocols
+
+- `Equatable` is automatic for all integer types (same rule as `Int` today).
+- `Copyable` is automatic for all integer types.
+- `Hashable` enters the registry in CORE-5 (CORE-0 decision 15); the integer types are eligible.
+- Generic code compares integers through `T: Equatable`. Arithmetic on generic `T` is not available (D15).
+
+### 4.8 Printing
+
+Each integer type prints its exact decimal value, including unsigned values above `2^63`. This is a test requirement.
+
+---
+
+## 5. CORE-2B: floats and operators
+
+### 5.1 `Float32` and float printing (D9)
+
+- `Float32` is IEEE 754 binary32, LLVM `float`.
+- An untyped fractional literal stays `Float64`. In a `Float32` context it takes `Float32`, rounded at compile time. A literal outside `Float32` range is a semantic error.
+- Mixing `Float32` and `Float64` is a compile error.
+- `Float64(x)` from `Float32` is exact and allowed without `exactly:`.
+- `Float32(x)` from `Float64` rounds to nearest and does not fail. Loss is explicit by the call. `Float32(exactly:)` returns `Result` and fails when rounding changes the value.
+- **D9: shortest round-trip decimal representation per width**, implemented in CORE-2B-0 before `Float32` printing. The current 15-digit printing is a defect to fix first.
+- **Reuse (required before CORE-2B-0):** candidates to evaluate, with license and maintenance, before choosing:
+  - C++17 `std::to_chars` (floating-point overload without format argument produces the shortest round-trip representation, locale-independent, verified in summary). Requires a C++ dependency in the runtime path, which the current runtime does not have.
+  - Rust's standard float formatting (shortest; not re-read here).
+  - Ryu-family C implementations (licensing and maintenance not checked here).
+  - Recording the choice in `docs/reuse-decisions.md` is required by AGENTS.md.
+
+### 5.2 `Float(Int)` precision
+
+- `Float(Int)` is explicit and rounds to nearest. Beyond `2^53` the result is not exact, and the language documentation says so.
+- `Float(exactly:)` is deferred (D10).
+
+### 5.3 `%` and `/` for integers (D3)
+
+**Division by zero.** `/` and `%` trap. `checkedDivide` and `checkedRemainder` return `.failure(ArithmeticError.divisionByZero)`.
+
+**Sign rule (truncated division).** The quotient is truncated toward zero, and the remainder has the sign of the dividend, with `|r| < |y|`. Examples: `-7 / 2 == -3`, `-7 % 2 == -1`, `7 % -2 == 1`. The identity `x == (x / y) * y + x % y` holds for every `x` and every non-trapping `y`.
+
+**`MIN % -1` (D3, approved: trap).**
+
+- `%` traps when the dividend is the signed minimum and the divisor is `-1`.
+- `checkedRemainder` returns `.failure(ArithmeticError.overflow)` in that case.
+- This is consistent with `MIN / -1`, which traps and makes `checkedDivide` fail with overflow.
+- Go's answer (`0`) is a deliberate difference and must be documented as such.
+
+**Avoiding LLVM undefined behavior.** In LLVM, `sdiv` and `srem` are undefined when the dividend is the signed minimum and the divisor is `-1`. Ashe checks **explicitly before the instruction** for both `sdiv` and `srem`. The existing division lowering already does this; `srem` needs the same guard. Division by zero is also checked before the instruction.
+
+`%` on unsigned has no `MIN` case; it needs only the zero check.
+
+### 5.4 `%` for floats (D4)
+
+Excluded from `%` in CORE-2B. If a float remainder is needed, it is a **named method** (`truncatingRemainder`, C `fmod` semantics), added only with demonstrated use.
+
+### 5.5 NaN, infinity, negative zero, `Hashable` (D6)
+
+These are IEEE 754 rules and do not trap:
+
+- `x / 0.0` is `±inf` or `NaN`. Existing behavior, kept.
+- `NaN == NaN` is `false`; `NaN != NaN` is `true`; ordering with NaN is `false`.
+- `-0.0 == 0.0` is `true`.
+- **Float is not `Hashable` (D6).** Reason: `NaN != NaN` breaks `k == k`, and equal values with different bit patterns (`-0.0`, `0.0`) need a normalization rule that is not yet specified or tested. Swift's `Double` is `Hashable`; Ashe waits for an explicit normalization rule before accepting it.
+- Printing: `-0.0` prints `-0.0` after CORE-2B-0 (see D9). NaN prints `nan`; infinities print `inf` and `-inf`.
+
+### 5.6 Float to integer, full table
+
+| Input | `Int(x)` (existing) | `try UInt8(x)` (new, typed) | `UInt8(exactly: x)` |
+| --- | --- | --- | --- |
+| `2.0` | `2` | `2` | `.success(2)` |
+| `2.5` | throws text `conversion error` | throws `ConversionError` (fraction) | `.failure(fraction)` |
+| `1e30` | throws text | throws `ConversionError` (range) | `.failure(range)` |
+| `NaN`, `±inf` | throws text | throws `ConversionError` | `.failure` |
+| `-0.0` | `0` | `0` | `.success(0)` |
+
+---
+
+## 6. Bitwise operators (D12)
+
+### 6.1 Approved direction
+
+`&` binary AND, `|` binary OR, `^` XOR, `~` NOT, `<<` left shift, `>>` right shift. `and` and `or` are **not** reused for bitwise operations. Bitwise operators do not block `UInt8`; they are in CORE-2A-2.
+
+### 6.2 Investigation findings
+
+**Lexer.** Current tokens: `&` (`Ampersand`), `||`. No `|`, `^`, `~`, `<<`, `>>` tokens exist. Adding `|` must not change `||`.
+
+**Existing use of `&`.** The parser already uses `&` in one place: the **protocol constraint separator** in generic declarations (`T: A & B`, `declarations.rs`). Expressions and constraints occur in different grammar positions, so one token serves both only if the parser keeps them separate. This is the contextual distinction the owner asked for.
+
+**Prefix borrow `&`: open finding.** The owner asked to keep `&` as the prefix for borrows. **The current implementation has no prefix `&` borrow expression.** Ownership is spelled with keywords (`borrow`, `borrow mutable`, `own`, `copy`) in parameters (`docs/SYNTAX.md`, `docs/ARGUMENT_LABELS.md`). Keeping `&` for a prefix borrow therefore means reserving the spelling and proving no collision with binary `&`. It does **not** introduce a new prefix borrow form. **Owner confirmation needed:** whether a prefix borrow expression is expected, and in which positions.
+
+**Prefix and infix `&` in expressions.** A prefix `&` at expression start and an infix `&` after an operand are unambiguous in a Pratt parser (the operand position decides). The risk is limited to the future prefix borrow form (above).
+
+**Nested generics and `>>`.** Generic closing brackets are separate `Greater` tokens today (`declarations.rs:400`, `declarations.rs:494`). Adding `>>` as a single token would make `Array<Array<Int>>` ambiguous. Proposal: the lexer emits `>>`, and the parser **splits** it when it closes generic arguments in type position. This is a parser-local split; no whitespace-sensitive lexing.
+
+**Other ambiguities.** `<` and `>` are comparisons in expressions and generic brackets in types. Expression generic calls are not part of the current grammar; this must be re-checked before any expression-position generic syntax is added.
+
+### 6.3 Precedence and associativity (proposal, needs approval)
+
+Current binary levels: comparisons at 8/9 (`expressions.rs:367–370`). Proposal, from tightest to loosest:
+
+1. `~` (unary, prefix)
+2. `*`, `/`, `%`
+3. `+`, `-`
+4. `<<`, `>>`
+5. `&`
+6. `^`
+7. `|`
+8. comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`)
+9. `&&`/`and`, `||`/`or`
+
+Under this proposal `a & b == 0` parses as `(a & b) == 0`, which is the intuitive reading. C's order (comparison binds tighter than `&`) is a known source of errors, and Ashe should not copy it. Shifts sit between additive and bitwise because they are closer to arithmetic in common code. Associativity is left-to-right for all of them.
+
+Reference model for this order: Swift's precedence groups (not re-read in this pass; **unverified** as a basis for the ordering).
+
+### 6.4 Shift semantics (proposal, needs approval)
+
+- **Shift count:** must be `Int` (consistent with D13). Shifting by a non-`Int` count is a compile error.
+- **Count negative or ≥ bit width:** **trap** in Debug and Release, consistent with the overflow policy. Rust's `checked_shl` returns `None` for count ≥ width (verified in summary); a checked form may be added later and is not part of CORE-2A-2 unless approved.
+- **Signed `>>`:** arithmetic shift (sign bit fills the top).
+- **Unsigned `>>`:** logical shift (zero fills).
+- **`<<` on signed and unsigned:** logical left shift on the bit pattern.
+- **Bit-loss policy (proposal):** `<<` **discards bits shifted out** without a trap. This is a defined bit operation, not an arithmetic overflow, so the bitwise family is not an overflow-checked family. This differs from the arithmetic rule ("ordinary arithmetic traps on overflow"), so the policy is stated explicitly here. Owner must confirm. A checked left shift that fails on bit loss is a future option, not in CORE-2A-2.
+
+LLVM mapping: `shl`, `lshr` (unsigned `>>`), `ashr` (signed `>>`), and `and`, `or`, `xor`. The count guard is emitted before the instruction, because LLVM `shl`/`lshr`/`ashr` with a count ≥ width is poison.
+
+---
+
+## 7. Impact on ownership and safety
+
+- Trapping arithmetic is the default in every profile, which keeps array bounds checks on `Int` indices sound.
+- The main risk is signedness. Unsigned comparison and unsigned division are tested with values above `2^63`.
+- No implicit conversion can change sign or truncate silently.
+- Float to integer keeps the strict rule. Float32 rounding is explicit.
+- Numeric values are `Copyable`. No ownership or drop behavior changes.
+
+## 8. Impact on ABI, IR, and LLVM
+
+- Types: `iN` for integer width N; `float` for `Float32`. One mapping function (`llvm_integer` in `integers.rs`).
+- Intrinsics: overflow intrinsics are named per width and signedness. CORE-2A-0 emits signed only (`llvm.sadd.with.overflow.i64`, etc.).
+- Instructions: signed and unsigned division, remainder, comparison, shifts, and conversions (`trunc`, `zext`, `sext`, `fptosi`, `fptoui`, `sitofp`, `uitofp`, `fpext`, `fptrunc`) selected from `IntegerKind`.
+- **C boundary (D11):** `@export`, generated C headers, and Rust bindings keep the current mapping (`Int` ↔ `int64_t`, `Float64` ↔ `double`). New widths are **not** exposed until a separate ABI decision (CORE-0 decision 16).
+- Layout: struct and array element layouts use the LLVM width. The runtime's array element stride is verified for 1- and 2-byte elements before `UInt8` storage is accepted.
+
+## 9. Coordination with the IO line
+
+The IO line depends on byte buffers. Its readiness document on `origin/docs/io25c-closeout-io3-readiness` says buffers use explicit pointer-plus-length and that a bounded buffer example waits for approved ownership and error rules. `UInt8`, `Bytes`, and one error model are therefore shared dependencies.
+
+### 9.1 Dependencies
+
+| Item | Language line (CORE) | IO line | Dependency |
+| --- | --- | --- | --- |
+| `UInt8` | defines type, layout, operators (CORE-2A-1) | consumes it for buffers | IO3 buffer work waits for CORE-2A-1 |
+| `Bytes` | public language type (CORE-0 decision 6); provisional storage `Array<UInt8>` | runtime buffers and networking | public `Bytes` surface agreed before IO3 uses it (open item 6a) |
+| Typed errors | `ConversionError` in `exactly:` and typed throws; typed catch (CORE-6) | taskgroup, `Future`, async error selection | typed catch must not change async error selection |
+| `Type` enums | `Integer(IntegerKind)` (done in PR #56); `Float32` later | `Future` and async types | sequential changes with rebases |
+| ABI and LLVM | integer and float lowering | async lowering and C runtime boundary | overlap only if IO changes `function_numeric.rs` |
+| Benchmarks | language fixtures | bridge profiling harness | separate harnesses |
+
+### 9.2 Responsibility split (approved by the owner)
+
+- **CORE owns:** numeric types, their lowering and conversions, checked families, `Bytes` as a language type, and the `Integer` variant of `Type`.
+- **IO owns:** runtime buffer ownership, pointer-plus-length protocols, Tokio bridge, admission limits, memory accounting, networking, and async lowering.
+- **Shared, one PR at a time, reviewed by both lines:** the two `Type` enums, `ConversionError`, `ArithmeticError`, and `Bytes`.
+- **No duplicate implementations** of `Bytes`, `ConversionError`, or `ArithmeticError`.
+
+## 10. Incremental plan and acceptance criteria
+
+| Stage | Scope | Status |
+| --- | --- | --- |
+| **CORE-2A-0** | `IntegerKind`; `Type::Integer(IntegerKind::INT)`; lowering by kind; behavior-preserving | **PR #56**, awaiting merge authorization |
+| **CORE-2A-1** | `Int8…Int64`, `UInt8…UInt64`, `UInt`; `Int64`/`UInt64` aliases; literal context and span diagnostics; signed and unsigned comparisons and arithmetic; trapping and `exactly:` conversions; checked, wrapping, saturating families | not started |
+| **CORE-2A-2** | Bitwise operators and shifts per §6 | not started; needs owner confirmation of §6.2 and §6.4 |
+| **CORE-2B-0** | Shortest round-trip `Float64` printing; exact integer printing | not started; reuse evaluation first (§5.1) |
+| **CORE-2B-1** | `Float32`, literals, explicit rounding, `Float32(exactly:)` | not started |
+| **CORE-2B-2** | `%` for integers; `checkedRemainder`; `MIN % -1` per D3 | not started |
+| **CORE-2B-3** | NaN, infinity, negative zero; float not `Hashable`; `truncatingRemainder` only if needed | not started |
+
+### 10.1 Acceptance criteria
+
+Common to every stage: `cargo test --workspace --locked`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo fmt --all -- --check`, and `git diff --check` pass. Lexer and parser fuzzers run when the grammar changes. Refactor and feature changes are separate commits. Baseline and candidate comparisons use the LLVM and CLI harness described in PR #56.
+
+- **CORE-2A-0 (done):** emitted LLVM byte-identical for the compared programs; diagnostics and run output identical; sanitizer tests pass.
+- **CORE-2A-1:**
+  - Each type has `MIN` and `MAX` tests; overflow traps in Debug and Release for `+`, `-`, `*`.
+  - Unsigned comparisons with values above `2^63` return correct results.
+  - `UInt64` and `UInt` produce identical results on every operation; `Int64` and `Int` likewise.
+  - Out-of-range literals are semantic errors at the literal's span; negative literals for unsigned types are errors.
+  - Mixed signedness and width operations are compile errors naming both types.
+  - Conversions: trapping form traps on loss; `exactly:` returns `.failure(ConversionError)`; widening is lossless.
+  - Checked, wrapping, and saturating families match a reference model on edge values.
+  - Printing is exact for all widths. Subscript with non-`Int` index is a compile error.
+- **CORE-2A-2:** operators on each width match a reference model; shifts with negative or ≥-width counts trap; `>>` is arithmetic for signed and logical for unsigned; parser test for `Array<Array<Int>>` after `>>` is introduced; precedence test `a & b == 0`.
+- **CORE-2B-0:** `Float64` printing round-trips for a fixed sample set; `-0.0` prints `-0.0`.
+- **CORE-2B-1:** `Float32` values round-trip with `Float32` printing; out-of-range literal is an error; mixing widths is an error.
+- **CORE-2B-2:** identity `x == (x / y) * y + x % y` over a fixed sample set; `MIN % -1` traps and `checkedRemainder` returns overflow; division by zero is distinct.
+- **CORE-2B-3:** NaN comparisons are IEEE; `-0.0 == 0.0`; floats are not `Hashable`.
+
+Benchmarks follow `docs/performance.md`: fixed fixtures with expected output, exact stdout, interleaved runs, p50, p95, and a 95% bootstrap interval for median deltas. No performance claim is made without such a measurement.
+
+## 11. Decisions
+
+Status of each decision after the owner's review on 2026-12-23.
+
+| ID | Topic | Decision | Notes |
+| --- | --- | --- | --- |
+| D1 | Representation | **Approved:** `Integer(IntegerKind)`, gradual refactor | Implemented in PR #56 |
+| D2 | `Int` and `UInt` width and identity | **Approved:** 64-bit fixed. `Int64`≡`Int` and `UInt64`≡`UInt` as equivalent aliases. Platform-dependent sizes stay separate | §4.1 |
+| D3 | `MIN % -1` and remainder semantics | **Approved:** `%` traps; `checkedRemainder` returns `overflow`. Division by zero and negative operands defined in §5.3. Explicit guards before `sdiv` and `srem` | §5.3 |
+| D4 | Float `%` | **Approved:** excluded initially | §5.4 |
+| D5 | Conversion error model | **Approved:** preserve existing observable conversions. New recoverable conversions use typed errors. Trap, throws, and Result distinguished | §4.4. `Int(Float64)` migration is a later decision |
+| D6 | `Hashable` for floats | **Approved:** deferred | §5.5 |
+| D7 | `UInt8(x)` and `UInt8(exactly: x)` | **Approved** | §4.4 |
+| D8 | Numeric conversions | **Approved:** explicit conversions; contextual literal inference kept when representable | §4.2 |
+| D9 | Float printing | **Approved:** shortest round-trip per width, implemented in CORE-2B-0 with reuse evaluation first | §5.1 |
+| D10 | `Float(exactly:)` | **Approved:** deferred | §5.2 |
+| D11 | New widths in `@export`, ABI, bindings | **Approved:** deferred to a separate decision | §8 |
+| D12 | Bitwise operators | **Approved as direction:** `& \| ^ ~ << >>`; `&` prefix kept for borrows; no `and`/`or` for bitwise; CORE-2A-2. **Open:** prefix borrow form (§6.2); precedence (§6.3) and shift policy (§6.4) need explicit approval | §6 |
+| D13 | Subscript index type | **Approved:** `Int` only, initially | §4.6 |
+| D14 | Unary minus on unsigned | **Approved:** compile error | §4.3 |
+| D15 | Numeric protocols | **Approved:** deferred until after CORE-4 | §4.7 |
+
+### 11.1 Open items raised by this review
+
+1. **Prefix borrow spelling with `&`.** The owner asked to keep `&` as the borrow prefix. No such expression exists today; ownership uses keywords. Confirm whether a prefix form is wanted.
+2. **Bitwise precedence (§6.3).** Confirm the proposed order, especially that bitwise operators bind tighter than comparisons, which departs from C.
+3. **Shift and bit-loss policy (§6.4).** Confirm that `<<` discards bits without a trap, while counts out of range trap.
+4. **Float shortest printing reuse (§5.1).** Choose the implementation and record it in `docs/reuse-decisions.md` before CORE-2B-0.
+5. **Diagnostic spelling of `Int64`/`UInt64` sources (§4.1).** Confirm before CORE-2A-1.
+
+## 12. Risks
+
+| Risk | Likelihood | Mitigation |
+| --- | --- | --- |
+| Signed predicate used for unsigned comparison | Medium | Tests with values above `2^63`; review of predicate selection |
+| `srem` or `sdiv` reached with `MIN` and `-1` | Low | Explicit guards before instructions; tests for `%` and `/` |
+| Refactor changes diagnostics or LLVM | Medium | Byte-identical LLVM comparison (done for CORE-2A-0) |
+| `Float64` printing change breaks expected outputs | Medium | Separate CORE-2B-0 with its own fixture update |
+| Precedence change surprises users coming from C | Medium | Documented as deliberate; confirm (§11.1 item 2) |
+| `>>` token breaks nested generics | Medium | Parser-side split in type position; parser tests before merge |
+| IO line changes the same `Type` enums concurrently | Medium | One shared PR at a time (§9.2) |
+| Claims from unverified sources used by mistake | Low | Verification status shown per claim (§2); not used for decisions |
+
+## 13. Dependency on CORE-0 and CORE-1
+
+- CORE-1 is merged (PR #54). The registry is where new integer type names will be registered.
+- CORE-0 decision 5 (prelude) is needed for `Bytes` without import; a CORE-5 concern.
+- CORE-0 decision 6 (`Bytes`) depends on CORE-2A-1 (`UInt8`) and §9.
+- CORE-0 decision 15 (`Hashable`) excludes floats by D6.
+
+---
+
+## Appendix A: probes
+
+Built from `origin/main` at `4e29dbb`, and from the PR #56 candidate for the comparison runs.
+
+| Probe | Program | Result |
+| --- | --- | --- |
+| `mixed_add` | `1 + 2.0` | `operator + cannot be applied to Int and Float64` |
+| `float_special` | `print(-0.0)`, `0.0 / 0.0`, `1.0 / 0.0` | `-0`, `nan`, `inf` |
+| `literal_overflow` | `9223372036854775808` | `integer overflow in constant expression` (semantic) |
+| `neg_min` | `-m` where `m` is `Int.min` (constant) | `integer overflow in constant expression` (semantic) |
+| `float_to_int_frac` | `try Int(2.5)` inside `do/catch` | prints `conversion error` |
+| `div_zero` | `7 / z` with constant `z = 0` | `division by zero in constant expression` (semantic) |
+| `int_to_float_precision` | `Float(9007199254740993)` | `9.00719925474099e+15` |
+| `bitwise_and` | `5 & 3` | `expected an expression, found Ampersand` |
+| `checked_edges` (runtime) | `checkedDivide(MIN, -1)`, `checkedMultiply(MIN, -1)`, `checkedAdd(MAX, 1)`, `checkedDivide(2, 0)`, `checkedSubtract(MAX, MIN)` | `failure(overflow)` ×3, `failure(divisionByZero)`, `failure(overflow)` |
+| `trap_add`, `trap_div_zero`, `trap_min_div`, `trap_mul`, `trap_neg_min` (runtime) | non-foldable values from an array | exit status 1 and no message, in both Debug and Release |
+
+Note: `trap_*` probes exit with status 1 and print nothing. That is the existing behavior. Whether a trap should carry a diagnostic message is an observation for the diagnostics work, not part of CORE-2.
+
+## Appendix B: sources
+
+Verified (primary, official, or reliable summary read in this pass):
+
+- Kotlin numbers page (`Int` wraps around; no compiler error on overflow): https://kotlinlang.org/docs/numbers.html
+- Kotlin unsigned types (sizes and ranges; overflow sentence not stated): https://kotlinlang.org/docs/unsigned-integer-types.html
+- Zig language reference, integer overflow, division, and shifts (safety checks in Debug and ReleaseSafe; `@rem` sign; `@shlExact` illegal behavior at width): https://ziglang.org/documentation/master/
+- Rust `i64` methods `checked_rem`, `wrapping_rem`, `checked_shl` (examples and descriptions read through a summary): https://doc.rust-lang.org/std/primitive.i64.html
+- Rust `Hash` contract: https://doc.rust-lang.org/std/hash/trait.Hash.html
+- Rust saturating float-to-integer casts: https://doc.rust-lang.org/unstable-book/compiler-flags/saturating-float-casts.html
+- Swift integer conversions (`init(exactly:)`, `init(clamping:)`, `init(truncatingIfNeeded:)`): https://developer.apple.com/documentation/swift/binaryinteger/init(clamping:)-6bply.md and https://developer.apple.com/documentation/swift/binaryinteger/init(truncatingifneeded:)-54a40.md
+- Go specification, integer operators: https://go.googlesource.com/go/+/HEAD/doc/go_spec.html
+- cppreference `std::to_chars` (shortest representation, C++17, locale-independent; read through a summary): https://en.cppreference.com/w/cpp/utility/to_chars
+- GNU Autoconf manual on signed division (`INT_MIN / -1`): https://www.gnu.org/software/autoconf/manual/autoconf-2.71/html_node/Signed-Integer-Division.html
+- SEI CERT wiki on the division and remainder rules: https://wiki.sei.cmu.edu/confluence/x/_NUxBQ
+
+Partially verified or unverified (not used as a basis for decisions):
+
+- Nim manual (integer overflow, `shl`/`shr`): only a summary was obtained; the manual was not read in full, and the claim "unsigned operations wrap" is from the summary, not quoted. https://nim-lang.org/docs/manual.html
+- Swift `remainderReportingOverflow` partial value and `Double` hash normalization of `-0.0`: pages not read in full.
+- Rust `%` operator panic for `MIN % -1`: not stated on the page read; the Rust reference was not fetched.
+- Rust's own float shortest formatting and Ryu-family licensing: not checked.
+- C++ standard text for shifts and remainder: not read.
+
+Repository documents referenced: `docs/CORE_LANGUAGE_II.md`, `docs/ARGUMENT_LABELS.md`, `docs/SYNTAX.md`, `docs/C_RUNTIME_BOUNDARY.md`, `docs/ENGINEERING_GUIDELINES.md`, `docs/performance.md`, `docs/reuse-decisions.md`, and the IO readiness document on `origin/docs/io25c-closeout-io3-readiness`.

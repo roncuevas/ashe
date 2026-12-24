@@ -1,3 +1,4 @@
+use super::builtins::BuiltinProtocol;
 use super::*;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
@@ -18,10 +19,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
     fn is_copyable_type_with_seen(&self, type_: &Type, seen: &mut HashSet<String>) -> bool {
         match type_ {
-            Type::TypeParameter(name) => self
-                .current_protocol_constraints
-                .get(name)
-                .is_some_and(|constraints| constraints.iter().any(|item| item == "Copyable")),
+            Type::TypeParameter(name) => {
+                self.current_protocol_constraints
+                    .get(name)
+                    .is_some_and(|constraints| {
+                        constraints.iter().any(|item| {
+                            BuiltinProtocol::from_name(item) == Some(BuiltinProtocol::Copyable)
+                        })
+                    })
+            }
             Type::Optional(inner) | Type::Array(inner) => {
                 self.is_copyable_type_with_seen(inner, seen)
             }
@@ -121,15 +127,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 
     pub(super) fn type_conforms_to_protocol(&self, type_: &Type, protocol: &str) -> bool {
-        match protocol {
-            "Copyable" => self.is_copyable_type(type_),
-            "Equatable" => match type_ {
+        match BuiltinProtocol::from_name(protocol) {
+            Some(BuiltinProtocol::Copyable) => self.is_copyable_type(type_),
+            Some(BuiltinProtocol::Equatable) => match type_ {
                 Type::Optional(inner) => self.type_conforms_to_protocol(inner, protocol),
                 Type::TypeParameter(name) => self.current_equatable_parameters.contains(name),
                 Type::Struct(name) | Type::Enum(name) => self.equatable_types.contains(name),
                 _ => is_comparable(type_),
             },
-            _ => match type_ {
+            None => match type_ {
                 Type::TypeParameter(name) => self
                     .current_protocol_constraints
                     .get(name)
