@@ -703,14 +703,22 @@ mod tests {
                 },
             })
             .expect("fill work queue");
-        assert!(drivers().lock().unwrap().insert(sink.incarnation, driver).is_none());
+        assert!(
+            drivers()
+                .lock()
+                .unwrap()
+                .insert(sink.incarnation, driver)
+                .is_none()
+        );
 
         assert_eq!(start(&sink, operation, 1), STATUS_SATURATED);
-        assert!(!lock_sink(&sink)
-            .operations
-            .get(&operation)
-            .expect("rejected operation remains owner-managed")
-            .tokio_timer_started);
+        assert!(
+            !lock_sink(&sink)
+                .operations
+                .get(&operation)
+                .expect("rejected operation remains owner-managed")
+                .tokio_timer_started
+        );
         let driver = drivers()
             .lock()
             .unwrap()
