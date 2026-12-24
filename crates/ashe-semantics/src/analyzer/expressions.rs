@@ -403,7 +403,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
             ExpressionKind::NilCoalescing { optional, fallback } => {
                 let left = self.expression_type(optional, symbols);
-                let right = self.expression_type(fallback, symbols);
+                // The fallback is typed by the optional's wrapped type, so `x ?? 0`
+                // with `x: UInt8?` makes `0` a `UInt8`.
+                let fallback_expected = match &left {
+                    Some(Type::Optional(inner)) => Some((**inner).clone()),
+                    _ => None,
+                };
+                let right =
+                    self.expression_type_expected(fallback, symbols, fallback_expected.as_ref());
                 match (left, right.clone()) {
                     (Some(Type::Optional(inner)), Some(right)) if *inner == right => Some(right),
                     (Some(actual), _) => {

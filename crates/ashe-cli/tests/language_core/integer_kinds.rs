@@ -137,3 +137,19 @@ fn loops_do_not_fold_mutable_integers_from_before_the_loop() {
         );
     }
 }
+
+#[test]
+fn nil_coalescing_with_narrow_optionals_runs_in_debug_and_release() {
+    let source = SourceFile::new(
+        "fn main() {\n    const x: UInt8? = 255\n    print(x ?? 0)\n    const y: UInt8? = nil\n    print(y ?? 7)\n}",
+    );
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "255\n7\n",
+            "release={release}"
+        );
+    }
+}

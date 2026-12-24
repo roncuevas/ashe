@@ -248,3 +248,9 @@ fn constant_assignments_are_diagnosed_for_every_integer_kind() {
         );
     }
 }
+
+#[test]
+fn nil_coalescing_fallbacks_take_the_wrapped_integer_kind() {
+    analyze_source("fn main() { const x: UInt8? = 255 const y = x ?? 0 const z: Int8? = nil const w = z ?? -1 }")
+        .expect("the fallback literal is typed by the optional's wrapped kind");
+}
