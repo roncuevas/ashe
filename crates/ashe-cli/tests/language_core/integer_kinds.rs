@@ -225,3 +225,115 @@ fn provable_constant_overflow_inside_loops_is_still_diagnosed() {
         );
     }
 }
+
+#[test]
+fn integer_families_run_with_the_expected_results_in_debug_and_release() {
+    let source = SourceFile::new(
+        r#"fn main() {
+    const a: UInt8 = 200
+    print(a.checkedAdd(55))
+    print(a.checkedAdd(56))
+    print(a.checkedSubtract(201))
+    print(a.checkedMultiply(2))
+    print(a.checkedDivide(0))
+    print(a.wrappingAdd(100))
+    print(a.wrappingSubtract(201))
+    print(a.saturatingAdd(100))
+    print(a.saturatingSubtract(201))
+    print(a.saturatingMultiply(2))
+    const b: Int8 = -128
+    print(b.saturatingSubtract(1))
+    print(b.saturatingMultiply(-1))
+    print(b.wrappingMultiply(-1))
+    print(b.checkedDivide(-1))
+    print(b.checkedDivide(2))
+    const c: UInt64 = 18446744073709551615
+    print(c.saturatingAdd(1))
+    print(c.wrappingAdd(2))
+    print(c.checkedDivide(2))
+    const d: Int = 9223372036854775807
+    print(d.saturatingAdd(1))
+    print(d.checkedAdd(1))
+}"#,
+    );
+    let expected = "success(255)\nfailure(overflow)\nfailure(overflow)\nfailure(overflow)\nfailure(divisionByZero)\n44\n255\n255\n0\n255\n-128\n127\n-128\nfailure(overflow)\nsuccess(-64)\n18446744073709551615\n1\nsuccess(9223372036854775807)\n9223372036854775807\nfailure(overflow)\n";
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "release={release}"
+        );
+    }
+}
+
+#[test]
+fn narrow_integers_cannot_cross_foreign_or_export_boundaries() {
+    for (declaration, message) in [
+        (
+            "foreign \"C\" from \"m\" {\n    fn f(value: UInt8) -> Int\n}",
+            "parameters must use `Int` or `Float64`",
+        ),
+        (
+            "foreign \"C\" from \"m\" {\n    fn f(value: Int) -> Int8\n}",
+            "results must use `Int`, `Float64`, or be omitted for `Void`",
+        ),
+        (
+            "foreign \"C\" from \"m\" {\n    fn f(value: UInt64) -> Int\n}",
+            "parameters must use `Int` or `Float64`",
+        ),
+        (
+            "@export(abi: \"C\", name: \"scale\")\nfn scale(value: UInt16) -> Int {\n    return 1\n}",
+            "parameters must use `Int`, `Float64`, or the approved String bridge",
+        ),
+        (
+            "@export(abi: \"C\", name: \"scale\")\nfn scale(value: Int) -> UInt32 {\n    return 1\n}",
+            "result must use `Int`, `Float64`, `String`, or `Void`",
+        ),
+    ] {
+        let source = SourceFile::new(&format!("{declaration}\nfn main() {{}}\n"));
+        let output = run_check(source.path());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{declaration}");
+        assert!(stderr.contains(message), "{declaration}: {stderr}");
+    }
+}
+
+#[test]
+fn int64_alias_is_still_accepted_at_the_foreign_boundary() {
+    let source = SourceFile::new(
+        "foreign \"C\" from \"m\" {\n    fn f(value: Int64) -> Int\n}\nfn main() {}\n",
+    );
+    let output = run_check(source.path());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn family_results_print_and_interpolate_in_debug_and_release() {
+    let source = SourceFile::new(
+        r#"fn main() {
+    const a: UInt64 = 18446744073709551615
+    const r = a.checkedAdd(1)
+    print("r=\(r) s=\(a.saturatingAdd(1)) w=\(a.wrappingAdd(2))")
+    const m: Int64 = -9223372036854775808
+    print("min=\(m.saturatingSubtract(1)) div=\(m.checkedDivide(-1))")
+    const small: Int16 = -300
+    print("\(small.checkedMultiply(100)) \(small.wrappingMultiply(200))")
+}"#,
+    );
+    let expected = "r=failure(overflow) s=18446744073709551615 w=1\nmin=-9223372036854775808 div=failure(overflow)\nsuccess(-30000) 5536\n";
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "release={release}"
+        );
+    }
+}

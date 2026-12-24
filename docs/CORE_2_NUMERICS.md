@@ -1,6 +1,6 @@
 # Core Language II, CORE-2: numerics design
 
-Status: **decisions D1–D15 approved by the owner (2026-12-23)**. CORE-2A-0 is merged (PR #56, `78f76ec`). CORE-2A-1a is implemented on branch `feat/core-2a-1a-integer-types` (types, aliases, literals, comparisons, checked arithmetic, negation, printing), awaiting review. CORE-2A-1b, CORE-2A-2, CORE-2B, and CORE-3 are **not** started.
+Status: **decisions D1–D15 approved by the owner (2026-12-23)**. CORE-2A-0 is merged (PR #56, `78f76ec`). CORE-2A-1a is merged (PR #58, `86cad10`: types, aliases, literals, comparisons, checked arithmetic, negation, printing). CORE-2A-1b is in progress on branch `feat/core-2a-1b-integer-conversions`: the checked, wrapping, and saturating families are implemented for every width; explicit conversions and `exactly:` are not yet. CORE-2A-2, CORE-2B, and CORE-3 are **not** started.
 
 Parent document: [`CORE_LANGUAGE_II.md`](CORE_LANGUAGE_II.md). This document refines CORE-2 into CORE-2A (integers) and CORE-2B (floats and operators).
 
@@ -335,7 +335,7 @@ The IO line depends on byte buffers. Its readiness document on `origin/docs/io25
 | --- | --- | --- |
 | **CORE-2A-0** | `IntegerKind`; `Type::Integer(IntegerKind::INT)`; lowering by kind; behavior-preserving | **Merged**, PR #56 (`78f76ec`) |
 | **CORE-2A-1a** | `Int8…Int32`, `UInt8…UInt32`, `Int64`/`UInt64` aliases; literal context and span diagnostics; signed and unsigned comparisons; checked arithmetic and division for every width; negation rules; printing for every width | **Implemented**, branch `feat/core-2a-1a-integer-types` |
-| **CORE-2A-1b** | Explicit conversions; `exactly:` conversions returning `Result`; checked, wrapping, and saturating families for every width | not started |
+| **CORE-2A-1b** | Explicit conversions; `exactly:` conversions returning `Result`; checked, wrapping, and saturating families for every width | Families **implemented** on `feat/core-2a-1b-integer-conversions` (receiver-kind typing; LLVM overflow and `*.sat` intrinsics; unsigned division has no MIN/−1 guard). Conversions **not started** |
 | **CORE-2A-2** | Bitwise operators and shifts per §6 | not started; needs owner confirmation of §6.2 and §6.4 |
 | **CORE-2B-0** | Shortest round-trip `Float64` printing; exact integer printing | not started; reuse evaluation first (§5.1) |
 | **CORE-2B-1** | `Float32`, literals, explicit rounding, `Float32(exactly:)` | not started |
@@ -420,6 +420,41 @@ Open:
 - CORE-0 decision 15 (`Hashable`) excludes floats by D6.
 
 ---
+
+## 14. Integer family verification (CORE-2A-1b)
+
+### 12.1 Runtime harness
+
+`scripts/integer_families_check.py` generates Ashe programs, runs them in Debug and Release, and compares stdout and exit status with an exact reference computed with Python integers. The generated programs contain no absolute paths.
+
+| Mode | Scope | Pairs | Measured cost (macOS arm64, debug `ashe`) |
+| --- | --- | --- | --- |
+| `exhaustive` | `Int8`, `UInt8`: every operand pair, ten families | 1,310,720 | 14.4 s |
+| `boundary` | `Int16`, `UInt16`, `Int32`, `UInt32`, `Int`/`Int64`, `UInt`/`UInt64`: MIN, MIN+1, −1, 0, 1, MAX−1, MAX, midpoints, and 8 seeded values (seed 20261224) | 22,010 | 51.8 s |
+
+Reproduce from the repository root after `cargo build -p ashe-cli`:
+
+```sh
+python3 scripts/integer_families_check.py --mode exhaustive
+python3 scripts/integer_families_check.py --mode boundary
+python3 scripts/integer_families_check.py --mode boundary --kinds UInt64 --families checkedDivide
+```
+
+Use `--keep DIR` to keep the generated programs. `--ashe PATH` selects another executable.
+
+**CI decision:** the harness is an on-demand suite, not part of ordinary CI. Its full run takes about 66 s on a development machine, most of it in `boundary`. The ordinary suite keeps permanent runtime tests for the same families (`integer_kinds.rs`, about 1 s). The harness has been checked against a mutated executable that changes one result, and it reports the mismatch.
+
+### 12.2 Sanitizers
+
+| Component | Covered by | Status |
+| --- | --- | --- |
+| Generated LLVM for families and narrow results | `executes_narrow_integer_families_and_results_under_sanitizers`: ASan through injected `sanitize_address` attributes; Debug and Release | instrumented |
+| UBSan on generated LLVM | none | **not instrumented**. Clang with `-x ir` and `-fsanitize=undefined` adds no checks to hand-written IR (verified with a `nsw` overflow probe that did not trap). The UBSan runtime is linked only. |
+| Ashe-generated `ashe` compiler itself | existing workspace tests | not run under sanitizers in this stage |
+
+### 12.3 FFI boundary
+
+Narrow types (`Int8`–`Int32`, `UInt8`–`UInt32`, `UInt`, `UInt64`) are rejected in `foreign` parameters and results and in `@export` parameters and results. `Int64` is accepted because it is an alias of `Int`. The negative cases are in `integer_kinds.rs`. No public ABI is added. Before exposing any narrow type through FFI, the following must be audited: signed and unsigned extension rules, layout and alignment, and calling conventions.
 
 ## Appendix A: probes
 

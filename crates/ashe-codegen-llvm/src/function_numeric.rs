@@ -198,47 +198,61 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         function: &str,
         arguments: &[Expression],
     ) -> Value {
-        let kind = IntegerKind::INT;
-        let ty = llvm_integer(kind);
-        let invalid = || Value {
-            type_: Type::Integer(kind),
-            operand: "0".to_owned(),
-        };
-        if arguments.len() != 2
-            || arguments
-                .iter()
-                .any(|argument| argument.type_ != Type::Integer(kind))
-        {
+        let operand_types: Vec<&Type> = arguments.iter().map(|argument| &argument.type_).collect();
+        let Some(kind) = shared_integer_kind(&operand_types).filter(|_| arguments.len() == 2)
+        else {
             self.report(
                 CodegenErrorKind::UnsupportedExpression(
-                    "integer operation requires two Int operands",
+                    "wrapping and saturating operations require two operands of one integer kind",
                 ),
                 expression.span,
             );
-            return invalid();
-        }
-        let left = self.expression(&arguments[0]);
-        let right = self.expression(&arguments[1]);
-        let (opcode, operation) = match function {
-            "__ashe_int_wrappingAdd" => (Some("add"), "add"),
-            "__ashe_int_wrappingSubtract" => (Some("sub"), "sub"),
-            "__ashe_int_wrappingMultiply" => (Some("mul"), "mul"),
-            "__ashe_int_saturatingAdd" => (None, "add"),
-            "__ashe_int_saturatingSubtract" => (None, "sub"),
-            "__ashe_int_saturatingMultiply" => (None, "mul"),
+            return Value {
+                type_: expression.type_.clone(),
+                operand: "undef".to_owned(),
+            };
+        };
+        let ty = llvm_integer(kind);
+        let (operation, saturating) = match function {
+            "__ashe_int_wrappingAdd" => ("add", false),
+            "__ashe_int_wrappingSubtract" => ("sub", false),
+            "__ashe_int_wrappingMultiply" => ("mul", false),
+            "__ashe_int_saturatingAdd" => ("add", true),
+            "__ashe_int_saturatingSubtract" => ("sub", true),
+            "__ashe_int_saturatingMultiply" => ("mul", true),
             _ => {
                 self.report(
                     CodegenErrorKind::UnsupportedExpression("unknown built-in integer operation"),
                     expression.span,
                 );
-                return invalid();
+                return Value {
+                    type_: expression.type_.clone(),
+                    operand: "undef".to_owned(),
+                };
             }
         };
-        if let Some(opcode) = opcode {
+        let left = self.expression(&arguments[0]);
+        let right = self.expression(&arguments[1]);
+        if !saturating {
+            // Plain LLVM add, sub and mul without nsw/nuw wrap modulo 2^bits.
             let result = self.temp();
             let _ = writeln!(
                 self.output,
-                "  {result} = {opcode} {ty} {}, {}",
+                "  {result} = {operation} {ty} {}, {}",
+                left.operand, right.operand
+            );
+            return Value {
+                type_: Type::Integer(kind),
+                operand: result,
+            };
+        }
+        if operation != "mul" {
+            // The saturating intrinsics clamp to the representable range directly.
+            let result = self.temp();
+            let intrinsic = saturating_intrinsic(operation, kind);
+            let _ = writeln!(
+                self.output,
+                "  {result} = call {ty} @{intrinsic}({ty} {}, {ty} {})",
                 left.operand, right.operand
             );
             return Value {
@@ -247,6 +261,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             };
         }
 
+        // LLVM has no saturating multiply: detect overflow, then pick the bound.
         let intrinsic = overflow_intrinsic(operation, kind);
         let pair = self.temp();
         let _ = writeln!(
@@ -264,30 +279,28 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.output,
             "  {overflow} = extractvalue {{ {ty}, i1 }} {pair}, 1"
         );
-        let positive_overflow = self.temp();
-        if operation == "mul" {
+        let saturation = if kind.signed {
+            // Overflow of a product saturates toward the sign of the true result.
             let left_negative = self.temp();
             let right_negative = self.temp();
             let signs_differ = self.temp();
+            let positive_overflow = self.temp();
             let _ = writeln!(
                 self.output,
                 "  {left_negative} = icmp slt {ty} {}, 0\n  {right_negative} = icmp slt {ty} {}, 0\n  {signs_differ} = xor i1 {left_negative}, {right_negative}\n  {positive_overflow} = xor i1 {signs_differ}, true",
                 left.operand, right.operand
             );
-        } else {
+            let bound = self.temp();
             let _ = writeln!(
                 self.output,
-                "  {positive_overflow} = icmp sge {ty} {}, 0",
-                left.operand
+                "  {bound} = select i1 {positive_overflow}, {ty} {}, {ty} {}",
+                signed_maximum(kind),
+                signed_minimum(kind)
             );
-        }
-        let saturation = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {saturation} = select i1 {positive_overflow}, {ty} {}, {ty} {}",
-            signed_maximum(kind),
-            signed_minimum(kind)
-        );
+            bound
+        } else {
+            llvm_integer_constant(kind.maximum(), kind)
+        };
         let result = self.temp();
         let _ = writeln!(
             self.output,
