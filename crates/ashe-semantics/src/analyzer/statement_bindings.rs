@@ -138,7 +138,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         {
             let constant_integer = const_integer_value(&assignment.value, symbols)
                 .ok()
-                .flatten();
+                .flatten()
+                .filter(|value| IntegerKind::INT.contains(*value));
             if let Some(updated) = symbols.get_mut(root_name) {
                 updated.constant_integer = constant_integer;
             }

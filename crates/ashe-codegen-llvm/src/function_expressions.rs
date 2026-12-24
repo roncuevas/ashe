@@ -60,24 +60,26 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     operand: result,
                 }
             }
-            ExpressionKind::IntegerLiteral(value) => match value.parse::<i64>() {
-                Ok(value) => Value {
-                    type_: expression.type_.clone(),
-                    operand: value.to_string(),
-                },
-                Err(_) => {
-                    self.report(
-                        CodegenErrorKind::InvalidLiteral(
-                            "integer literal is outside the initial i64 range",
-                        ),
-                        expression.span,
-                    );
-                    Value {
-                        type_: Type::Integer(IntegerKind::INT),
-                        operand: "0".to_owned(),
+            ExpressionKind::IntegerLiteral(value) => {
+                match (value.parse::<i128>(), &expression.type_) {
+                    (Ok(value), Type::Integer(kind)) if kind.contains(value) => Value {
+                        type_: expression.type_.clone(),
+                        operand: llvm_integer_constant(value, *kind),
+                    },
+                    _ => {
+                        self.report(
+                            CodegenErrorKind::InvalidLiteral(
+                                "integer literal is outside the range of its type",
+                            ),
+                            expression.span,
+                        );
+                        Value {
+                            type_: Type::Integer(IntegerKind::INT),
+                            operand: "0".to_owned(),
+                        }
                     }
                 }
-            },
+            }
             ExpressionKind::FloatLiteral(value) => match value.parse::<f64>() {
                 Ok(value) if value.is_finite() => Value {
                     type_: expression.type_.clone(),
@@ -274,8 +276,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             }
             ExpressionKind::Unary { operator, operand } => {
                 if *operator == UnaryOperator::Negative
-                    && expression.type_ == Type::Integer(IntegerKind::INT)
-                    && let Some(value) = self.constant_negated_literal(operand, expression.span)
+                    && let Type::Integer(kind) = expression.type_
+                    && let Some(value) = self.constant_negated_literal(operand, kind)
                 {
                     return value;
                 }

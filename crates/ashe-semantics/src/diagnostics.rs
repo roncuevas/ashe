@@ -84,6 +84,10 @@ pub enum SemanticErrorKind {
     NotCallable,
     IntegerOverflow,
     IntegerDivisionByZero,
+    IntegerLiteralOutOfRange {
+        literal: String,
+        kind: crate::IntegerKind,
+    },
     MissingTry,
     UnnecessaryTry,
     UnhandledError(Type),
@@ -324,6 +328,9 @@ impl SemanticError {
             }
             SemanticErrorKind::IntegerOverflow => {
                 "integer overflow in constant expression".to_owned()
+            }
+            SemanticErrorKind::IntegerLiteralOutOfRange { literal, kind } => {
+                format!("integer literal {literal} is out of range for {}", kind.name())
             }
             SemanticErrorKind::IntegerDivisionByZero => {
                 "division by zero in constant expression".to_owned()

@@ -72,6 +72,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                                     const_integer_value(&binding.initializer, symbols)
                                         .ok()
                                         .flatten()
+                                        .filter(|value| IntegerKind::INT.contains(*value))
                                 } else {
                                     None
                                 };

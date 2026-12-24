@@ -100,7 +100,9 @@ impl Lowerer<'_> {
                     .collect(),
             )),
             TypeNameKind::Named { name, arguments } => match name.as_str() {
-                "Int" => Some(Type::Integer(IntegerKind::INT)),
+                _ if IntegerKind::from_type_name(name).is_some() => {
+                    IntegerKind::from_type_name(name).map(Type::Integer)
+                }
                 "Float" | "Float64" => Some(Type::Float64),
                 "Bool" => Some(Type::Bool),
                 "Char" => Some(Type::Char),

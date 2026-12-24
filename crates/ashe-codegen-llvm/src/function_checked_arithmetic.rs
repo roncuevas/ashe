@@ -126,7 +126,7 @@ impl FunctionEmitter<'_, '_, '_> {
                 operand: result,
             }
         } else {
-            let intrinsic = signed_overflow_intrinsic(operation, kind);
+            let intrinsic = overflow_intrinsic(operation, kind);
             let pair = self.temp();
             let _ = writeln!(
                 self.output,

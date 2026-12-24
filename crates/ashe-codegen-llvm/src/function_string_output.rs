@@ -55,7 +55,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             | Type::ConversionError
             | Type::BoundsError
             | Type::Error => ("%s\n", "ptr", value.operand),
-            Type::Integer(IntegerKind::INT) => ("%lld\n", "i64", value.operand),
+            Type::Integer(kind) => {
+                let operand = self.widen_integer_for_printf(kind, value.operand);
+                (printf_integer_format(kind, true), "i64", operand)
+            }
             Type::Float64 => ("%.15g\n", "double", value.operand),
             Type::Bool => {
                 let string = self.boolean_string_pointer(&value.operand);
@@ -122,8 +125,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                                 self.write_string(&value.operand, "@stdout");
                                 None
                             }
-                            Type::Integer(IntegerKind::INT) => {
-                                Some(("%lld", "i64", value.operand.clone()))
+                            Type::Integer(kind) => {
+                                let operand =
+                                    self.widen_integer_for_printf(*kind, value.operand.clone());
+                                Some((printf_integer_format(*kind, false), "i64", operand))
                             }
                             Type::Float64 => Some(("%.15g", "double", value.operand.clone())),
                             Type::Bool => {
@@ -224,10 +229,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 operand: value.operand,
                 owned: false,
             }),
-            Type::Integer(IntegerKind::INT) => Some(StringValue {
-                operand: self.emit_asprintf("%lld", &[("i64".to_owned(), value.operand)]),
-                owned: true,
-            }),
+            Type::Integer(kind) => {
+                let operand = self.widen_integer_for_printf(kind, value.operand);
+                Some(StringValue {
+                    operand: self.emit_asprintf(
+                        printf_integer_format(kind, false),
+                        &[("i64".to_owned(), operand)],
+                    ),
+                    owned: true,
+                })
+            }
             Type::Float64 => Some(StringValue {
                 operand: self.emit_asprintf("%.15g", &[("double".to_owned(), value.operand)]),
                 owned: true,
@@ -352,5 +363,36 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .push_str("  call void @abort()\n  unreachable\n");
         self.terminated = true;
         self.start_block(&success);
+    }
+
+    /// Widens an integer operand to `i64` for printf. Narrow kinds are sign- or
+    /// zero-extended, so one 64-bit conversion covers every kind.
+    pub(super) fn widen_integer_for_printf(
+        &mut self,
+        kind: IntegerKind,
+        operand: String,
+    ) -> String {
+        if kind.bits == 64 {
+            return operand;
+        }
+        let widened = self.temp();
+        let extension = if kind.signed { "sext" } else { "zext" };
+        let _ = writeln!(
+            self.output,
+            "  {widened} = {extension} {} {operand} to i64",
+            llvm_integer(kind)
+        );
+        widened
+    }
+}
+
+/// The printf conversion for an integer of `kind`. Unsigned kinds use `%llu`,
+/// so `UInt64` values above the signed maximum print correctly.
+fn printf_integer_format(kind: IntegerKind, newline: bool) -> &'static str {
+    match (kind.signed, newline) {
+        (true, false) => "%lld",
+        (true, true) => "%lld\n",
+        (false, false) => "%llu",
+        (false, true) => "%llu\n",
     }
 }

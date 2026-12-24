@@ -112,7 +112,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     _ if arguments.is_empty() && self.current_type_parameters.contains(name) => {
                         Some(Type::TypeParameter(name.clone()))
                     }
-                    "Int" => Some(Type::Integer(IntegerKind::INT)),
+                    _ if IntegerKind::from_type_name(name).is_some() => {
+                        IntegerKind::from_type_name(name).map(Type::Integer)
+                    }
                     "Float" | "Float64" => Some(Type::Float64),
                     "Bool" => Some(Type::Bool),
                     "Char" => Some(Type::Char),

@@ -209,6 +209,9 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::NotCallable => "semantic.not_callable",
                 SemanticErrorKind::IntegerOverflow => "semantic.integer_overflow",
                 SemanticErrorKind::IntegerDivisionByZero => "semantic.integer_division_by_zero",
+                SemanticErrorKind::IntegerLiteralOutOfRange { .. } => {
+                    "semantic.integer_literal_out_of_range"
+                }
                 SemanticErrorKind::MissingTry => "semantic.missing_try",
                 SemanticErrorKind::UnnecessaryTry => "semantic.unnecessary_try",
                 SemanticErrorKind::UnhandledError(_) => "semantic.unhandled_error",

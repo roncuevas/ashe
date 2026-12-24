@@ -1,0 +1,204 @@
+//! Integer kinds beyond `Int`: exhaustive 8-bit constant arithmetic checked
+//! against an independent `i128` reference, plus boundary cases for the
+//! 64-bit unsigned type and the `Int64`/`UInt64` aliases.
+
+use super::{SemanticErrorKind, analyze_source};
+use crate::IntegerKind;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Outcome {
+    Ok,
+    Overflow,
+    DivisionByZero,
+}
+
+#[derive(Clone, Copy)]
+enum Operator {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+}
+
+impl Operator {
+    const ALL: [Operator; 4] = [
+        Operator::Add,
+        Operator::Subtract,
+        Operator::Multiply,
+        Operator::Divide,
+    ];
+
+    fn symbol(self) -> &'static str {
+        match self {
+            Operator::Add => "+",
+            Operator::Subtract => "-",
+            Operator::Multiply => "*",
+            Operator::Divide => "/",
+        }
+    }
+
+    /// Mathematical result, truncated toward zero for division as Ashe defines.
+    fn reference(self, left: i128, right: i128) -> Option<i128> {
+        match self {
+            Operator::Add => Some(left + right),
+            Operator::Subtract => Some(left - right),
+            Operator::Multiply => Some(left * right),
+            Operator::Divide => (right != 0).then(|| left / right),
+        }
+    }
+}
+
+/// Source spelling of a literal; negative values use a parenthesized sign.
+fn literal(value: i128) -> String {
+    if value < 0 {
+        format!("(-{})", -value)
+    } else {
+        value.to_string()
+    }
+}
+
+fn reference_outcome(kind: IntegerKind, operator: Operator, left: i128, right: i128) -> Outcome {
+    match operator.reference(left, right) {
+        None => Outcome::DivisionByZero,
+        Some(value) if kind.contains(value) => Outcome::Ok,
+        Some(_) => Outcome::Overflow,
+    }
+}
+
+/// Checks every operand pair of `kind` for `operator`. Each left operand is
+/// one program with one source line per right operand, so the analysis stays
+/// small and each diagnostic maps back to its pair.
+fn check_every_pair(type_name: &str, kind: IntegerKind, operator: Operator) {
+    const FIRST_STATEMENT_LINE: usize = 2;
+    for left in kind.minimum()..=kind.maximum() {
+        let rights: Vec<i128> = (kind.minimum()..=kind.maximum()).collect();
+        let mut source = String::from("fn main() {\n");
+        for (index, right) in rights.iter().enumerate() {
+            source.push_str(&format!(
+                "    const c{index}: {type_name} = {} {} {}\n",
+                literal(left),
+                operator.symbol(),
+                literal(*right)
+            ));
+        }
+        source.push_str("}\n");
+
+        let expected: Vec<Outcome> = rights
+            .iter()
+            .map(|right| reference_outcome(kind, operator, left, *right))
+            .collect();
+        let mut actual = vec![Outcome::Ok; rights.len()];
+        if let Err(errors) = analyze_source(&source) {
+            for error in errors {
+                let index = error
+                    .line
+                    .checked_sub(FIRST_STATEMENT_LINE)
+                    .filter(|index| *index < actual.len())
+                    .unwrap_or_else(|| panic!("diagnostic outside the operand lines: {error:?}"));
+                actual[index] = match error.kind {
+                    SemanticErrorKind::IntegerOverflow => Outcome::Overflow,
+                    SemanticErrorKind::IntegerDivisionByZero => Outcome::DivisionByZero,
+                    other => panic!("unexpected diagnostic for {type_name}: {other:?}"),
+                };
+            }
+        }
+
+        if let Some(index) = (0..rights.len()).find(|index| expected[*index] != actual[*index]) {
+            panic!(
+                "{type_name}: {left} {} {} expected {:?}, analyzer reported {:?}",
+                operator.symbol(),
+                rights[index],
+                expected[index],
+                actual[index]
+            );
+        }
+    }
+}
+
+#[test]
+fn int8_constant_arithmetic_matches_the_reference_for_every_pair() {
+    let kind = IntegerKind {
+        signed: true,
+        bits: 8,
+    };
+    for operator in Operator::ALL {
+        check_every_pair("Int8", kind, operator);
+    }
+}
+
+#[test]
+fn uint8_constant_arithmetic_matches_the_reference_for_every_pair() {
+    let kind = IntegerKind {
+        signed: false,
+        bits: 8,
+    };
+    for operator in Operator::ALL {
+        check_every_pair("UInt8", kind, operator);
+    }
+}
+
+#[test]
+fn unsigned_maximum_and_signed_minimum_are_accepted_at_their_full_width() {
+    analyze_source(
+        "fn main() { const big: UInt64 = 18446744073709551615 const half: UInt = 9223372036854775808 const low: Int64 = -9223372036854775808 const small: UInt8 = 255 const signed: Int8 = -128 }",
+    )
+    .expect("boundary literals are representable in their declared kinds");
+}
+
+#[test]
+fn out_of_range_literals_are_rejected_for_their_declared_kind() {
+    for source in [
+        "fn main() { const x: UInt64 = 18446744073709551616 }",
+        "fn main() { const x: UInt8 = 256 }",
+        "fn main() { const x: Int8 = 128 }",
+        "fn main() { const x: Int64 = 9223372036854775808 }",
+        "fn main() { const x: UInt8 = -1 }",
+    ] {
+        let errors = analyze_source(source).expect_err("the literal is outside its kind");
+        assert!(
+            errors.iter().any(|error| matches!(
+                error.kind,
+                SemanticErrorKind::IntegerLiteralOutOfRange { .. }
+            )),
+            "expected an out-of-range literal diagnostic for {source}, got {errors:?}"
+        );
+    }
+}
+
+#[test]
+fn unsigned_negation_is_a_compile_error() {
+    let errors = analyze_source("fn main() { var u: UInt8 = 1 const n = -u }")
+        .expect_err("unsigned values have no negation");
+    assert!(
+        errors
+            .iter()
+            .any(|error| matches!(error.kind, SemanticErrorKind::InvalidOperands { .. })),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn int64_and_uint64_are_aliases_of_int_and_uint() {
+    analyze_source(
+        "fn take(value: Int) -> Int { return value } fn main() { const a: Int64 = 1 const b: Int = take(a) }",
+    )
+    .expect("Int64 is the same type as Int");
+    analyze_source(
+        "fn take(value: UInt) -> UInt { return value } fn main() { const a: UInt64 = 1 const b: UInt = take(a) }",
+    )
+    .expect("UInt64 is the same type as UInt");
+}
+
+#[test]
+fn a_literal_takes_the_type_of_the_other_operand() {
+    analyze_source("fn main() { var u: UInt8 = 200 const v = u + 55 const w = 1 < u }")
+        .expect("integer literals adopt the operand type");
+    let errors = analyze_source("fn main() { var a: Int8 = 1 var b: Int = 2 const c = a + b }")
+        .expect_err("distinct integer kinds do not mix");
+    assert!(
+        errors
+            .iter()
+            .any(|error| matches!(error.kind, SemanticErrorKind::InvalidOperands { .. })),
+        "{errors:?}"
+    );
+}
