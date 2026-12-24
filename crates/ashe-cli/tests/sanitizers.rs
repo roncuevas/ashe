@@ -630,3 +630,36 @@ int main(void) {
         "SANITIZER_OK\n",
     );
 }
+
+#[test]
+fn executes_narrow_integer_families_and_results_under_sanitizers() {
+    let source = r#"struct Sample { small: UInt8, wide: Int64, narrow: Int16 }
+fn addInt16(a: Int16, b: Int16) -> Result<Int16, ArithmeticError> { return a.checkedAdd(b) }
+fn widestUnsigned(a: UInt64, b: UInt64) -> UInt64 { return a.saturatingAdd(b) }
+fn pick(values: Array<UInt32>, index: Int) -> UInt32 { return values[index] }
+fn main() {
+    const sample = Sample(small: 250, wide: -9223372036854775807, narrow: -32768)
+    print(sample.small.saturatingAdd(10))
+    print(sample.small.wrappingAdd(10))
+    print(sample.wide.checkedSubtract(2))
+    print(sample.narrow.saturatingSubtract(1))
+    print(addInt16(32000, 767))
+    print(addInt16(32000, 769))
+    print(widestUnsigned(18446744073709551615, 1))
+    const words: Array<UInt32> = [4294967295, 7]
+    print(pick(words, 0).checkedDivide(0))
+    print(words[1].saturatingMultiply(4294967295))
+    const optional: UInt8? = 200
+    print(optional ?? 0)
+}"#;
+    let ast = ashe_parser::parse(source).expect("parse narrow integer sanitizer program");
+    let analysis =
+        ashe_semantics::analyze(source, &ast).expect("check narrow integer sanitizer program");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower narrow integer sanitizer program");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("emit narrow integer sanitizer program");
+    assert_sanitized_execution(
+        &llvm_ir,
+        "255\n4\nfailure(overflow)\n-32768\nsuccess(32767)\nfailure(overflow)\n18446744073709551615\nfailure(divisionByZero)\n4294967295\n200\n",
+    );
+}
