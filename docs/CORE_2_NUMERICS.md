@@ -1,6 +1,6 @@
 # Core Language II, CORE-2: numerics design
 
-Status: **decisions D1–D15 approved by the owner (2026-12-23)**. CORE-2A-0 is merged (PR #56, `78f76ec`). CORE-2A-1a is merged (PR #58, `86cad10`: types, aliases, literals, comparisons, checked arithmetic, negation, printing). CORE-2A-1b is in progress on branch `feat/core-2a-1b-integer-conversions`: the checked, wrapping, and saturating families are implemented for every width; explicit conversions and `exactly:` are not yet. CORE-2A-2, CORE-2B, and CORE-3 are **not** started.
+Status: **decisions D1–D15 approved by the owner (2026-12-23)**. CORE-2A-0 is merged (PR #56, `78f76ec`). CORE-2A-1a is merged (PR #58, `86cad10`: types, aliases, literals, comparisons, checked arithmetic, negation, printing). CORE-2A-1b is merged in two parts: the checked, wrapping, and saturating families for every width (PR #60, `d9b443f`), and ordinary integer conversions `T(value)` (branch `feat/core-2a-1b2-integer-conversions`, pending review). `T(exactly: value)` is **not implemented**: it needs a decision on the `ConversionError` representation (see §4.4 and §14.4). CORE-2A-2, CORE-2B, and CORE-3 are **not** started.
 
 Parent document: [`CORE_LANGUAGE_II.md`](CORE_LANGUAGE_II.md). This document refines CORE-2 into CORE-2A (integers) and CORE-2B (floats and operators).
 
@@ -335,7 +335,7 @@ The IO line depends on byte buffers. Its readiness document on `origin/docs/io25
 | --- | --- | --- |
 | **CORE-2A-0** | `IntegerKind`; `Type::Integer(IntegerKind::INT)`; lowering by kind; behavior-preserving | **Merged**, PR #56 (`78f76ec`) |
 | **CORE-2A-1a** | `Int8…Int32`, `UInt8…UInt32`, `Int64`/`UInt64` aliases; literal context and span diagnostics; signed and unsigned comparisons; checked arithmetic and division for every width; negation rules; printing for every width | **Implemented**, branch `feat/core-2a-1a-integer-types` |
-| **CORE-2A-1b** | Explicit conversions; `exactly:` conversions returning `Result`; checked, wrapping, and saturating families for every width | Families **implemented** on `feat/core-2a-1b-integer-conversions` (receiver-kind typing; LLVM overflow and `*.sat` intrinsics; unsigned division has no MIN/−1 guard). Conversions **not started** |
+| **CORE-2A-1b** | Explicit conversions; `exactly:` conversions returning `Result`; checked, wrapping, and saturating families for every width | Families **merged** (PR #60). Ordinary conversions **implemented** on `feat/core-2a-1b2-integer-conversions`. `exactly:` **blocked** on the `ConversionError` decision (§14.4) |
 | **CORE-2A-2** | Bitwise operators and shifts per §6 | not started; needs owner confirmation of §6.2 and §6.4 |
 | **CORE-2B-0** | Shortest round-trip `Float64` printing; exact integer printing | not started; reuse evaluation first (§5.1) |
 | **CORE-2B-1** | `Float32`, literals, explicit rounding, `Float32(exactly:)` | not started |
@@ -423,7 +423,7 @@ Open:
 
 ## 14. Integer family verification (CORE-2A-1b)
 
-### 12.1 Runtime harness
+### 14.1 Runtime harness (families)
 
 `scripts/integer_families_check.py` generates Ashe programs, runs them in Debug and Release, and compares stdout and exit status with an exact reference computed with Python integers. The generated programs contain no absolute paths.
 
@@ -444,7 +444,7 @@ Use `--keep DIR` to keep the generated programs. `--ashe PATH` selects another e
 
 **CI decision:** the harness is an on-demand suite, not part of ordinary CI. Its full run takes about 66 s on a development machine, most of it in `boundary`. The ordinary suite keeps permanent runtime tests for the same families (`integer_kinds.rs`, about 1 s). The harness has been checked against a mutated executable that changes one result, and it reports the mismatch.
 
-### 12.2 Sanitizers
+### 14.2 Sanitizers
 
 | Component | Covered by | Status |
 | --- | --- | --- |
@@ -452,7 +452,7 @@ Use `--keep DIR` to keep the generated programs. `--ashe PATH` selects another e
 | UBSan on generated LLVM | none | **not instrumented**. Clang with `-x ir` and `-fsanitize=undefined` adds no checks to hand-written IR (verified with a `nsw` overflow probe that did not trap). The UBSan runtime is linked only. |
 | Ashe-generated `ashe` compiler itself | existing workspace tests | not run under sanitizers in this stage |
 
-### 12.3 FFI boundary
+### 14.3 FFI boundary
 
 Narrow types (`Int8`–`Int32`, `UInt8`–`UInt32`, `UInt`, `UInt64`) are rejected in `foreign` parameters and results and in `@export` parameters and results. `Int64` is accepted because it is an alias of `Int`. The negative cases are in `integer_kinds.rs`. No public ABI is added. Before exposing any narrow type through FFI, the following must be audited: signed and unsigned extension rules, layout and alignment, and calling conventions.
 
@@ -500,3 +500,41 @@ Partially verified or unverified (not used as a basis for decisions):
 - C++ standard text for shifts and remainder: not read.
 
 Repository documents referenced: `docs/CORE_LANGUAGE_II.md`, `docs/ARGUMENT_LABELS.md`, `docs/SYNTAX.md`, `docs/C_RUNTIME_BOUNDARY.md`, `docs/ENGINEERING_GUIDELINES.md`, `docs/performance.md`, `docs/reuse-decisions.md`, and the IO readiness document on `origin/docs/io25c-closeout-io3-readiness`.
+
+### 14.4 Ordinary integer conversions (`T(value)`)
+
+- Every integer kind converts to every other kind. `Int64` and `UInt64` are the same types as `Int` and `UInt`.
+- The value is extended (`sext` for signed sources, `zext` for unsigned), truncated, or kept, and then checked. Only the checks that the source range can violate are emitted (§14.4 table below). Widening conversions emit no check. The argument is evaluated once.
+- A provably out-of-range constant is a compile-time error, `integer overflow in constant expression`. Runtime values out of range trap in Debug and Release, with no output.
+- Labeled forms, including `T(exactly: value)`, are rejected during check with `semantic.unsupported_integer_conversion` until the failure type is decided.
+- `Int(Float64)` keeps its behavior, including `try`. `Int64(Float64)` now behaves exactly like `Int(Float64)`: the alias check that decides failability was comparing the spelling `Int` and missed the alias.
+
+| Source → target | Emitted check | Reason |
+| --- | --- | --- |
+| `UInt8` → `Int16`, `Int8` → `Int32`, any widening | none | every source value fits |
+| `Int8` → `UInt16` | `slt v, 0` | negative values |
+| `UInt64` → `Int64` | `ugt v, MAX_Int64` | values above `Int64.max` |
+| `Int64` → `UInt64` | `slt v, 0` | negative values |
+| `Int32` → `UInt32` | `slt v, 0` | negative values; no upper check because `UInt32.max` exceeds `Int32.max` |
+| identical kinds (including aliases) | none, no instructions | identity |
+
+**Verification:**
+- `scripts/integer_conversions_check.py --mode exhaustive`: all values of `Int8` and `UInt8` to each of the ten spelled targets. 132 runs, 0 mismatches, 38 s. Runtime results in Debug and Release; trap samples (adjacent to both bounds and seeded); constant classification of every literal in the `Int` range.
+- `--mode boundary`: `Int16`, `UInt16`, `Int32`, `UInt32`, `Int`/`Int64`, `UInt`/`UInt64`, with boundary and seeded values. 876 runs, 0 mismatches, 273 s. Not run in ordinary CI.
+- Control: a silenced executable produces 13 mismatches for `Int8`→`UInt8`, so the harness does detect failures.
+- Permanent tests (fast, in the suite): all pairs type-check; boundary matrix in Debug and Release; trap cases in both profiles; constant rejection and acceptance; IR: widening emits no `icmp`, narrowing emits only the required comparison; a conversion sanitizer test under ASan.
+- LLVM for the 83-program corpus is byte-identical to `origin/main` (d9b443f).
+
+**Limits found while verifying:**
+- An untyped literal is `Int`. `UInt64(18446744073709551615)` is therefore rejected by the literal rule, not by the conversion. Typed constants (`const big: UInt64 = ...`) work. Whether a literal argument should take its type from the conversion target is open; it is not decided here.
+- Trap output: a trapping program prints nothing even when earlier lines ran, because the process is killed before the buffered stdout is flushed. This is existing behavior and is what the tests assert.
+- Exhaustive trap detection is sampled per pair, not complete: one process per unrepresentable value would take hours. The runtime check of all representable values and the constant check of every literal cover the complement.
+
+### 14.5 Open decision: `T(exactly: value)`
+
+`exactly:` must return `Result<T, ConversionError>`. Today `ConversionError` is an opaque builtin with LLVM type `ptr` (`Type::ConversionError`). It is used by typed `throws` and `catch` and has no value producer in the compiler. Making it a `Result` payload needs one of:
+
+1. Redefine `ConversionError` as a synthetic enum with a case such as `outOfRange`, as `ArithmeticError` is. This changes the representation of existing `throws ConversionError` declarations, a shared type change to coordinate with the IO work.
+2. Use a separate failure enum with a name other than `ConversionError`. This contradicts the approved contract, which reuses `ConversionError`.
+
+Until this is decided, `exactly:` stays rejected with a diagnostic and no value is invented.
