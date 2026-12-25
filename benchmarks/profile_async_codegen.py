@@ -211,14 +211,16 @@ def main() -> int:
     clang_path = shutil.which(args.clang)
     if clang_path is None:
         parser.error(f"Clang executable not found: {args.clang}")
-    tool_env = os.environ.copy()
-    tool_env["PATH"] = f"{Path(clang_path).resolve().parent}{os.pathsep}{tool_env['PATH']}"
-
-    verification_env = tool_env.copy()
-    verification_env.pop("ASHE_PROFILE_TIMINGS", None)
+    clang_path = os.path.abspath(clang_path)
     records = []
     with tempfile.TemporaryDirectory(prefix="ashe-async-codegen-") as temporary:
         directory = Path(temporary)
+        # The native CLI invokes the literal name clang, even for --clang clang-22.
+        (directory / "clang").symlink_to(clang_path)
+        tool_env = os.environ.copy()
+        tool_env["PATH"] = os.pathsep.join((temporary, str(Path(clang_path).parent), tool_env["PATH"]))
+        verification_env = tool_env.copy()
+        verification_env.pop("ASHE_PROFILE_TIMINGS", None)
         case_files = {}
         for workload in workloads:
             for size in sizes:
