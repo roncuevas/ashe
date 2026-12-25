@@ -407,6 +407,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
         self.locals = locals;
         self.binding_locals = binding_locals;
+        self.await_cleanup = None;
         self.owned_flags = owned_flags;
         self.owned_binding_order = owned_binding_order;
         self.async_group_children = async_group_children;

@@ -224,9 +224,21 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
         self.start_block(&cancellation_label);
         self.emit_cancel_future_frame(&future.operand, &future.type_, expression.span);
-        self.emit_taskgroup_exit_cleanup(0);
-        self.emit_async_owned_cleanup();
-        self.emit_async_final_suspend();
+        // Only the awaited frame is edge-specific. Registration, group boundaries
+        // and scope restoration invalidate this tail. Moves use the existing live flags.
+        let previous = self.await_cleanup.clone();
+        let cleanup = previous
+            .clone()
+            .unwrap_or_else(|| self.label("await.cleanup"));
+        let _ = writeln!(self.output, "  br label %{cleanup}");
+        self.terminated = true;
+        if previous.is_none() {
+            self.start_block(&cleanup);
+            self.await_cleanup = Some(cleanup);
+            self.emit_taskgroup_exit_cleanup(0);
+            self.emit_async_owned_cleanup();
+            self.emit_async_final_suspend();
+        }
 
         self.start_block(&external_wait_label);
         let external_waiting = self.temp();
