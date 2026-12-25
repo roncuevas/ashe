@@ -115,6 +115,7 @@ pub enum SemanticErrorKind {
     },
     RecursiveValueType(String),
     UnsupportedProtocol(String),
+    UnsupportedIntegerConversion(String),
     DuplicateProtocolConformance(String),
     DuplicateProtocolDeclaration(String),
     DuplicateProtocolProperty(String),
@@ -436,6 +437,9 @@ impl SemanticError {
             ),
             SemanticErrorKind::UnsupportedProtocol(name) => {
                 format!("protocol `{name}` is not available")
+            }
+            SemanticErrorKind::UnsupportedIntegerConversion(reason) => {
+                format!("unsupported integer conversion: {reason}")
             }
             SemanticErrorKind::DuplicateProtocolDeclaration(name) => {
                 format!("protocol `{name}` is declared more than once")

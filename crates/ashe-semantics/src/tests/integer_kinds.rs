@@ -266,7 +266,6 @@ fn equality_on_every_integer_kind_produces_bool() {
 #[test]
 fn contexts_that_are_still_int_only_reject_narrow_kinds() {
     for source in [
-        "fn main() { const x: Int8 = 2 print(Int(x)) }",
         "fn main() { const e: Int8 = 3 for i in 0..<e { print(i) } }",
         "fn main() { const n: Int8 = 1 const xs: Array<Int> = [1, 2] print(xs[n]) }",
     ] {
@@ -297,4 +296,105 @@ fn integer_families_reject_operands_of_another_kind() {
             "{source} should be rejected"
         );
     }
+}
+
+#[test]
+fn ordinary_conversions_between_every_pair_of_kinds_type_check() {
+    let kinds = [
+        "Int8", "UInt8", "Int16", "UInt16", "Int32", "UInt32", "Int64", "Int", "UInt64", "UInt",
+    ];
+    let mut source = String::new();
+    for from in kinds {
+        for to in kinds {
+            source.push_str(&format!(
+                "fn convert_{from}_to_{to}(value: {from}) -> {to} {{ return {to}(value) }}\n"
+            ));
+        }
+    }
+    source.push_str("fn main() {}\n");
+    analyze_source(&source).expect("every ordinary integer conversion type-checks");
+}
+
+#[test]
+fn ordinary_conversion_rejects_provably_out_of_range_constants() {
+    for source in [
+        "fn main() { print(UInt8(256)) }",
+        "fn main() { print(Int8(-129)) }",
+        "fn main() { const big: UInt64 = 18446744073709551615 print(Int64(big)) }",
+    ] {
+        let errors = analyze_source(source).expect_err(source);
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.kind == SemanticErrorKind::IntegerOverflow),
+            "{source}"
+        );
+    }
+    analyze_source("fn main() { print(UInt8(255)) print(Int8(-128)) }")
+        .expect("boundary constants are representable");
+}
+
+#[test]
+fn ordinary_conversion_does_not_accept_floats_for_narrow_targets() {
+    assert!(analyze_source("fn f(value: Float64) -> UInt8 { return UInt8(value) }").is_err());
+}
+
+#[test]
+fn int64_alias_keeps_the_failable_float_conversion_of_int() {
+    assert!(
+        analyze_source("fn main() { const value = Int64(1.5) print(value) }").is_err(),
+        "Int64(Float64) needs try, as Int(Float64) does"
+    );
+    analyze_source(
+        "fn read(value: Float64) throws ConversionError -> Int64 { return try Int64(value) }\nfn main() {}",
+    )
+    .expect("Int64(Float64) with try type-checks as Int");
+}
+
+#[test]
+fn exactly_conversion_is_reported_as_unavailable() {
+    let errors = analyze_source("fn main() { const v: Int = 5 print(UInt8(exactly: v)) }")
+        .expect_err("exactly form is not implemented yet");
+    assert!(
+        errors.iter().any(|error| matches!(
+            &error.kind,
+            SemanticErrorKind::UnsupportedIntegerConversion(reason) if reason.contains("exactly:")
+        )),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn nested_and_bound_conversions_of_known_values_are_checked_at_compile_time() {
+    for source in [
+        "fn main() { print(Int8(Int16(128))) }",
+        "fn main() { const wide = Int16(128) print(Int8(wide)) }",
+    ] {
+        let errors = analyze_source(source).expect_err(source);
+        assert_eq!(
+            errors
+                .iter()
+                .filter(|error| error.kind == SemanticErrorKind::IntegerOverflow)
+                .count(),
+            1,
+            "{source}: {errors:?}"
+        );
+    }
+    analyze_source("fn main() { print(Int8(Int16(127))) print(UInt8(Int16(200))) }")
+        .expect("in-range nested conversions are accepted");
+}
+
+#[test]
+fn exactly_label_is_rejected_even_for_a_failable_float_conversion() {
+    let errors = analyze_source(
+        "fn read() throws ConversionError -> Float64 { return 1.5 }\nfn main() {}\nfn f() throws ConversionError -> Int { return try Int(exactly: read()) }",
+    )
+    .expect_err("exactly form is unavailable");
+    assert!(
+        errors.iter().any(|error| matches!(
+            &error.kind,
+            SemanticErrorKind::UnsupportedIntegerConversion(_)
+        )),
+        "{errors:?}"
+    );
 }
