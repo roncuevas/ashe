@@ -68,9 +68,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                             );
                         } else {
                             let constant_integer = match &binding_type {
-                                Some(Type::Integer(kind)) => {
-                                    known_integer_in(&binding.initializer, symbols, *kind)
-                                }
+                                Some(Type::Integer(kind)) => known_integer_in(
+                                    &binding.initializer,
+                                    symbols,
+                                    &self.signatures,
+                                    *kind,
+                                ),
                                 _ => None,
                             };
                             // Keep invalidly typed bindings in scope to avoid cascaded unknown-name errors.

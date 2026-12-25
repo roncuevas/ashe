@@ -31,6 +31,7 @@ mod function_core;
 mod function_errors;
 mod function_expressions;
 mod function_ffi;
+mod function_integer_conversion;
 mod function_loops;
 mod function_move_tracking;
 mod function_numeric;

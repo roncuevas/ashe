@@ -337,3 +337,179 @@ fn family_results_print_and_interpolate_in_debug_and_release() {
         );
     }
 }
+
+#[test]
+fn ordinary_conversions_at_range_boundaries_run_in_debug_and_release() {
+    let source = SourceFile::new(
+        r#"fn main() {
+    const bytes: Array<UInt8> = [0, 127, 128, 255]
+    for i in 0..<4 {
+        print(Int16(bytes[i]))
+    }
+    const signed: Array<Int8> = [-128, -1, 0, 1, 127]
+    for i in 0..<5 {
+        print(Int8(signed[i]))
+    }
+    const small: Array<Int8> = [0, 1, 127]
+    for i in 0..<3 {
+        print(UInt16(small[i]))
+    }
+    const wide: Array<UInt64> = [9223372036854775808, 18446744073709551615]
+    for i in 0..<2 {
+        print(UInt(wide[i]))
+    }
+    const top: Array<UInt64> = [0, 9223372036854775807]
+    for i in 0..<2 {
+        print(Int64(top[i]))
+    }
+    const alias: Array<Int64> = [0, 1]
+    for i in 0..<2 {
+        print(UInt(alias[i]))
+    }
+    const words: Array<Int32> = [0, 2147483647]
+    for i in 0..<2 {
+        print(UInt32(words[i]))
+    }
+}"#,
+    );
+    let expected = "0\n127\n128\n255\n-128\n-1\n0\n1\n127\n0\n1\n127\n9223372036854775808\n18446744073709551615\n0\n9223372036854775807\n0\n1\n0\n2147483647\n";
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "release={release}"
+        );
+    }
+}
+
+#[test]
+fn unrepresentable_ordinary_conversions_trap_in_debug_and_release() {
+    for (element_type, value, target) in [
+        ("Int8", "-1", "UInt8"),
+        ("Int16", "-32768", "UInt8"),
+        ("UInt64", "18446744073709551615", "Int64"),
+        ("UInt64", "9223372036854775808", "Int"),
+        ("Int64", "-1", "UInt64"),
+        ("UInt32", "4294967295", "Int32"),
+        ("Int32", "-2147483648", "UInt32"),
+    ] {
+        let source = SourceFile::new(&format!(
+            "fn main() {{\n    const values: Array<{element_type}> = [{value}]\n    print({target}(values[0]))\n}}"
+        ));
+        for release in [false, true] {
+            let output = run_program(&source, release);
+            assert_eq!(
+                output.status.code(),
+                Some(1),
+                "{element_type} {value} -> {target} release={release}"
+            );
+            assert!(
+                output.stdout.is_empty(),
+                "{element_type} {value} -> {target} release={release}"
+            );
+        }
+    }
+}
+
+#[test]
+fn provably_out_of_range_constant_conversions_are_rejected_during_check() {
+    for body in ["print(UInt8(256))", "print(Int8(-129))"] {
+        let source = SourceFile::new(&format!("fn main() {{\n    {body}\n}}"));
+        let output = run_check(source.path());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{body}");
+        assert!(
+            stderr.contains("integer overflow in constant expression"),
+            "{body}: {stderr}"
+        );
+    }
+    let source = SourceFile::new("fn main() {\n    print(UInt8(255))\n    print(Int8(-128))\n}");
+    assert!(run_check(source.path()).status.success());
+}
+
+#[test]
+fn exactly_conversions_are_reported_as_unavailable_during_check() {
+    let source =
+        SourceFile::new("fn main() {\n    const v: Int = 5\n    print(UInt8(exactly: v))\n}");
+    let output = run_check(source.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr.contains("unsupported integer conversion"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn widening_conversions_emit_no_range_check_and_narrowing_emits_only_needed_ones() {
+    let source = "fn widenUnsigned(v: UInt8) -> Int16 { return Int16(v) }\n\
+fn widenSigned(v: Int8) -> UInt16 { return UInt16(v) }\n\
+fn narrowUnsigned(v: UInt64) -> Int64 { return Int64(v) }\n\
+fn narrowSigned(v: Int64) -> UInt64 { return UInt64(v) }\n\
+fn noop(v: Int) -> Int { return Int(v) }\n\
+fn main() {}\n";
+    let ast = ashe_parser::parse(source).expect("parse conversion source");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("check conversion source");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower conversion source");
+    let ir = ashe_codegen_llvm::emit(&program).expect("emit conversion source");
+
+    let body = |name: &str| -> String {
+        let start = ir
+            .find(&format!("@ashe_{name}("))
+            .unwrap_or_else(|| panic!("missing {name}"));
+        let rest = &ir[start..];
+        rest[..rest.find("\n}\n").expect("function end")].to_owned()
+    };
+    assert_eq!(body("widenUnsigned").matches("icmp").count(), 0);
+    assert!(body("widenUnsigned").contains("zext i8"));
+    assert_eq!(body("widenSigned").matches("icmp slt i8").count(), 1);
+    assert!(body("widenSigned").contains("sext i8"));
+    assert_eq!(body("narrowUnsigned").matches("icmp ugt i64").count(), 1);
+    assert_eq!(body("narrowUnsigned").matches("icmp").count(), 1);
+    assert_eq!(body("narrowSigned").matches("icmp slt i64").count(), 1);
+    assert_eq!(body("narrowSigned").matches("icmp").count(), 1);
+    assert_eq!(body("noop").matches("icmp").count(), 0);
+    assert_eq!(body("noop").matches("conversion").count(), 0);
+}
+
+#[test]
+fn user_function_named_like_an_integer_conversion_is_not_folded() {
+    let source = SourceFile::new(
+        "fn Int(v: Int) -> Int {\n    print(v)\n    return 7\n}\nfn main() {\n    const n = Int(128)\n    print(n + 1)\n}",
+    );
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "128\n8\n",
+            "release={release}"
+        );
+    }
+}
+
+#[test]
+fn foreign_function_named_like_an_integer_conversion_is_called_not_converted() {
+    let source = "foreign \"C\" from \"helper\" {\n    fn Int8(v: Int) -> Int\n}\nfn main() {\n    print(unsafe { Int8(42) })\n}\n";
+    let ast = ashe_parser::parse(source).expect("parse foreign shadow program");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("check foreign shadow program");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower foreign shadow program");
+    let ir = ashe_codegen_llvm::emit(&program).expect("emit foreign shadow program");
+    assert!(ir.contains("@Int8("), "{ir}");
+    assert!(!ir.contains("trunc i64"), "{ir}");
+}
+
+#[test]
+fn user_function_named_int64_keeps_its_declared_error_type() {
+    let source = SourceFile::new(
+        "enum Failure { case failed }\nfn Int64(v: Float64) throws Failure -> Int64 { throw Failure.failed() }\nfn f() throws Failure -> Int64 { return try Int64(1.5) }\nfn main() {}",
+    );
+    let output = run_check(source.path());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

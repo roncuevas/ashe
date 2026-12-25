@@ -136,7 +136,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             && binding.mutable
             && let Some(Type::Integer(kind)) = binding.type_
         {
-            let constant_integer = known_integer_in(&assignment.value, symbols, kind);
+            let constant_integer =
+                known_integer_in(&assignment.value, symbols, &self.signatures, kind);
             if let Some(updated) = symbols.get_mut(root_name) {
                 updated.constant_integer = constant_integer;
             }

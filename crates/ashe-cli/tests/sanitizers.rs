@@ -663,3 +663,21 @@ fn main() {
         "255\n4\nfailure(overflow)\n-32768\nsuccess(32767)\nfailure(overflow)\n18446744073709551615\nfailure(divisionByZero)\n4294967295\n200\n",
     );
 }
+
+#[test]
+fn executes_ordinary_integer_conversions_under_sanitizers() {
+    let source = r#"fn widen(value: UInt8) -> Int16 { return Int16(value) }
+fn main() {
+    const values: Array<Int8> = [127, 0]
+    print(UInt8(values[0]))
+    print(widen(255))
+    print(Int64(UInt32(4294967295)))
+}"#;
+    let ast = ashe_parser::parse(source).expect("parse conversion sanitizer program");
+    let analysis =
+        ashe_semantics::analyze(source, &ast).expect("check conversion sanitizer program");
+    let program = ashe_ir::lower(&ast, &analysis).expect("lower conversion sanitizer program");
+    let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program)
+        .expect("emit conversion sanitizer program");
+    assert_sanitized_execution(&llvm_ir, "127\n255\n4294967295\n");
+}

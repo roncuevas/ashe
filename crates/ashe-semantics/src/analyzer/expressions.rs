@@ -7,7 +7,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         expression: &Expression,
         symbols: &HashMap<String, LocalBinding>,
     ) {
-        match const_integer_value(expression, symbols) {
+        match const_integer_value(expression, symbols, &self.signatures) {
             Err(ConstIntError::Overflow(span)) => {
                 self.error(SemanticErrorKind::IntegerOverflow, span)
             }

@@ -8,16 +8,35 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         function: &str,
         arguments: &[Expression],
     ) -> Value {
-        if matches!(function, "Int" | "Float" | "Float64")
+        // A declared or foreign function of the same name takes precedence over
+        // the builtin conversion, as it does in call resolution.
+        let shadowed = self.module.functions.contains_key(function)
+            || self.module.foreign_functions.contains_key(function);
+        let integer_target = IntegerKind::from_type_name(function).filter(|_| !shadowed);
+        if (integer_target.is_some() || (!shadowed && matches!(function, "Float" | "Float64")))
             && arguments.len() == 1
-            && !self.module.functions.contains_key(function)
         {
             let value = self.expression(&arguments[0]);
-            match (function, &value.type_) {
-                ("Int", Type::Float64) => {
+            if let Some(target) = integer_target
+                && !(target == IntegerKind::INT && value.type_ == Type::Float64)
+            {
+                let Type::Integer(source) = arguments[0].type_ else {
+                    self.report(
+                        CodegenErrorKind::UnsupportedExpression("integer conversion operand"),
+                        expression.span,
+                    );
+                    return Value {
+                        type_: expression.type_.clone(),
+                        operand: "undef".to_owned(),
+                    };
+                };
+                return self.integer_conversion(source, target, value);
+            }
+            match (integer_target, &value.type_) {
+                (Some(_), Type::Float64) => {
                     return self.checked_float_to_integer(IntegerKind::INT, value, expression.span);
                 }
-                ("Float" | "Float64", Type::Integer(kind)) => {
+                (None, Type::Integer(kind)) => {
                     let result = self.temp();
                     let _ = writeln!(
                         self.output,
@@ -30,7 +49,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                         operand: result,
                     };
                 }
-                (_, Type::Integer(IntegerKind::INT) | Type::Float64) => return value,
+                (None, Type::Float64) => return value,
                 _ => {
                     self.report(
                         CodegenErrorKind::UnsupportedExpression("numeric conversion operand"),
