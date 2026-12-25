@@ -3,6 +3,7 @@ use std::process::Command;
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(io2_bench_instrumentation)");
+    println!("cargo:rustc-check-cfg=cfg(io3_test_tls)");
     // Keep Tokio in Cargo's outer resolved graph for vendoring the nested bridge manifest.
     let _ = std::any::type_name::<tokio::runtime::Builder>();
     println!("cargo:rerun-if-changed=build.rs");
@@ -18,6 +19,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=ASHE_IO_BRIDGE_SANITIZER");
     println!("cargo:rerun-if-env-changed=ASHE_IO_BRIDGE_PANIC");
     println!("cargo:rerun-if-env-changed=ASHE_IO2_BENCH_INSTRUMENT");
+    println!("cargo:rerun-if-env-changed=ASHE_IO3_TEST_TLS");
     println!("cargo:rerun-if-env-changed=ASHE_IO2_BENCH_BRIDGE_PROFILE");
 
     let manifest_dir = env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets CARGO_MANIFEST_DIR");
@@ -83,6 +85,9 @@ fn main() {
     encoded_rustflags.push_str("\x1f--check-cfg=cfg(io2_bench_instrumentation)");
     if env::var_os("ASHE_IO2_BENCH_INSTRUMENT").is_some_and(|value| value == "1") {
         encoded_rustflags.push_str("\x1f--cfg=io2_bench_instrumentation");
+    }
+    if env::var_os("ASHE_IO3_TEST_TLS").is_some_and(|value| value == "1") {
+        encoded_rustflags.push_str("\x1f--cfg=io3_test_tls");
     }
     let out_dir = std::path::PathBuf::from(out_dir);
     let build_bridge = |feature: Option<&str>, archive_name: &str| {

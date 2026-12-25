@@ -18,6 +18,8 @@ static PROVIDER_OPERATIONS: AtomicU64 = AtomicU64::new(0);
 static PROVIDER_OPERATIONS_MAX: AtomicU64 = AtomicU64::new(0);
 static PROVIDER_ADMITTED: AtomicU64 = AtomicU64::new(0);
 static PROVIDER_REJECTED: AtomicU64 = AtomicU64::new(0);
+static PROVIDER_BYTES: AtomicU64 = AtomicU64::new(0);
+static PROVIDER_BYTES_MAX: AtomicU64 = AtomicU64::new(0);
 static PROVIDER_CONTROL_REJECTED: AtomicU64 = AtomicU64::new(0);
 static PROVIDER_OPERATION_CAPACITY: AtomicU64 = AtomicU64::new(0);
 static PROVIDER_WORK_CAPACITY: AtomicU64 = AtomicU64::new(0);
@@ -106,6 +108,17 @@ pub(super) fn provider_operation_admitted() {
 
 pub(super) fn provider_operation_rejected() {
     PROVIDER_REJECTED.fetch_add(1, Ordering::Relaxed);
+}
+
+pub(super) fn provider_bytes_added(bytes: u64) {
+    add_max(
+        &PROVIDER_BYTES_MAX,
+        PROVIDER_BYTES.fetch_add(bytes, Ordering::Relaxed) + bytes,
+    );
+}
+
+pub(super) fn provider_bytes_removed(bytes: u64) {
+    PROVIDER_BYTES.fetch_sub(bytes, Ordering::Relaxed);
 }
 
 pub(super) fn provider_control_rejected() {
@@ -286,6 +299,8 @@ pub(super) fn provider_get(index: u32) -> u64 {
         11 => PROVIDER_CONTROL_CAPACITY.load(Ordering::Relaxed),
         12 => PROVIDER_REGISTRY_MUTEX_LOCKS.load(Ordering::Relaxed),
         13 => PROVIDER_REGISTRY_MUTEX_WAIT_NS.load(Ordering::Relaxed),
+        14 => PROVIDER_BYTES.load(Ordering::Relaxed),
+        15 => PROVIDER_BYTES_MAX.load(Ordering::Relaxed),
         _ => 0,
     }
 }
