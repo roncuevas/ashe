@@ -8,10 +8,10 @@
 //! is woken by one connection to the server's own address, the thread is
 //! joined, and the caller receives an error instead of waiting forever.
 
-use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::Arc;
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -24,6 +24,7 @@ pub(crate) struct LocalServer {
     expected: usize,
     accepted: Arc<AtomicUsize>,
     cancel: Arc<AtomicBool>,
+    active: Arc<Mutex<Option<TcpStream>>>,
     done: mpsc::Receiver<Result<(), String>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -41,12 +42,21 @@ impl LocalServer {
             .expect("read local test HTTP server address");
         let accepted = Arc::new(AtomicUsize::new(0));
         let cancel = Arc::new(AtomicBool::new(false));
+        let active = Arc::new(Mutex::new(None));
         let (done_sender, done) = mpsc::channel();
         let thread = {
             let accepted = Arc::clone(&accepted);
             let cancel = Arc::clone(&cancel);
+            let active = Arc::clone(&active);
             thread::spawn(move || {
-                let outcome = serve(&listener, expected, &accepted, &cancel, &mut handle);
+                let outcome = serve(
+                    &listener,
+                    expected,
+                    &accepted,
+                    &cancel,
+                    &active,
+                    &mut handle,
+                );
                 let _ = done_sender.send(outcome);
             })
         };
@@ -55,6 +65,7 @@ impl LocalServer {
             expected,
             accepted,
             cancel,
+            active,
             done,
             thread: Some(thread),
         }
@@ -89,6 +100,12 @@ impl LocalServer {
 
     fn shutdown(&mut self) {
         self.cancel.store(true, Ordering::SeqCst);
+        // Unblocks reads and writes on a connection the handler is serving.
+        // The handler registers its stream before checking the cancel flag, so
+        // a connection is either shut down here or never handled.
+        if let Some(stream) = lock(&self.active).take() {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
         if let Some(thread) = self.thread.take() {
             // Wakes a blocked accept. The woken server sees the cancel flag and
             // exits without handling this connection.
@@ -109,6 +126,7 @@ fn serve<F>(
     expected: usize,
     accepted: &AtomicUsize,
     cancel: &AtomicBool,
+    active: &Mutex<Option<TcpStream>>,
     handle: &mut F,
 ) -> Result<(), String>
 where
@@ -118,18 +136,29 @@ where
         let (stream, _) = listener
             .accept()
             .map_err(|error| format!("accept local HTTP connection: {error}"))?;
+        // Register before checking the flag: see `shutdown`.
+        *lock(active) = stream.try_clone().ok();
         if cancel.load(Ordering::SeqCst) {
             return Err("cancelled before every expected connection arrived".to_owned());
         }
         accepted.fetch_add(1, Ordering::SeqCst);
         handle(stream);
+        // Drop the registered clone so the client observes the handler's close.
+        *lock(active) = None;
     }
     Ok(())
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 #[cfg(test)]
 mod negative_controls {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     /// A client that makes fewer requests than the server expects must produce
     /// an error within the budget, with the server joined and no hang.
@@ -178,6 +207,34 @@ mod negative_controls {
         assert!(
             TcpStream::connect(address).is_err(),
             "the cancelled server must not accept later connections"
+        );
+    }
+
+    /// A connected client that never sends data must not keep the server
+    /// blocked in a read: cancellation shuts the active connection down. The
+    /// handler sets no read timeout, so only cancellation can end the read.
+    #[test]
+    fn connected_silent_client_is_cancelled_during_read() {
+        let handler_returned = Arc::new(AtomicBool::new(false));
+        let returned = Arc::clone(&handler_returned);
+        let server = LocalServer::spawn(1, move |mut stream| {
+            let mut request = [0u8; 64];
+            let _ = std::io::Read::read(&mut stream, &mut request);
+            returned.store(true, Ordering::SeqCst);
+        });
+        let _silent_client = TcpStream::connect(server.address()).expect("connect silent client");
+        let started = std::time::Instant::now();
+        let error = server
+            .join_within(Duration::from_millis(200))
+            .expect_err("a silent client cannot satisfy the expected request");
+        assert!(error.contains("received 1"), "{error}");
+        assert!(
+            handler_returned.load(Ordering::SeqCst),
+            "the blocked read must be interrupted by cancellation"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "cancellation must not wait for an unbounded read"
         );
     }
 
