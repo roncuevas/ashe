@@ -1,6 +1,6 @@
 # Core Language II, CORE-2: numerics design
 
-Status: **decisions D1–D15 approved by the owner (2026-12-23)**. CORE-2A-0 is merged (PR #56, `78f76ec`). CORE-2A-1a is merged (PR #58, `86cad10`: types, aliases, literals, comparisons, checked arithmetic, negation, printing). CORE-2A-1b is merged in two parts: the checked, wrapping, and saturating families for every width (PR #60, `d9b443f`), and ordinary integer conversions `T(value)` (branch `feat/core-2a-1b2-integer-conversions`, pending review). `T(exactly: value)` is **not implemented**: the `ConversionError` representation is decided (option A, §14.5) and the refactor is pending. CORE-2A-2, CORE-2B, and CORE-3 are **not** started.
+Status: **decisions D1–D15 approved by the owner (2026-12-23)**. CORE-2A-0 is merged (PR #56, `78f76ec`). CORE-2A-1a is merged (PR #58, `86cad10`: types, aliases, literals, comparisons, checked arithmetic, negation, printing). CORE-2A-1b is merged in two parts: the checked, wrapping, and saturating families for every width (PR #60, `d9b443f`), and ordinary integer conversions `T(value)` (branch `feat/core-2a-1b2-integer-conversions`, pending review). `T(exactly: value)` is **not implemented**: the `ConversionError` representation is decided (option A, §14.5) and implemented in its refactor PR, not yet merged. CORE-2A-2, CORE-2B, and CORE-3 are **not** started.
 
 Parent document: [`CORE_LANGUAGE_II.md`](CORE_LANGUAGE_II.md). This document refines CORE-2 into CORE-2A (integers) and CORE-2B (floats and operators).
 
@@ -532,7 +532,19 @@ Repository documents referenced: `docs/CORE_LANGUAGE_II.md`, `docs/ARGUMENT_LABE
 
 ### 14.5 Decision and audit: `ConversionError` and `T(exactly: value)`
 
-**Status:** decision approved (option A). Implementation not yet merged; `exactly:` stays rejected with `semantic.unsupported_integer_conversion` until the refactor and feature PRs land.
+**Status:** decision approved (option A, 2026-12-25). The refactor is implemented on `refactor/core-2a-conversion-error-enum` and awaits review; it is not merged. `exactly:` stays rejected with `semantic.unsupported_integer_conversion` until the feature PR lands.
+
+**Implemented in the refactor**
+
+- `ConversionError` is a synthetic enum, registered beside `ArithmeticError` (`analyzer/mod.rs`) with cases `outOfRange`, `fractional`, `nonFinite`. The builtin `Type::ConversionError` variant is removed from semantics, IR, and LLVM; the type is `Type::Enum("ConversionError")` and uses the existing enum path.
+- Text conversion is centralized in one constant, `CONVERSION_ERROR_TEXT` (`function_errors.rs`). The `Int(Float64)` failure and every case of the enum print the same legacy text, `conversion error`, through the existing error descriptor. The case tag is not read on the text path.
+- The error ABI is unchanged: `route_error`, the async promise error slot, and taskgroup primary errors still carry the same descriptor. `catch` still binds `Error` text. Typed cases are observable through `switch` and, once `exactly:` lands, through `Result`.
+- Verified: `throws`/`catch` and uncaught legacy text match the baseline binary (`conversion error`, `other`); the switch over the three cases is exhaustive; a missing case is rejected.
+- Consequence to review: like `ArithmeticError.overflow()`, `ConversionError.outOfRange()` and the other cases are constructible from user code. This follows from reusing the synthetic-enum infrastructure and is part of the reviewed surface.
+
+**Typed errors in `catch` (CORE-6, coordinated with IO)**
+
+Binding a caught error as its typed case (rather than legacy text) would require carrying a case tag through `route_error`, promise error slots, and taskgroup primary errors. That changes the error ABI and async propagation, so it is out of this refactor. It belongs to CORE-6 and is coordinated with the IO line, as agreed. Until then, `catch` binds legacy text.
 
 **Approved decisions**
 

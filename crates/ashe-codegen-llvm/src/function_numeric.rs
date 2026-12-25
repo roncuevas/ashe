@@ -152,7 +152,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         );
         self.terminated = true;
         self.start_block(&range_error);
-        let error_text = self.module.c_string_pointer("conversion error");
+        let error_text = self.module.c_string_pointer(Self::CONVERSION_ERROR_TEXT);
         let error = self.wrap_error_text(&error_text);
         self.route_error(&error, span);
 
@@ -182,7 +182,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         );
         self.terminated = true;
         self.start_block(&fraction_error);
-        let error_text = self.module.c_string_pointer("conversion error");
+        let error_text = self.module.c_string_pointer(Self::CONVERSION_ERROR_TEXT);
         let error = self.wrap_error_text(&error_text);
         self.route_error(&error, span);
         self.start_block(&success);

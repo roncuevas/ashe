@@ -109,7 +109,6 @@ impl Lowerer<'_> {
                 "String" => Some(Type::String),
                 "OverflowError" => Some(Type::OverflowError),
                 "DivisionError" => Some(Type::DivisionError),
-                "ConversionError" => Some(Type::ConversionError),
                 "BoundsError" => Some(Type::BoundsError),
                 "Result" if arguments.len() == 2 => {
                     let success_type = self.type_name(&arguments[0]);

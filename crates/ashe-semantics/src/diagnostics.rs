@@ -473,7 +473,6 @@ impl fmt::Display for Type {
             Type::String => formatter.write_str("String"),
             Type::OverflowError => formatter.write_str("OverflowError"),
             Type::DivisionError => formatter.write_str("DivisionError"),
-            Type::ConversionError => formatter.write_str("ConversionError"),
             Type::BoundsError => formatter.write_str("BoundsError"),
             Type::Error => formatter.write_str("Error"),
             Type::Optional(inner) => write!(formatter, "{inner}?"),

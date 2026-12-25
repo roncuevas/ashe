@@ -164,6 +164,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
     }
 
+    /// The legacy text of every `ConversionError`, whatever its case. Typed
+    /// case values are observable through `Result`, not through this channel.
+    pub(super) const CONVERSION_ERROR_TEXT: &str = "conversion error";
+
     pub(super) fn wrap_error_text(&mut self, c_string: &str) -> String {
         let descriptor = self.temp();
         let _ = writeln!(

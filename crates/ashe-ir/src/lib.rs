@@ -182,7 +182,6 @@ pub enum Type {
     Unit,
     OverflowError,
     DivisionError,
-    ConversionError,
     BoundsError,
     Error,
     Array(Box<Type>),

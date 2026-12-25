@@ -45,7 +45,6 @@ impl ModuleEmitter {
             | Type::Error
             | Type::OverflowError
             | Type::DivisionError
-            | Type::ConversionError
             | Type::BoundsError => Some((8, 8)),
             Type::Array(_) => Some((16, 8)),
             Type::Optional(inner) => self
