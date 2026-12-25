@@ -295,3 +295,23 @@ The compile sweep uses generated source with one task expression per request. It
 The separate runtime sweep changes requested concurrency in the same compiled 64-task binary and repeats each value 40 times. Provider HTTP admission caps the actual workload at 32: requested 32 and 64 each admit 32 and reject 32. At 32 admitted, internal wall and CPU medians are 3.254 ms and 3.370 ms, process peak RSS median is 10,288 KiB, and positive wake-to-resume samples are p50 11.125 μs/p95 23.583 μs (1,280 events). Zeros from rejected operations are excluded; p99 is omitted because the sample design is 40 rounds and is not a robust tail estimate. This workload includes immediate rejection paths at 64 and is not equivalent to a program declaring only 32 operations.
 
 Phase columns distinguish source generation, parse (which includes the internal lexer), semantic analysis, lowering (which includes specialization), LLVM emission, archive stage, C compilation, Clang optimization/coroutine lowering, native code generation and linking. Do not add overlapping/non-additive phase values. Process peak RSS is a process-level measurement, not provider-owned memory. Provider byte counters measure logical URL plus response reservations and do not include allocator slack, TLS/HTTP parser buffers, socket/kernel memory, or buffers after transfer to the consumer. Instrumentation is diagnostic and may perturb timings. Full interpretation is in the [IO3-B1 report](../docs/releases/v0.9-IO3-B1-report.md).
+
+## IO3 async compiler scaling
+
+[`profile_async_codegen.py`](profile_async_codegen.py) compares synchronous unrolling, async calls without suspension, static and looped awaits, taskgroup fanout/nesting, owned cleanup, and fallible children at sizes 1, 2, 4, 8, 16, 24, 32, 48 and 64. It keeps source/LLVM hashes and samples, runs every selected source with the default CLI profile before measuring it and checks exit status, exact stdout and empty stderr, and records separate frontend, semantic, lowering and LLVM emission times. The historical matrix has three samples per shape and five for the focal case. The [revalidation](results/io3-async-revalidation.json.gz) used five rounds for every case. See the [investigation report](../docs/IO3_ASYNC_COMPILATION_SCALING.md) for root cause, stage curves, Clang per-pass profiles, toolchain limits and the proposed regression.
+
+Build the CLI and internal LLVM emitter with the same compiler checkout, then run:
+
+```sh
+CARGO_TARGET_DIR=/tmp/ashe-async-scale-target \
+  cargo build -p ashe-cli --locked --bin ashe --example emit_llvm_fixture
+
+PATH=/opt/homebrew/opt/llvm@22/bin:$PATH \
+python3 benchmarks/profile_async_codegen.py \
+  --binary /tmp/ashe-async-scale-target/debug/ashe \
+  --emitter /tmp/ashe-async-scale-target/debug/examples/emit_llvm_fixture \
+  --sizes 1,2,4,8,16,24,32,48,64 --repeats 3 \
+  --output /tmp/ashe-async-scale-matrix.json
+```
+
+The optional `--clang-profile-size 64` runs one expensive Clang `-O2 -ftime-report=per-pass` diagnostic and captures optimized LLVM counts and a compressed raw report. It is not a repeatable latency benchmark. The compact full sample artifact is [`macOS ARM64 async compilation scale`](results/macos-arm64-io3-async-compilation-scale-2026-12-25.json.gz); inspect it with `gzip -dc <file.json.gz | jq .`.
