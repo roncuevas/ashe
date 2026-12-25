@@ -116,6 +116,44 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         program: &'program Program,
         require_entry_point: bool,
     ) -> Self {
+        // Payload-free synthetic cases are registered so `Copyable` can be
+        // checked per case, exactly as for any user-declared enum.
+        let synthetic_enums = vec![
+            SyntheticEnum {
+                name: "ArithmeticError".to_owned(),
+                cases: vec![
+                    SyntheticEnumCase {
+                        name: "overflow".to_owned(),
+                        payload_types: Vec::new(),
+                    },
+                    SyntheticEnumCase {
+                        name: "divisionByZero".to_owned(),
+                        payload_types: Vec::new(),
+                    },
+                ],
+            },
+            SyntheticEnum {
+                name: "ConversionError".to_owned(),
+                cases: ["outOfRange", "fractional", "nonFinite"]
+                    .into_iter()
+                    .map(|name| SyntheticEnumCase {
+                        name: name.to_owned(),
+                        payload_types: Vec::new(),
+                    })
+                    .collect(),
+            },
+        ];
+        let enum_payloads = synthetic_enums
+            .iter()
+            .flat_map(|enum_| {
+                enum_.cases.iter().map(move |case| {
+                    (
+                        (enum_.name.clone(), case.name.clone()),
+                        case.payload_types.clone(),
+                    )
+                })
+            })
+            .collect();
         Self {
             source,
             program,
@@ -151,37 +189,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     ],
                 ),
             ]),
-            // Payload-free synthetic cases must be registered so `Copyable` can
-            // be checked per case, as it was for the former builtin type.
-            enum_payloads: ["outOfRange", "fractional", "nonFinite"]
-                .into_iter()
-                .map(|case| (("ConversionError".to_owned(), case.to_owned()), Vec::new()))
-                .collect(),
-            synthetic_enums: vec![
-                SyntheticEnum {
-                    name: "ArithmeticError".to_owned(),
-                    cases: vec![
-                        SyntheticEnumCase {
-                            name: "overflow".to_owned(),
-                            payload_types: Vec::new(),
-                        },
-                        SyntheticEnumCase {
-                            name: "divisionByZero".to_owned(),
-                            payload_types: Vec::new(),
-                        },
-                    ],
-                },
-                SyntheticEnum {
-                    name: "ConversionError".to_owned(),
-                    cases: ["outOfRange", "fractional", "nonFinite"]
-                        .into_iter()
-                        .map(|name| SyntheticEnumCase {
-                            name: name.to_owned(),
-                            payload_types: Vec::new(),
-                        })
-                        .collect(),
-                },
-            ],
+            enum_payloads,
+            synthetic_enums,
             result_enum_names: HashMap::new(),
             struct_names: HashSet::new(),
             struct_fields: HashMap::new(),
