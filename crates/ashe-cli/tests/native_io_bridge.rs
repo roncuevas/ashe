@@ -278,7 +278,8 @@ fn native_http_consumer_links_the_http_archive_without_cargo_or_rustc() {
 
     let c_source = include_str!("fixtures/tokio_http.c")
         .replace("__HTTP_URL__", &url)
-        .replace("__HTTP_LIMIT__", "64");
+        .replace("__HTTP_LIMIT__", "64")
+        .replace("__HTTP_BUFFER__", "64");
     let c_path = directory.0.join("http-fixture.c");
     let c_object = directory.0.join("http-fixture.o");
     let c_archive = directory.0.join("libfixture.a");

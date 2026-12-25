@@ -344,7 +344,7 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
 }
 
 pub(crate) fn assert_ffi_sanitized_execution(llvm_ir: &str, c_source: &str, expected_stdout: &str) {
-    assert_ffi_sanitized_execution_inner(llvm_ir, c_source, expected_stdout, false);
+    assert_ffi_sanitized_execution_inner(llvm_ir, c_source, expected_stdout, false, &[]);
 }
 
 pub(crate) fn assert_ffi_sanitized_execution_with_real_bridge(
@@ -352,7 +352,16 @@ pub(crate) fn assert_ffi_sanitized_execution_with_real_bridge(
     c_source: &str,
     expected_stdout: &str,
 ) {
-    assert_ffi_sanitized_execution_inner(llvm_ir, c_source, expected_stdout, true);
+    assert_ffi_sanitized_execution_inner(llvm_ir, c_source, expected_stdout, true, &[]);
+}
+
+pub(crate) fn assert_ffi_sanitized_execution_with_real_bridge_and_env(
+    llvm_ir: &str,
+    c_source: &str,
+    expected_stdout: &str,
+    environment: &[(&str, &str)],
+) {
+    assert_ffi_sanitized_execution_inner(llvm_ir, c_source, expected_stdout, true, environment);
 }
 
 pub(crate) struct RealBridgeConsumer {
@@ -365,10 +374,26 @@ pub(crate) struct RealBridgeConsumer {
     pub(crate) consumer_sha256: String,
 }
 
+pub(crate) struct RealBridgeBuildStages {
+    pub(crate) archive_stage_us: u64,
+    pub(crate) llvm_opt_coro_us: u64,
+    pub(crate) native_codegen_us: u64,
+    pub(crate) c_compile_us: u64,
+    pub(crate) link_us: u64,
+}
+
 impl RealBridgeConsumer {
     pub(crate) fn run(&self) -> (std::time::Duration, Output) {
+        self.run_with_env(&[])
+    }
+
+    pub(crate) fn run_with_env(
+        &self,
+        environment: &[(&str, &str)],
+    ) -> (std::time::Duration, Output) {
         let started = std::time::Instant::now();
         let mut command = Command::new(&self.executable_path);
+        command.envs(environment.iter().copied());
         match IO_BRIDGE_SANITIZER {
             "address" => {
                 command.env("ASAN_OPTIONS", "halt_on_error=1");
@@ -407,6 +432,133 @@ pub(crate) fn build_diagnostic_real_bridge_consumer(
     optimization: &str,
 ) -> RealBridgeConsumer {
     build_real_bridge_consumer_with_instrumentation(llvm_ir, c_source, optimization, true, false)
+}
+
+pub(crate) fn build_real_bridge_consumer_staged(
+    llvm_ir: &str,
+    c_source: &str,
+) -> (RealBridgeConsumer, RealBridgeBuildStages) {
+    assert!(
+        IO_BRIDGE_SANITIZER.is_empty(),
+        "staged build timing requires an unsanitized bridge"
+    );
+    let id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
+    let stem = std::env::temp_dir().join(format!("ashe-io3-staged-{}-{id}", std::process::id()));
+    let llvm_path = stem.with_extension("ll");
+    let c_path = stem.with_extension("c");
+    let bridge_path = stem.with_extension("a");
+    let optimized_llvm_path = stem.with_extension("optimized.ll");
+    let llvm_object_path = stem.with_extension("llvm.o");
+    let c_object_path = stem.with_extension("c.o");
+    let executable_path = stem.with_extension(std::env::consts::EXE_EXTENSION);
+    let files = [
+        BuiltFile(llvm_path.clone()),
+        BuiltFile(c_path.clone()),
+        BuiltFile(bridge_path.clone()),
+        BuiltFile(executable_path.clone()),
+    ];
+    let _temporary_files = [
+        BuiltFile(optimized_llvm_path.clone()),
+        BuiltFile(llvm_object_path.clone()),
+        BuiltFile(c_object_path.clone()),
+    ];
+    fs::write(&llvm_path, llvm_ir).expect("write staged LLVM input");
+    fs::write(&c_path, format!("{ASYNC_RUNTIME_C}\n{c_source}")).expect("write staged C fixture");
+    let (bridge_archive, bridge_native_libs) = bridge_archive(llvm_ir);
+    let archive_started = std::time::Instant::now();
+    fs::write(&bridge_path, bridge_archive).expect("stage embedded bridge archive");
+    let archive_stage_us = archive_started.elapsed().as_micros() as u64;
+
+    let llvm_opt_coro_us = run_clang_stage(
+        Command::new("clang")
+            .args([
+                "-O2",
+                "-Wno-override-module",
+                "-S",
+                "-emit-llvm",
+                "-x",
+                "ir",
+            ])
+            .arg(&llvm_path)
+            .arg("-o")
+            .arg(&optimized_llvm_path),
+        "LLVM optimization/coroutine lowering",
+    );
+    let native_codegen_us = run_clang_stage(
+        Command::new("clang")
+            .args(["-O0", "-Wno-override-module", "-c", "-x", "ir"])
+            .arg(&optimized_llvm_path)
+            .arg("-o")
+            .arg(&llvm_object_path),
+        "native LLVM code generation",
+    );
+    let c_compile_us = run_clang_stage(
+        Command::new("clang")
+            .args([
+                "-O2",
+                "-DASHE_IO_TESTING",
+                "-DASHE_IO2_BENCH_INSTRUMENT",
+                "-pthread",
+                "-c",
+                "-x",
+                "c",
+            ])
+            .arg(&c_path)
+            .arg("-o")
+            .arg(&c_object_path),
+        "C runtime/fixture compilation",
+    );
+    let link_us = run_clang_stage(
+        Command::new("clang")
+            .arg(&llvm_object_path)
+            .arg(&c_object_path)
+            .arg("-pthread")
+            .arg("-x")
+            .arg("none")
+            .arg(&bridge_path)
+            .args(bridge_native_libs.split_whitespace())
+            .arg("-o")
+            .arg(&executable_path),
+        "consumer link",
+    );
+    let consumer_bytes = fs::metadata(&executable_path)
+        .expect("inspect staged consumer size")
+        .len() as usize;
+    let archive_sha256 = sha256_file(&bridge_path);
+    let consumer_sha256 = sha256_file(&executable_path);
+    (
+        RealBridgeConsumer {
+            executable_path,
+            _files: files,
+            compile_time: std::time::Duration::from_micros(
+                llvm_opt_coro_us + native_codegen_us + c_compile_us + link_us,
+            ),
+            archive_bytes: bridge_archive.len(),
+            consumer_bytes,
+            archive_sha256,
+            consumer_sha256,
+        },
+        RealBridgeBuildStages {
+            archive_stage_us,
+            llvm_opt_coro_us,
+            native_codegen_us,
+            c_compile_us,
+            link_us,
+        },
+    )
+}
+
+fn run_clang_stage(command: &mut Command, label: &str) -> u64 {
+    let started = std::time::Instant::now();
+    let output = command
+        .output()
+        .unwrap_or_else(|error| panic!("start {label}: {error}"));
+    assert!(
+        output.status.success(),
+        "{label} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    started.elapsed().as_micros() as u64
 }
 
 fn build_real_bridge_consumer_with_instrumentation(
@@ -521,6 +673,7 @@ fn assert_ffi_sanitized_execution_inner(
     c_source: &str,
     expected_stdout: &str,
     real_bridge: bool,
+    environment: &[(&str, &str)],
 ) {
     let file_id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
     let stem = std::env::temp_dir().join(format!(
@@ -654,6 +807,7 @@ fn assert_ffi_sanitized_execution_inner(
             "detect_leaks=1:halt_on_error=1"
         };
         let output = Command::new(&executable_path)
+            .envs(environment.iter().copied())
             .env("ASAN_OPTIONS", asan_options)
             .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
             .output()
