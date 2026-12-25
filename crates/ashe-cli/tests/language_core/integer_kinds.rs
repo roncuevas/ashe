@@ -553,7 +553,15 @@ fn repeated_awaits_of_a_conversion_error_future_run_in_debug_and_release() {
     );
     for release in [false, true] {
         let output = run_program(&source, release);
-        assert!(output.status.success(), "release={release}: {}", String::from_utf8_lossy(&output.stderr));
-        assert_eq!(String::from_utf8_lossy(&output.stdout), "4\n", "release={release}");
+        assert!(
+            output.status.success(),
+            "release={release}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "4\n",
+            "release={release}"
+        );
     }
 }
