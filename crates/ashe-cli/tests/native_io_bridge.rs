@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
 
@@ -236,28 +236,13 @@ fn native_http_consumer_links_the_http_archive_without_cargo_or_rustc() {
     }
 
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind local HTTP fixture");
-    listener
-        .set_nonblocking(true)
-        .expect("set local HTTP listener nonblocking");
     let url = format!(
         "http://{}/response",
         listener.local_addr().expect("read local HTTP address")
     );
     let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(60);
         for _ in 0..2 {
-            let mut stream = loop {
-                match listener.accept() {
-                    Ok((stream, _)) => break stream,
-                    Err(error)
-                        if error.kind() == std::io::ErrorKind::WouldBlock
-                            && Instant::now() < deadline =>
-                    {
-                        thread::sleep(Duration::from_millis(5));
-                    }
-                    Err(error) => panic!("accept local HTTP request before deadline: {error}"),
-                }
-            };
+            let (mut stream, _) = listener.accept().expect("accept local HTTP request");
             stream
                 .set_nonblocking(false)
                 .expect("set local HTTP stream blocking");

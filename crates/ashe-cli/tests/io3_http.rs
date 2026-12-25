@@ -88,24 +88,11 @@ fn main() {
 }
 
 fn local_server(requests: usize, status: u16, delay_ms: u64) -> (String, JoinHandle<()>) {
-    local_server_with_timeout(requests, status, delay_ms, Duration::from_secs(60))
-}
-
-fn local_server_with_timeout(
-    requests: usize,
-    status: u16,
-    delay_ms: u64,
-    accept_timeout: Duration,
-) -> (String, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind deterministic loopback server");
-    listener
-        .set_nonblocking(true)
-        .expect("set deterministic server accept mode");
     let address = listener.local_addr().expect("read loopback address");
     let server = thread::spawn(move || {
-        let deadline = Instant::now() + accept_timeout;
         for _ in 0..requests {
-            let mut stream = accept_before(&listener, deadline);
+            let mut stream = accept_request(&listener);
             stream
                 .set_nonblocking(false)
                 .expect("set accepted request stream to blocking mode");
@@ -132,14 +119,10 @@ fn local_server_with_timeout(
 
 fn local_raw_response_server(requests: usize, response: Vec<u8>) -> (String, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind deterministic loopback server");
-    listener
-        .set_nonblocking(true)
-        .expect("set deterministic server accept mode");
     let address = listener.local_addr().expect("read loopback server address");
     let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(60);
         for _ in 0..requests {
-            let mut stream = accept_before(&listener, deadline);
+            let mut stream = accept_request(&listener);
             stream
                 .set_nonblocking(false)
                 .expect("set accepted request stream to blocking mode");
@@ -270,16 +253,12 @@ fn local_keep_alive_server() -> (String, JoinHandle<()>) {
 
 fn local_bad_tls_server(requests: usize) -> (String, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind failed TLS server");
-    listener
-        .set_nonblocking(true)
-        .expect("set failed TLS server nonblocking");
     let address = listener
         .local_addr()
         .expect("read failed TLS server address");
     let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(60);
         for _ in 0..requests {
-            let mut stream = accept_before(&listener, deadline);
+            let mut stream = accept_request(&listener);
             let mut hello = [0u8; 64];
             let _ = stream.read(&mut hello);
             let _ = stream.write_all(b"not a TLS handshake");
@@ -290,16 +269,12 @@ fn local_bad_tls_server(requests: usize) -> (String, JoinHandle<()>) {
 
 fn local_stalled_tls_server(requests: usize) -> (String, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind stalled TLS server");
-    listener
-        .set_nonblocking(true)
-        .expect("set stalled TLS server nonblocking");
     let address = listener
         .local_addr()
         .expect("read stalled TLS server address");
     let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(60);
         for _ in 0..requests {
-            let mut stream = accept_before(&listener, deadline);
+            let mut stream = accept_request(&listener);
             stream
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .expect("set stalled TLS read timeout");
@@ -319,14 +294,10 @@ fn local_delayed_response_server(
     delay: Duration,
 ) -> (String, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind deterministic loopback server");
-    listener
-        .set_nonblocking(true)
-        .expect("set deterministic server accept mode");
     let address = listener.local_addr().expect("read loopback server address");
     let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(60);
         for _ in 0..requests {
-            let mut stream = accept_before(&listener, deadline);
+            let mut stream = accept_request(&listener);
             stream
                 .set_nonblocking(false)
                 .expect("set accepted request stream to blocking mode");
@@ -352,21 +323,17 @@ fn local_delayed_response_server(
 
 fn local_header_overflow_server() -> (String, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind local header limit server");
-    listener
-        .set_nonblocking(true)
-        .expect("set local header listener nonblocking");
     let address = listener
         .local_addr()
         .expect("read local header server address");
     let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(60);
         let mut response = String::from("HTTP/1.1 200 OK\r\n");
         for header in 0..65 {
             response.push_str(&format!("X-Overflow-{header}: x\r\n"));
         }
         response.push_str("Content-Length: 0\r\nConnection: close\r\n\r\n");
         for _ in 0..2 {
-            let mut stream = accept_before(&listener, deadline);
+            let mut stream = accept_request(&listener);
             stream
                 .set_nonblocking(false)
                 .expect("set local header stream blocking");
@@ -382,16 +349,12 @@ fn local_header_overflow_server() -> (String, JoinHandle<()>) {
 
 fn local_chunked_server(requests: usize) -> (String, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback chunked server");
-    listener
-        .set_nonblocking(true)
-        .expect("set chunked server accept mode");
     let address = listener
         .local_addr()
         .expect("read loopback chunked address");
     let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(60);
         for _ in 0..requests {
-            let mut stream = accept_before(&listener, deadline);
+            let mut stream = accept_request(&listener);
             stream
                 .set_nonblocking(false)
                 .expect("set accepted chunked stream to blocking mode");
@@ -405,18 +368,12 @@ fn local_chunked_server(requests: usize) -> (String, JoinHandle<()>) {
     (format!("http://{address}/chunked"), server)
 }
 
-fn accept_before(listener: &TcpListener, deadline: Instant) -> std::net::TcpStream {
-    loop {
-        match listener.accept() {
-            Ok((stream, _)) => return stream,
-            Err(error)
-                if error.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline =>
-            {
-                thread::sleep(Duration::from_millis(5));
-            }
-            Err(error) => panic!("accept local HTTP request before deadline: {error}"),
-        }
-    }
+/// Blocks until a client connects. The server thread is spawned before the
+/// client is compiled and launched, so a deadline measured from the spawn
+/// expires while the client is still building. Blocking accept waits for the
+/// real connection instead of a fixed budget.
+fn accept_request(listener: &TcpListener) -> std::net::TcpStream {
+    listener.accept().expect("accept local HTTP request").0
 }
 
 fn fixture(url: &str, limit: usize) -> String {
