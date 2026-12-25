@@ -72,7 +72,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             | Type::String
             | Type::OverflowError
             | Type::DivisionError
-            | Type::ConversionError
             | Type::BoundsError
             | Type::Error
             | Type::Unit => true,

@@ -117,7 +117,6 @@ pub enum Type {
     String,
     OverflowError,
     DivisionError,
-    ConversionError,
     BoundsError,
     Error,
     Array(Box<Type>),

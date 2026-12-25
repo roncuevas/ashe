@@ -789,11 +789,9 @@ fn llvm_type(type_: &Type) -> Option<String> {
         Type::Char => Some("i32".to_owned()),
         Type::String => Some("ptr".to_owned()),
         Type::Enum(name) => Some(format!("%ashe.enum.{name}")),
-        Type::OverflowError
-        | Type::DivisionError
-        | Type::ConversionError
-        | Type::BoundsError
-        | Type::Error => Some("ptr".to_owned()),
+        Type::OverflowError | Type::DivisionError | Type::BoundsError | Type::Error => {
+            Some("ptr".to_owned())
+        }
         Type::Array(_) => Some("{ ptr, i64 }".to_owned()),
         Type::Tuple(elements) => Some(format!(
             "{{ {} }}",
@@ -910,7 +908,6 @@ fn mangle_type(type_: &Type) -> String {
         ),
         Type::OverflowError => "oe".to_owned(),
         Type::DivisionError => "de".to_owned(),
-        Type::ConversionError => "ce".to_owned(),
         Type::BoundsError => "be".to_owned(),
         Type::Error => "e".to_owned(),
         Type::TypeParameter(name) => mangle_name('p', name),

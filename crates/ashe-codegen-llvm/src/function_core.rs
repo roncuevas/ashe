@@ -424,7 +424,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             | Type::Unit
             | Type::OverflowError
             | Type::DivisionError
-            | Type::ConversionError
             | Type::TypeParameter(_)
             | Type::Future(..) => {}
         }

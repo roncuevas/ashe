@@ -321,7 +321,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 let caught_depth = self.caught_errors.len();
                 self.caught_errors.push(Type::OverflowError);
                 self.caught_errors.push(Type::DivisionError);
-                self.caught_errors.push(Type::ConversionError);
                 self.caught_errors.push(Type::BoundsError);
                 self.caught_errors
                     .extend(self.enum_cases.keys().map(|name| Type::Enum(name.clone())));

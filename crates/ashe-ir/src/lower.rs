@@ -647,7 +647,6 @@ fn from_semantic_type(type_: SemanticType) -> Type {
         SemanticType::String => Type::String,
         SemanticType::OverflowError => Type::OverflowError,
         SemanticType::DivisionError => Type::DivisionError,
-        SemanticType::ConversionError => Type::ConversionError,
         SemanticType::BoundsError => Type::BoundsError,
         SemanticType::Error => Type::Error,
         SemanticType::Array(inner) => Type::Array(Box::new(from_semantic_type(*inner))),

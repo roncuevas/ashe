@@ -17,7 +17,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         self.expression_types.get(&argument.span) == Some(&Type::Float64)
                     })
                 {
-                    return Some(Type::ConversionError);
+                    return Some(Type::Enum("ConversionError".to_owned()));
                 }
                 let call_error = match &callee.kind {
                     ExpressionKind::Identifier(name) => self
@@ -122,7 +122,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     "String" => Some(Type::String),
                     "OverflowError" => Some(Type::OverflowError),
                     "DivisionError" => Some(Type::DivisionError),
-                    "ConversionError" => Some(Type::ConversionError),
                     "BoundsError" => Some(Type::BoundsError),
                     "Result" if arguments.len() == 2 => {
                         let success = self.resolve_type_inner(&arguments[0]);

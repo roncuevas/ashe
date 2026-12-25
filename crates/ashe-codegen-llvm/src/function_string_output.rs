@@ -52,7 +52,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             Type::String
             | Type::OverflowError
             | Type::DivisionError
-            | Type::ConversionError
             | Type::BoundsError
             | Type::Error => ("%s\n", "ptr", value.operand),
             Type::Integer(kind) => {
@@ -108,7 +107,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                             | Type::Struct(_)
                             | Type::OverflowError
                             | Type::DivisionError
-                            | Type::ConversionError
                             | Type::BoundsError
                     ) {
                         if let Some(string) = self.string_value(value.clone(), expression.span) {
@@ -213,7 +211,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 operand: value.operand,
                 owned: false,
             }),
-            Type::OverflowError | Type::DivisionError | Type::ConversionError => {
+            Type::OverflowError | Type::DivisionError => {
                 let descriptor = self.temp();
                 let _ = writeln!(
                     self.output,
