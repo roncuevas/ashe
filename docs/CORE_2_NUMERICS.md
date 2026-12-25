@@ -1,6 +1,6 @@
 # Core Language II, CORE-2: numerics design
 
-Status: **decisions D1–D15 approved by the owner (2026-12-23)**. CORE-2A-0 is merged (PR #56, `78f76ec`). CORE-2A-1a is merged (PR #58, `86cad10`: types, aliases, literals, comparisons, checked arithmetic, negation, printing). CORE-2A-1b is merged in two parts: the checked, wrapping, and saturating families for every width (PR #60, `d9b443f`), and ordinary integer conversions `T(value)` (branch `feat/core-2a-1b2-integer-conversions`, pending review). `T(exactly: value)` is **not implemented**: it needs a decision on the `ConversionError` representation (see §4.4 and §14.4). CORE-2A-2, CORE-2B, and CORE-3 are **not** started.
+Status: **decisions D1–D15 approved by the owner (2026-12-23)**. CORE-2A-0 is merged (PR #56, `78f76ec`). CORE-2A-1a is merged (PR #58, `86cad10`: types, aliases, literals, comparisons, checked arithmetic, negation, printing). CORE-2A-1b is merged in two parts: the checked, wrapping, and saturating families for every width (PR #60, `d9b443f`), and ordinary integer conversions `T(value)` (branch `feat/core-2a-1b2-integer-conversions`, pending review). `T(exactly: value)` is **not implemented**: the `ConversionError` representation is decided (option A, §14.5) and the refactor is pending. CORE-2A-2, CORE-2B, and CORE-3 are **not** started.
 
 Parent document: [`CORE_LANGUAGE_II.md`](CORE_LANGUAGE_II.md). This document refines CORE-2 into CORE-2A (integers) and CORE-2B (floats and operators).
 
@@ -335,7 +335,7 @@ The IO line depends on byte buffers. Its readiness document on `origin/docs/io25
 | --- | --- | --- |
 | **CORE-2A-0** | `IntegerKind`; `Type::Integer(IntegerKind::INT)`; lowering by kind; behavior-preserving | **Merged**, PR #56 (`78f76ec`) |
 | **CORE-2A-1a** | `Int8…Int32`, `UInt8…UInt32`, `Int64`/`UInt64` aliases; literal context and span diagnostics; signed and unsigned comparisons; checked arithmetic and division for every width; negation rules; printing for every width | **Implemented**, branch `feat/core-2a-1a-integer-types` |
-| **CORE-2A-1b** | Explicit conversions; `exactly:` conversions returning `Result`; checked, wrapping, and saturating families for every width | Families **merged** (PR #60). Ordinary conversions **implemented** on `feat/core-2a-1b2-integer-conversions`. `exactly:` **blocked** on the `ConversionError` decision (§14.4) |
+| **CORE-2A-1b** | Explicit conversions; `exactly:` conversions returning `Result`; checked, wrapping, and saturating families for every width | Families **merged** (PR #60). Ordinary conversions **implemented** on `feat/core-2a-1b2-integer-conversions`. `exactly:` **decided** (§14.5: `ConversionError` becomes a synthetic enum); implementation pending |
 | **CORE-2A-2** | Bitwise operators and shifts per §6 | not started; needs owner confirmation of §6.2 and §6.4 |
 | **CORE-2B-0** | Shortest round-trip `Float64` printing; exact integer printing | not started; reuse evaluation first (§5.1) |
 | **CORE-2B-1** | `Float32`, literals, explicit rounding, `Float32(exactly:)` | not started |
@@ -506,7 +506,7 @@ Repository documents referenced: `docs/CORE_LANGUAGE_II.md`, `docs/ARGUMENT_LABE
 - Every integer kind converts to every other kind. `Int64` and `UInt64` are the same types as `Int` and `UInt`.
 - The value is extended (`sext` for signed sources, `zext` for unsigned), truncated, or kept, and then checked. Only the checks that the source range can violate are emitted (§14.4 table below). Widening conversions emit no check. The argument is evaluated once.
 - A provably out-of-range constant is a compile-time error, `integer overflow in constant expression`. Runtime values out of range trap in Debug and Release, with no output.
-- Labeled forms, including `T(exactly: value)`, are rejected during check with `semantic.unsupported_integer_conversion` until the failure type is decided.
+- Labeled forms, including `T(exactly: value)`, are rejected during check with `semantic.unsupported_integer_conversion` until the refactor and feature PRs in §14.5 land.
 - `Int(Float64)` keeps its behavior, including `try`. `Int64(Float64)` now behaves exactly like `Int(Float64)`: the alias check that decides failability was comparing the spelling `Int` and missed the alias.
 
 | Source → target | Emitted check | Reason |
@@ -530,11 +530,27 @@ Repository documents referenced: `docs/CORE_LANGUAGE_II.md`, `docs/ARGUMENT_LABE
 - Trap output: a trapping program prints nothing even when earlier lines ran, because the process is killed before the buffered stdout is flushed. This is existing behavior and is what the tests assert.
 - Exhaustive trap detection is sampled per pair, not complete: one process per unrepresentable value would take hours. The runtime check of all representable values and the constant check of every literal cover the complement.
 
-### 14.5 Open decision: `T(exactly: value)`
+### 14.5 Decision and audit: `ConversionError` and `T(exactly: value)`
 
-`exactly:` must return `Result<T, ConversionError>`. Today `ConversionError` is an opaque builtin with LLVM type `ptr` (`Type::ConversionError`). It is used by typed `throws` and `catch` and has no value producer in the compiler. Making it a `Result` payload needs one of:
+**Status:** decision approved (option A). Implementation not yet merged; `exactly:` stays rejected with `semantic.unsupported_integer_conversion` until the refactor and feature PRs land.
 
-1. Redefine `ConversionError` as a synthetic enum with a case such as `outOfRange`, as `ArithmeticError` is. This changes the representation of existing `throws ConversionError` declarations, a shared type change to coordinate with the IO work.
-2. Use a separate failure enum with a name other than `ConversionError`. This contradicts the approved contract, which reuses `ConversionError`.
+**Approved decisions**
 
-Until this is decided, `exactly:` stays rejected with a diagnostic and no value is invented.
+1. `ConversionError` becomes a native synthetic enum, reusing the `ArithmeticError` infrastructure (`SyntheticEnum`, `enum_cases`, `build_enum_aggregate`). Proposed cases: `outOfRange`, `fractional`, `nonFinite`. Only the producers in current scope are implemented: `outOfRange` for integer conversions and `Int(Float64)` range failures, and `fractional` and `nonFinite` for the existing `Int(Float64)` failure paths. No other producer is added.
+2. Observable compatibility of `throws`/`catch` and of `Int(Float64)` is preserved, including the legacy text `conversion error` printed for an uncaught error.
+3. `T(exactly: value)` returns `Result<T, ConversionError>`. A literal representable in a supported integer type but not in the target yields `failure`; it neither traps nor produces a range diagnostic.
+4. Contextual literals (`T(literal)` takes its target's context; `Int` remains the default without context; implicit conversions between typed values stay forbidden) follow the refactor, not precede it.
+
+**Audit of the current representation (verified in `origin/main` 88f30f3)**
+
+- *Semantics:* `Type::ConversionError` is an opaque builtin variant (`ashe-semantics/src/lib.rs`), registered in `analyzer/builtins.rs` and recognized by name in `analyzer/types.rs`. `try Int(x)` and `Int64(x)` on `Float64` record `ConversionError` through `error_type_of_expression`, and `catch` records it in `caught_errors` (`analyzer/statements.rs`).
+- *IR:* `ashe-ir/src/lower.rs` maps it to `Type::ConversionError`; declarations resolve the name in `lower/declarations.rs`. No value producer exists.
+- *LLVM layout:* `llvm_type` maps `ConversionError` to `ptr` together with `OverflowError`, `DivisionError`, `BoundsError`, and `Error`. Mangling uses `ce`. The string output path (`function_string_output.rs`) prints it as text.
+- *Runtime value:* the `Int(Float64)` failure is `wrap_error_text("conversion error")` (`ashe_wrap_c_string`) followed by `route_error` (`function_errors.rs`). That error is a descriptor pointer, not an enum value. The refactor must keep this text and descriptor route for the legacy path, or change `throws` and `catch` in the same PR.
+- *Propagation:* `route_error` stores the error into the catch slot or returns it through `emit_error_drops` and `emit_taskgroup_exit_cleanup`. Task error routing (`task_error_types`, `task_error_contexts`) is generic over error types and has no `ConversionError`-specific branch. Async and taskgroup propagation must be re-verified by tests in the refactor PR, not inferred.
+- *Ownership:* the current descriptor is not managed storage in the lowering, and an enum value holding only tags and no payload is also not managed. The refactor must keep the drop and cleanup rewrite decisions consistent (see `docs/ENGINEERING_GUIDELINES.md` on owned-storage predicates) and must not add retains.
+- *Shared-type coordination:* a check of `origin/feat/io3b1-reqwest`, `feat/io2-5-runtime-hardening`, and `perf/io2-5d-provider-hardening` against `origin/main` found no change to the `ConversionError` representation; only test strings differ. The refactor PR must be opened after rebasing on the IO line's current `main` and must list the IO-facing tests it touches.
+
+**Consequence for the representation change**
+
+The change is an in-scope representation change of a builtin type, not a new public ABI. `ConversionError` is not exposed to `foreign` or `@export` (narrow and error types are already rejected there), so no ABI is expanded. The FFI gate (§14.3) remains a prerequisite before any new type is exposed through a public ABI.
