@@ -7,6 +7,7 @@ fn main() {
     let _ = std::any::type_name::<tokio::runtime::Builder>();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/io_bridge.rs");
+    println!("cargo:rerun-if-changed=src/io_bridge_http.rs");
     println!("cargo:rerun-if-changed=src/tokio_provider.rs");
     println!("cargo:rerun-if-changed=src/io2_metrics.rs");
     println!("cargo:rerun-if-changed=io-bridge/Cargo.toml.in");
@@ -58,31 +59,6 @@ fn main() {
     )
     .expect("private I/O bridge lockfile template is included in the package");
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let mut command = Command::new(cargo);
-    command.arg("rustc");
-    if sanitizer == "thread" {
-        // TSan changes Rust crate ABI, so its sysroot must be built with the same flag.
-        command.arg("-Zbuild-std=std");
-    }
-    command
-        .arg("--manifest-path")
-        .arg(&bridge_manifest)
-        .arg("--locked")
-        .arg("--target")
-        .arg(&target)
-        .arg("--target-dir")
-        .arg(&bridge_target_dir);
-    if bridge_release {
-        command.arg("--release");
-    }
-    command
-        .env("CARGO_PROFILE_DEV_OPT_LEVEL", "2")
-        .env("CARGO_PROFILE_DEV_DEBUG", "0")
-        .env("CARGO_PROFILE_DEV_PANIC", &panic_strategy)
-        .env("CARGO_PROFILE_RELEASE_OPT_LEVEL", "2")
-        .env("CARGO_PROFILE_RELEASE_DEBUG", "0")
-        .env("CARGO_PROFILE_RELEASE_PANIC", &panic_strategy)
-        .env("CARGO_PROFILE_RELEASE_LTO", "thin");
     let mut encoded_rustflags = env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
     if !encoded_rustflags.is_empty() {
         encoded_rustflags.push('\x1f');
@@ -108,46 +84,82 @@ fn main() {
     if env::var_os("ASHE_IO2_BENCH_INSTRUMENT").is_some_and(|value| value == "1") {
         encoded_rustflags.push_str("\x1f--cfg=io2_bench_instrumentation");
     }
-    command.env("CARGO_ENCODED_RUSTFLAGS", encoded_rustflags);
-    let output = command
-        .arg("--lib")
-        .arg("--")
-        .arg("--print=native-static-libs")
-        .output()
-        .unwrap_or_else(|error| {
-            panic!("unable to invoke Cargo for the private Ashe I/O bridge: {error}")
-        });
-
-    if !output.status.success() {
-        panic!(
-            "Cargo failed to build the private Ashe I/O bridge for {target}:\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let native_libs = stderr
-        .lines()
-        .find_map(|line| {
-            line.split_once("native-static-libs:")
-                .map(|(_, libs)| libs.trim())
-        })
-        .unwrap_or_else(|| {
+    let out_dir = std::path::PathBuf::from(out_dir);
+    let build_bridge = |feature: Option<&str>, archive_name: &str| {
+        let mut command = Command::new(&cargo);
+        command.arg("rustc");
+        if sanitizer == "thread" {
+            // TSan changes Rust crate ABI, so its sysroot must be built with the same flag.
+            command.arg("-Zbuild-std=std");
+        }
+        command
+            .arg("--manifest-path")
+            .arg(&bridge_manifest)
+            .arg("--locked")
+            .arg("--target")
+            .arg(&target)
+            .arg("--target-dir")
+            .arg(&bridge_target_dir);
+        if let Some(feature) = feature {
+            command.arg("--features").arg(feature);
+        }
+        if bridge_release {
+            command.arg("--release");
+        }
+        let output = command
+            .env("CARGO_PROFILE_DEV_OPT_LEVEL", "2")
+            .env("CARGO_PROFILE_DEV_DEBUG", "0")
+            .env("CARGO_PROFILE_DEV_PANIC", &panic_strategy)
+            .env("CARGO_PROFILE_RELEASE_OPT_LEVEL", "2")
+            .env("CARGO_PROFILE_RELEASE_DEBUG", "0")
+            .env("CARGO_PROFILE_RELEASE_PANIC", &panic_strategy)
+            .env("CARGO_PROFILE_RELEASE_LTO", "thin")
+            .env("CARGO_ENCODED_RUSTFLAGS", &encoded_rustflags)
+            .arg("--lib")
+            .arg("--")
+            .arg("--print=native-static-libs")
+            .output()
+            .unwrap_or_else(|error| {
+                panic!("unable to invoke Cargo for the private Ashe I/O bridge: {error}")
+            });
+        if !output.status.success() {
             panic!(
-                "Cargo/rustc did not report native linker requirements for the private Ashe I/O bridge:\n{stderr}"
-            )
-        });
+                "Cargo failed to build the private Ashe I/O bridge ({archive_name}) for {target}:\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let native_libs = stderr
+            .lines()
+            .find_map(|line| {
+                line.split_once("native-static-libs:")
+                    .map(|(_, libs)| libs.trim())
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "rustc did not report native linker requirements for {archive_name}:\n{stderr}"
+                )
+            });
+        let archive = bridge_target_dir
+            .join(&target)
+            .join(bridge_profile)
+            .join("libashe_io_bridge.a");
+        let bundled_archive = out_dir.join(archive_name);
+        std::fs::copy(&archive, &bundled_archive)
+            .unwrap_or_else(|error| panic!("unable to bundle {archive_name}: {error}"));
+        (native_libs.to_owned(), bundled_archive)
+    };
+    let (native_libs, bundled_archive) = build_bridge(None, "libashe_io_bridge.a");
+    let (http_native_libs, http_archive) = build_bridge(Some("http"), "libashe_io_http_bridge.a");
     println!("cargo:rustc-env=ASHE_IO_BRIDGE_NATIVE_STATIC_LIBS={native_libs}");
-    let archive = bridge_target_dir
-        .join(&target)
-        .join(bridge_profile)
-        .join("libashe_io_bridge.a");
-    let bundled_archive = std::path::PathBuf::from(out_dir).join("libashe_io_bridge.a");
-    std::fs::copy(&archive, &bundled_archive).unwrap_or_else(|error| {
-        panic!("unable to bundle the private Ashe I/O bridge archive: {error}")
-    });
+    println!("cargo:rustc-env=ASHE_IO_HTTP_BRIDGE_NATIVE_STATIC_LIBS={http_native_libs}");
     println!(
         "cargo:rustc-env=ASHE_IO_BRIDGE_ARCHIVE={}",
         bundled_archive.display()
+    );
+    println!(
+        "cargo:rustc-env=ASHE_IO_HTTP_BRIDGE_ARCHIVE={}",
+        http_archive.display()
     );
     println!("cargo:rustc-env=ASHE_IO_BRIDGE_SANITIZER={sanitizer}");
     println!("cargo:rustc-env=ASHE_IO_BRIDGE_PANIC={panic_strategy}");

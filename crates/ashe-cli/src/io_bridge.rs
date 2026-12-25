@@ -5,7 +5,12 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 #[cfg(io2_bench_instrumentation)]
 mod io2_metrics;
 
+#[cfg(feature = "http")]
+#[path = "io_bridge_http.rs"]
+mod io_bridge_http;
 mod tokio_provider;
+#[cfg(all(feature = "http", not(test)))]
+pub(crate) use io_bridge_http::{ashe_io_tokio_http_get, ashe_io_tokio_http_take_result};
 
 const EVENT_FAILED: u64 = u64::MAX;
 const EVENT_INTERRUPT: u64 = u64::MAX - 1;
@@ -26,7 +31,18 @@ const STATUS_POLL_COMPLETE: i32 = 9;
 const STATUS_POLL_CANCELLED: i32 = 10;
 const STATUS_FAILED: i32 = -1;
 const STATUS_SATURATED: i32 = -2;
+#[cfg(feature = "http")]
+const STATUS_INVALID: i32 = -3;
 const STATUS_PANIC: i32 = -127;
+
+#[cfg(feature = "http")]
+const HTTP_RESULT_OK: i32 = 0;
+#[cfg(feature = "http")]
+const HTTP_RESULT_TOO_LARGE: i32 = 1;
+#[cfg(feature = "http")]
+const HTTP_RESULT_TRANSPORT: i32 = 2;
+#[cfg(feature = "http")]
+const HTTP_RESPONSE_LIMIT: u32 = 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 struct OperationId {
@@ -52,9 +68,17 @@ struct Operation {
     queued: bool,
     terminal_taken: bool,
     tokio_timer_started: bool,
+    tokio_http_started: bool,
     tokio_cancel_queued: bool,
     #[cfg(io2_bench_instrumentation)]
     wake_at: Option<std::time::Instant>,
+}
+
+#[cfg(feature = "http")]
+struct HttpResult {
+    code: i32,
+    status: u16,
+    body: Vec<u8>,
 }
 
 struct SinkState {
@@ -64,6 +88,8 @@ struct SinkState {
     next_operation: u64,
     groups: HashMap<u64, usize>,
     operations: HashMap<u64, Operation>,
+    #[cfg(feature = "http")]
+    http_results: HashMap<u64, HttpResult>,
     operation_ids: HashSet<OperationId>,
     pending: VecDeque<u64>,
     interrupt_pending: bool,
@@ -244,6 +270,8 @@ fn sink_create() -> Result<u64, ()> {
             next_operation: 1,
             groups: HashMap::new(),
             operations: HashMap::new(),
+            #[cfg(feature = "http")]
+            http_results: HashMap::new(),
             operation_ids: HashSet::new(),
             pending: VecDeque::new(),
             interrupt_pending: false,
@@ -329,6 +357,7 @@ fn operation_register(sink: &WakeSink, group: u64, slot: u32, generation: u32) -
             queued: false,
             terminal_taken: false,
             tokio_timer_started: false,
+            tokio_http_started: false,
             tokio_cancel_queued: false,
             #[cfg(io2_bench_instrumentation)]
             wake_at: None,
@@ -431,6 +460,31 @@ fn notify(sink: &WakeSink, cookie: u64, event: u32) -> i32 {
         io2_metrics::wake(status);
     }
     status
+}
+
+#[cfg(feature = "http")]
+fn publish_http_result(sink: &WakeSink, cookie: u64, result: HttpResult) {
+    let inserted = {
+        let mut state = lock_sink(sink);
+        if state.failed || state.closed || !state.operations.contains_key(&cookie) {
+            false
+        } else if state.http_results.contains_key(&cookie) {
+            false
+        } else if state.http_results.try_reserve(1).is_err() {
+            state.failed = true;
+            sink.changed.notify_all();
+            false
+        } else {
+            state.http_results.insert(cookie, result);
+            true
+        }
+    };
+    if inserted {
+        let status = notify(sink, cookie, EVENT_READY as u32);
+        if !matches!(status, STATUS_OK | STATUS_DUPLICATE | STATUS_CANCEL_WON) {
+            fail_sink(sink);
+        }
+    }
 }
 
 fn operation_poll_or_register(sink: &WakeSink, cookie: u64) -> i32 {
@@ -539,7 +593,7 @@ fn operation_retire(sink: &WakeSink, cookie: u64) -> i32 {
     #[cfg(io2_bench_instrumentation)]
     let completed = operation.terminal == Terminal::Complete;
     #[cfg(not(test))]
-    let timer_started = operation.tokio_timer_started;
+    let provider_started = operation.tokio_timer_started || operation.tokio_http_started;
     let id = operation.id;
     let Some(active_group_operations) = state.groups.get(&id.group).copied() else {
         return STATUS_FAILED;
@@ -548,12 +602,14 @@ fn operation_retire(sink: &WakeSink, cookie: u64) -> i32 {
         return STATUS_FAILED;
     }
     #[cfg(not(test))]
-    if timer_started && tokio_provider::retire(sink, cookie) != STATUS_OK {
+    if provider_started && tokio_provider::retire(sink, cookie) != STATUS_OK {
         state.failed = true;
         sink.changed.notify_all();
         return STATUS_FAILED;
     }
     state.operations.remove(&cookie);
+    #[cfg(feature = "http")]
+    state.http_results.remove(&cookie);
     state.operation_ids.remove(&id);
     state.groups.insert(id.group, active_group_operations - 1);
     // Event queues can contain only one cookie per operation; popped stale cookies are skipped.

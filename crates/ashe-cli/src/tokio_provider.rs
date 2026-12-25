@@ -1,3 +1,5 @@
+#[cfg(feature = "http")]
+use super::STATUS_INVALID;
 use super::{
     STATUS_CANCEL_WON, STATUS_CLOSED, STATUS_COMPLETE_WON, STATUS_DUPLICATE, STATUS_FAILED,
     STATUS_OK, STATUS_SATURATED, STATUS_STALE, WakeSink, fail_sink, lock_sink, notify,
@@ -14,6 +16,18 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::{AbortHandle, Id as TaskId, JoinSet};
 
 const DEFAULT_OPERATION_CAPACITY: usize = 16_384;
+#[cfg(feature = "http")]
+const HTTP_OPERATION_CAPACITY_PER_RUNTIME: usize = 32;
+#[cfg(feature = "http")]
+const HTTP_OPERATION_CAPACITY_PROCESS: usize = 128;
+#[cfg(feature = "http")]
+const HTTP_CLIENT_CAPACITY_PROCESS: usize = 4;
+#[cfg(feature = "http")]
+const HTTP_BYTES_PER_RUNTIME: usize = 16 * 1024 * 1024;
+#[cfg(feature = "http")]
+const HTTP_BYTES_PROCESS: usize = 64 * 1024 * 1024;
+#[cfg(feature = "http")]
+pub(super) const HTTP_MAX_URL_BYTES: usize = 8 * 1024;
 
 fn control_capacity(operation_capacity: usize) -> Result<usize, ()> {
     operation_capacity
@@ -26,6 +40,13 @@ enum Work {
     Start {
         operation: u64,
         delay_ms: u64,
+        permit: AdmissionPermit,
+    },
+    #[cfg(feature = "http")]
+    StartHttp {
+        operation: u64,
+        url: String,
+        response_limit: usize,
         permit: AdmissionPermit,
     },
 }
@@ -64,11 +85,57 @@ struct Driver {
     work: Sender<Work>,
     control: Sender<Control>,
     admission: Arc<Semaphore>,
+    #[cfg(feature = "http")]
+    http_admission: Arc<Semaphore>,
+    #[cfg(feature = "http")]
+    http_bytes: Arc<Semaphore>,
+    #[cfg(feature = "http")]
+    http_client_lease: Option<OwnedSemaphorePermit>,
     thread: JoinHandle<()>,
 }
 
 struct AdmissionPermit {
-    _permit: OwnedSemaphorePermit,
+    _runtime: OwnedSemaphorePermit,
+    _process: OwnedSemaphorePermit,
+    _http_runtime: Option<OwnedSemaphorePermit>,
+    _http_process: Option<OwnedSemaphorePermit>,
+    _bytes_runtime: Option<OwnedSemaphorePermit>,
+    _bytes_process: Option<OwnedSemaphorePermit>,
+}
+
+static PROCESS_ADMISSION: OnceLock<Arc<Semaphore>> = OnceLock::new();
+#[cfg(feature = "http")]
+static HTTP_PROCESS_ADMISSION: OnceLock<Arc<Semaphore>> = OnceLock::new();
+#[cfg(feature = "http")]
+static HTTP_CLIENT_ADMISSION: OnceLock<Arc<Semaphore>> = OnceLock::new();
+#[cfg(feature = "http")]
+static HTTP_PROCESS_BYTES: OnceLock<Arc<Semaphore>> = OnceLock::new();
+
+fn process_admission() -> Arc<Semaphore> {
+    Arc::clone(
+        PROCESS_ADMISSION.get_or_init(|| Arc::new(Semaphore::new(DEFAULT_OPERATION_CAPACITY))),
+    )
+}
+
+#[cfg(feature = "http")]
+fn http_process_admission() -> Arc<Semaphore> {
+    Arc::clone(
+        HTTP_PROCESS_ADMISSION
+            .get_or_init(|| Arc::new(Semaphore::new(HTTP_OPERATION_CAPACITY_PROCESS))),
+    )
+}
+
+#[cfg(feature = "http")]
+fn http_client_admission() -> Arc<Semaphore> {
+    Arc::clone(
+        HTTP_CLIENT_ADMISSION
+            .get_or_init(|| Arc::new(Semaphore::new(HTTP_CLIENT_CAPACITY_PROCESS))),
+    )
+}
+
+#[cfg(feature = "http")]
+fn http_process_bytes() -> Arc<Semaphore> {
+    Arc::clone(HTTP_PROCESS_BYTES.get_or_init(|| Arc::new(Semaphore::new(HTTP_BYTES_PROCESS))))
 }
 
 impl Drop for AdmissionPermit {
@@ -140,6 +207,12 @@ fn build_driver(sink: &Arc<WakeSink>) -> Result<Driver, ()> {
         work,
         control,
         admission,
+        #[cfg(feature = "http")]
+        http_admission: Arc::new(Semaphore::new(HTTP_OPERATION_CAPACITY_PER_RUNTIME)),
+        #[cfg(feature = "http")]
+        http_bytes: Arc::new(Semaphore::new(HTTP_BYTES_PER_RUNTIME)),
+        #[cfg(feature = "http")]
+        http_client_lease: None,
         thread,
     })
 }
@@ -155,7 +228,10 @@ fn run_driver(
     #[cfg(io2_bench_instrumentation)]
     let runtime_started = std::time::Instant::now();
     let runtime = match catch_unwind(AssertUnwindSafe(|| {
-        Builder::new_current_thread().enable_time().build()
+        let mut builder = Builder::new_current_thread();
+        #[cfg(feature = "http")]
+        builder.enable_io();
+        builder.enable_time().build()
     })) {
         Ok(Ok(runtime)) => runtime,
         _ => {
@@ -199,6 +275,8 @@ fn run_driver(
 async fn dispatch(sink: Weak<WakeSink>, mut work: Receiver<Work>, mut control: Receiver<Control>) {
     let mut state = TaskState::new();
     let mut shutting_down = false;
+    #[cfg(feature = "http")]
+    let mut http_client: Option<reqwest::Client> = None;
 
     loop {
         if shutting_down && state.permits.is_empty() && state.tasks.is_empty() {
@@ -257,6 +335,48 @@ async fn dispatch(sink: Weak<WakeSink>, mut work: Receiver<Work>, mut control: R
                         state.task_operations.insert(task.id(), operation);
                         state.task_handles.insert(operation, task);
                     }
+                    #[cfg(feature = "http")]
+                    Work::StartHttp { operation, url, response_limit, permit } => {
+                        if state.permits.insert(operation, permit).is_some() {
+                            if let Some(sink) = sink.upgrade() { fail_sink(&sink); }
+                            break;
+                        }
+                        if state.cancel_requests.remove(&operation) {
+                            acknowledge_cancel(&sink, operation);
+                            continue;
+                        }
+                        state.started.insert(operation);
+                        if http_client.is_none() {
+                            match build_http_client() {
+                                Ok(client) => http_client = Some(client),
+                                Err(()) => {
+                                    if let Some(sink) = sink.upgrade() {
+                                        super::publish_http_result(
+                                            &sink,
+                                            operation,
+                                            super::HttpResult {
+                                                code: super::HTTP_RESULT_TRANSPORT,
+                                                status: 0,
+                                                body: Vec::new(),
+                                            },
+                                        );
+                                    }
+                                    continue;
+                                }
+                            }
+                        }
+                        let Some(client) = http_client.as_ref() else { unreachable!() };
+                        let task_client = client.clone();
+                        let task_sink = sink.clone();
+                        let task = state.tasks.spawn(async move {
+                            let result = perform_http_get(task_client, url, response_limit).await;
+                            if let Some(sink) = task_sink.upgrade() {
+                                super::publish_http_result(&sink, operation, result);
+                            }
+                        });
+                        state.task_operations.insert(task.id(), operation);
+                        state.task_handles.insert(operation, task);
+                    }
                 }
             }
             Some(joined) = state.tasks.join_next_with_id(), if !state.tasks.is_empty() => {
@@ -270,18 +390,104 @@ async fn dispatch(sink: Weak<WakeSink>, mut work: Receiver<Work>, mut control: R
             else => break,
         }
     }
-    while let Ok(Work::Start {
-        operation, permit, ..
-    }) = work.try_recv()
-    {
+    while let Ok(command) = work.try_recv() {
         #[cfg(io2_bench_instrumentation)]
         super::io2_metrics::work_dequeued();
-        drop(permit);
+        let operation = match command {
+            Work::Start {
+                operation, permit, ..
+            } => {
+                drop(permit);
+                operation
+            }
+            #[cfg(feature = "http")]
+            Work::StartHttp {
+                operation, permit, ..
+            } => {
+                drop(permit);
+                operation
+            }
+        };
         if state.cancel_requests.remove(&operation) {
             acknowledge_cancel(&sink, operation);
         } else if let Some(sink) = sink.upgrade() {
             fail_sink(&sink);
         }
+    }
+}
+
+#[cfg(feature = "http")]
+fn build_http_client() -> Result<reqwest::Client, ()> {
+    reqwest::Client::builder()
+        .retry(reqwest::retry::never())
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(30))
+        .pool_idle_timeout(Duration::from_secs(15))
+        .pool_max_idle_per_host(2)
+        .http1_only()
+        .http1_max_headers(64)
+        .build()
+        .map_err(|_| ())
+}
+
+#[cfg(feature = "http")]
+async fn perform_http_get(
+    client: reqwest::Client,
+    url: String,
+    response_limit: usize,
+) -> super::HttpResult {
+    let Ok(mut response) = client.get(url).send().await else {
+        return super::HttpResult {
+            code: super::HTTP_RESULT_TRANSPORT,
+            status: 0,
+            body: Vec::new(),
+        };
+    };
+    let status = response.status().as_u16();
+    if response
+        .content_length()
+        .is_some_and(|length| length > response_limit as u64)
+    {
+        return super::HttpResult {
+            code: super::HTTP_RESULT_TOO_LARGE,
+            status,
+            body: Vec::new(),
+        };
+    }
+    let mut body = Vec::new();
+    if body.try_reserve_exact(response_limit).is_err() {
+        return super::HttpResult {
+            code: super::HTTP_RESULT_TRANSPORT,
+            status,
+            body: Vec::new(),
+        };
+    }
+    loop {
+        let chunk = match response.chunk().await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            Err(_) => {
+                return super::HttpResult {
+                    code: super::HTTP_RESULT_TRANSPORT,
+                    status,
+                    body: Vec::new(),
+                };
+            }
+        };
+        if body.len().saturating_add(chunk.len()) > response_limit {
+            return super::HttpResult {
+                code: super::HTTP_RESULT_TOO_LARGE,
+                status,
+                body: Vec::new(),
+            };
+        }
+        body.extend_from_slice(&chunk);
+    }
+    super::HttpResult {
+        code: super::HTTP_RESULT_OK,
+        status,
+        body,
     }
 }
 
@@ -353,41 +559,123 @@ fn send_control(driver: &Driver, command: Control, kind: usize) -> Result<(), Co
 }
 
 fn enqueue_start(driver: &Driver, operation: u64, delay_ms: u64) -> i32 {
-    let permit = match Arc::clone(&driver.admission).try_acquire_owned() {
-        Ok(permit) => {
-            #[cfg(io2_bench_instrumentation)]
-            super::io2_metrics::provider_operation_added();
-            AdmissionPermit { _permit: permit }
-        }
+    let runtime = match Arc::clone(&driver.admission).try_acquire_owned() {
+        Ok(permit) => permit,
         Err(_) => {
             #[cfg(io2_bench_instrumentation)]
             super::io2_metrics::provider_operation_rejected();
             return STATUS_SATURATED;
         }
     };
+    let process = match process_admission().try_acquire_owned() {
+        Ok(permit) => permit,
+        Err(_) => return STATUS_SATURATED,
+    };
     let queue_permit = match driver.work.try_reserve() {
         Ok(permit) => permit,
         Err(tokio_mpsc::error::TrySendError::Full(())) => {
-            drop(permit);
             #[cfg(io2_bench_instrumentation)]
             super::io2_metrics::provider_operation_rejected();
             return STATUS_SATURATED;
         }
-        Err(tokio_mpsc::error::TrySendError::Closed(())) => {
-            drop(permit);
-            return STATUS_CLOSED;
-        }
+        Err(tokio_mpsc::error::TrySendError::Closed(())) => return STATUS_CLOSED,
     };
     #[cfg(io2_bench_instrumentation)]
     {
         super::io2_metrics::command_sent(0);
         super::io2_metrics::work_queued();
+        super::io2_metrics::provider_operation_added();
         super::io2_metrics::provider_operation_admitted();
     }
+    let permit = AdmissionPermit {
+        _runtime: runtime,
+        _process: process,
+        _http_runtime: None,
+        _http_process: None,
+        _bytes_runtime: None,
+        _bytes_process: None,
+    };
     queue_permit.send(Work::Start {
         operation,
         delay_ms,
         permit,
+    });
+    STATUS_OK
+}
+
+#[cfg(feature = "http")]
+fn enqueue_http_start(driver: &mut Driver, operation: u64, url: &str, response_limit: u32) -> i32 {
+    let byte_count = match url.len().checked_add(response_limit as usize) {
+        Some(count) => match u32::try_from(count) {
+            Ok(count) => count,
+            Err(_) => return STATUS_INVALID,
+        },
+        None => return STATUS_INVALID,
+    };
+    let runtime = match Arc::clone(&driver.admission).try_acquire_owned() {
+        Ok(permit) => permit,
+        Err(_) => return STATUS_SATURATED,
+    };
+    let process = match process_admission().try_acquire_owned() {
+        Ok(permit) => permit,
+        Err(_) => return STATUS_SATURATED,
+    };
+    let http_runtime = match Arc::clone(&driver.http_admission).try_acquire_owned() {
+        Ok(permit) => permit,
+        Err(_) => return STATUS_SATURATED,
+    };
+    let http_process = match http_process_admission().try_acquire_owned() {
+        Ok(permit) => permit,
+        Err(_) => return STATUS_SATURATED,
+    };
+    let bytes_runtime = match Arc::clone(&driver.http_bytes).try_acquire_many_owned(byte_count) {
+        Ok(permit) => permit,
+        Err(_) => return STATUS_SATURATED,
+    };
+    let bytes_process = match http_process_bytes().try_acquire_many_owned(byte_count) {
+        Ok(permit) => permit,
+        Err(_) => return STATUS_SATURATED,
+    };
+    let client_lease = if driver.http_client_lease.is_none() {
+        match http_client_admission().try_acquire_owned() {
+            Ok(permit) => Some(permit),
+            Err(_) => return STATUS_SATURATED,
+        }
+    } else {
+        None
+    };
+    let queue_permit = match driver.work.try_reserve() {
+        Ok(permit) => permit,
+        Err(tokio_mpsc::error::TrySendError::Full(())) => return STATUS_SATURATED,
+        Err(tokio_mpsc::error::TrySendError::Closed(())) => return STATUS_CLOSED,
+    };
+    let mut owned_url = String::new();
+    if owned_url.try_reserve_exact(url.len()).is_err() {
+        return STATUS_FAILED;
+    }
+    owned_url.push_str(url);
+    if let Some(client_lease) = client_lease {
+        driver.http_client_lease = Some(client_lease);
+    }
+    #[cfg(io2_bench_instrumentation)]
+    {
+        super::io2_metrics::command_sent(0);
+        super::io2_metrics::work_queued();
+        super::io2_metrics::provider_operation_added();
+        super::io2_metrics::provider_operation_admitted();
+    }
+    queue_permit.send(Work::StartHttp {
+        operation,
+        url: owned_url,
+        response_limit: response_limit as usize,
+        permit: AdmissionPermit {
+            _runtime: runtime,
+            _process: process,
+            _http_runtime: Some(http_runtime),
+            _http_process: Some(http_process),
+            _bytes_runtime: Some(bytes_runtime),
+            _bytes_process: Some(bytes_process),
+        },
     });
     STATUS_OK
 }
@@ -442,6 +730,70 @@ pub(super) fn start(sink: &Arc<WakeSink>, operation: u64, delay_ms: u64) -> i32 
     status
 }
 
+#[cfg(feature = "http")]
+pub(super) fn start_http(
+    sink: &Arc<WakeSink>,
+    operation: u64,
+    url: &str,
+    response_limit: u32,
+) -> i32 {
+    {
+        let mut state = lock_sink(sink);
+        if state.failed {
+            return STATUS_FAILED;
+        }
+        if state.closed {
+            return STATUS_CLOSED;
+        }
+        let Some(entry) = state.operations.get_mut(&operation) else {
+            return STATUS_STALE;
+        };
+        if entry.terminal != super::Terminal::Pending {
+            return STATUS_FAILED;
+        }
+        if entry.tokio_http_started {
+            return STATUS_DUPLICATE;
+        }
+        entry.tokio_http_started = true;
+    }
+    let status = {
+        let mut active = lock_drivers();
+        let mut status = STATUS_OK;
+        if let Entry::Vacant(entry) = active.entry(sink.incarnation) {
+            match build_driver(sink) {
+                Ok(driver) => {
+                    entry.insert(driver);
+                }
+                Err(()) => status = STATUS_FAILED,
+            }
+        }
+        if status == STATUS_OK {
+            active
+                .get_mut(&sink.incarnation)
+                .map_or(STATUS_FAILED, |driver| {
+                    enqueue_http_start(driver, operation, url, response_limit)
+                })
+        } else {
+            status
+        }
+    };
+    if status != STATUS_OK {
+        reset_http_start(sink, operation);
+        if status == STATUS_FAILED {
+            fail_sink(sink);
+        }
+    }
+    status
+}
+
+#[cfg(feature = "http")]
+fn reset_http_start(sink: &WakeSink, operation: u64) {
+    let mut state = lock_sink(sink);
+    if let Some(entry) = state.operations.get_mut(&operation) {
+        entry.tokio_http_started = false;
+    }
+}
+
 fn reset_start(sink: &WakeSink, operation: u64) {
     let mut state = lock_sink(sink);
     if let Some(entry) = state.operations.get_mut(&operation) {
@@ -466,7 +818,9 @@ pub(super) fn cancel(sink: &Arc<WakeSink>, operation: u64) -> i32 {
     if entry.terminal == super::Terminal::Cancelled || entry.tokio_cancel_queued {
         return STATUS_DUPLICATE;
     }
-    if entry.terminal != super::Terminal::CancelRequested || !entry.tokio_timer_started {
+    if entry.terminal != super::Terminal::CancelRequested
+        || !(entry.tokio_timer_started || entry.tokio_http_started)
+    {
         return STATUS_CLOSED;
     }
     entry.tokio_cancel_queued = true;

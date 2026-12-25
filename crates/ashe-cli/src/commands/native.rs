@@ -7,6 +7,9 @@ use crate::BuildProfile;
 const ASYNC_RUNTIME_C: &str = include_str!("io_runtime.c");
 const IO_BRIDGE_ARCHIVE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libashe_io_bridge.a"));
 const IO_BRIDGE_NATIVE_LIBS: &str = env!("ASHE_IO_BRIDGE_NATIVE_STATIC_LIBS");
+const IO_HTTP_BRIDGE_ARCHIVE: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/libashe_io_http_bridge.a"));
+const IO_HTTP_BRIDGE_NATIVE_LIBS: &str = env!("ASHE_IO_HTTP_BRIDGE_NATIVE_STATIC_LIBS");
 
 pub(super) struct ToolFailure {
     pub(super) code: &'static str,
@@ -17,6 +20,7 @@ pub(super) struct NativeOutputSettings<'a> {
     pub(super) profile: BuildProfile,
     pub(super) library_mode: bool,
     pub(super) uses_async_runtime: bool,
+    pub(super) uses_http_runtime: bool,
     pub(super) libraries: &'a [String],
     pub(super) exported_symbols: &'a [String],
 }
@@ -31,6 +35,7 @@ pub(super) fn compile_native(
         profile,
         library_mode,
         uses_async_runtime,
+        uses_http_runtime,
         libraries,
         exported_symbols,
     } = settings;
@@ -49,10 +54,14 @@ pub(super) fn compile_native(
             llvm_file,
             output,
             staging_directory,
-            profile,
-            uses_async_runtime,
-            libraries,
-            exported_symbols,
+            NativeOutputSettings {
+                profile,
+                library_mode,
+                uses_async_runtime,
+                uses_http_runtime,
+                libraries,
+                exported_symbols,
+            },
         );
     }
     let async_runtime_source = if uses_async_runtime {
@@ -74,7 +83,10 @@ pub(super) fn compile_native(
         None
     };
     let io_bridge_archive = if uses_async_runtime {
-        Some(write_io_bridge_archive(staging_directory)?)
+        Some(write_io_bridge_archive(
+            staging_directory,
+            uses_http_runtime,
+        )?)
     } else {
         None
     };
@@ -131,15 +143,19 @@ pub(super) fn compile_native(
             .arg("-Xlinker")
             .arg(oso_prefix)
             .arg(&object_file)
-            .args(async_runtime_object.iter())
-            .args(io_bridge_archive.iter())
-            .arg("-o")
-            .arg(output);
+            .args(async_runtime_object.iter());
+        if uses_async_runtime {
+            // Foreign static wrappers can introduce bridge references; GNU ld will not rescan an archive.
+            append_libraries(&mut linker, libraries);
+        }
+        linker.args(io_bridge_archive.iter()).arg("-o").arg(output);
         if uses_async_runtime {
             linker.arg("-pthread");
-            append_io_bridge_native_libs(&mut linker);
+            append_io_bridge_native_libs(&mut linker, uses_http_runtime);
         }
-        append_libraries(&mut linker, libraries);
+        if !uses_async_runtime {
+            append_libraries(&mut linker, libraries);
+        }
         run_tool(&mut linker, "clang", "linking the native executable")?;
 
         let output_name = output.file_name().unwrap_or(OsStr::new("ashe-output"));
@@ -173,14 +189,20 @@ pub(super) fn compile_native(
             // `-x ir` otherwise applies to absolute shared-library paths too,
             // making Clang parse Rust `.so` inputs as textual LLVM IR.
             .arg("-x")
-            .arg("none")
-            .args(io_bridge_archive.iter());
+            .arg("none");
+        if uses_async_runtime {
+            // Resolve C wrapper references before GNU ld scans the Rust archive.
+            append_libraries(&mut clang, libraries);
+        }
+        clang.args(io_bridge_archive.iter());
         append_debug_prefix_map(&mut clang);
         if uses_async_runtime {
             clang.arg("-pthread");
-            append_io_bridge_native_libs(&mut clang);
+            append_io_bridge_native_libs(&mut clang, uses_http_runtime);
         }
-        append_libraries(&mut clang, libraries);
+        if !uses_async_runtime {
+            append_libraries(&mut clang, libraries);
+        }
         run_tool(
             &mut clang,
             "clang",
@@ -203,11 +225,16 @@ fn compile_library(
     llvm_file: &Path,
     output: &Path,
     staging_directory: &Path,
-    profile: BuildProfile,
-    uses_async_runtime: bool,
-    libraries: &[String],
-    exported_symbols: &[String],
+    settings: NativeOutputSettings<'_>,
 ) -> Result<(), ToolFailure> {
+    let NativeOutputSettings {
+        profile,
+        uses_async_runtime,
+        uses_http_runtime,
+        libraries,
+        exported_symbols,
+        ..
+    } = settings;
     let export_file = staging_directory.join("ashe-exports.txt");
     let export_list = if cfg!(target_os = "macos") {
         exported_symbols
@@ -279,7 +306,10 @@ fn compile_library(
         None
     };
     let io_bridge_archive = if uses_async_runtime {
-        Some(write_io_bridge_archive(staging_directory)?)
+        Some(write_io_bridge_archive(
+            staging_directory,
+            uses_http_runtime,
+        )?)
     } else {
         None
     };
@@ -299,7 +329,7 @@ fn compile_library(
         .arg(output);
     if uses_async_runtime {
         linker.arg("-pthread");
-        append_io_bridge_native_libs(&mut linker);
+        append_io_bridge_native_libs(&mut linker, uses_http_runtime);
     }
     if cfg!(target_os = "macos") {
         linker.arg(format!(
@@ -319,15 +349,23 @@ fn compile_library(
     run_tool(&mut linker, "clang", "building a shared library")
 }
 
-fn write_io_bridge_archive(staging_directory: &Path) -> Result<std::path::PathBuf, ToolFailure> {
-    let path = staging_directory.join("libashe-io-bridge.a");
+fn write_io_bridge_archive(
+    staging_directory: &Path,
+    uses_http_runtime: bool,
+) -> Result<std::path::PathBuf, ToolFailure> {
+    let (archive, name) = if uses_http_runtime {
+        (IO_HTTP_BRIDGE_ARCHIVE, "libashe-io-http-bridge.a")
+    } else {
+        (IO_BRIDGE_ARCHIVE, "libashe-io-bridge.a")
+    };
+    let path = staging_directory.join(name);
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&path)
         .and_then(|mut file| {
             use std::io::Write;
-            file.write_all(IO_BRIDGE_ARCHIVE)
+            file.write_all(archive)
         })
         .map_err(|error| ToolFailure {
             code: "io.write_async_bridge",
@@ -336,8 +374,13 @@ fn write_io_bridge_archive(staging_directory: &Path) -> Result<std::path::PathBu
     Ok(path)
 }
 
-fn append_io_bridge_native_libs(command: &mut Command) {
-    command.args(IO_BRIDGE_NATIVE_LIBS.split_whitespace());
+fn append_io_bridge_native_libs(command: &mut Command, uses_http_runtime: bool) {
+    let native_libs = if uses_http_runtime {
+        IO_HTTP_BRIDGE_NATIVE_LIBS
+    } else {
+        IO_BRIDGE_NATIVE_LIBS
+    };
+    command.args(native_libs.split_whitespace());
 }
 
 fn append_debug_prefix_map(command: &mut Command) {

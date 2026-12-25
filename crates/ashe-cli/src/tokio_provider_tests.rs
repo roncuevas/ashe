@@ -1,5 +1,24 @@
 use super::*;
 
+fn test_admission(runtime: &Arc<Semaphore>) -> AdmissionPermit {
+    let runtime = Arc::clone(runtime)
+        .try_acquire_owned()
+        .expect("runtime admission");
+    let process = process_admission()
+        .try_acquire_owned()
+        .expect("process admission");
+    #[cfg(io2_bench_instrumentation)]
+    super::super::io2_metrics::provider_operation_added();
+    AdmissionPermit {
+        _runtime: runtime,
+        _process: process,
+        _http_runtime: None,
+        _http_process: None,
+        _bytes_runtime: None,
+        _bytes_process: None,
+    }
+}
+
 fn driver(
     work_capacity: usize,
     admission_capacity: usize,
@@ -11,6 +30,12 @@ fn driver(
         work,
         control,
         admission: Arc::new(Semaphore::new(admission_capacity)),
+        #[cfg(feature = "http")]
+        http_admission: Arc::new(Semaphore::new(HTTP_OPERATION_CAPACITY_PER_RUNTIME)),
+        #[cfg(feature = "http")]
+        http_bytes: Arc::new(Semaphore::new(HTTP_BYTES_PER_RUNTIME)),
+        #[cfg(feature = "http")]
+        http_client_lease: None,
         thread: thread::spawn(|| {}),
     };
     (driver, receiver, control_receiver)
@@ -119,20 +144,15 @@ fn owner_close_waits_for_cancel_ack_and_operation_retirement() {
 #[test]
 fn rejected_start_releases_admission_and_never_enters_the_work_queue() {
     let (driver, mut receiver, _) = driver(1, 2);
-    let first_permit = driver
-        .admission
-        .clone()
-        .try_acquire_owned()
-        .expect("first operation admission");
+    #[cfg(io2_bench_instrumentation)]
+    let live_before = super::super::io2_metrics::provider_get(0);
     assert!(
         driver
             .work
             .try_send(Work::Start {
                 operation: 1,
                 delay_ms: 0,
-                permit: AdmissionPermit {
-                    _permit: first_permit,
-                },
+                permit: test_admission(&driver.admission),
             })
             .is_ok()
     );
@@ -140,9 +160,19 @@ fn rejected_start_releases_admission_and_never_enters_the_work_queue() {
     assert_eq!(enqueue_start(&driver, 2, 1), STATUS_SATURATED);
     assert_eq!(driver.admission.available_permits(), 1);
     assert_eq!(receiver.len(), 1);
+    #[cfg(io2_bench_instrumentation)]
+    assert_eq!(
+        super::super::io2_metrics::provider_get(0),
+        live_before + 1,
+        "full-queue rejection must not decrement the queued operation's live metric"
+    );
     drop(receiver.try_recv().expect("remove the first queued start"));
+    #[cfg(io2_bench_instrumentation)]
+    assert_eq!(super::super::io2_metrics::provider_get(0), live_before);
     assert_eq!(enqueue_start(&driver, 2, 1), STATUS_OK);
     assert_eq!(receiver.len(), 1);
+    #[cfg(io2_bench_instrumentation)]
+    assert_eq!(super::super::io2_metrics::provider_get(0), live_before + 1);
 }
 
 #[test]
@@ -164,12 +194,7 @@ fn start_queue_saturation_rolls_back_provisional_operation_state() {
         .try_send(Work::Start {
             operation: u64::MAX,
             delay_ms: 0,
-            permit: AdmissionPermit {
-                _permit: unrelated_admission
-                    .clone()
-                    .try_acquire_owned()
-                    .expect("hold work queue slot"),
-            },
+            permit: test_admission(&unrelated_admission),
         })
         .expect("fill work queue");
     assert!(
@@ -286,9 +311,19 @@ fn panicking_task_reports_failure_and_drops_its_admission_on_dispatch_cleanup() 
     state.task_operations.insert(task_id, operation);
     let admission = Arc::new(Semaphore::new(1));
     let permit = admission.clone().try_acquire_owned().unwrap();
-    state
-        .permits
-        .insert(operation, AdmissionPermit { _permit: permit });
+    #[cfg(io2_bench_instrumentation)]
+    super::super::io2_metrics::provider_operation_added();
+    state.permits.insert(
+        operation,
+        AdmissionPermit {
+            _runtime: permit,
+            _process: process_admission().try_acquire_owned().unwrap(),
+            _http_runtime: None,
+            _http_process: None,
+            _bytes_runtime: None,
+            _bytes_process: None,
+        },
+    );
     state.started.insert(operation);
     let joined = runtime.block_on(state.tasks.join_next_with_id()).unwrap();
     assert!(!process_join(joined, &Weak::new(), &mut state));
@@ -339,6 +374,12 @@ fn admitted_operations_fill_control_lane_and_shutdown_uses_reserved_slot() {
         work,
         control,
         admission: Arc::clone(&admission),
+        #[cfg(feature = "http")]
+        http_admission: Arc::new(Semaphore::new(HTTP_OPERATION_CAPACITY_PER_RUNTIME)),
+        #[cfg(feature = "http")]
+        http_bytes: Arc::new(Semaphore::new(HTTP_BYTES_PER_RUNTIME)),
+        #[cfg(feature = "http")]
+        http_client_lease: None,
         thread,
     };
     assert!(
@@ -350,12 +391,7 @@ fn admitted_operations_fill_control_lane_and_shutdown_uses_reserved_slot() {
     );
     let mut admission_permits = Vec::with_capacity(capacity);
     for slot in 0..capacity {
-        admission_permits.push(AdmissionPermit {
-            _permit: admission
-                .clone()
-                .try_acquire_owned()
-                .expect("admit operation"),
-        });
+        admission_permits.push(test_admission(&admission));
         let operation = super::super::operation_register(&sink, group, slot as u32, 1)
             .expect("register admitted operation");
         lock_sink(&sink)
@@ -422,6 +458,12 @@ fn full_control_lane_falls_back_to_sender_close_and_joins_driver() {
         work,
         control,
         admission: Arc::new(Semaphore::new(1)),
+        #[cfg(feature = "http")]
+        http_admission: Arc::new(Semaphore::new(HTTP_OPERATION_CAPACITY_PER_RUNTIME)),
+        #[cfg(feature = "http")]
+        http_bytes: Arc::new(Semaphore::new(HTTP_BYTES_PER_RUNTIME)),
+        #[cfg(feature = "http")]
+        http_client_lease: None,
         thread,
     };
     assert!(
