@@ -1,11 +1,37 @@
 from __future__ import annotations
 
 import unittest
+import tempfile
+import subprocess
+import sys
+from pathlib import Path
+from unittest.mock import patch
+from benchmarks import profile_async_codegen as profile
 
 from benchmarks.profile_async_codegen import WORKLOADS, llvm_counts, source_for
 
 
 class AsyncCodegenFixtureTests(unittest.TestCase):
+    def test_wrong_large_output_aborts_before_sampling(self):
+        for sizes in ("1,4", "4"):
+            with self.subTest(sizes=sizes), tempfile.TemporaryDirectory() as directory:
+                out = Path(directory) / "result.json"
+                argv = ["profile", "--binary", sys.executable, "--emitter", sys.executable,
+                        "--clang", sys.executable, "--sizes", sizes, "--workloads",
+                        "sync_unrolled", "--output", str(out)]
+                def execute(cmd, **kwargs):
+                    if cmd[1] == "run":
+                        self.assertNotIn("ASHE_PROFILE_TIMINGS", kwargs["env"])
+                        return subprocess.CompletedProcess(cmd, 0, b"1\n", b"")
+                    return subprocess.CompletedProcess(cmd, 0, b"", b"")
+
+                with patch.object(sys, "argv", argv), patch.object(subprocess, "run", execute), \
+                        patch.object(profile, "measure_command") as sample:
+                    with self.assertRaisesRegex(RuntimeError, "sync_unrolled/4 failed"):
+                        profile.main()
+                    sample.assert_not_called()
+                    self.assertFalse(out.exists())
+
     def test_each_workload_is_deterministic_and_uses_approved_syntax(self):
         for workload in WORKLOADS:
             with self.subTest(workload=workload):

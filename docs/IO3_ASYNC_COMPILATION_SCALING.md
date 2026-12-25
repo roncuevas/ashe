@@ -14,9 +14,11 @@ Clang then spends substantial time optimizing this already-large CFG. Two Clang 
 
 ## 2. Reproduction and measurement boundary
 
-The benchmark harness is [`benchmarks/profile_async_codegen.py`](../benchmarks/profile_async_codegen.py), with fixture-shape checks in [`benchmarks/test_profile_async_codegen.py`](../benchmarks/test_profile_async_codegen.py). It uses the internal `emit_llvm_fixture` example to inspect the unoptimized textual LLVM module and the existing compiler's `ASHE_PROFILE_TIMINGS` output for separate lexer, parser, semantic, lowering and LLVM-emission stages. Lowering includes specialization. The CLI stage samples run through `ashe check`; exact-output execution is verified once at size 1 for every generated workload before recording the matrix. The await-loop shape is checked at all sizes 1 through 64, while its source and LLVM shape stay constant.
+The benchmark harness is [`benchmarks/profile_async_codegen.py`](../benchmarks/profile_async_codegen.py), with fixture-shape checks in [`benchmarks/test_profile_async_codegen.py`](../benchmarks/test_profile_async_codegen.py). It uses the internal `emit_llvm_fixture` example to inspect the unoptimized textual LLVM module and the existing compiler's `ASHE_PROFILE_TIMINGS` output for separate lexer, parser, semantic, lowering and LLVM-emission stages. Lowering includes specialization. The CLI stage samples run through `ashe check`; the original harness only executed size 1 per shape. The corrected harness executes every selected source before timing it. The await-loop shape is checked at all sizes 1 through 64, while its source and LLVM shape stay constant.
 
-The full matrix records sizes 1, 2, 4, 8, 16, 24, 32, 48 and 64 with three stage-profile samples per workload and size. The critical taskgroup/await shape has a separate five-sample run. Workload order is reversed on alternating rounds. Each source and LLVM module has a SHA-256; stage samples retain wall time and process peak RSS. Counts are textual module counts: function definitions, labels, and instruction lines in the emitter's two-space format. These instruction counts are exact for this emitter output; they are not dynamic instruction counts.
+The [independent revalidation](../benchmarks/results/io3-async-revalidation.json.gz) ran all 81 combinations with the default Debug run profile, timing diagnostics off, exit zero, byte-exact stdout and empty stderr. Use the matrix command below with five repeats. All 81 tuples of workload, size, source hash and raw LLVM hash matched the original matrix plus focal records. Compiler source hashes match, CLI and emitter binary hashes differ. This establishes fresh functional evidence for those sources, without retroactively validating the original binaries or the separate Clang O2 output. The optional Clang diagnostic now consumes only an already selected and checked input. The harness hash in the rerun was read at completion after editing the optional Clang path during the campaign. That path was disabled for the rerun.
+
+The original full matrix records sizes 1, 2, 4, 8, 16, 24, 32, 48 and 64 with three stage-profile samples per workload and size. The critical taskgroup/await shape has a separate five-sample run. Workload order is reversed on alternating rounds. Each source and LLVM module has a SHA-256; stage samples retain wall time and process peak RSS. Counts are textual module counts: function definitions, labels, and instruction lines in the emitter's two-space format. These instruction counts are exact for this emitter output; they are not dynamic instruction counts.
 
 Host: macOS 27.3.1 ARM64; Rust/Cargo `1.99.1`; Python `3.14.7`; Homebrew Clang/LLVM `22.1.8`. Compiler code is the `d7ea34a` baseline; the diagnostic example and harness were local changes, recorded by a compiler-source SHA-256 in the result. The tree was dirty only for this research instrumentation and harness. No main checkout or `target/` was used. This is macOS ARM64 evidence, not Fedora evidence.
 
@@ -105,17 +107,17 @@ The expansion therefore has two proven sources: repeated emitted cleanup per sta
 
 | Requested class | Evidence in this investigation | Limit |
 | --- | --- | --- |
-| Sync repeated code | `sync_unrolled`, 1–64 | Compile shape only; no sync runtime comparison campaign. |
-| Async without effective child suspension | `async_no_await` | Exact-output runtime verified at size 1; all sizes checked and emitted. |
-| Sequential await | `await_sequential` | Static await count grows with size; exact runtime verified at size 1. |
-| Repeated awaits with fixed source | `await_loop` | Bounds 1–64; `ashe check` at all sizes and exact-output runs at bounds 1 and 64 (`2080` at 64). |
+| Sync repeated code | `sync_unrolled`, 1–64 | All selected sizes revalidated; no sync runtime comparison campaign. |
+| Async without effective child suspension | `async_no_await` | All selected sizes revalidated. |
+| Sequential await | `await_sequential` | Static await count grows with size; all selected sizes revalidated. |
+| Repeated awaits with fixed source | `await_loop` | Bounds 1–64; `ashe check` at all sizes and exact-output runs at all selected bounds (`2080` at 64). |
 | Independent tasks / taskgroups | `taskgroup_await_all`, provider-free child-await shape | Provider-free synthetic futures; not Tokio timers. |
 | Nested taskgroups | `taskgroup_nested`, depth 1–64 | Tests nested code shape, not deeply nested dynamic runtime pressure. |
 | Tokio timers | Existing IO2.5 timer evidence | Reused; no new timer campaign in this study. |
 | Provider simulated, no networking | `ready`/`fetch` taskgroup shape | A compiler fixture, not a separately linked provider. |
 | HTTP Reqwest | Existing IO3-B1 report and archive | Reused historical end-to-end run; no public HTTP API. |
-| Owned cleanup | `owned_cleanup` | Exact runtime verification at size 1; all sizes compile/check. |
-| Throws/error propagation | `throws_cleanup` | Exact runtime verification at size 1; fallible join code inspected. |
+| Owned cleanup | `owned_cleanup` | All selected sizes revalidated. |
+| Throws/error propagation | `throws_cleanup` | All selected sizes revalidated. Fallible join code inspected. |
 | Source unrolled versus equivalent loop | `await_sequential` and `await_loop` | The loop is sequential; no grammar-supported dynamic fanout API exists in this slice. |
 | Runtime operation count with one binary | IO3-B1 64-task HTTP binary | Runtime-side harness varies provider requests; compiler work is fixed for that executable. |
 

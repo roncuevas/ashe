@@ -298,7 +298,7 @@ Phase columns distinguish source generation, parse (which includes the internal 
 
 ## IO3 async compiler scaling
 
-[`profile_async_codegen.py`](profile_async_codegen.py) compares synchronous unrolling, async calls without suspension, static and looped awaits, taskgroup fanout/nesting, owned cleanup, and fallible children at sizes 1, 2, 4, 8, 16, 24, 32, 48 and 64. It keeps source/LLVM hashes and samples, verifies exact output at size 1 per shape, and records separate frontend, semantic, lowering and LLVM emission times. The critical taskgroup/await shape has five samples; other shapes have three. See the [investigation report](../docs/IO3_ASYNC_COMPILATION_SCALING.md) for root cause, stage curves, Clang per-pass profiles, toolchain limits and the proposed regression.
+[`profile_async_codegen.py`](profile_async_codegen.py) compares synchronous unrolling, async calls without suspension, static and looped awaits, taskgroup fanout/nesting, owned cleanup, and fallible children at sizes 1, 2, 4, 8, 16, 24, 32, 48 and 64. It keeps source/LLVM hashes and samples, runs every selected source with the default CLI profile before measuring it and checks exit status, exact stdout and empty stderr, and records separate frontend, semantic, lowering and LLVM emission times. The historical matrix has three samples per shape and five for the focal case. The [revalidation](results/io3-async-revalidation.json.gz) used five rounds for every case. See the [investigation report](../docs/IO3_ASYNC_COMPILATION_SCALING.md) for root cause, stage curves, Clang per-pass profiles, toolchain limits and the proposed regression.
 
 Build the CLI and internal LLVM emitter with the same compiler checkout, then run:
 

@@ -200,6 +200,12 @@ def main() -> int:
         parser.error("sizes must be positive, unique, and increasing")
     if not workloads or any(workload not in WORKLOADS for workload in workloads):
         parser.error("unknown workload")
+    if args.repeats < 1:
+        parser.error("repeats must be positive")
+    if args.clang_profile_size is not None and (
+        args.clang_profile_size not in sizes or "taskgroup_async_child_await_all" not in workloads
+    ):
+        parser.error("Clang profiling requires a selected taskgroup_async_child_await_all case")
     if not args.binary.is_file() or not args.emitter.is_file():
         parser.error("build ashe and the emit_llvm_fixture example first")
     clang_path = shutil.which(args.clang)
@@ -208,6 +214,8 @@ def main() -> int:
     tool_env = os.environ.copy()
     tool_env["PATH"] = f"{Path(clang_path).resolve().parent}{os.pathsep}{tool_env['PATH']}"
 
+    verification_env = tool_env.copy()
+    verification_env.pop("ASHE_PROFILE_TIMINGS", None)
     records = []
     with tempfile.TemporaryDirectory(prefix="ashe-async-codegen-") as temporary:
         directory = Path(temporary)
@@ -222,7 +230,19 @@ def main() -> int:
                 source_path.with_suffix(".stdout").write_text(
                     expected_stdout(size, workload), encoding="utf-8"
                 )
-                emit_environment = os.environ.copy()
+                expected = source_path.with_suffix(".stdout").read_bytes()
+                run = subprocess.run(
+                    [str(args.binary.resolve()), "run", str(source_path)],
+                    capture_output=True, env=verification_env, timeout=1800,
+                )
+                if (run.returncode or run.stdout != expected or run.stderr
+                        or source_path.read_bytes() != source_bytes):
+                    raise RuntimeError(
+                        f"{workload}/{size} failed exact-output run verification: "
+                        f"status={run.returncode} stdout={run.stdout!r} "
+                        f"expected={expected!r} stderr={run.stderr!r}"
+                    )
+                emit_environment = tool_env.copy()
                 emit_environment["ASHE_PROFILE_TIMINGS"] = "1"
                 emit_started = time.perf_counter_ns()
                 emitted = subprocess.run(
@@ -243,6 +263,9 @@ def main() -> int:
                     "workload": workload,
                     "size": size,
                     "source_path": source_path,
+                    "validation": {"command": "ashe run", "profile": "CLI default",
+                                   "source_sha256": sha256(source_bytes),
+                                   "stdout_sha256": sha256(run.stdout)},
                     "source_bytes": len(source_bytes),
                     "source_sha256": sha256(source_bytes),
                     "generated_bindings": size if workload != "sync_unrolled" else size,
@@ -261,31 +284,6 @@ def main() -> int:
         cases = list(case_files)
         profile_env = tool_env.copy()
         profile_env["ASHE_PROFILE_TIMINGS"] = "1"
-        verification_env = tool_env.copy()
-        verification_env.pop("ASHE_PROFILE_TIMINGS", None)
-        for workload in workloads:
-            fixture = case_files.get((workload, 1), {}).get("source_path")
-            if fixture is None:
-                fixture = directory / f"{workload}-verify-1.ashe"
-                fixture.write_text(source_for(1, workload), encoding="utf-8")
-                fixture.with_suffix(".stdout").write_text(
-                    expected_stdout(1, workload), encoding="utf-8"
-                )
-            verification = measure_command(
-                [str(args.binary.resolve()), "run", str(fixture)], env=verification_env
-            )
-            expected = fixture.with_suffix(".stdout").read_text(encoding="utf-8")
-            if (
-                verification["returncode"]
-                or verification["stdout"] != expected
-                or verification["stderr"]
-            ):
-                raise RuntimeError(
-                    f"{workload}/{sizes[0]} failed exact-output run verification: "
-                    f"status={verification['returncode']} "
-                    f"stdout={verification['stdout']!r} expected={expected!r} "
-                    f"stderr={verification['stderr']}"
-                )
         for round_index in range(args.repeats):
             order = cases if round_index % 2 == 0 else list(reversed(cases))
             sample_order.append([f"{workload}:{size}" for workload, size in order])
@@ -294,6 +292,8 @@ def main() -> int:
                 profiled = measure_command(
                     [str(args.binary.resolve()), "check", str(source_path)], env=profile_env
                 )
+                if sha256(source_path.read_bytes()) != case_files[(workload, size)]["source_sha256"]:
+                    raise RuntimeError(f"{workload}/{size} source changed after validation")
                 if profiled["returncode"]:
                     raise RuntimeError(
                         profiled["stderr"] or profiled["stdout"] or "profile failed"
@@ -320,13 +320,10 @@ def main() -> int:
             workload = "taskgroup_async_child_await_all"
             source_path = directory / f"{workload}-{size}.ashe"
             llvm_path = directory / f"{workload}-{size}.ll"
-            source_path.write_text(source_for(size, workload), encoding="utf-8")
-            emitted = subprocess.run(
-                [str(args.emitter.resolve()), str(source_path)],
-                capture_output=True,
-                check=True,
-            )
-            llvm_path.write_bytes(emitted.stdout)
+            case = case_files[(workload, size)]
+            if (sha256(source_path.read_bytes()) != case["source_sha256"]
+                    or sha256(llvm_path.read_bytes()) != case["llvm_sha256"]):
+                raise RuntimeError("Clang input changed since validation")
             optimized_path = directory / f"{workload}-{size}.optimized.ll"
             report = subprocess.run(
                 [clang_path, "-O2", "-ftime-report=per-pass", "-Wno-override-module", "-S", "-emit-llvm", "-x", "ir", str(llvm_path), "-o", str(optimized_path)],
@@ -341,8 +338,8 @@ def main() -> int:
             clang_profile = {
                 "workload": workload,
                 "size": size,
-                "llvm_bytes": len(emitted.stdout),
-                "llvm_sha256": sha256(emitted.stdout),
+                "llvm_bytes": case["llvm_bytes"],
+                "llvm_sha256": sha256(llvm_path.read_bytes()),
                 "optimized_llvm_bytes": optimized_path.stat().st_size,
                 "optimized_llvm_sha256": sha256(optimized_path.read_bytes()),
                 "optimized_llvm": llvm_counts(optimized_path.read_bytes()),
