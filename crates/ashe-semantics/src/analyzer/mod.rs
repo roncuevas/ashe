@@ -151,7 +151,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     ],
                 ),
             ]),
-            enum_payloads: HashMap::new(),
+            // Payload-free synthetic cases must be registered so `Copyable` can
+            // be checked per case, as it was for the former builtin type.
+            enum_payloads: ["outOfRange", "fractional", "nonFinite"]
+                .into_iter()
+                .map(|case| (("ConversionError".to_owned(), case.to_owned()), Vec::new()))
+                .collect(),
             synthetic_enums: vec![
                 SyntheticEnum {
                     name: "ArithmeticError".to_owned(),

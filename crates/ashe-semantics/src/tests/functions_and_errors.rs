@@ -913,3 +913,9 @@ fn conversion_error_is_a_synthetic_enum_with_three_cases() {
     .expect_err("missing cases must be rejected");
     assert!(!errors.is_empty(), "{errors:?}");
 }
+
+#[test]
+fn conversion_error_stays_copyable_as_the_former_builtin_was() {
+    analyze_source("fn keep(value: copy ConversionError) -> Int {\n    return 1\n}\nfn main() {}")
+        .expect("copy ConversionError is accepted, as it was before the enum refactor");
+}
