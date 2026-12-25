@@ -529,3 +529,31 @@ fn conversion_error_cases_share_the_legacy_text_when_thrown_and_printed() {
         );
     }
 }
+
+#[test]
+fn switch_distinguishes_every_conversion_error_case_in_debug_and_release() {
+    let source = SourceFile::new(
+        "fn describe(error: ConversionError) -> String {\n    switch error {\n    case .outOfRange: return \"range\"\n    case .fractional: return \"fraction\"\n    case .nonFinite: return \"finite\"\n    }\n}\nfn main() {\n    print(describe(ConversionError.outOfRange()))\n    print(describe(ConversionError.fractional()))\n    print(describe(ConversionError.nonFinite()))\n}",
+    );
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "range\nfraction\nfinite\n",
+            "release={release}"
+        );
+    }
+}
+
+#[test]
+fn repeated_awaits_of_a_conversion_error_future_run_in_debug_and_release() {
+    let source = SourceFile::new(
+        "async fn load(value: copy Float64) throws ConversionError -> Int {\n    return try Int(value)\n}\nasync fn consume() {\n    const future = load(2.0)\n    do {\n        const first = try await future\n        const second = try await future\n        print(first + second)\n    } catch error {\n        print(error)\n    }\n}\nfn main() {\n    taskgroup {\n        async const done = consume()\n        await done\n    }\n}",
+    );
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}: {}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "4\n", "release={release}");
+    }
+}

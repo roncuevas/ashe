@@ -542,9 +542,9 @@ Repository documents referenced: `docs/CORE_LANGUAGE_II.md`, `docs/ARGUMENT_LABE
 - Verified: `throws`/`catch` and uncaught legacy text match the baseline binary (`conversion error`, `other`); the switch over the three cases is exhaustive; a missing case is rejected.
 - Consequence to review: like `ArithmeticError.overflow()`, `ConversionError.outOfRange()` and the other cases are constructible from user code. This follows from reusing the synthetic-enum infrastructure and is part of the reviewed surface.
 
-**Typed errors in `catch` (independent evolution, not CORE-6)**
+**Typed errors in `catch` (CORE-6, coordinated with IO)**
 
-Binding a caught error as its typed case (rather than legacy text) would require carrying a case tag through `route_error`, promise error slots, and taskgroup primary errors. That changes the error ABI and async propagation, so it is out of this refactor. It is a separate evolution, coordinated with the IO line, and not part of CORE-6.
+Binding a caught error as its typed case (rather than legacy text) would require carrying a case tag through `route_error`, promise error slots, and taskgroup primary errors. That changes the error ABI and async propagation, so it is out of this refactor. It belongs to CORE-6 and is coordinated with the IO line, as agreed. Until then, `catch` binds legacy text.
 
 **Approved decisions**
 

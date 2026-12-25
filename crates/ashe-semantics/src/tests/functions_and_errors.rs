@@ -919,3 +919,15 @@ fn conversion_error_stays_copyable_as_the_former_builtin_was() {
     analyze_source("fn keep(value: copy ConversionError) -> Int {\n    return 1\n}\nfn main() {}")
         .expect("copy ConversionError is accepted, as it was before the enum refactor");
 }
+
+#[test]
+fn future_of_a_conversion_error_function_allows_repeated_awaits_of_copyable_results() {
+    analyze_source(
+        "async fn load() throws ConversionError -> Int { return try Int(1.5) } async fn consume() throws ConversionError { const future = load() const first = try await future const second = try await future } fn main() {}",
+    )
+    .expect("a Copyable Int result of a ConversionError function may be awaited twice");
+    analyze_source(
+        "async fn load(value: copy ConversionError) -> Int { return 1 } fn main() {}",
+    )
+    .expect("copy ConversionError parameters remain accepted in async functions");
+}
