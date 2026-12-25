@@ -513,3 +513,19 @@ fn user_function_named_int64_keeps_its_declared_error_type() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn conversion_error_cases_share_the_legacy_text_when_thrown_and_printed() {
+    let source = SourceFile::new(
+        "fn fail() throws ConversionError -> Int {\n    throw ConversionError.nonFinite()\n}\nfn main() {\n    print(ConversionError.fractional())\n    do {\n        print(try fail())\n    } catch error {\n        print(error)\n    }\n}",
+    );
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "conversion error\nconversion error\n",
+            "release={release}"
+        );
+    }
+}

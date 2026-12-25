@@ -900,3 +900,16 @@ fn does_not_confuse_literal_values_with_expression_nodes() {
         Some(Type::Integer(IntegerKind::INT))
     );
 }
+
+#[test]
+fn conversion_error_is_a_synthetic_enum_with_three_cases() {
+    analyze_source(
+        "fn describe(error: ConversionError) -> Int {\n    switch error {\n    case .outOfRange: return 1\n    case .fractional: return 2\n    case .nonFinite: return 3\n    }\n}\nfn main() {}",
+    )
+    .expect("every ConversionError case is exhaustively handled");
+    let errors = analyze_source(
+        "fn describe(error: ConversionError) -> Int {\n    switch error {\n    case .outOfRange: return 1\n    }\n}\nfn main() {}",
+    )
+    .expect_err("missing cases must be rejected");
+    assert!(!errors.is_empty(), "{errors:?}");
+}

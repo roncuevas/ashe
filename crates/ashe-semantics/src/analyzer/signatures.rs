@@ -147,7 +147,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             let throws_type = match throws_type {
                 Some(Type::OverflowError) => Some(Type::OverflowError),
                 Some(Type::DivisionError) => Some(Type::DivisionError),
-                Some(Type::ConversionError) => Some(Type::ConversionError),
                 Some(Type::BoundsError) => Some(Type::BoundsError),
                 Some(type_ @ Type::Enum(_)) => Some(type_),
                 Some(type_) => {

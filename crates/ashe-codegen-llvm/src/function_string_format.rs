@@ -7,6 +7,15 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         enum_name: &str,
         span: Span,
     ) -> Option<StringValue> {
+        if enum_name == "ConversionError" {
+            // Every case shares one legacy text, so the case tag is not read.
+            let c_string = self.module.c_string_pointer(Self::CONVERSION_ERROR_TEXT);
+            let descriptor = self.wrap_error_text(&c_string);
+            return Some(StringValue {
+                operand: descriptor,
+                owned: true,
+            });
+        }
         let Some(enum_) = self.module.enums.get(enum_name).cloned() else {
             self.report(
                 CodegenErrorKind::UnsupportedType(Type::Enum(enum_name.to_owned())),

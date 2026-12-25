@@ -137,24 +137,46 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             loop_depth: 0,
             caught_errors: Vec::new(),
             try_depth: 0,
-            enum_cases: HashMap::from([(
-                "ArithmeticError".to_owned(),
-                vec!["overflow".to_owned(), "divisionByZero".to_owned()],
-            )]),
+            enum_cases: HashMap::from([
+                (
+                    "ArithmeticError".to_owned(),
+                    vec!["overflow".to_owned(), "divisionByZero".to_owned()],
+                ),
+                (
+                    "ConversionError".to_owned(),
+                    vec![
+                        "outOfRange".to_owned(),
+                        "fractional".to_owned(),
+                        "nonFinite".to_owned(),
+                    ],
+                ),
+            ]),
             enum_payloads: HashMap::new(),
-            synthetic_enums: vec![SyntheticEnum {
-                name: "ArithmeticError".to_owned(),
-                cases: vec![
-                    SyntheticEnumCase {
-                        name: "overflow".to_owned(),
-                        payload_types: Vec::new(),
-                    },
-                    SyntheticEnumCase {
-                        name: "divisionByZero".to_owned(),
-                        payload_types: Vec::new(),
-                    },
-                ],
-            }],
+            synthetic_enums: vec![
+                SyntheticEnum {
+                    name: "ArithmeticError".to_owned(),
+                    cases: vec![
+                        SyntheticEnumCase {
+                            name: "overflow".to_owned(),
+                            payload_types: Vec::new(),
+                        },
+                        SyntheticEnumCase {
+                            name: "divisionByZero".to_owned(),
+                            payload_types: Vec::new(),
+                        },
+                    ],
+                },
+                SyntheticEnum {
+                    name: "ConversionError".to_owned(),
+                    cases: ["outOfRange", "fractional", "nonFinite"]
+                        .into_iter()
+                        .map(|name| SyntheticEnumCase {
+                            name: name.to_owned(),
+                            payload_types: Vec::new(),
+                        })
+                        .collect(),
+                },
+            ],
             result_enum_names: HashMap::new(),
             struct_names: HashSet::new(),
             struct_fields: HashMap::new(),
