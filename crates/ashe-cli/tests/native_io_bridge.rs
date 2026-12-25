@@ -1,10 +1,11 @@
+#[path = "common/http_server.rs"]
+mod http_server;
+
 use std::ffi::OsString;
 use std::io::{Read, Write};
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::thread;
 use std::time::Duration;
 
 static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
@@ -235,31 +236,23 @@ fn native_http_consumer_links_the_http_archive_without_cargo_or_rustc() {
         );
     }
 
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind local HTTP fixture");
-    let url = format!(
-        "http://{}/response",
-        listener.local_addr().expect("read local HTTP address")
-    );
-    let server = thread::spawn(move || {
-        for _ in 0..2 {
-            let (mut stream, _) = listener.accept().expect("accept local HTTP request");
-            stream
-                .set_nonblocking(false)
-                .expect("set local HTTP stream blocking");
-            stream
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .expect("bound local HTTP request read");
-            let mut request = [0; 2048];
-            let request_bytes = stream.read(&mut request).expect("read local HTTP request");
-            assert!(
-                request_bytes > 0,
-                "HTTP client closed before sending a request"
-            );
-            stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: close\r\n\r\nashe-http-ok")
-                .expect("write local HTTP response");
-        }
+    let server = http_server::LocalServer::spawn(2, |mut stream| {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("bound local HTTP request read");
+        let mut request = [0; 2048];
+        let request_bytes = stream.read(&mut request).expect("read local HTTP request");
+        assert!(
+            request_bytes > 0,
+            "HTTP client closed before sending a request"
+        );
+        stream
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: close\r\n\r\nashe-http-ok",
+            )
+            .expect("write local HTTP response");
     });
+    let url = format!("http://{}/response", server.address());
 
     let c_source = include_str!("fixtures/tokio_http.c")
         .replace("__HTTP_URL__", &url)
