@@ -101,6 +101,8 @@ struct AdmissionPermit {
     _http_process: Option<OwnedSemaphorePermit>,
     _bytes_runtime: Option<OwnedSemaphorePermit>,
     _bytes_process: Option<OwnedSemaphorePermit>,
+    #[cfg(io2_bench_instrumentation)]
+    http_bytes: u64,
 }
 
 static PROCESS_ADMISSION: OnceLock<Arc<Semaphore>> = OnceLock::new();
@@ -141,7 +143,10 @@ fn http_process_bytes() -> Arc<Semaphore> {
 impl Drop for AdmissionPermit {
     fn drop(&mut self) {
         #[cfg(io2_bench_instrumentation)]
-        super::io2_metrics::provider_operation_removed();
+        {
+            super::io2_metrics::provider_operation_removed();
+            super::io2_metrics::provider_bytes_removed(self.http_bytes);
+        }
     }
 }
 
@@ -418,17 +423,32 @@ async fn dispatch(sink: Weak<WakeSink>, mut work: Receiver<Work>, mut control: R
 
 #[cfg(feature = "http")]
 fn build_http_client() -> Result<reqwest::Client, ()> {
-    reqwest::Client::builder()
+    #[cfg(io2_bench_instrumentation)]
+    let request_timeout = std::env::var("ASHE_IO3_DIAGNOSTIC_HTTP_TIMEOUT_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|milliseconds| (1..=5_000).contains(milliseconds))
+        .map(Duration::from_millis)
+        .unwrap_or(Duration::from_secs(30));
+    #[cfg(not(io2_bench_instrumentation))]
+    let request_timeout = Duration::from_secs(30);
+    let builder = reqwest::Client::builder()
         .retry(reqwest::retry::never())
         .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(30))
+        .connect_timeout(request_timeout.min(Duration::from_secs(5)))
+        .timeout(request_timeout)
         .pool_idle_timeout(Duration::from_secs(15))
         .pool_max_idle_per_host(2)
         .http1_only()
-        .http1_max_headers(64)
-        .build()
-        .map_err(|_| ())
+        .http1_max_headers(64);
+    #[cfg(io3_test_tls)]
+    let builder = if let Some(ca_path) = std::env::var_os("ASHE_IO3_TEST_TLS_CA_PATH") {
+        let ca_pem = std::fs::read(ca_path).map_err(|_| ())?;
+        builder.tls_certs_only([reqwest::Certificate::from_pem(&ca_pem).map_err(|_| ())?])
+    } else {
+        builder
+    };
+    builder.build().map_err(|_| ())
 }
 
 #[cfg(feature = "http")]
@@ -594,6 +614,8 @@ fn enqueue_start(driver: &Driver, operation: u64, delay_ms: u64) -> i32 {
         _http_process: None,
         _bytes_runtime: None,
         _bytes_process: None,
+        #[cfg(io2_bench_instrumentation)]
+        http_bytes: 0,
     };
     queue_permit.send(Work::Start {
         operation,
@@ -663,6 +685,7 @@ fn enqueue_http_start(driver: &mut Driver, operation: u64, url: &str, response_l
         super::io2_metrics::work_queued();
         super::io2_metrics::provider_operation_added();
         super::io2_metrics::provider_operation_admitted();
+        super::io2_metrics::provider_bytes_added(byte_count as u64);
     }
     queue_permit.send(Work::StartHttp {
         operation,
@@ -675,6 +698,8 @@ fn enqueue_http_start(driver: &mut Driver, operation: u64, url: &str, response_l
             _http_process: Some(http_process),
             _bytes_runtime: Some(bytes_runtime),
             _bytes_process: Some(bytes_process),
+            #[cfg(io2_bench_instrumentation)]
+            http_bytes: byte_count as u64,
         },
     });
     STATUS_OK

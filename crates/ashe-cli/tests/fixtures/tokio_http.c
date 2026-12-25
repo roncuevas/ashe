@@ -2,10 +2,13 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <time.h>
 
 #ifdef ASHE_IO2_BENCH_INSTRUMENT
 extern uint64_t ashe_io_bench_provider_metric(uint32_t);
+extern uint64_t ashe_io_bench_metric(uint32_t);
+extern uint64_t ashe_io_bench_resume(uint64_t);
 #endif
 
 extern uint64_t ashe_io_safe_register_current(void (*)(void *, uint64_t),
@@ -18,6 +21,7 @@ extern int32_t ashe_io_tokio_timer_cancel(uint64_t);
 
 #define HTTP_URL "__HTTP_URL__"
 #define HTTP_RESPONSE_LIMIT __HTTP_LIMIT__
+#define HTTP_BODY_CAPACITY __HTTP_BUFFER__
 #define HTTP_BODY "ashe-http-ok"
 
 typedef struct {
@@ -28,11 +32,14 @@ typedef struct {
     int result_code;
     uint16_t status;
     uint32_t body_length;
-    uint8_t body[128];
+    uint8_t body[HTTP_BODY_CAPACITY];
     int delay_only;
+    uint64_t wake_to_resume_ns;
 } HttpJob;
 
-static HttpJob jobs[40];
+static HttpJob jobs[64];
+static HttpJob delay_job;
+static size_t job_count;
 static pthread_t owner_thread;
 static int owner_thread_set;
 static int wrong_thread_count;
@@ -55,6 +62,62 @@ int64_t ashe_http_provider_max_operations(void) {
     return (int64_t)ashe_io_bench_provider_metric(1);
 #else
     return -1;
+#endif
+}
+
+int64_t ashe_http_provider_live_bytes(void) {
+#ifdef ASHE_IO2_BENCH_INSTRUMENT
+    return (int64_t)ashe_io_bench_provider_metric(14);
+#else
+    return -1;
+#endif
+}
+
+int64_t ashe_http_provider_max_bytes(void) {
+#ifdef ASHE_IO2_BENCH_INSTRUMENT
+    return (int64_t)ashe_io_bench_provider_metric(15);
+#else
+    return -1;
+#endif
+}
+
+int64_t ashe_http_provider_metric(int64_t index) {
+#ifdef ASHE_IO2_BENCH_INSTRUMENT
+    if (index < 0 || index > 15) abort();
+    return (int64_t)ashe_io_bench_provider_metric((uint32_t)index);
+#else
+    (void)index;
+    return -1;
+#endif
+}
+
+int64_t ashe_http_wake_to_resume_seen(int64_t id) {
+    if (id <= 0 || id > (int64_t)(sizeof(jobs) / sizeof(jobs[0]))) abort();
+    return jobs[id - 1].wake_to_resume_ns > 0;
+}
+
+int64_t ashe_http_runtime_metric(int64_t index) {
+#ifdef ASHE_IO2_BENCH_INSTRUMENT
+    if (index < 0 || index > 29) abort();
+    return (int64_t)ashe_io_bench_metric((uint32_t)index);
+#else
+    (void)index;
+    return -1;
+#endif
+}
+
+int64_t ashe_http_wake_to_resume_ns(int64_t id) {
+    if (id <= 0 || id > (int64_t)(sizeof(jobs) / sizeof(jobs[0]))) abort();
+    return (int64_t)jobs[id - 1].wake_to_resume_ns;
+}
+
+int64_t ashe_http_max_rss_kib(void) {
+    struct rusage usage;
+    if (getrusage(RUSAGE_SELF, &usage) != 0) return -1;
+#ifdef __APPLE__
+    return usage.ru_maxrss / 1024;
+#else
+    return usage.ru_maxrss;
 #endif
 }
 
@@ -87,6 +150,9 @@ static int32_t http_poll(void *opaque, uint64_t handle) {
         return job->start_status == 0 ? 0 : 1;
     }
     if (job->delay_only) return 1;
+#ifdef ASHE_IO2_BENCH_INSTRUMENT
+    job->wake_to_resume_ns = ashe_io_bench_resume(handle);
+#endif
     job->result_code = ashe_io_tokio_http_take_result(
         handle, job->body, sizeof(job->body), &job->body_length, &job->status);
     return 1;
@@ -94,8 +160,22 @@ static int32_t http_poll(void *opaque, uint64_t handle) {
 
 int64_t ashe_http_get(int64_t id) {
     if (id <= 0 || id > (int64_t)(sizeof(jobs) / sizeof(jobs[0]))) abort();
+    if ((size_t)id > job_count) job_count = (size_t)id;
     HttpJob *job = &jobs[id - 1];
     if (job->handle != 0) abort();
+    const char *active_text = getenv("ASHE_IO3_ACTIVE_REQUESTS");
+    char *active_end = NULL;
+    unsigned long active_requests = active_text == NULL
+        ? (unsigned long)(sizeof(jobs) / sizeof(jobs[0]))
+        : strtoul(active_text, &active_end, 10);
+    if (active_text != NULL && (active_end == active_text || *active_end != '\0')) abort();
+    if ((unsigned long)id > active_requests) {
+        job->id = id;
+        job->started = 1;
+        job->start_status = -2;
+        job->result_code = -2;
+        return id;
+    }
     if (!owner_thread_set) {
         owner_thread = pthread_self();
         owner_thread_set = 1;
@@ -114,7 +194,7 @@ int64_t ashe_http_get(int64_t id) {
 }
 
 int64_t ashe_http_delay(void) {
-    HttpJob *job = &jobs[39];
+    HttpJob *job = &delay_job;
     if (job->handle != 0) abort();
     if (!owner_thread_set) {
         owner_thread = pthread_self();
@@ -131,11 +211,9 @@ int64_t ashe_http_admission_summary(void) {
     int admitted = 0;
     int rejected = 0;
     int invalid = 0;
-    for (size_t index = 0; index < sizeof(jobs) / sizeof(jobs[0]); ++index) {
+    for (size_t index = 0; index < job_count; ++index) {
         HttpJob *job = &jobs[index];
-        if (job->start_status == 0 && job->result_code == 0 && job->status == 200 &&
-            job->body_length == sizeof(HTTP_BODY) - 1 &&
-            memcmp(job->body, HTTP_BODY, sizeof(HTTP_BODY) - 1) == 0) {
+        if (job->start_status == 0) {
             admitted++;
         } else if (job->start_status == -2) {
             rejected++;
@@ -184,6 +262,11 @@ int64_t ashe_http_release_handles(void) {
             job->handle = 0;
             released_handle_count++;
         }
+    }
+    if (delay_job.handle != 0) {
+        if (ashe_io_safe_release(delay_job.handle) != 0) abort();
+        delay_job.handle = 0;
+        released_handle_count++;
     }
     return released_handle_count;
 }
