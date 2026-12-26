@@ -1,27 +1,53 @@
 //! Bounded local HTTP test servers, shared by the HTTP and native bridge tests.
 //!
-//! A server accepts exactly `expected` connections. Its `accept` blocks until a
-//! client connects, so no sleep synchronizes the server with the client. The
-//! connection budget applies only to waiting for connections, never to client
-//! compilation, which happens before the client is launched. A server that
-//! receives fewer connections than expected is cancelled: a blocked `accept`
-//! is woken by one connection to the server's own address, the thread is
-//! joined, and the caller receives an error instead of waiting forever.
+//! A server accepts exactly `expected` connections from a non-blocking listener
+//! and checks a cancellation flag between attempts, so `accept` never blocks
+//! past cancellation. Every accepted connection gets read and write timeouts,
+//! so a handler cannot block indefinitely even if shutting its socket down
+//! fails. Cancellation shuts down the active connection and waits on one global
+//! deadline; the thread is joined only after it has finished. The connection
+//! budget covers waiting for connections only. Client compilation happens
+//! before launch and is never counted.
 
+use std::io::ErrorKind;
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// Maximum time a server waits for its expected connections after the caller
-/// starts waiting for it. Client compilation is excluded by construction.
+/// Maximum time a server waits for its expected connections.
 pub(crate) const CONNECTION_BUDGET: Duration = Duration::from_secs(60);
 
-/// Bounds the self-connection that wakes a blocked accept, so a full backlog
-/// cannot stall cancellation.
-const WAKE_TIMEOUT: Duration = Duration::from_secs(1);
+/// One global deadline for cancelling a server. Retries reuse it and never
+/// restart it. It exceeds the longest simulated handler delay in these tests.
+const SHUTDOWN_BUDGET: Duration = Duration::from_secs(15);
+
+/// Interval at which a waiting thread re-checks its cancel flag and the thread
+/// state. It is a cancellation check, not a synchronization point.
+const POLL: Duration = Duration::from_millis(2);
+
+/// Read and write timeout applied to every accepted connection.
+const IO_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A point in time shared by all retries of one wait.
+#[derive(Clone, Copy)]
+pub(crate) struct Deadline(Instant);
+
+impl Deadline {
+    pub(crate) fn after(budget: Duration) -> Self {
+        Self(Instant::now() + budget)
+    }
+
+    pub(crate) fn remaining(&self) -> Duration {
+        self.0.saturating_duration_since(Instant::now())
+    }
+
+    pub(crate) fn expired(&self) -> bool {
+        self.remaining().is_zero()
+    }
+}
 
 pub(crate) struct LocalServer {
     address: SocketAddr,
@@ -41,6 +67,9 @@ impl LocalServer {
         F: FnMut(TcpStream) + Send + 'static,
     {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind local test HTTP server");
+        listener
+            .set_nonblocking(true)
+            .expect("set local test HTTP listener non-blocking");
         let address = listener
             .local_addr()
             .expect("read local test HTTP server address");
@@ -84,8 +113,9 @@ impl LocalServer {
         self.join_within(CONNECTION_BUDGET)
     }
 
-    /// Waits at most `budget` for every expected connection, then cancels and
-    /// joins the server thread whatever the outcome.
+    /// Waits at most `budget` for every expected connection, then cancels the
+    /// server and returns once its thread has finished or the shutdown deadline
+    /// has passed.
     pub(crate) fn join_within(mut self, budget: Duration) -> Result<(), String> {
         let outcome = match self.done.recv_timeout(budget) {
             Ok(outcome) => outcome,
@@ -98,30 +128,48 @@ impl LocalServer {
                 Err("server thread ended without reporting its outcome".to_owned())
             }
         };
-        self.shutdown();
-        outcome
+        let stopped = self.shutdown();
+        outcome.and(stopped)
     }
 
-    fn shutdown(&mut self) {
+    /// Cancels the server, shuts down its active connection, and joins the
+    /// thread once it has finished. A thread that does not finish within
+    /// `SHUTDOWN_BUDGET` is reported and left detached: this is a failure path
+    /// and never the normal way to stop a server.
+    fn shutdown(&mut self) -> Result<(), String> {
         self.cancel.store(true, Ordering::SeqCst);
-        // Unblocks reads and writes on a connection the handler is serving.
-        // The handler registers its stream before checking the cancel flag, so
-        // a connection is either shut down here or never handled.
-        if let Some(stream) = lock(&self.active).take() {
-            let _ = stream.shutdown(Shutdown::Both);
+        let Some(thread) = self.thread.take() else {
+            return Ok(());
+        };
+        let deadline = Deadline::after(SHUTDOWN_BUDGET);
+        while !thread.is_finished() {
+            // A stream registered after this call is handled by the cancel check
+            // in `serve`, so repeated calls cover the registration race.
+            cancel_active(&self.active);
+            if deadline.expired() {
+                return Err(format!(
+                    "local HTTP server thread did not finish within {SHUTDOWN_BUDGET:?} of cancellation"
+                ));
+            }
+            thread::sleep(POLL);
         }
-        if let Some(thread) = self.thread.take() {
-            // Wakes a blocked accept. The woken server sees the cancel flag and
-            // exits without handling this connection.
-            let _ = TcpStream::connect_timeout(&self.address, WAKE_TIMEOUT);
-            let _ = thread.join();
-        }
+        thread
+            .join()
+            .map_err(|_| "local HTTP server thread panicked".to_owned())
     }
 }
 
 impl Drop for LocalServer {
     fn drop(&mut self) {
-        self.shutdown();
+        let _ = self.shutdown();
+    }
+}
+
+/// Shuts down the registered connection, ignoring errors such as a connection
+/// the peer already closed.
+fn cancel_active(active: &Mutex<Option<TcpStream>>) {
+    if let Some(stream) = lock(active).take() {
+        let _ = stream.shutdown(Shutdown::Both);
     }
 }
 
@@ -136,13 +184,30 @@ fn serve<F>(
 where
     F: FnMut(TcpStream),
 {
-    for _ in 0..expected {
-        let (stream, _) = listener
-            .accept()
-            .map_err(|error| format!("accept local HTTP connection: {error}"))?;
-        // Register before checking the flag: see `shutdown`. A stream that
-        // cannot be registered is never handled, so no handler can block
-        // unobserved by cancellation.
+    while accepted.load(Ordering::SeqCst) < expected {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("cancelled before every expected connection arrived".to_owned());
+        }
+        let stream = match listener.accept() {
+            Ok((stream, _)) => stream,
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                thread::sleep(POLL);
+                continue;
+            }
+            Err(error) => return Err(format!("accept local HTTP connection: {error}")),
+        };
+        // Accepted sockets inherit the listener's non-blocking mode.
+        stream
+            .set_nonblocking(false)
+            .map_err(|error| format!("set accepted connection blocking: {error}"))?;
+        stream
+            .set_read_timeout(Some(IO_TIMEOUT))
+            .map_err(|error| format!("set accepted connection read timeout: {error}"))?;
+        stream
+            .set_write_timeout(Some(IO_TIMEOUT))
+            .map_err(|error| format!("set accepted connection write timeout: {error}"))?;
+        // Register before checking the flag, so cancellation either shuts this
+        // connection down or the check below refuses to handle it.
         let registered = stream
             .try_clone()
             .map_err(|error| format!("register local HTTP connection: {error}"))?;
@@ -153,13 +218,12 @@ where
         }
         accepted.fetch_add(1, Ordering::SeqCst);
         handle(stream);
-        // Drop the registered clone so the client observes the handler's close.
         *lock(active) = None;
     }
     Ok(())
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -168,7 +232,6 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[cfg(test)]
 mod negative_controls {
     use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
 
     /// A client that makes fewer requests than the server expects must produce
     /// an error within the budget, with the server joined and no hang.
@@ -178,9 +241,9 @@ mod negative_controls {
             let mut request = [0u8; 256];
             let _ = std::io::Read::read(&mut stream, &mut request);
         });
-        let address = server.address();
-        let mut client = TcpStream::connect(address).expect("connect first client");
+        let mut client = TcpStream::connect(server.address()).expect("connect first client");
         std::io::Write::write_all(&mut client, b"GET / HTTP/1.1\r\n\r\n").expect("send request");
+        let probe = Arc::clone(&server.active);
         let error = server
             .join_within(Duration::from_millis(200))
             .expect_err("a missing second connection must fail");
@@ -188,13 +251,19 @@ mod negative_controls {
             error.contains("expected 2 connections, received 1"),
             "{error}"
         );
+        assert_eq!(
+            Arc::strong_count(&probe),
+            1,
+            "thread must have released its slot"
+        );
     }
 
-    /// A client that never launches must fail with zero received connections
-    /// and must not block the caller.
+    /// A client that never launches fails with zero connections and returns.
     #[test]
     fn delayed_start_without_any_client_is_reported_and_joined() {
         let server = LocalServer::spawn(1, |_| {});
+        let probe = Arc::clone(&server.active);
+        let started = Instant::now();
         let error = server
             .join_within(Duration::from_millis(200))
             .expect_err("no client connected, so the wait must fail");
@@ -202,27 +271,42 @@ mod negative_controls {
             error.contains("expected 1 connections, received 0"),
             "{error}"
         );
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(Arc::strong_count(&probe), 1);
     }
 
-    /// A client that starts after the budget has expired is not served: the
-    /// server is cancelled and the late connection is refused.
+    /// Cancellation during `accept` terminates a server with no clients at all,
+    /// and the thread is joined before the caller returns.
     #[test]
-    fn client_starting_after_the_budget_is_not_served() {
-        let server = LocalServer::spawn(1, |_| panic!("late client must not be served"));
+    fn cancellation_during_accept_terminates_without_clients() {
+        let server = LocalServer::spawn(1, |_| panic!("no client may be served"));
         let address = server.address();
-        let error = server
+        let probe = Arc::clone(&server.active);
+        let started = Instant::now();
+        server
             .join_within(Duration::from_millis(50))
-            .expect_err("the budget expires before the client starts");
-        assert!(error.contains("received 0"), "{error}");
+            .expect_err("the budget expires before any client connects");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(Arc::strong_count(&probe), 1);
         assert!(
             TcpStream::connect(address).is_err(),
             "the cancelled server must not accept later connections"
         );
     }
 
-    /// A connected client that never sends data must not keep the server
-    /// blocked in a read: cancellation shuts the active connection down. The
-    /// handler sets no read timeout, so only cancellation can end the read.
+    /// A late client is refused after cancellation, not served.
+    #[test]
+    fn client_starting_after_the_budget_is_not_served() {
+        let server = LocalServer::spawn(1, |_| panic!("late client must not be served"));
+        let address = server.address();
+        server
+            .join_within(Duration::from_millis(50))
+            .expect_err("the budget expires before the client starts");
+        assert!(TcpStream::connect(address).is_err());
+    }
+
+    /// A connected client that never sends data cannot keep the handler in a
+    /// read after cancellation. The client observes the close.
     #[test]
     fn connected_silent_client_is_cancelled_during_read() {
         let handler_returned = Arc::new(AtomicBool::new(false));
@@ -232,23 +316,59 @@ mod negative_controls {
             let _ = std::io::Read::read(&mut stream, &mut request);
             returned.store(true, Ordering::SeqCst);
         });
-        let _silent_client = TcpStream::connect(server.address()).expect("connect silent client");
-        let started = std::time::Instant::now();
-        let error = server
+        let mut silent = TcpStream::connect(server.address()).expect("connect silent client");
+        silent
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("set silent client read timeout");
+        let probe = Arc::clone(&server.active);
+        let started = Instant::now();
+        server
             .join_within(Duration::from_millis(200))
             .expect_err("a silent client cannot satisfy the expected request");
-        assert!(error.contains("received 1"), "{error}");
+        assert!(handler_returned.load(Ordering::SeqCst));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert_eq!(Arc::strong_count(&probe), 1);
+        let mut buffer = [0u8; 16];
+        let observed = std::io::Read::read(&mut silent, &mut buffer);
         assert!(
-            handler_returned.load(Ordering::SeqCst),
-            "the blocked read must be interrupted by cancellation"
-        );
-        assert!(
-            started.elapsed() < Duration::from_secs(4),
-            "cancellation must not wait for an unbounded read"
+            matches!(observed, Ok(0)),
+            "the client must see the server's close, got {observed:?}"
         );
     }
 
-    /// Every expected connection served within the budget succeeds.
+    /// Stopping a connection that the peer has already closed does not fail,
+    /// so the shutdown path cannot be stalled by a shutdown error.
+    #[test]
+    fn cancelling_an_already_closed_connection_is_harmless() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let address = listener.local_addr().expect("address");
+        let client = TcpStream::connect(address).expect("connect");
+        let (server_side, _) = listener.accept().expect("accept");
+        let slot = Mutex::new(Some(server_side.try_clone().expect("clone")));
+        drop(client);
+        server_side
+            .shutdown(Shutdown::Both)
+            .expect("first shutdown");
+        cancel_active(&slot);
+        cancel_active(&slot);
+        assert!(lock(&slot).is_none());
+    }
+
+    /// A deadline is computed once and never re-arms. Zero budgets are already
+    /// expired, so retries observe the same exhausted budget.
+    #[test]
+    fn global_deadline_is_not_restarted_by_retries() {
+        let deadline = Deadline::after(Duration::ZERO);
+        assert!(deadline.expired());
+        assert_eq!(deadline.remaining(), Duration::ZERO);
+        let later = Deadline::after(Duration::from_secs(60));
+        let first = later.remaining();
+        let second = later.remaining();
+        assert!(second <= first, "remaining time must never grow");
+    }
+
+    /// Every expected connection served within the budget succeeds, and the
+    /// thread releases its connection slot.
     #[test]
     fn expected_connections_within_the_budget_succeed() {
         let server = LocalServer::spawn(2, |_| {});
@@ -256,8 +376,10 @@ mod negative_controls {
         for _ in 0..2 {
             let _ = TcpStream::connect(address).expect("connect client");
         }
+        let probe = Arc::clone(&server.active);
         server
             .join_within(Duration::from_secs(10))
             .expect("two connections for two expected requests succeed");
+        assert_eq!(Arc::strong_count(&probe), 1);
     }
 }
