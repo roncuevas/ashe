@@ -49,7 +49,7 @@ Deferred and out of this line: the Ashe Source, Compact, Semantic, and Context a
 - **Closures appear as valid syntax but are not implemented.** The closures section in `SYNTAX.md` is now labeled as a proposal.
 - **`LANGUAGE_OVERVIEW.md` marks `Set` and `Dictionary` as design sketches,** which is accurate. The audit confirms they are absent.
 - **Typed `throws` exists, typed catch does not.** `throws MyError` with an enum error type is implemented (`SEMANTICS.md:3`). The catch binding is untyped and receives rendered text (`STATUS.md:89`, `SYNTAX.md`).
-- **`Std.Collections` is two functions** (`crates/ashe-cli/std/Collections.ashe`, 10 lines): `isEmpty` and `first`, both over `Array<T>`. The bundled-standard-library mechanism works, but it does not yet provide any collection type.
+- **`Std.Collections` is two functions** (`crates/ashe-loader/std/Collections.ashe`, 10 lines; moved from `crates/ashe-cli/std/` in PR #73): `isEmpty` and `first`, both over `Array<T>`. The bundled-standard-library mechanism works, but it does not yet provide any collection type.
 
 ### 1.4 Architectural observations
 
@@ -117,7 +117,7 @@ Deferred and out of this line: the Ashe Source, Compact, Semantic, and Context a
 | 47 | Parameter ownership modes | I | `ownership_params` | Corrected in SYNTAX |
 | 48 | Argument labels | I | ARGUMENT_LABELS.md | Overload resolution pending |
 | 49 | `typealias` | I | `TypeAliasDecl` | |
-| 50 | Bundled `Std` modules | P | `crates/ashe-cli/std/*.ashe` | Functions only; no types |
+| 50 | Bundled `Std` modules | P | `crates/ashe-loader/std/*.ashe` | Functions only; no types |
 | 51 | `async`/`await`, `taskgroup`, `Future` | I | ROADMAP v0.4/v0.9 | Owned by the IO line |
 
 ---

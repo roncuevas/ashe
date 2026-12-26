@@ -98,8 +98,9 @@ impl LoadedProject {
         &self.modules
     }
 
-    /// Resolves the modules, consuming the loaded project. The CLI path uses
-    /// this directly, so it does no extra copies.
+    /// Resolves the modules, consuming the loaded project. The diagnostic
+    /// copy of the sources is cloned before resolution, as the CLI path did
+    /// before the split, so error reporting keeps the unresolved text.
     pub fn resolve(self) -> Result<ResolvedModules, LoadError> {
         let diagnostic_sources = self.modules.clone();
         resolve_package(self.modules, &self.direct_dependencies, &self.root_name).map_err(
