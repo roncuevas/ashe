@@ -56,6 +56,17 @@
   "limitations": [
     "Generated LLVM modules are identified by hash but are not checked in.",
     "No runtime-performance or full Clang optimization comparison was recorded for C.",
-    "The source/output check was run on A, B, and C; the exact-output result is recorded above."
-  ]
+    "The source/output check was run on A, B, and C; the exact-output result is recorded above.",
+    "Emission samples predate cleanup-key hardening; after hardening C was re-emitted and the LLVM hash and structural counts were unchanged."
+  ],
+  "post_key_fix_reemit": {
+    "sha256": "b5c3923181d646f56fe64ef2d33055bc14093b9f1985d55d3ff2a113a85b74bf",
+    "bytes": 1264720,
+    "blocks": 6248,
+    "instructions": 21348,
+    "functions": 20,
+    "await_cleanup_blocks": 1,
+    "error_cleanup_blocks": 3,
+    "verified_by_opt": true
+  }
 }
