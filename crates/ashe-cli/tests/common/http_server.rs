@@ -19,6 +19,10 @@ use std::time::Duration;
 /// starts waiting for it. Client compilation is excluded by construction.
 pub(crate) const CONNECTION_BUDGET: Duration = Duration::from_secs(60);
 
+/// Bounds the self-connection that wakes a blocked accept, so a full backlog
+/// cannot stall cancellation.
+const WAKE_TIMEOUT: Duration = Duration::from_secs(1);
+
 pub(crate) struct LocalServer {
     address: SocketAddr,
     expected: usize,
@@ -109,7 +113,7 @@ impl LocalServer {
         if let Some(thread) = self.thread.take() {
             // Wakes a blocked accept. The woken server sees the cancel flag and
             // exits without handling this connection.
-            let _ = TcpStream::connect(self.address);
+            let _ = TcpStream::connect_timeout(&self.address, WAKE_TIMEOUT);
             let _ = thread.join();
         }
     }
@@ -136,9 +140,15 @@ where
         let (stream, _) = listener
             .accept()
             .map_err(|error| format!("accept local HTTP connection: {error}"))?;
-        // Register before checking the flag: see `shutdown`.
-        *lock(active) = stream.try_clone().ok();
+        // Register before checking the flag: see `shutdown`. A stream that
+        // cannot be registered is never handled, so no handler can block
+        // unobserved by cancellation.
+        let registered = stream
+            .try_clone()
+            .map_err(|error| format!("register local HTTP connection: {error}"))?;
+        *lock(active) = Some(registered);
         if cancel.load(Ordering::SeqCst) {
+            *lock(active) = None;
             return Err("cancelled before every expected connection arrived".to_owned());
         }
         accepted.fetch_add(1, Ordering::SeqCst);
