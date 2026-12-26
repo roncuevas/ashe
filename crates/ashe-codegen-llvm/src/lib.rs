@@ -686,47 +686,6 @@ struct ModuleEmitter {
     next_retain_glue: usize,
 }
 
-impl ModuleEmitter {
-    fn ensure_cancel_future_helper(&mut self, promise_type: &str, alignment: u128) -> String {
-        let key = (promise_type.to_owned(), alignment);
-        if let Some(name) = self.cancel_future_helpers.get(&key) {
-            return name.clone();
-        }
-        let id = self.cancel_future_helpers.len();
-        let name = format!("__ashe_cancel_future_{id}");
-        let definition = format!(
-            "define private void @{name}(ptr %frame) noinline {{\n\
-entry:\n\
-  %done0 = call i1 {FUTURE_IS_COMPLETE}(ptr %frame)\n\
-  br i1 %done0, label %done, label %request\n\
-request:\n\
-  %promise = call ptr @llvm.coro.promise(ptr %frame, i32 {alignment}, i1 false)\n\
-  %cancel_slot = getelementptr {promise_type}, ptr %promise, i32 0, i32 5\n\
-  store i1 true, ptr %cancel_slot\n\
-  call void @ashe_io_select_frame_current(ptr %frame)\n\
-  call void @ashe_io_request_cancel_current()\n\
-  br label %poll\n\
-poll:\n\
-  %done1 = call i1 {FUTURE_IS_COMPLETE}(ptr %frame)\n\
-  br i1 %done1, label %done, label %wait\n\
-wait:\n\
-  %ready = call i32 @ashe_io_queue_wait_current()\n\
-  %available = icmp ne i32 %ready, 0\n\
-  br i1 %available, label %resume, label %done\n\
-resume:\n\
-  call void {FUTURE_RESUME}(ptr %frame)\n\
-  br label %poll\n\
-done:\n\
-  call void @ashe_io_queue_finish_current(i32 1)\n\
-  ret void\n\
-}}\n"
-        );
-        self.value_glue_definitions.push(definition);
-        self.cancel_future_helpers.insert(key, name.clone());
-        name
-    }
-}
-
 #[derive(Clone)]
 struct FunctionSignature {
     parameters: Vec<Type>,

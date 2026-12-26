@@ -425,6 +425,52 @@ impl ModuleEmitter {
     }
 }
 
+impl ModuleEmitter {
+    pub(super) fn ensure_cancel_future_helper(
+        &mut self,
+        promise_type: &str,
+        alignment: u128,
+    ) -> String {
+        let key = (promise_type.to_owned(), alignment);
+        if let Some(name) = self.cancel_future_helpers.get(&key) {
+            return name.clone();
+        }
+        let id = self.cancel_future_helpers.len();
+        let name = format!("__ashe.cancel.future.{id}");
+        let definition = format!(
+            "define private void @{name}(ptr %frame) noinline {{
+entry:
+  %done0 = call i1 {FUTURE_IS_COMPLETE}(ptr %frame)
+  br i1 %done0, label %done, label %request
+request:
+  %promise = call ptr @llvm.coro.promise(ptr %frame, i32 {alignment}, i1 false)
+  %cancel_slot = getelementptr {promise_type}, ptr %promise, i32 0, i32 5
+  store i1 true, ptr %cancel_slot
+  call void @ashe_io_select_frame_current(ptr %frame)
+  call void @ashe_io_request_cancel_current()
+  br label %poll
+poll:
+  %done1 = call i1 {FUTURE_IS_COMPLETE}(ptr %frame)
+  br i1 %done1, label %done, label %wait
+wait:
+  %ready = call i32 @ashe_io_queue_wait_current()
+  %available = icmp ne i32 %ready, 0
+  br i1 %available, label %resume, label %done
+resume:
+  call void {FUTURE_RESUME}(ptr %frame)
+  br label %poll
+done:
+  call void @ashe_io_queue_finish_current(i32 1)
+  ret void
+}}
+"
+        );
+        self.value_glue_definitions.push(definition);
+        self.cancel_future_helpers.insert(key, name.clone());
+        name
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
