@@ -8,6 +8,14 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         function: &str,
         arguments: &[Expression],
     ) -> Value {
+        // `T(exactly: value)`, accepted by the analyzer, is a builtin with its
+        // own precondition checks. It is never shadowed by a user function.
+        if let Some(name) = function.strip_prefix("exactly:")
+            && let Some(target) = IntegerKind::from_type_name(name)
+            && let [argument] = arguments
+        {
+            return self.exact_conversion(expression, target, argument);
+        }
         // A declared or foreign function of the same name takes precedence over
         // the builtin conversion, as it does in call resolution.
         let shadowed = self.module.functions.contains_key(function)

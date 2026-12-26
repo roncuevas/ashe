@@ -352,9 +352,19 @@ fn int64_alias_keeps_the_failable_float_conversion_of_int() {
 }
 
 #[test]
-fn exactly_conversion_is_reported_as_unavailable() {
-    let errors = analyze_source("fn main() { const v: Int = 5 print(UInt8(exactly: v)) }")
-        .expect_err("exactly form is not implemented yet");
+fn exactly_conversion_is_accepted_for_integer_and_float_values() {
+    analyze_source("fn main() { const v: Int = 5 print(UInt8(exactly: v)) }")
+        .expect("integer source is accepted");
+    analyze_source("fn main() { const f: Float64 = 2.5 print(Int8(exactly: f)) }")
+        .expect("Float64 source is accepted");
+    analyze_source("fn main() { const w: UInt64 = 7 print(Int(exactly: w)) }")
+        .expect("unsigned source is accepted");
+}
+
+#[test]
+fn exactly_conversion_rejects_non_numeric_values() {
+    let errors = analyze_source("fn main() { const b: Bool = true print(UInt8(exactly: b)) }")
+        .expect_err("a Bool is not a numeric source");
     assert!(
         errors.iter().any(|error| matches!(
             &error.kind,
@@ -362,6 +372,14 @@ fn exactly_conversion_is_reported_as_unavailable() {
         )),
         "{errors:?}"
     );
+}
+
+#[test]
+fn a_user_function_named_like_a_conversion_keeps_its_labeled_call() {
+    analyze_source(
+        "fn UInt8(exactly value: Int) -> Int { return value }\nfn main() { print(UInt8(exactly: 5)) }",
+    )
+    .expect("a user function named UInt8 is an ordinary labeled call");
 }
 
 #[test]
@@ -385,11 +403,9 @@ fn nested_and_bound_conversions_of_known_values_are_checked_at_compile_time() {
 }
 
 #[test]
-fn exactly_label_is_rejected_even_for_a_failable_float_conversion() {
-    let errors = analyze_source(
-        "fn read() throws ConversionError -> Float64 { return 1.5 }\nfn main() {}\nfn f() throws ConversionError -> Int { return try Int(exactly: read()) }",
-    )
-    .expect_err("exactly form is unavailable");
+fn other_labels_on_integer_conversions_are_still_rejected() {
+    let errors = analyze_source("fn main() { const f: Float64 = 1.5 print(Int(value: f)) }")
+        .expect_err("only exactly: is implemented");
     assert!(
         errors.iter().any(|error| matches!(
             &error.kind,

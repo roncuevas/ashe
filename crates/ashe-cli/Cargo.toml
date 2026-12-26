@@ -14,7 +14,6 @@ include = [
     "io-bridge/Cargo.toml.in",
     "io-bridge/Cargo.lock.in",
     "src/**",
-    "std/**",
     "tests/**",
 ]
 
@@ -22,6 +21,7 @@ include = [
 ashe-codegen-llvm = { path = "../ashe-codegen-llvm", version = "0.1.0" }
 ashe-ir = { path = "../ashe-ir", version = "0.1.0" }
 ashe-lexer = { path = "../ashe-lexer", version = "0.1.0" }
+ashe-loader = { path = "../ashe-loader", version = "0.1.0" }
 ashe-modules = { path = "../ashe-modules", version = "0.1.0" }
 ashe-package = { path = "../ashe-package", version = "0.1.0" }
 ashe-parser = { path = "../ashe-parser", version = "0.1.0" }

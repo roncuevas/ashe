@@ -1,0 +1,13 @@
+struct Counter {
+    value: Int,
+}
+
+fn increment(counter: borrow mutable Counter) {
+    counter.value = counter.value + 1
+}
+
+fn main() {
+    const counter = Counter(value: 1)
+    increment(counter)
+    print(counter.value)
+}

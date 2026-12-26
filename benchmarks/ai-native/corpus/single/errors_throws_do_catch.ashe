@@ -1,0 +1,24 @@
+enum ParseError {
+    case empty
+    case negative(Int)
+}
+
+fn parse(value: Int) throws ParseError -> Int {
+    if value == 0 {
+        throw ParseError.empty
+    }
+    if value < 0 {
+        throw ParseError.negative(value)
+    }
+    return value * 2
+}
+
+fn main() {
+    do {
+        const doubled = try parse(4)
+        print(doubled)
+        print(try parse(-3))
+    } catch error {
+        print("error \(error)")
+    }
+}

@@ -29,6 +29,7 @@ mod function_comparisons;
 mod function_conditionals;
 mod function_core;
 mod function_errors;
+mod function_exact_conversion;
 mod function_expressions;
 mod function_ffi;
 mod function_integer_conversion;

@@ -1,0 +1,16 @@
+[package]
+name = "ashe-loader"
+version = "0.1.0"
+description = "Loads Ashe package and module sources into a resolved program, without printing"
+repository.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ashe-modules = { path = "../ashe-modules", version = "0.1.0" }
+ashe-package = { path = "../ashe-package", version = "0.1.0" }
+ashe-parser = { path = "../ashe-parser", version = "0.1.0" }
+
+[lib]
+name = "ashe_loader"
+path = "src/lib.rs"

@@ -46,6 +46,7 @@ ashe/
 │   ├── ashe-lexer/
 │   ├── ashe-parser/
 │   ├── ashe-ast/
+│   ├── ashe-loader/
 │   ├── ashe-semantics/
 │   ├── ashe-ir/
 │   ├── ashe-codegen-llvm/
@@ -55,7 +56,7 @@ ashe/
 └── docs/
 ```
 
-The compiler crates listed above are implemented. The v0.5 bundled standard-library sources live under `crates/ashe-cli/std/`; `ashe-runtime` and broader examples remain planned. Keep this sketch aligned with the actual workspace as it evolves.
+The compiler crates listed above are implemented. The v0.5 bundled standard-library sources live under `crates/ashe-loader/std/`, and `ashe-loader` loads package and module sources without printing; the CLI maps its errors to diagnostics; `ashe-runtime` and broader examples remain planned. Keep this sketch aligned with the actual workspace as it evolves.
 
 ## Responsibilities
 
