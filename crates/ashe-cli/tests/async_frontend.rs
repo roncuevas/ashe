@@ -362,7 +362,8 @@ fn main() {
     let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
         .expect("early return drops pending task frames");
     assert!(llvm_ir.contains("await.cancel"));
-    assert!(llvm_ir.contains("taskgroup.cancel"));
+    assert!(llvm_ir.contains("call void @__ashe.cancel.future."));
+    assert!(llvm_ir.contains("define private void @__ashe.cancel.future.0(ptr %frame) noinline"));
     let suspended_child = insert_test_suspension(&llvm_ir, "pause");
 
     assert_sanitized_execution(&suspended_child, "parent returning\ncheckpoint\n");
@@ -400,7 +401,8 @@ fn main() {
     let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
         .expect("break drops children before leaving the group");
     assert!(llvm_ir.contains("await.cancel"));
-    assert!(llvm_ir.contains("taskgroup.cancel"));
+    assert!(llvm_ir.contains("call void @__ashe.cancel.future."));
+    assert!(llvm_ir.contains("define private void @__ashe.cancel.future.0(ptr %frame) noinline"));
     let suspended_child = insert_test_suspension(&llvm_ir, "pause");
 
     assert_sanitized_execution(
@@ -441,7 +443,8 @@ fn main() {
     let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
         .expect("continue drops children before leaving the group");
     assert!(llvm_ir.contains("await.cancel"));
-    assert!(llvm_ir.contains("taskgroup.cancel"));
+    assert!(llvm_ir.contains("call void @__ashe.cancel.future."));
+    assert!(llvm_ir.contains("define private void @__ashe.cancel.future.0(ptr %frame) noinline"));
     let suspended_child = insert_test_suspension(&llvm_ir, "pause");
 
     assert_sanitized_execution(
@@ -479,7 +482,8 @@ fn main() {
     let ir = lower(&ast, &analysis).expect("throwing taskgroup source lowers");
     let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
         .expect("throw exits should cancel children before propagating");
-    assert!(llvm_ir.contains("taskgroup.cancel"));
+    assert!(llvm_ir.contains("call void @__ashe.cancel.future."));
+    assert!(llvm_ir.contains("define private void @__ashe.cancel.future.0(ptr %frame) noinline"));
     let suspended_child = insert_test_suspension(&llvm_ir, "pause");
 
     assert_sanitized_execution(&suspended_child, "checkpoint\ncaught\ndone\n");
@@ -521,7 +525,8 @@ fn main() {
     let ir = lower(&ast, &analysis).expect("async throwing taskgroup source lowers");
     let llvm_ir = ashe_codegen_llvm::emit_with_allocation_tracking(&ir)
         .expect("throw exits from async taskgroups should propagate failures");
-    assert!(llvm_ir.contains("taskgroup.cancel"));
+    assert!(llvm_ir.contains("call void @__ashe.cancel.future."));
+    assert!(llvm_ir.contains("define private void @__ashe.cancel.future.0(ptr %frame) noinline"));
     let suspended_child = insert_test_suspension(&llvm_ir, "pause");
 
     assert_sanitized_execution(&suspended_child, "checkpoint\ncaught\ngroup continues\n");
