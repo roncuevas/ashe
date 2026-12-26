@@ -300,6 +300,8 @@ Phase columns distinguish source generation, parse (which includes the internal 
 
 [`profile_async_codegen.py`](profile_async_codegen.py) compares synchronous unrolling, async calls without suspension, static and looped awaits, taskgroup fanout/nesting, owned cleanup, and fallible children at sizes 1, 2, 4, 8, 16, 24, 32, 48 and 64. It keeps source/LLVM hashes and samples, runs every selected source with the default CLI profile before measuring it and checks exit status, exact stdout and empty stderr, and records separate frontend, semantic, lowering and LLVM emission times. The historical matrix has three samples per shape and five for the focal case. The [revalidation](results/io3-async-revalidation.json.gz) used five rounds for every case. See the [investigation report](../docs/IO3_ASYNC_COMPILATION_SCALING.md) for root cause, stage curves, Clang per-pass profiles, toolchain limits and the proposed regression.
 
+The final 64-child shared-cleanup rerun for PR #71 is [`async-cleanup-final-64-20261226.json`](results/async-cleanup-final-64-20261226.json). It records three interleaved Clang `-O2` pairs, exact source and LLVM hashes, optimized output hashes, full Debug/Release CLI build size and timing, and the candidate's five compiler-stage samples. Six compressed Clang per-pass reports accompany it. The production CLI emits DWARF in both profiles, so cleanup sharing is disabled there to preserve stepping; the large compile-time reduction applies to the no-DWARF emitter path.
+
 Build the CLI and internal LLVM emitter with the same compiler checkout, then run:
 
 ```sh
