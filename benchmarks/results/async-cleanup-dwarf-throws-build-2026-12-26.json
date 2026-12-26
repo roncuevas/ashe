@@ -1,0 +1,156 @@
+{
+  "benchmark": "combined shared async and fallible cleanup with DWARF, full ashe build",
+  "benchmark_fixture": {
+    "expected_stdout": "0\n",
+    "expected_stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "path": "benchmarks/fixtures/async-throws-cleanup-64.ashe",
+    "profiles": {
+      "debug": {
+        "binary_bytes": 2917264,
+        "binary_sha256": "79f23de9aebfb6efa6976ccc07f59007df3d159193a7c8a45216201196ddb2b9",
+        "build_peak_rss_bytes": 135544832,
+        "build_seconds": 1.2624395840102807,
+        "command": [
+          "/private/tmp/ashe-dwarf/target/debug/ashe",
+          "build",
+          "/private/tmp/ashe-throws/benchmarks/fixtures/async-throws-cleanup-64.ashe",
+          "-o",
+          "/private/tmp/ashe-combined-dwarf-bench-debug"
+        ],
+        "dwarfdump_verify": "passed",
+        "run_peak_rss_bytes": 2015232,
+        "run_seconds": 0.16933533301926218,
+        "stderr_empty": true,
+        "stdout": "0\n"
+      },
+      "release": {
+        "binary_bytes": 2832080,
+        "binary_sha256": "3f6c5bba2f0e8c6d8c5ea00427b241f589ea974102910b878d7e129c20e7d5a4",
+        "build_peak_rss_bytes": 219906048,
+        "build_seconds": 3.0246337499993388,
+        "command": [
+          "/private/tmp/ashe-dwarf/target/debug/ashe",
+          "build",
+          "/private/tmp/ashe-throws/benchmarks/fixtures/async-throws-cleanup-64.ashe",
+          "-o",
+          "/private/tmp/ashe-combined-dwarf-bench-release",
+          "--release"
+        ],
+        "dwarfdump_verify": "passed",
+        "run_peak_rss_bytes": 1916928,
+        "run_seconds": 0.17138904097373597,
+        "stderr_empty": true,
+        "stdout": "0\n"
+      }
+    },
+    "source_sha256": "2092768dac999df1f1f3ef2edb6769cccddf9d97fe54bd5b10a4647f32625862"
+  },
+  "captured_at_utc": "2026-12-26T20:31:31.582608+00:00",
+  "combined_current_head": {
+    "commit": "e14d263eaec092271d39bbaec901efe2468b47d9",
+    "debug_llvm": {
+      "await_cleanup_blocks": 1,
+      "blocks": 6248,
+      "bytes": 1468259,
+      "error_cleanup_blocks": 2,
+      "functions": 20,
+      "implicit_locations": true,
+      "instructions": 21348,
+      "opt_verify": "passed",
+      "path": "generated from benchmarks/fixtures/async-throws-cleanup-64.ashe with emit_with_debug_info",
+      "sha256": "54655993ccb5325637a1dc08fd739786ec38548766c802de5a64a1db8b5aea62"
+    },
+    "profiles": {
+      "debug": {
+        "binary_bytes": 2917264,
+        "binary_sha256": "3cf770242dd9b227c344b0e3ac1d8ab7994b583d6f8dcf902219257ce5b8b8f6",
+        "build_peak_rss_bytes": 138854400,
+        "build_seconds": 2.4361427080002613,
+        "command": [
+          "/private/tmp/ashe-dwarf/target/debug/ashe",
+          "build",
+          "/private/tmp/ashe-throws/benchmarks/fixtures/async-throws-cleanup-64.ashe",
+          "-o",
+          "/private/tmp/ashe-dwarf-followup-bench-debug"
+        ],
+        "dwarfdump_verify": "passed",
+        "run_peak_rss_bytes": 2031616,
+        "run_seconds": 0.14469216598081402,
+        "stderr_empty": true,
+        "stdout": "0\n"
+      },
+      "release": {
+        "binary_bytes": 2832080,
+        "binary_sha256": "0edb0f581f8ed5411cf71d66b9b97b4f0a2c5e604715555fc17a12475fe307dd",
+        "build_peak_rss_bytes": 208076800,
+        "build_seconds": 3.669446916988818,
+        "command": [
+          "/private/tmp/ashe-dwarf/target/debug/ashe",
+          "build",
+          "/private/tmp/ashe-throws/benchmarks/fixtures/async-throws-cleanup-64.ashe",
+          "-o",
+          "/private/tmp/ashe-dwarf-followup-bench-release",
+          "--release"
+        ],
+        "dwarfdump_verify": "passed",
+        "run_peak_rss_bytes": 1916928,
+        "run_seconds": 0.15232349999132566,
+        "stderr_empty": true,
+        "stdout": "0\n"
+      }
+    }
+  },
+  "commit": "b690f03c9cd1834764e80987d9cc4ee5b2f9f313",
+  "expected_stdout": "0\n",
+  "expected_stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+  "host": {
+    "machine": "arm64",
+    "platform": "macOS-27.3.1-arm64-arm-64bit-Mach-O"
+  },
+  "profiles": {
+    "debug": {
+      "binary_bytes": 2917224,
+      "binary_sha256": "7097506e228c2975194fd3d5eb763d460ae6f31c388fed8f81227db61a2447de",
+      "build_peak_rss_bytes": 138395648,
+      "build_seconds": 1.5235455410147551,
+      "command": [
+        "/private/tmp/ashe-dwarf/target/debug/ashe",
+        "build",
+        "/private/tmp/ashe-dwarf/crates/ashe-cli/tests/fixtures/async-cleanup-dwarf-throws-64.ashe",
+        "-o",
+        "/private/tmp/ashe-dwarf-throws-debug"
+      ],
+      "dwarfdump_verify": "passed",
+      "run_peak_rss_bytes": 2015232,
+      "run_seconds": 0.3108680419973098,
+      "stderr_empty": true,
+      "stdout": "0\n"
+    },
+    "release": {
+      "binary_bytes": 2832040,
+      "binary_sha256": "35a14d75dd5388f46b3e3eaef5d64e69b0ec42f838390d714cfc34e20ed4997f",
+      "build_peak_rss_bytes": 217792512,
+      "build_seconds": 3.0381647079775576,
+      "command": [
+        "/private/tmp/ashe-dwarf/target/debug/ashe",
+        "build",
+        "/private/tmp/ashe-dwarf/crates/ashe-cli/tests/fixtures/async-cleanup-dwarf-throws-64.ashe",
+        "-o",
+        "/private/tmp/ashe-dwarf-throws-release",
+        "--release"
+      ],
+      "dwarfdump_verify": "passed",
+      "run_peak_rss_bytes": 1916928,
+      "run_seconds": 0.1615518750040792,
+      "stderr_empty": true,
+      "stdout": "0\n"
+    }
+  },
+  "source_path": "crates/ashe-cli/tests/fixtures/async-cleanup-dwarf-throws-64.ashe",
+  "source_sha256": "9e4077ecc1a490ad29dd71f467793632933310b6d01d183a7a89dfe8f459980b",
+  "toolchain": {
+    "clang": "Homebrew clang version 22.1.8",
+    "llvm_dwarfdump": "Homebrew LLVM version 22.1.8",
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
+  }
+}
