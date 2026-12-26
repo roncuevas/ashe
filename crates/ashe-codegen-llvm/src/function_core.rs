@@ -281,9 +281,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         });
         let mut in_compiler_cleanup = false;
         for line in self.output[output_start..].split_inclusive('\n') {
-            if !line.starts_with("  ") && line.ends_with(':') {
-                in_compiler_cleanup =
-                    line.starts_with("await.cleanup.") || line.starts_with("error.cleanup.");
+            let block_label = line.strip_suffix('\n').unwrap_or(line);
+            if !block_label.starts_with("  ") && block_label.ends_with(':') {
+                in_compiler_cleanup = block_label.starts_with("await.cleanup.")
+                    || block_label.starts_with("error.cleanup.");
             }
             if line.starts_with("  ") && !line.contains("!dbg") {
                 let instruction_location = if in_compiler_cleanup {

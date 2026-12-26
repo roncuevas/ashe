@@ -273,7 +273,34 @@ fn equivalent_fallible_awaits_share_with_and_without_debug_locations() {
             .count(),
         2
     );
-    assert!(debug.contains("isImplicitCode: true"));
+    let main_scope = debug
+        .lines()
+        .find(|line| line.contains("distinct !DISubprogram(name: \"main\""))
+        .and_then(|line| line.split_once(" = ").map(|(id, _)| id))
+        .expect("main has a debug subprogram");
+    let implicit_location = debug
+        .lines()
+        .find(|line| {
+            line.contains("!DILocation(line: 0, column: 0")
+                && line.contains(&format!("scope: {main_scope},"))
+                && line.contains("isImplicitCode: true")
+        })
+        .and_then(|line| line.split_once(" = ").map(|(id, _)| id))
+        .expect("main has an implicit cleanup location");
+    let cleanup_uses_implicit_location = main.lines().scan(false, |in_cleanup, line| {
+        if !line.starts_with("  ") && line.ends_with(':') {
+            *in_cleanup = line.starts_with("await.cleanup.") || line.starts_with("error.cleanup.");
+        }
+        Some(
+            *in_cleanup
+                && line.starts_with("  ")
+                && line.contains(&format!("!dbg {implicit_location}")),
+        )
+    });
+    assert!(
+        cleanup_uses_implicit_location.into_iter().any(|uses| uses),
+        "shared cleanup instructions in main must reference its implicit location"
+    );
 }
 
 #[test]
