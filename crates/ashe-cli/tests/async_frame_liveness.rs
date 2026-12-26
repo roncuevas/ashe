@@ -179,6 +179,27 @@ fn main() { taskgroup { async const pending = work() return } }
         "await first()\n    await second()\n    await third()",
         "const a = first() const b = second() const c = third() await a await b await c",
     );
+    let ast = parse(source).unwrap();
+    let analysis = analyze(source, &ast).unwrap();
+    let debug = ashe_codegen_llvm::emit_with_debug_info(
+        &lower(&ast, &analysis).unwrap(),
+        "async_cleanup.ashe",
+        "/",
+        source,
+        false,
+    )
+    .unwrap();
+    let work_start = debug.find("define ptr @ashe_work(").unwrap();
+    let work_end = debug[work_start + 1..]
+        .find("\ndefine ")
+        .map_or(debug.len(), |offset| work_start + 1 + offset);
+    let work = &debug[work_start..work_end];
+    assert_eq!(
+        work.lines()
+            .filter(|line| line.starts_with("await.cleanup."))
+            .count(),
+        3
+    );
     for (source, tails) in [(source, 3), (registered.as_str(), 1)] {
         let ast = parse(source).unwrap();
         let analysis = analyze(source, &ast).unwrap();
