@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -77,12 +77,55 @@ pub fn package_name(root: &Path) -> Result<String, String> {
         })
 }
 
-/// Loads, resolves, and returns the package rooted at `root`.
+/// A package whose sources are read but not yet resolved. `modules` hold the
+/// original per-file programs (names, signatures and file-local spans), which
+/// resolution rewrites in place. Keep this value to query the original AST.
+#[derive(Clone)]
+pub struct LoadedProject {
+    root_name: String,
+    direct_dependencies: BTreeMap<String, Vec<String>>,
+    modules: Vec<ModuleSource>,
+}
+
+impl LoadedProject {
+    /// The root package name.
+    pub fn root_name(&self) -> &str {
+        &self.root_name
+    }
+
+    /// Modules with their original, pre-resolution programs.
+    pub fn modules(&self) -> &[ModuleSource] {
+        &self.modules
+    }
+
+    /// Resolves the modules, consuming the loaded project. The CLI path uses
+    /// this directly, so it does no extra copies.
+    pub fn resolve(self) -> Result<ResolvedModules, LoadError> {
+        let diagnostic_sources = self.modules.clone();
+        resolve_package(self.modules, &self.direct_dependencies, &self.root_name).map_err(
+            |errors| LoadError::Resolve {
+                errors,
+                sources: diagnostic_sources,
+            },
+        )
+    }
+}
+
+/// Loads and resolves the package rooted at `root`.
 pub fn load_project(
     root: &Path,
     lock: LockPolicy,
     generated: GeneratedModules<'_>,
 ) -> Result<ResolvedModules, LoadError> {
+    load_project_sources(root, lock, generated)?.resolve()
+}
+
+/// Reads the package rooted at `root` without resolving it.
+pub fn load_project_sources(
+    root: &Path,
+    lock: LockPolicy,
+    generated: GeneratedModules<'_>,
+) -> Result<LoadedProject, LoadError> {
     let graph = resolve_graph(root).map_err(|error| LoadError::Package {
         root: root.to_path_buf(),
         error,
@@ -118,12 +161,10 @@ pub fn load_project(
         modules.extend(bundled_standard_modules(&requested_standard_modules)?);
     }
     modules.sort_by(|left, right| left.id.cmp(&right.id));
-    let diagnostic_sources = modules.clone();
-    resolve_package(modules, &direct_dependencies, &graph.root_name).map_err(|errors| {
-        LoadError::Resolve {
-            errors,
-            sources: diagnostic_sources,
-        }
+    Ok(LoadedProject {
+        root_name: graph.root_name,
+        direct_dependencies,
+        modules,
     })
 }
 
