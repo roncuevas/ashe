@@ -634,8 +634,10 @@ The matrix includes the exact doubles adjacent to `2^63` and `2^64` (`2^63 - 102
 ### 14.7 Contextual literals in conversions
 
 - A single integer literal, optionally under unary `+` or `-`, takes the target kind of `T(literal)` when that kind holds its value. `UInt64(18446744073709551615)` and `Int8(-128)` are accepted; `Int8(200)` and `UInt8(-1)` are constant overflows, as before.
-- `T(exactly: literal)` tries the target, then `Int`, then `UInt64`. A literal outside the target therefore yields `failure` at run time, and a literal no supported type holds is a literal error.
-- Literal arithmetic is not retyped: `UInt8(200 + 100 - 100)` keeps its `Int` evaluation and is accepted.
+- `T(exactly: literal)` tries the target, then `Int`, then `UInt64`. A literal outside the target therefore yields `failure` at run time.
+- A literal that no source type holds is rejected at compile time with `integer overflow in constant expression`, at the literal's span. This covers a negative value below `Int.min` (`UInt8(exactly: -9223372036854775809)`), a positive value above `UInt64.max` (`UInt8(exactly: 18446744073709551616)`), and compound forms that overflow in `Int` (`UInt8(exactly: 18446744073709551616 - 1)`). This is the same diagnostic as before this change: `exactly:` never produces `failure` for a value with no source type. The compound case may report the same error twice at one span, because the constant evaluator checks both the literal and its parent node. That duplication predates this change.
+- Literal arithmetic is not retyped: `UInt8(200 + 100 - 100)` and `UInt8(exactly: 200 + 100 - 100)` keep their `Int` evaluation. `exactly: 200 + 100` is `failure`, and `UInt8(200 + 100)` is a constant overflow, as before.
+- Nested signs are not retyped: `Int8(-(+128))` keeps its `Int` evaluation and is accepted. `UInt8(-0)` and `UInt8(exactly: -0)` keep their `Int` typing, because a sign under an unsigned target is not a negation of an unsigned value.
 - The range test reuses the constant evaluator (`const_integer_value`) and the representability check (`IntegerKind::contains`). No second evaluator was added.
 - Tests: semantic cases in `tests/integer_kinds.rs`, and a runtime test in Debug and Release in `tests/language_core/integer_kinds.rs`.
 - Not included: contextual typing of literals through `exactly:` in expressions other than a direct conversion argument, and constant folding of conversions.

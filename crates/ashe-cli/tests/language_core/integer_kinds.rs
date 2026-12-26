@@ -771,3 +771,23 @@ fn contextual_literal_conversions_run_in_debug_and_release() {
         );
     }
 }
+
+/// Literal boundaries and compound arithmetic in `exactly:` run the same in
+/// Debug and Release: a literal outside `Int` but inside `UInt64` reports
+/// `failure`, and a compound constant keeps its `Int` evaluation.
+#[test]
+fn exactly_literal_boundaries_and_compound_arithmetic_run_in_debug_and_release() {
+    let source = SourceFile::new(
+        "fn main() {\n    print(UInt8(exactly: 18446744073709551615))\n    print(UInt8(exactly: 200 + 100 - 100))\n    print(UInt8(exactly: 200 + 100))\n    print(Int8(exactly: -9223372036854775808))\n}",
+    );
+    let expected = "failure(conversion error)\nsuccess(200)\nfailure(conversion error)\nfailure(conversion error)\n";
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "release={release}"
+        );
+    }
+}

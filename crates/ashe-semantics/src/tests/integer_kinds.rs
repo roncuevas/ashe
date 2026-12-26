@@ -478,3 +478,33 @@ fn directly_positive_literals_take_the_conversion_target() {
     )
     .expect("a directly positive literal is typed like a bare literal");
 }
+
+/// A literal that no supported source type holds is a constant overflow at the
+/// literal, for a negative, a positive, and a compound form. `exactly:` does not
+/// turn it into `failure`, because there is no source type to convert from.
+#[test]
+fn exactly_literal_outside_every_source_type_is_a_constant_overflow() {
+    for source in [
+        "fn main() { print(UInt8(exactly: -9223372036854775809)) }",
+        "fn main() { print(UInt8(exactly: 18446744073709551616)) }",
+        "fn main() { print(UInt8(exactly: 18446744073709551616 - 1)) }",
+    ] {
+        let errors = analyze_source(source).expect_err(source);
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::IntegerOverflow)),
+            "{source}: {errors:?}"
+        );
+    }
+}
+
+/// Compound literal arithmetic inside `exactly:` keeps its `Int` evaluation, so
+/// the same expression as before is accepted, and its failure cases still fail.
+#[test]
+fn exactly_compound_literal_arithmetic_keeps_int_evaluation() {
+    analyze_source(
+        "fn main() { print(UInt8(exactly: 200 + 100 - 100)) print(UInt8(exactly: 200 + 100)) }",
+    )
+    .expect("compound constants keep the Int evaluation of exactly:");
+}
