@@ -295,6 +295,31 @@ fn main() {
 }
 
 #[test]
+fn fallible_switch_bindings_with_same_name_keep_distinct_cleanup_storage() {
+    let source = r#"
+enum Packet { case first(String) case second(String) }
+enum Failure { case failed }
+fn fail() throws Failure -> Int { throw Failure.failed() }
+fn main() {
+    const packet = Packet.second("selected payload")
+    do {
+        switch packet {
+            case .first(value): print(try fail())
+            case .second(value): print(try fail())
+        }
+    } catch error {
+        print(error)
+    }
+}
+"#;
+    let ast = parse(source).expect("fallible payload switch parses");
+    let analysis = analyze(source, &ast).expect("fallible payload switch type-checks");
+    let llvm = emit_with_allocation_tracking(&lower(&ast, &analysis).unwrap()).unwrap();
+    assert_eq!(llvm.matches("\nerror.cleanup.").count(), 3);
+    assert_sanitized_execution(&llvm, "failed\n");
+}
+
+#[test]
 fn many_fallible_awaits_share_cleanup_and_preserve_catch_output() {
     let mut source = String::from(
         "enum Failure { case failed } async fn leaf(fail: copy Bool) throws Failure -> Int { if fail { throw Failure.failed() } return 1 } fn main() { do { taskgroup {\n",

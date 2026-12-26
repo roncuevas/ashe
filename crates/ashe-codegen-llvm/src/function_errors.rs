@@ -155,17 +155,38 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .filter(|temporary| temporary.disposition == TemporaryDisposition::Pending)
             .map(|temporary| format!("{:?}:{}", temporary.value.type_, temporary.value.operand))
             .collect::<Vec<_>>();
+        let binding_state = |name: &str, span: Span| {
+            let key = (name.to_owned(), span);
+            let local = self
+                .binding_locals
+                .get(&key)
+                .map(|local| (&local.pointer, &local.type_));
+            let flag = self.owned_flags.get(&key);
+            let async_child = self.async_group_children.contains(&key);
+            format!("{local:?}:{flag:?}:{async_child}")
+        };
         let groups = self
             .active_taskgroups
             .iter()
-            .map(|group| format!("{:?}:{:?}", group.children, group.queue))
+            .map(|group| {
+                let children = group
+                    .children
+                    .iter()
+                    .map(|(name, span)| format!("{name:?}:{span:?}:{}", binding_state(name, *span)))
+                    .collect::<Vec<_>>();
+                format!("{children:?}:{:?}", group.queue)
+            })
+            .collect::<Vec<_>>();
+        let error_drops = self
+            .current_error_drops
+            .iter()
+            .map(|drop| format!("{drop:?}:{}", binding_state(&drop.name, drop.span)))
             .collect::<Vec<_>>();
         let key = format!(
-            "{taskgroup_depth}|{:?}|{groups:?}|{:?}|{pending_temporaries:?}",
+            "{taskgroup_depth}|{:?}|{groups:?}|{error_drops:?}|{pending_temporaries:?}",
             target
                 .as_ref()
                 .map(|target| (&target.label, &target.error_slot)),
-            self.current_error_drops
         );
         if let Some((cached_key, cleanup_label, error_slot)) = &self.error_cleanup_tail
             && cached_key == &key
