@@ -26,6 +26,7 @@ dependencies = [
  "ashe-modules",
  "ashe-package",
  "ashe-parser",
+ "ashe-query",
  "ashe-semantics",
  "reqwest",
  "serde_json",
@@ -85,6 +86,17 @@ version = "0.1.0"
 dependencies = [
  "ashe-ast",
  "ashe-lexer",
+]
+
+[[package]]
+name = "ashe-query"
+version = "0.1.0"
+dependencies = [
+ "ashe-ast",
+ "ashe-loader",
+ "ashe-modules",
+ "ashe-package",
+ "ashe-semantics",
 ]
 
 [[package]]

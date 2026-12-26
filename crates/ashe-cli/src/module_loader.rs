@@ -41,7 +41,7 @@ fn lock_policy(command: &str, locked: bool) -> LockPolicy {
 
 /// Generated Ashe modules from the Rust-API and bridge recipes. Discovery order
 /// and errors are unchanged: bridge modules first, then Rust-API modules.
-fn discover_generated_modules(
+pub(crate) fn discover_generated_modules(
     root: &Path,
     root_name: &str,
 ) -> Result<Vec<ModuleSource>, LoadError> {
@@ -106,7 +106,7 @@ fn external_error(root: &Path, message: String) -> LoadError {
     }
 }
 
-fn report_load_error(error: LoadError, command: &str, json_diagnostics: bool) {
+pub(crate) fn report_load_error(error: LoadError, command: &str, json_diagnostics: bool) {
     match error {
         LoadError::Package { root, error } => {
             package_cli::report_error(&root, &error, command, json_diagnostics);
