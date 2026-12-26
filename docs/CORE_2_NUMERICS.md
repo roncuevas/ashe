@@ -602,4 +602,29 @@ The change is an in-scope representation change of a builtin type, not a new pub
 - `Float64` sources are supported only through `exactly:`. Typed `try T(f)` for other kinds is not part of this change.
 - `exactly:` is not constant-folded. A constant call is evaluated at runtime.
 - `print` of a `ConversionError` keeps the legacy text `conversion error` for every case. Cases are observable through `switch`.
-- LLVM equivalence of the trapping conversion after the refactor was checked by the Debug and Release behavior tests, not by a byte-for-byte IR diff against `main`.
+- The trapping conversion's LLVM IR was compared byte for byte with `origin/main` on a three-program corpus (`000`, `001`, `002`): identical.
+
+**Failure precedence (Float64 sources)**
+
+When several conditions hold, the first failing check in this order is the reported case:
+
+1. `nonFinite`: NaN, `+inf`, or `-inf`. Tested first because range and truncation are undefined for them.
+2. `outOfRange`: finite and outside `[minimum, maximum)`. Tested before fraction, so a fractional value outside the range reports `outOfRange` (for example `-129.5` for `Int8`).
+3. `fractional`: finite, inside the range, and not whole.
+
+Integer sources have one failure case, `outOfRange`.
+
+**Boundary coverage**
+
+The matrix includes the exact doubles adjacent to `2^63` and `2^64` (`2^63 - 1024`, `2^63`, `2^63 + 2048`, `2^64 - 2048`, `2^64`, `2^64 + 4096`) and their negative neighbours. The oracle takes the exact rational of each literal's `Float64` value, since a literal is a `Float64` and not its decimal text.
+
+**Sanitizers**
+
+- ASan and UBSan are applied to the runtime in Debug (`-O0`) and Release (`-O2`), and the helper checks for leaked allocations, on the full boundary matrix.
+- UBSan does not instrument generated Ashe IR. The evidence that truncation never runs on an invalid input is structural: a test checks that `fptosi`/`fptoui` follow the NaN and range guards in the emitted IR.
+
+**Impact of `Analysis.exact_integer_conversions`**
+
+- `Analysis` is constructed only in `analyzer/mod.rs`. No crate destructures it, and the only reader is the IR lowerer.
+- The field follows the existing span-keyed pattern of `generic_call_targets`, which the IR already uses for call decisions. No existing semantic metadata records "this span is a builtin conversion", so a dedicated set is needed. The set is a subset of `expression_types` keys.
+- The field is additive and public. A future consumer that builds `Analysis` with a struct literal must add it.
