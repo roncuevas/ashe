@@ -1,0 +1,176 @@
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use ashe_modules::{ModuleId, ModuleSource, ResolvedModules, resolve_package};
+use ashe_package::{PackageGraph, resolve_graph, update_lockfile};
+use ashe_parser::parse;
+
+use crate::error::LoadError;
+use crate::read::read_source;
+use crate::sources::{LAYOUT_MESSAGE, collect_sources, module_path};
+use crate::std_modules::bundled_standard_modules;
+
+/// What the loader does with `Package.lock`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LockPolicy {
+    /// Create or update the lockfile.
+    Write,
+    /// Fail if the lockfile is missing or stale; never write.
+    Verify,
+    /// Neither read nor write the lockfile.
+    Ignore,
+}
+
+impl LockPolicy {
+    fn update_mode(self) -> Option<bool> {
+        match self {
+            Self::Write => Some(false),
+            Self::Verify => Some(true),
+            Self::Ignore => None,
+        }
+    }
+}
+
+/// Supplies generated modules for the package at `root` whose root package is
+/// named by the second argument. Called once per project load, after the
+/// package sources are read and before standard modules are bundled.
+pub type GeneratedModules<'a> = &'a dyn Fn(&Path, &str) -> Result<Vec<ModuleSource>, LoadError>;
+
+/// Returns the package root for `path` when it belongs to a package.
+pub fn project_root(path: &Path) -> Option<PathBuf> {
+    let is_directory = path.is_dir();
+    let start = if is_directory { path } else { path.parent()? };
+    for ancestor in start.ancestors() {
+        if !ancestor.join("Package.ashe").is_file() {
+            continue;
+        }
+        if is_directory || path.file_name().is_some_and(|name| name == "Package.ashe") {
+            return Some(ancestor.to_path_buf());
+        }
+        let relative = path.strip_prefix(ancestor).ok()?;
+        if relative
+            .components()
+            .next()
+            .is_some_and(|component| component.as_os_str() == "Sources")
+        {
+            return Some(ancestor.to_path_buf());
+        }
+        return None;
+    }
+    None
+}
+
+/// Returns the package name declared in `root/Package.ashe`.
+pub fn package_name(root: &Path) -> Result<String, String> {
+    let path = root.join("Package.ashe");
+    let source = fs::read_to_string(&path)
+        .map_err(|error| format!("cannot read package manifest {}: {error}", path.display()))?;
+    ashe_package::parse_manifest(&source)
+        .map(|manifest| manifest.name)
+        .map_err(|errors| {
+            errors
+                .into_iter()
+                .map(|error| error.message)
+                .collect::<Vec<_>>()
+                .join("; ")
+        })
+}
+
+/// Loads, resolves, and returns the package rooted at `root`.
+pub fn load_project(
+    root: &Path,
+    lock: LockPolicy,
+    generated: GeneratedModules<'_>,
+) -> Result<ResolvedModules, LoadError> {
+    let graph = resolve_graph(root).map_err(|error| LoadError::Package {
+        root: root.to_path_buf(),
+        error,
+    })?;
+    if let Some(locked) = lock.update_mode() {
+        update_lockfile(root, &graph.lock_contents, locked).map_err(|error| {
+            LoadError::Package {
+                root: root.to_path_buf(),
+                error,
+            }
+        })?;
+    }
+    let mut modules = load_graph_sources(&graph)?;
+    modules.extend(generated(root, &graph.root_name)?);
+
+    let requested_standard_modules = modules
+        .iter()
+        .flat_map(|module| &module.program.imports)
+        .filter(|import| import.path.first().is_some_and(|package| package == "Std"))
+        .filter_map(|import| import.path.get(1).cloned())
+        .collect::<BTreeSet<_>>();
+    let has_user_std_package = graph
+        .packages
+        .iter()
+        .any(|package| package.manifest.name == "Std");
+    let mut direct_dependencies = graph.direct_dependencies.clone();
+    if !has_user_std_package && !requested_standard_modules.is_empty() {
+        for dependencies in direct_dependencies.values_mut() {
+            dependencies.push("Std".to_owned());
+            dependencies.sort();
+            dependencies.dedup();
+        }
+        modules.extend(bundled_standard_modules(&requested_standard_modules)?);
+    }
+    modules.sort_by(|left, right| left.id.cmp(&right.id));
+    let diagnostic_sources = modules.clone();
+    resolve_package(modules, &direct_dependencies, &graph.root_name).map_err(|errors| {
+        LoadError::Resolve {
+            errors,
+            sources: diagnostic_sources,
+        }
+    })
+}
+
+fn load_graph_sources(graph: &PackageGraph) -> Result<Vec<ModuleSource>, LoadError> {
+    let mut modules = Vec::new();
+    for package in &graph.packages {
+        let source_root = package.root.join("Sources");
+        let mut paths = Vec::new();
+        collect_sources(&source_root, &mut paths).map_err(|error| LoadError::ModuleIo {
+            path: source_root.clone(),
+            error,
+        })?;
+        paths.sort();
+        for source_path in paths {
+            let source = read_source(&source_path).map_err(|error| LoadError::Source {
+                path: source_path.clone(),
+                error,
+            })?;
+            let relative = source_path
+                .strip_prefix(&package.root)
+                .unwrap_or(&source_path)
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            let display_path = if package.manifest.name == graph.root_name {
+                relative
+            } else {
+                format!("Dependencies/{}/{}", package.manifest.name, relative)
+            };
+            let program = parse(&source).map_err(|error| LoadError::Frontend {
+                path: PathBuf::from(&display_path),
+                error,
+            })?;
+            let logical_path =
+                module_path(&source_root, &source_path).ok_or_else(|| LoadError::ModuleLayout {
+                    display_path: display_path.clone(),
+                    message: LAYOUT_MESSAGE,
+                })?;
+            modules.push(ModuleSource {
+                id: ModuleId {
+                    package: package.manifest.name.clone(),
+                    logical_path,
+                },
+                display_path,
+                source,
+                program,
+            });
+        }
+    }
+    Ok(modules)
+}
