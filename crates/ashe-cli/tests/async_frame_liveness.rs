@@ -262,7 +262,7 @@ fn equivalent_fallible_awaits_share_only_without_debug_locations() {
         main.lines()
             .filter(|line| line.starts_with("error.cleanup."))
             .count(),
-        0
+        2
     );
 }
 
