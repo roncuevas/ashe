@@ -4,7 +4,7 @@
 **Base:** `origin/main` at `411995b` (includes PR #70). The earlier baseline at `834b01f` is superseded; the repeated evidence in section 4 uses the new base.
 **Branch:** `research/ai-native-ai0-ai1` (PR #72), rebased onto `411995b` and later merged with `main`. Atomic commits. No tag or release.
 **Host:** macOS 27.3.1 arm64. Rust/Cargo 1.99.1, Clang 22.1.8 (Homebrew), Python 3.14.7 (system) and the pinned venv with tiktoken 0.14.0 and tokenizers 0.23.3.
-**Binary used for every measurement:** `ashe` debug build of `411995b`, SHA-256 `68411b3e85c6df63…`. The reproduction manifest records commit `480125c`; `git diff 480125c 411995b -- crates` is empty, so the compiler code is the same.
+**Binary used for every measurement:** `ashe` debug build of `411995b`, SHA-256 `68411b3e85c6df63…`, except the 2026-12-26 latency re-run, which used a rebuild with SHA-256 `b362fd64…` (see below). A rebuild of `411995b` on 2026-12-26 gives `b362fd64…` (same commit and crate sources; compilation is not byte-reproducible here). The latency re-run used that rebuild. The reproduction manifest records commit `480125c`; `git diff 480125c 411995b -- crates` is empty, so the compiler code is the same.
 **Companion documents:** [`AI_NATIVE_ROADMAP.md`](AI_NATIVE_ROADMAP.md), [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md), harness in [`../benchmarks/ai-native/`](../benchmarks/ai-native/).
 
 ## 1. Coordination state
@@ -140,15 +140,15 @@ Per-file rows are in `results/corpus-token-counts-2026-12-25.json`. The corpus i
 
 ### 4.4 Latency and peak RSS of `ashe check`
 
-Command: `ashe check <target>`, debug binary `68411b3e…`, 3 warm-up rounds and 30 measured rounds per class, interleaved across classes. Each class was verified before timing: `check` exits 0 with empty stderr, and `run` prints exactly the expected stdout (for the generated class, the expected output follows a formula).
+Command: `ashe check <target>`, debug binary `b362fd64…` (rebuild of `411995b`), 3 warm-up rounds and 30 measured rounds per class; every sample is in `results/check-latency-411995b-samples-2026-12-26.json`, interleaved across classes. Each class was verified before timing: `check` exits 0 with empty stderr, and `run` prints exactly the expected stdout (for the generated class, the expected output follows a formula).
 
 | class | input | files | non-blank lines | p50 | p95 | peak RSS (median) |
 |---|---|---|---|---|---|---|
-| small | one file | 1 | 15 | 5.0 ms | 5.8 ms | 5.0 MiB |
-| medium | `modules_basic` package | 4 | 24 | 5.6 ms | 6.3 ms | 5.8 MiB |
-| large | generated package, 80 modules x 12 public functions | 82 | 3,045 | 54.0 ms | 57.2 ms | 17.0 MiB |
+| small | one file | 1 | 15 | 5.2 ms | 5.6 ms | 5.3 MiB |
+| medium | `modules_basic` package | 4 | 24 | 5.8 ms | 7.3 ms | 6.0 MiB |
+| large | generated package, 80 modules x 12 public functions | 82 | 3,045 | 55.7 ms | 58.2 ms | 17.2 MiB |
 
-Reproducibility: an earlier run on the pre-rebase base (small 4.8 and 5.0 ms; medium 5.3 and 5.4 ms; large 53.1 and 53.7 ms) is quoted for context only; its raw output is not committed. The table above is the committed rebased run.
+Reproducibility: the 2026-12-25 summary run (`results/check-latency-baseline-2026-12-25.json`, binary `68411b3e…`, no samples recorded) gave p50 5.05, 5.58 and 53.96 ms for small, medium and large. The table above is the 2026-12-26 re-run with every sample recorded. Its p50 values are 3.6 %, 4.2 % and 3.3 % higher for the same commit and a rebuilt binary. The report does not treat this as a regression; the two runs cannot separate build differences from host drift, and the summary run lacks the samples needed to tell them apart.
 
 Limits:
 
@@ -217,7 +217,7 @@ No numeric target is proposed. A target needs a campaign's baseline first.
 ## 8. Verdicts
 
 - **AI-0: GO** for audit, reuse comparison, coordination, and ADRs. The ADRs are in the roadmap.
-- **AI-1, technical close: GO** for the baseline on the scope listed: reproduction of existing evidence, 15-entry corpus verified on `411995b`, latency and RSS baseline (one committed run on the rebased binary), and the decomposed savings method.
+- **AI-1, technical close: GO** for the baseline on the scope listed: reproduction of existing evidence, 15-entry corpus verified on `411995b`, latency and RSS baseline (one re-run with every sample committed, 2026-12-26), and the decomposed savings method.
   - Open within AI-1: cross-language equivalents for the new categories (the corpus is Ashe-only); a release-build latency comparison; the agent campaign (intentionally not run).
 - **AI-2 readiness: approved by CORE; phase 0a implemented in PR #73** of the phase 0 loader extraction and of the contract decisions in section 12 of its document. Slice 1 does not change grammar, AST, `Analysis`, or diagnostics. No AI-2 code has been written.
 
@@ -241,7 +241,7 @@ Resolved by the CORE owner on 2026-12-25:
 | Isolated worktree and branch; overlap measured | Done: none |
 | Reuse audit with licenses and metadata | Done for 13 references (metadata only) |
 | Roadmap and ADRs | Done |
-| Compiler baseline by hash, toolchain, host | Done: `68411b3e…` |
+| Compiler baseline by hash, toolchain, host | Done: `68411b3e…` for the original build, `b362fd64…` for the 2026-12-26 rebuild of the same commit |
 | Existing counters and validators reproduced | Done: exact match |
 | Isolated harness with positive and negative tests; reproducible outputs | Done: 53 tests; manifests and results |
 | Corpus extended without missing features | Done for Ashe-only: 15 verified entries; HTTP excluded with reason |

@@ -31,6 +31,9 @@ class SummaryTests(unittest.TestCase):
                    for s in range(1, 21)]
         result = mcl.summarize(samples)
         self.assertEqual(result["samples"], 20)
+        self.assertEqual(len(result["samples_ms"]), 20)
+        self.assertEqual(result["samples_ms"][0], 1.0)
+        self.assertEqual(len(result["peak_rss_mib"]), 20)
         self.assertAlmostEqual(result["p50_ms"], 10.0)
         self.assertAlmostEqual(result["p95_ms"], 19.0)
         self.assertAlmostEqual(result["peak_rss_median_mib"], 2.0)

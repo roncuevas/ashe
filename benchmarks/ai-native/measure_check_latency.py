@@ -112,6 +112,10 @@ def summarize(samples: list[dict[str, Any]]) -> dict[str, Any]:
         "median_ms": statistics.median(seconds) * 1000,
         "peak_rss_median_mib": statistics.median(rss) / (1024 * 1024),
         "peak_rss_max_mib": max(rss) / (1024 * 1024),
+        # Every measured sample, in round order (warm-up rounds excluded), so the
+        # summary can be audited for outliers and reused for paired analysis.
+        "samples_ms": [round(value * 1000, 6) for value in seconds],
+        "peak_rss_mib": [round(value / (1024 * 1024), 6) for value in rss],
     }
 
 
