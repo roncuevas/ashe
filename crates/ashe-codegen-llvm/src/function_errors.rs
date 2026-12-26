@@ -140,9 +140,58 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .catch_targets
             .last()
             .map_or(0, |target| target.taskgroup_depth);
+        let target = self.catch_targets.last().cloned();
+        if self.debug_info.is_some() {
+            self.emit_taskgroup_exit_cleanup(taskgroup_depth);
+            self.emit_error_drops();
+            self.emit_error_destination(error, target, span);
+            return;
+        }
+        let pending_temporaries = self
+            .temporary_cleanup_scopes
+            .iter()
+            .rev()
+            .flat_map(|scope| scope.entries.iter().rev())
+            .filter(|temporary| temporary.disposition == TemporaryDisposition::Pending)
+            .map(|temporary| format!("{:?}:{}", temporary.value.type_, temporary.value.operand))
+            .collect::<Vec<_>>();
+        let groups = self
+            .active_taskgroups
+            .iter()
+            .map(|group| format!("{:?}:{:?}", group.children, group.queue))
+            .collect::<Vec<_>>();
+        let key = format!(
+            "{taskgroup_depth}|{:?}|{groups:?}|{:?}|{pending_temporaries:?}",
+            target
+                .as_ref()
+                .map(|target| (&target.label, &target.error_slot)),
+            self.current_error_drops
+        );
+        if let Some((cached_key, cleanup_label, error_slot)) = &self.error_cleanup_tail
+            && cached_key == &key
+        {
+            let _ = writeln!(self.output, "  store ptr {error}, ptr {error_slot}");
+            let _ = writeln!(self.output, "  br label %{cleanup_label}");
+            self.terminated = true;
+            return;
+        }
+
+        let error_slot = self.stack_slot("ptr");
+        let cleanup_label = self.label("error.cleanup");
+        let _ = writeln!(self.output, "  store ptr {error}, ptr {error_slot}");
+        let _ = writeln!(self.output, "  br label %{cleanup_label}");
+        self.terminated = true;
+        self.start_block(&cleanup_label);
+        let routed_error = self.temp();
+        let _ = writeln!(self.output, "  {routed_error} = load ptr, ptr {error_slot}");
         self.emit_taskgroup_exit_cleanup(taskgroup_depth);
         self.emit_error_drops();
-        if let Some(target) = self.catch_targets.last().cloned() {
+        self.emit_error_destination(&routed_error, target, span);
+        self.error_cleanup_tail = Some((key, cleanup_label, error_slot));
+    }
+
+    fn emit_error_destination(&mut self, error: &str, target: Option<CatchTarget>, span: Span) {
+        if let Some(target) = target {
             let _ = writeln!(
                 self.output,
                 "  store ptr {error}, ptr {}",

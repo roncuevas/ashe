@@ -193,3 +193,117 @@ fn main() { taskgroup { async const pending = work() return } }
         }
     }
 }
+
+#[test]
+fn equivalent_fallible_awaits_share_only_without_debug_locations() {
+    let mut source = String::from(
+        "enum Failure { case failed } async fn leaf(fail: copy Bool) throws Failure -> Int { if fail { throw Failure.failed() } return 1 } fn main() { do { taskgroup {\n",
+    );
+    for index in 0..8 {
+        source.push_str(&format!(
+            "async const child_{index} = leaf({})\n",
+            index == 7
+        ));
+    }
+    source.push_str("print(");
+    source.push_str(
+        &(0..8)
+            .map(|index| format!("try await child_{index}"))
+            .collect::<Vec<_>>()
+            .join(" + "),
+    );
+    source.push_str(" ) } } catch error { print(0) } }");
+    let ast = parse(&source).expect("fallible taskgroup parses");
+    let analysis = analyze(&source, &ast).expect("fallible taskgroup type-checks");
+    let ir = lower(&ast, &analysis).unwrap();
+    let llvm = emit_with_allocation_tracking(&ir).unwrap();
+    let main_start = llvm.find("define ptr @ashe_main(").unwrap();
+    let main = &llvm[main_start..];
+    assert_eq!(
+        main.lines()
+            .filter(|line| line.starts_with("await.cleanup."))
+            .count(),
+        1
+    );
+    assert_eq!(
+        main.lines()
+            .filter(|line| line.starts_with("error.cleanup."))
+            .count(),
+        2
+    );
+    assert_sanitized_execution(&llvm, "0\n");
+
+    let debug =
+        ashe_codegen_llvm::emit_with_debug_info(&ir, "fallible.ashe", "/", &source, false).unwrap();
+    let main_start = debug.find("define ptr @ashe_main(").unwrap();
+    let main = &debug[main_start..];
+    assert_eq!(
+        main.lines()
+            .filter(|line| line.starts_with("error.cleanup."))
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn shared_fallible_cleanup_preserves_the_selected_error_payload() {
+    let source = r#"
+enum Failure { case first case second }
+async fn fail(value: copy Int) throws Failure -> Int {
+    if value == 0 { throw Failure.first() }
+    throw Failure.second()
+}
+fn main() {
+    do {
+        taskgroup {
+            async const first = fail(0)
+            async const second = fail(1)
+            print(try await first)
+            print(try await second)
+        }
+    } catch error {
+        print(error)
+    }
+}
+"#;
+    let ast = parse(source).expect("distinct failure payloads parse");
+    let analysis = analyze(source, &ast).expect("distinct failure payloads type-check");
+    let ir = lower(&ast, &analysis).unwrap();
+    let llvm = emit_with_allocation_tracking(&ir).unwrap();
+    assert_sanitized_execution(&llvm, "first\n");
+}
+
+#[test]
+fn many_fallible_awaits_share_cleanup_and_preserve_catch_output() {
+    let mut source = String::from(
+        "enum Failure { case failed } async fn leaf(fail: copy Bool) throws Failure -> Int { if fail { throw Failure.failed() } return 1 } fn main() { do { taskgroup {\n",
+    );
+    for index in 0..64 {
+        source.push_str(&format!(
+            "async const child_{index} = leaf({})\n",
+            index == 63
+        ));
+    }
+    source.push_str("print(");
+    source.push_str(
+        &(0..64)
+            .map(|index| format!("try await child_{index}"))
+            .collect::<Vec<_>>()
+            .join(" + "),
+    );
+    source.push_str(" ) } } catch error { print(0) } }");
+
+    let ast = parse(&source).expect("64 fallible awaits parse");
+    let analysis = analyze(&source, &ast).expect("64 fallible awaits type-check");
+    let ir = lower(&ast, &analysis).unwrap();
+    let llvm = emit_with_allocation_tracking(&ir).unwrap();
+    let main_start = llvm.find("define ptr @ashe_main(").unwrap();
+    let main = &llvm[main_start..];
+    assert_eq!(
+        main.lines()
+            .filter(|line| line.starts_with("error.cleanup."))
+            .count(),
+        2
+    );
+    assert_sanitized_execution(&llvm, "0\n");
+}
