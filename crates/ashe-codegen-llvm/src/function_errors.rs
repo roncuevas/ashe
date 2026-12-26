@@ -1,5 +1,49 @@
 use super::*;
 
+#[derive(Eq, PartialEq)]
+pub(super) struct ErrorCleanupKey {
+    taskgroup_depth: usize,
+    catch_target: Option<ErrorCleanupCatchTarget>,
+    groups: Vec<ErrorCleanupGroup>,
+    error_drops: Vec<ErrorCleanupDrop>,
+    pending_temporaries: Vec<ErrorCleanupTemporary>,
+}
+
+#[derive(Eq, PartialEq)]
+struct ErrorCleanupCatchTarget {
+    label: String,
+    error_slot: String,
+    taskgroup_depth: usize,
+}
+
+#[derive(Eq, PartialEq)]
+struct ErrorCleanupGroup {
+    children: Vec<ErrorCleanupBinding>,
+    queue: Option<String>,
+}
+
+#[derive(Eq, PartialEq)]
+struct ErrorCleanupBinding {
+    name: String,
+    span: Span,
+    storage: Option<String>,
+    type_: Option<Type>,
+    ownership_flag: Option<String>,
+    async_child: bool,
+}
+
+#[derive(Eq, PartialEq)]
+struct ErrorCleanupDrop {
+    binding: ErrorCleanupBinding,
+    drop: DropBinding,
+}
+
+#[derive(Eq, PartialEq)]
+struct ErrorCleanupTemporary {
+    type_: Type,
+    operand: String,
+}
+
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     pub(super) fn bind_tuple_pattern(
         &mut self,
