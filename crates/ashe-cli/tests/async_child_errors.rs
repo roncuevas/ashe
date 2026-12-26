@@ -407,3 +407,33 @@ fn main() {
         ashe_semantics::SemanticErrorKind::UnhandledError(_)
     )));
 }
+
+#[test]
+fn fallible_join_cancels_each_child_in_its_original_queue_slot() {
+    for count in [2, 8, 32, 64] {
+        let children = (0..count)
+            .map(|index| format!("async const child{index} = fail()"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let source = format!(
+            "enum Failure {{ case failed }}
+             async fn fail() throws Failure -> Int {{ throw Failure.failed() }}
+             async fn parent() throws Failure {{ taskgroup {{ {children} }} }}
+             fn main() {{}}"
+        );
+        let ast = parse(&source).unwrap();
+        let analysis = analyze(&source, &ast).unwrap();
+        let llvm = emit(&lower(&ast, &analysis).unwrap()).unwrap();
+        let slots = llvm
+            .lines()
+            .skip_while(|line| !line.starts_with("taskgroup.cancel.remaining."))
+            .take_while(|line| !line.starts_with("taskgroup.joined."))
+            .filter(|line| line.contains("call void @ashe_io_queue_enter("))
+            .map(|line| {
+                let (_, slot) = line.rsplit_once("i32 ").unwrap();
+                slot.trim_end_matches(')').parse::<usize>().unwrap()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(slots, (1..=count).collect::<Vec<_>>());
+    }
+}
