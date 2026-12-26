@@ -517,4 +517,30 @@ mod tests {
         assert!(!module.contains_owned_storage(&Type::Struct("Point".to_owned())));
         assert_eq!(module.owned_storage_visiting.capacity(), retained_capacity);
     }
+
+    #[test]
+    fn cancel_future_helpers_deduplicate_and_avoid_ffi_collisions() {
+        let mut module = ModuleEmitter::default();
+        let first = module.ensure_cancel_future_helper("%promise.int", 8);
+        let duplicate = module.ensure_cancel_future_helper("%promise.int", 8);
+        let different_type = module.ensure_cancel_future_helper("%promise.string", 8);
+        let different_align = module.ensure_cancel_future_helper("%promise.int", 16);
+
+        assert_eq!(first, duplicate);
+        assert_ne!(first, different_type);
+        assert_ne!(first, different_align);
+        assert_eq!(module.value_glue_definitions.len(), 3);
+
+        for name in [&first, &different_type, &different_align] {
+            assert!(
+                name.starts_with("__ashe.cancel.future.") && name.contains('.'),
+                "helper symbol must use dot separator to avoid FFI collisions: {name}"
+            );
+        }
+
+        let def = &module.value_glue_definitions[0];
+        assert!(def.contains("noinline"));
+        assert!(def.contains("\n  %done0 = call i1 "));
+        assert!(def.contains("\n  ret void\n"));
+    }
 }
