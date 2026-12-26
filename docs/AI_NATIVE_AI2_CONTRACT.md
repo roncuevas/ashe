@@ -2,7 +2,7 @@
 
 **Status:** approved by the CORE owner on 2026-12-25 for decisions 1–7 in section 12. This document is the single specification for AI-2 slice 1. It supersedes every earlier version of this file.
 
-- Phase 0a (loader extraction, no behavior change): implemented on branch `refactor/ashe-loader-phase0a`, one PR, single implementing agent.
+- Phase 0a (loader extraction, no behavior change): implemented in draft PR #73 (branch `refactor/ashe-loader-phase0a`), single implementing agent. Adds `load_project_sources` and `LoadedProject` for queries.
 - Phase 0b (read-only generated-module discovery) and slice 2 (references): not authorized yet.
 - No grammar, AST, `Analysis`, or diagnostic code changes in slice 1.
 
@@ -15,9 +15,9 @@ Non-goals for slice 1: references, expression types, members (enum cases, struct
 ## 2. Pipeline
 
 ```
-ashe_loader::load_project(root, LockPolicy::Ignore, generated)  -- file reads only
-  -> pristine ModuleSource.program per module                    -- names, signatures, spans
-  -> ashe_modules::resolve_package(clones)                       -- resolution and visibility gate
+ashe_loader::load_project_sources(root, LockPolicy::Ignore, generated)  -- file reads only; returns LoadedProject
+  -> LoadedProject::modules()                                              -- pristine ModuleSource.program per module
+  -> LoadedProject::clone().resolve()                                      -- resolution gate on a copy; original modules untouched
   -> ashe_semantics::analyze / analyze_library                   -- semantic gate
   -> declarations(pristine programs)                             -- read-only AST walk
   -> identities, signatures, ranges, locations                   -- sorted, rendered
@@ -26,7 +26,7 @@ ashe_loader::load_project(root, LockPolicy::Ignore, generated)  -- file reads on
 
 Rules:
 
-- Names, signatures, and spans come from the **pristine** per-module program captured before `resolve`. The resolver rewrites declaration names to `canonical_name` in the bundled program and shifts spans to global offsets (`crates/ashe-modules/src/resolver.rs`). The bundled program is used only for the semantic gate.
+- Names, signatures, and spans come from the **pristine** per-module programs that `LoadedProject` keeps until `resolve` consumes them. The CLI path calls `load_project`, which resolves the same value without copies, so queries pay for a clone only when they need one. The resolver rewrites declaration names to `canonical_name` in the bundled program and shifts spans to global offsets (`crates/ashe-modules/src/resolver.rs`). The bundled program is used only for the semantic gate.
 - Spans are file-local in the pristine programs. `range` is relative to the file.
 - The query never calls `ashe_ir::lower`, `ashe_codegen_llvm`, `clang`, `dsymutil`, or any process. A test asserts that `cargo tree -p ashe-query -e normal` contains neither `ashe-ir` nor `ashe-codegen-llvm`.
 - The query writes nothing. `LockPolicy::Ignore` neither reads nor writes `Package.lock`. A test compares the lockfile and the whole tree before and after the query.
@@ -35,6 +35,7 @@ Rules:
 ## 3. Loader and dependency decisions
 
 - Crate `ashe-loader` (approved), depending on `ashe-modules`, `ashe-package`, and `ashe-parser`. No new external dependency. Measured closures: `ashe-package` → `ashe-lexer`; `ashe-parser` and `ashe-modules` → `ashe-ast`, `ashe-lexer`; `ashe-semantics` → `ashe-ast`. None reaches `ashe-ir` or `ashe-codegen-llvm`.
+- `LoadedProject` (phase 0a, PR #73): `load_project_sources` returns the unresolved modules; `resolve(self)` consumes them. This is how the query reads the original AST without extra work on the CLI path.
 - `LockPolicy { Write, Verify, Ignore }` (approved). The CLI computes the policy from the command exactly as before: `command != "check" || locked` selects a lockfile action, `--locked` selects `Verify`, otherwise `Write`; `check` without `--locked` selects `Ignore`. The loader never compares command names.
 - `LoadError` is structured and prints nothing. The CLI maps each variant to the output it printed before, so the existing diagnostics are byte-identical.
 - Bundled `Std` modules (`Math`, `Text`, `Collections`) move with the loader to `crates/ashe-loader/std/` (approved).
@@ -144,11 +145,11 @@ Example renderings from the fixture (section 9): `fn manhattan(_ point: borrow P
 
 Rules: relative paths only; byte-identical output for the same source across runs and hosts; sort order `(package, module, file, range.start)`; `range` is the AST `span` of the declaration, unmodified.
 
-Open implementation fact: whether the AST `span` of a declaration includes its leading `public` keyword. The example in section 9 assumes it does. Phase 1 must confirm this against the AST and fix the example if not; the rule does not change.
+Measured fact (PR #73 test): the AST `span` of a declaration starts at its declaration keyword (`struct`, `fn`), after the visibility modifier. The visibility is reported in its own field, not in `range`.
 
 ## 9. Worked example (hand-computed)
 
-Source: `benchmarks/ai-native/corpus/project/modules_basic/Sources/Geometry/Point.ashe` (package `ModulesBasic`). The three declarations are at bytes `[0, 46)`, `[48, 128)`, and `[130, 190)`. Each range ends just after its closing `}`. `location` is line and column of `range.start`.
+Source: `benchmarks/ai-native/corpus/project/modules_basic/Sources/Geometry/Point.ashe` (package `ModulesBasic`). The three spans measured by the compiler are `[7, 46)`, `[55, 128)`, and `[137, 190)`. Each starts at the declaration keyword and ends just after its closing `}`. `location` is the line and column of `range.start`, so the column is 8 for each declaration.
 
 ```json
 {
@@ -168,8 +169,8 @@ Source: `benchmarks/ai-native/corpus/project/modules_basic/Sources/Geometry/Poin
       "abi": null,
       "library": null,
       "file": "Sources/Geometry/Point.ashe",
-      "range": { "start": 0, "end": 46 },
-      "location": { "line": 1, "column": 1 }
+      "range": { "start": 7, "end": 46 },
+      "location": { "line": 1, "column": 8 }
     },
     {
       "id": "ModulesBasic.Geometry.Point#function:manhattan",
@@ -183,8 +184,8 @@ Source: `benchmarks/ai-native/corpus/project/modules_basic/Sources/Geometry/Poin
       "abi": null,
       "library": null,
       "file": "Sources/Geometry/Point.ashe",
-      "range": { "start": 48, "end": 128 },
-      "location": { "line": 6, "column": 1 }
+      "range": { "start": 55, "end": 128 },
+      "location": { "line": 6, "column": 8 }
     },
     {
       "id": "ModulesBasic.Geometry.Point#function:origin",
@@ -198,8 +199,8 @@ Source: `benchmarks/ai-native/corpus/project/modules_basic/Sources/Geometry/Poin
       "abi": null,
       "library": null,
       "file": "Sources/Geometry/Point.ashe",
-      "range": { "start": 130, "end": 190 },
-      "location": { "line": 10, "column": 1 }
+      "range": { "start": 137, "end": 190 },
+      "location": { "line": 10, "column": 8 }
     }
   ]
 }
@@ -218,7 +219,7 @@ Fail closed, with no `partial` field in v1. Errors reuse existing codes: `semant
 - **Determinism:** three consecutive runs and a copy of the tree in another directory give identical bytes.
 - **Read-only:** the lockfile and the whole tree are unchanged after a query; no process is spawned (review plus the `cargo tree` assertion).
 - **Isolation:** the `cargo tree` assertion in section 2.
-- **Performance:** interleaved baseline and candidate runs on the same host, the same binary profile, and the same fixtures. Report every sample, p50 and p95, and a 95 % bootstrap interval for the median difference. The 5 % run-to-run drift seen in AI-1 is a noise reference, not a statistical guarantee.
+- **Performance (PR #73, measured):** with clean debug builds, `ashe check` small/medium/large paired median deltas are +0.04, −0.00, and −0.00 ms, all within ±0.5 ms. Release deltas are within ±0.04 ms. An earlier +0.5 ms debug offset came from incremental build state and did not reproduce with clean builds. Method: interleaved baseline and candidate runs on the same host, the same binary profile, and the same fixtures. Report every sample, p50 and p95, and a 95 % bootstrap interval for the median difference. The 5 % run-to-run drift seen in AI-1 is a noise reference, not a statistical guarantee.
 
 ## 12. Decisions
 
