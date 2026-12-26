@@ -336,8 +336,8 @@ mod negative_controls {
         );
     }
 
-    /// Stopping a connection that the peer has already closed does not fail,
-    /// so the shutdown path cannot be stalled by a shutdown error.
+    /// Stopping a connection that the peer has already closed never fails and
+    /// never blocks, so a shutdown error cannot stall cancellation.
     #[test]
     fn cancelling_an_already_closed_connection_is_harmless() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -346,9 +346,9 @@ mod negative_controls {
         let (server_side, _) = listener.accept().expect("accept");
         let slot = Mutex::new(Some(server_side.try_clone().expect("clone")));
         drop(client);
-        server_side
-            .shutdown(Shutdown::Both)
-            .expect("first shutdown");
+        // The peer's close may already have reset the socket, so this shutdown
+        // can fail with NotConnected. Cancellation must tolerate that failure.
+        let _ = server_side.shutdown(Shutdown::Both);
         cancel_active(&slot);
         cancel_active(&slot);
         assert!(lock(&slot).is_none());
