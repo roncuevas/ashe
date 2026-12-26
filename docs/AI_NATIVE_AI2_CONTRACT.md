@@ -2,7 +2,8 @@
 
 **Status:** approved by the CORE owner on 2026-12-25 for decisions 1–7 in section 12. This document is the single specification for AI-2 slice 1. It supersedes every earlier version of this file.
 
-- Phase 0a (loader extraction, no behavior change): implemented in PR #73 (branch `refactor/ashe-loader-phase0a`), single implementing agent. Adds `load_project_sources` and `LoadedProject` for queries.
+- Phase 0a (loader extraction, no behavior change): merged to `main` through PR #73 (merge commit `e78307a87`). Adds `load_project_sources` and `LoadedProject` for queries.
+- Slice 1 (`ashe symbols --format json <package-root>`): implemented in the `ashe-query` crate and the CLI, on branch `feat/ai2-symbols-slice1`, as a draft PR. Corrections found while implementing it are in section 13.
 - Phase 0b (read-only generated-module discovery) and slice 2 (references): not authorized yet.
 - No grammar, AST, `Analysis`, or diagnostic code changes in slice 1.
 
@@ -31,6 +32,7 @@ Rules:
 - The query never calls `ashe_ir::lower`, `ashe_codegen_llvm`, `clang`, `dsymutil`, or any process. A test asserts that `cargo tree -p ashe-query -e normal` contains neither `ashe-ir` nor `ashe-codegen-llvm`.
 - The query writes nothing. `LockPolicy::Ignore` neither reads nor writes `Package.lock`. A test compares the lockfile and the whole tree before and after the query.
 - Fail closed: if loading, resolution, or analysis reports any error, the query prints the existing diagnostic envelope on stderr and exits 1. It prints no symbol list.
+- The semantic gate is `ashe_semantics::analyze`, the same call `ashe check` makes for a package, with one exception: the missing `fn main()` error is dropped, so a library package can be listed (section 13).
 
 ## 3. Loader and dependency decisions
 
@@ -40,6 +42,7 @@ Rules:
 - `LoadError` is structured and prints nothing. The CLI maps each variant to the output it printed before, so the existing diagnostics are byte-identical.
 - Bundled `Std` modules (`Math`, `Text`, `Collections`) move with the loader to `crates/ashe-loader/std/` (approved).
 - Generated-module discovery (Rust-API and bridge recipes) stays in the CLI through a composition hook until phase 0b (approved). Process-running code (`cargo`, `rustup`) is never part of the query.
+- Until phase 0b, every package in the dependency graph that contains `AsheBridge.toml` fails closed, and so does a root package with generated modules from the CLI's Rust-API hook.
 - Until phase 0b, a package containing `AsheBridge.toml` fails closed. The interim error code is `bridge.discovery_unavailable` (approved), reported with the existing envelope.
 
 ## 4. Declarations and collision rules
@@ -84,6 +87,8 @@ Canonical text: `{package}.{module joined by '.'}#{kind}:{name}`, with the discr
 
 Examples: `ModulesBasic.Geometry.Point#struct:Point` and `ModulesBasic.Geometry.Point#function:Point` are different symbols.
 
+Canonical text appends `(discriminator)` only when `discriminator` is present. The field is part of `SymbolId`, is always `None` in schema version 1, and is never printed in v1 output.
+
 Uniqueness: identifiers cannot contain `.`, `#`, `:`, or `(`, package names are normalized to `[A-Za-z0-9_]`, and `(kind, name)` is unique within a module by section 4. The canonical text is therefore unambiguous. Tests must assert uniqueness across the matrix.
 
 ## 6. Listed declarations and visibility
@@ -96,6 +101,8 @@ Uniqueness: identifiers cannot contain `.`, `#`, `:`, or `(`, package names are 
 | `enum` | `Program.enums` | AST `Visibility` |
 | `typealias` | `Program.type_aliases` | AST `Visibility` |
 | `protocol` | `Program.protocols` | AST `Visibility` |
+
+`typealias` has namespace `type` in the output. Section 4 says the alias "occupies type and protocol", but schema version 1 gives each record exactly one namespace. The namespace field records the type role; the conflict with a protocol of the same name is enforced by the compiler and is part of the collision matrix (section 13).
 
 Not listed in v1: imports (they define no name), enum cases, struct fields, protocol requirements, and any declaration nested in a function body.
 
@@ -143,6 +150,8 @@ Example renderings from the fixture (section 9): `fn manhattan(_ point: borrow P
 | `file` | string | path relative to the package root, `/` separators |
 | `range` | `{ "start", "end" }` | half-open UTF-8 byte offsets in `file` |
 | `location` | `{ "line", "column" }` | one-based; column counts Unicode scalar values; the location of `range.start` |
+
+JSON object keys are emitted in alphabetical order, as the serializer sorts them. Section 8 specifies the fields and their types, not an order, so the output is valid, deterministic, and matches the schema. The worked example in section 9 shows a different key order, which is not normative.
 
 Rules: relative paths only; byte-identical output for the same source across runs and hosts; sort order `(package, module, file, range.start)`; `range` is the AST `span` of the declaration, unmodified.
 
@@ -209,7 +218,7 @@ Source: `benchmarks/ai-native/corpus/project/modules_basic/Sources/Geometry/Poin
 
 ## 10. Failure policy
 
-Fail closed, with no `partial` field in v1. Errors reuse existing codes: `semantic.unknown_name`, `module.inaccessible_symbol`, and the parse, package, and collision codes in section 4. A package with `AsheBridge.toml` fails with `bridge.discovery_unavailable` until phase 0b (section 3).
+Fail closed, with no `partial` field in v1. Errors reuse existing codes: `semantic.unknown_name`, `module.inaccessible_symbol`, and the parse, package, and collision codes in section 4. A package with `AsheBridge.toml` fails with `bridge.discovery_unavailable` until phase 0b (section 3). The refusal applies to every package in the graph the query reads, including dependencies, and its message names the package. The query never returns a partial list.
 
 ## 11. Tests and gates
 
@@ -235,3 +244,25 @@ Approved by the CORE owner on 2026-12-25:
 7. The interim `bridge.discovery_unavailable` error for packages with bridges until phase 0b.
 
 Still open, and to be proposed separately: references and expression types (slice 2), which need an extension of `Analysis`.
+
+## 13. Corrections measured during implementation (2026-12-26)
+
+Implementation found that the matrix in section 4 holds for standalone files (`ashe check <file>`), but a package goes through the resolver first. The query mirrors `ashe check <package>`, so for packages the matrix changes as follows. Package results were measured with `ashe check <package> --diagnostics json`, one `Sources/main.ashe` per case. Standalone-file results come from section 4; only the `fn`/`foreign fn`, `protocol`/`typealias`, and `fn`/`fn` rows were re-measured on standalone files in this work.
+
+| Pair | Package result (`check`, `symbols`) | Standalone file result | Status |
+|---|---|---|---|
+| `fn f` + `fn f` | rejected, `module.duplicate_declaration` | `semantic.duplicate_function` | code differs |
+| `foreign fn f` twice (one or two blocks) | rejected, `semantic.duplicate_foreign_symbol` + `semantic.duplicate_function` | same | matches |
+| `struct`/`enum`/`typealias` duplicates among themselves or with a struct/enum | rejected, `module.duplicate_declaration` | `semantic.duplicate_struct`, `semantic.duplicate_enum`, `semantic.duplicate_type_alias` | code differs |
+| `struct Int` | rejected, `semantic.recursive_struct` | `semantic.duplicate_struct` (per section 4) | code differs |
+| `protocol P` twice | rejected, `module.duplicate_declaration` | `semantic.duplicate_protocol_declaration` | code differs |
+| `fn f` + `foreign fn f` | **accepted** (exit 0) | rejected, `semantic.duplicate_function` | **divergence** |
+| `protocol P` + `typealias P` (either order) | **accepted** (exit 0) | rejected, `semantic.duplicate_type_alias` | **divergence** |
+
+Decisions and status:
+
+- **Codes.** The query prints the codes `check` prints. Changing them is a compiler change, which slice 1 does not make. The tests in `crates/ashe-cli/tests/symbols/collisions.rs` assert the package codes above.
+- **Divergences.** The two accepted pairs are a defect of the package pipeline in `check`/`build`, not of the query. Making `symbols` reject them alone would add a rule that `check` does not enforce. Two ignored tests state the matrix expectation and stay ignored until the compiler is fixed, in a separate change, or the matrix is changed by decision. This is open and needs the CORE owner's decision.
+- **Entry point.** `ashe_semantics::analyze` requires `fn main()`. Library mode (`analyze_library`) skips only that requirement, but it also skips the signature checks of an existing `main` (async, parameters, generics). The query therefore calls `analyze` and drops only `MissingEntryPoint`. Parity with `check` is tested: an invalid `main` signature and a semantic error in a library fail like `check`; a library without `main` is listed.
+- **Entry module name.** A package's entry point is the module `main` (`Sources/main.ashe`). A file named `Main.ashe` has no entry point; this is how `check` behaves and is not specific to the query.
+

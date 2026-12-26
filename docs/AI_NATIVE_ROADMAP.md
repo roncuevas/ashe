@@ -1,6 +1,6 @@
 # AI-Native roadmap (proposal)
 
-**Status:** AI-0 and AI-1 closed on this branch. AI-2 slice 1 contract approved by CORE on 2026-12-25 (decisions in `AI_NATIVE_AI2_CONTRACT.md`, section 12). Phase 0a is implemented in PR #73. Phase 0b, `ashe symbols`, and slice 2 (references) are not authorized.
+**Status:** AI-0 and AI-1 closed on this branch. AI-2 slice 1 contract approved by CORE on 2026-12-25 (decisions in `AI_NATIVE_AI2_CONTRACT.md`, section 12). Phase 0a is merged (PR #73, `e78307a87`). Slice 1 (`ashe symbols`) is implemented on `feat/ai2-symbols-slice1` as a draft PR. Phase 0b and slice 2 (references) are not authorized.
 **Evidence:** [`AI_NATIVE_AI0_AI1_REPORT.md`](AI_NATIVE_AI0_AI1_REPORT.md).
 **Base:** the evidence was measured on `origin/main` `411995b`. The branch merges `origin/main` `0004d63`, whose only change is PR #69, which touches tests only, so that evidence still holds.
 
@@ -38,7 +38,7 @@ Authoritative sources that this roadmap references and does not duplicate: [`AI_
 |---|---|---|
 | AI-0 | Audit, reuse comparison, coordination, ADRs | Done in this line; proposal only |
 | AI-1 | Reproducible token baseline, corpus, and latency baseline | Done for the Ashe-only corpus (15 entries verified), `ashe check` latency and RSS, and the savings decomposition. Cross-language corpus extension and the agent campaign are pending. |
-| AI-2 | Read-only semantic index and CLI queries | Slice 1 contract approved; phase 0a in PR #73; `ashe symbols` not authorized |
+| AI-2 | Read-only semantic index and CLI queries | Slice 1 implemented in a draft PR (`ashe symbols` for packages); phase 0a merged (#73); phase 0b and slice 2 not authorized |
 | AI-3 | Budgeted context selection | After AI-2 gate |
 | AI-4 | Lossless syntax tree, formatter, source maps | After CORE coordination and grammar stabilization |
 | AI-5 | Compact representation, measured and reversible | After AI-4 and agent evidence |
@@ -55,9 +55,9 @@ The single specification is [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT
 - Scope: `function`, `foreign_function`, `struct`, `enum`, `typealias`, `protocol`. Imports, enum cases, fields, and requirements are not listed.
 - Identity: `{package}.{module}#{kind}:{name}`, with namespace separating value, type, and protocol names. Discriminator reserved and empty in v1.
 - Fail closed: any load, resolution, or analysis error prints the existing diagnostic envelope and no symbol list. No `partial` field in schema version 1.
-- Dependencies: `ashe-loader` (phase 0a, PR #73), `ashe-semantics` for the gate, `ashe-modules`, `ashe-package`, `ashe-parser`. No `ashe-ir` or `ashe-codegen-llvm`.
+- Dependencies: `ashe-loader` (phase 0a, merged), `ashe-semantics` for the gate, `ashe-modules`, `ashe-package`, `ashe-ast`. No `ashe-ir` or `ashe-codegen-llvm`.
 
-Phase order: 0a (loader, PR #73), then 0b (generated-module discovery, not authorized), then slice 1, then references (proposal to follow).
+Phase order: 0a (loader, merged), then slice 1 (in review), then 0b (generated-module discovery, not authorized), then references (proposal to follow). Corrections measured during slice 1 are in `AI_NATIVE_AI2_CONTRACT.md`, section 13.
 
 ## Coordination rules
 
