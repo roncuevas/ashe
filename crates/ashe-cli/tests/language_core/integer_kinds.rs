@@ -751,3 +751,43 @@ fn user_functions_named_like_the_exactly_builtin_are_ordinary_calls() {
         );
     }
 }
+
+/// Contextual literals in conversions run the same in Debug and Release: the
+/// `UInt64` maximum keeps its bit pattern, and an `exactly:` literal outside
+/// the target reports `failure` rather than being rejected.
+#[test]
+fn contextual_literal_conversions_run_in_debug_and_release() {
+    let source = SourceFile::new(
+        "fn main() {\n    print(UInt64(18446744073709551615))\n    print(Int8(-128))\n    print(Int8(127))\n    print(UInt8(200 + 100 - 100))\n    print(Int64(-9223372036854775808))\n    print(UInt64(exactly: 18446744073709551615))\n    print(UInt8(exactly: 300))\n    print(UInt8(-0))\n    print(Int8(-(+128)))\n    print(UInt8(exactly: -0))\n    print(UInt64(+18446744073709551615))\n}",
+    );
+    let expected = "18446744073709551615\n-128\n127\n200\n-9223372036854775808\nsuccess(18446744073709551615)\nfailure(conversion error)\n0\n-128\nsuccess(0)\n18446744073709551615\n";
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "release={release}"
+        );
+    }
+}
+
+/// Literal boundaries and compound arithmetic in `exactly:` run the same in
+/// Debug and Release: a literal outside `Int` but inside `UInt64` reports
+/// `failure`, and a compound constant keeps its `Int` evaluation.
+#[test]
+fn exactly_literal_boundaries_and_compound_arithmetic_run_in_debug_and_release() {
+    let source = SourceFile::new(
+        "fn main() {\n    print(UInt8(exactly: 18446744073709551615))\n    print(UInt8(exactly: 200 + 100 - 100))\n    print(UInt8(exactly: 200 + 100))\n    print(Int8(exactly: -9223372036854775808))\n}",
+    );
+    let expected = "failure(conversion error)\nsuccess(200)\nfailure(conversion error)\nfailure(conversion error)\n";
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "release={release}"
+        );
+    }
+}
