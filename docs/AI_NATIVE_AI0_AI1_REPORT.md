@@ -219,17 +219,19 @@ No numeric target is proposed. A target needs a campaign's baseline first.
 - **AI-0: GO** for audit, reuse comparison, coordination, and ADRs. The ADRs are in the roadmap.
 - **AI-1, technical close: GO** for the baseline on the scope listed: reproduction of existing evidence, 15-entry corpus verified on `411995b`, latency and RSS baseline with two runs, and the decomposed savings method.
   - Open within AI-1: cross-language equivalents for the new categories (the corpus is Ashe-only); a release-build latency comparison; the agent campaign (intentionally not run).
-- **AI-2 readiness: GO conditioned on CORE approval** of the phase 0 loader extraction and of the contract decisions in section 9 of its document. Slice 1 does not change grammar, AST, `Analysis`, or diagnostics. No AI-2 code has been written.
+- **AI-2 readiness: approved by CORE; phase 0a implemented in PR #73** of the phase 0 loader extraction and of the contract decisions in section 9 of its document. Slice 1 does not change grammar, AST, `Analysis`, or diagnostics. No AI-2 code has been written.
 
 This verdict covers this scope only. It is not a release, tag, merge, or CI-passed claim. CI has not been run on this branch.
 
-## 9. Decisions needed from the owners
+## 9. Decisions (status)
 
-1. **CORE owner:** approve the phase 0 loader extraction, the target crate (`ashe-package` or a new `ashe-loader`), and the contract's identity and output rules.
-2. **Owner:** approve `crates/ashe-query/` and the first command `ashe symbols --format json`, fail-closed, with no `partial` field in schema version 1.
-3. **Owner:** decide whether cross-language equivalents for the new categories are in scope, and whether private code may be used (the plan says no without permission).
-4. **Owner:** approve an agent campaign and its budget, if one is wanted.
-5. **Owner:** confirm that the draft PR may stay open for review and CI.
+Resolved by the CORE owner on 2026-12-25:
+
+1. Phase 0 loader extraction: approved and implemented in draft PR #73 (`refactor/ashe-loader-phase0a`). Phase 0b, `ashe symbols`, and references remain unauthorized.
+2. `ashe symbols --format json` (read-only, fail-closed, no `partial`): approved as a contract (`AI_NATIVE_AI2_CONTRACT.md`). Not implemented.
+3. Cross-language equivalents for the new categories: open. Not in scope for AI-1 closure.
+4. Agent campaign and budget: not authorized. Not run.
+5. Draft PR review: PR #72 stays a draft for documentation; PR #73 stays a draft until CORE review and the owner's decision on its performance note.
 
 ## 10. Checklist from the plan (section 7)
 
