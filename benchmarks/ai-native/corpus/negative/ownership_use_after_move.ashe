@@ -1,0 +1,13 @@
+struct Box {
+    value: Int,
+}
+
+fn consume(box: own Box) -> Int {
+    return box.value
+}
+
+fn main() {
+    const box = Box(value: 2)
+    print(consume(box))
+    print(consume(box))
+}

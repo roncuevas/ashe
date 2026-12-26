@@ -1,0 +1,18 @@
+struct Box {
+    value: Int,
+}
+
+fn consume(box: own Box) -> Int {
+    return box.value
+}
+
+fn double(value: copy Int) -> Int {
+    return value * 2
+}
+
+fn main() {
+    const box = Box(value: 21)
+    const doubled = double(box.value)
+    print(consume(box))
+    print(doubled)
+}
