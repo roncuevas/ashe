@@ -239,7 +239,10 @@ fn equivalent_fallible_awaits_share_only_without_debug_locations() {
     let ir = lower(&ast, &analysis).unwrap();
     let llvm = emit_with_allocation_tracking(&ir).unwrap();
     let main_start = llvm.find("define ptr @ashe_main(").unwrap();
-    let main = &llvm[main_start..];
+    let main_end = llvm[main_start + 1..]
+        .find("\ndefine ")
+        .map_or(llvm.len(), |offset| main_start + 1 + offset);
+    let main = &llvm[main_start..main_end];
     assert_eq!(
         main.lines()
             .filter(|line| line.starts_with("await.cleanup."))
@@ -257,12 +260,15 @@ fn equivalent_fallible_awaits_share_only_without_debug_locations() {
     let debug =
         ashe_codegen_llvm::emit_with_debug_info(&ir, "fallible.ashe", "/", &source, false).unwrap();
     let main_start = debug.find("define ptr @ashe_main(").unwrap();
-    let main = &debug[main_start..];
+    let main_end = debug[main_start + 1..]
+        .find("\ndefine ")
+        .map_or(debug.len(), |offset| main_start + 1 + offset);
+    let main = &debug[main_start..main_end];
     assert_eq!(
         main.lines()
             .filter(|line| line.starts_with("error.cleanup."))
             .count(),
-        2
+        0
     );
 }
 
