@@ -46,7 +46,9 @@ Rules:
 
 The compiler checks names in three namespaces. The matrix below was checked by hand against `ashe check` on 2026-12-26 with a debug build of PR #73. Each row must become a regression test before slice 1 merges; none exists yet.
 
-| Kind | Namespace | Diagnostic code on collision |
+The codes below are for a **single file**. Package modules use the rules in "Package modules" that follow the table.
+
+| Kind | Namespace | Diagnostic code on collision (single file) |
 |---|---|---|
 | `function` | value | `semantic.duplicate_function` |
 | `foreign_function` | value | `semantic.duplicate_function` (with a `fn` in the same module); two foreign symbols with one name emit both `semantic.duplicate_foreign_symbol` and `semantic.duplicate_function` |
@@ -64,6 +66,16 @@ Rules that follow from the matrix:
 - Cross-namespace pairs are accepted: `struct P` with `fn P`, `enum P` with `fn P`, `typealias P` with `fn P`, `foreign fn f` with `struct f`, `protocol P` with `struct P`, `protocol P` with `enum P`, `protocol P` with `fn P`.
 
 Therefore one module can contain `struct Point` and `fn Point`. Identity must separate them by kind.
+
+### Package modules
+
+In v0.5 one source file is one module (`docs/PACKAGES_AND_MODULES.md`). A module never spans several files, so:
+
+- The same name in two files of one package is **not** a collision. The files are different modules. `fn f` in `main.ashe` with `foreign fn f` in `other.ashe` is valid, and so is `protocol P` in one module with `typealias P` in another.
+- Within one file, a package applies the same collision rules as a single file, and reports `module.duplicate_declaration` instead of `semantic.duplicate_*`. The resolver emits this code for every package collision, so one code covers the package path.
+- Two pairs are rejected in packages only since PR #79, which makes the package path match the single-file rules: `fn` with `foreign fn` of one name, and `protocol` with `typealias` of one name, in either order. Packages that declared one of these pairs before PR #79 no longer compile. The single-file behavior is unchanged.
+- A foreign function is not an importable symbol of its module. `A.g()` from another module is rejected. Bare `g()` from another module is currently still resolved to the foreign function (it reports `semantic.unsafe_call_required`), a visibility gap that predates PR #79 and is tracked separately.
+- `struct Int` in a package reports `semantic.recursive_struct`, not the `semantic.duplicate_struct` in the table above. It is an open question and is not decided here.
 
 ## 5. Identity
 
