@@ -299,10 +299,72 @@ mod negative_controls {
     fn client_starting_after_the_budget_is_not_served() {
         let server = LocalServer::spawn(1, |_| panic!("late client must not be served"));
         let address = server.address();
-        server
+        let join_error = server
             .join_within(Duration::from_millis(50))
             .expect_err("the budget expires before the client starts");
-        assert!(TcpStream::connect(address).is_err());
+        match TcpStream::connect(address) {
+            Err(_) => {}
+            Ok(stream) => {
+                drop(stream);
+                panic!("{}", late_connection_report(address, &join_error));
+            }
+        }
+    }
+
+    /// Describes a late connection that succeeded after cancellation. It runs
+    /// only on the failure path and reads no state the test relies on, so it
+    /// cannot change the outcome.
+    ///
+    /// The report separates two hypotheses. If the port is free once the
+    /// server is gone, the accepted connection came from a listener that was
+    /// still open. If the port is owned by another socket, the port was reused
+    /// by someone else after the server closed it. `join_error` says whether
+    /// the server thread finished.
+    fn late_connection_report(address: SocketAddr, join_error: &str) -> String {
+        let port_state = match TcpListener::bind(address) {
+            Ok(listener) => {
+                drop(listener);
+                "the port is free: the accepted connection came from a listener still open"
+                    .to_owned()
+            }
+            Err(error) => format!(
+                "bind failed with {:?}: another socket owns the port (port reuse)",
+                error.kind()
+            ),
+        };
+        format!(
+            "late connection to {address} was accepted after cancellation; \
+             join: {join_error}; {port_state}; listeners on the port: {}",
+            listening_sockets(address.port())
+        )
+    }
+
+    /// The listening sockets on `port`, from `lsof` when it is available.
+    fn listening_sockets(port: u16) -> String {
+        match std::process::Command::new("lsof")
+            .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN"])
+            .output()
+        {
+            Ok(output) => String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+            Err(error) => format!("lsof unavailable ({error})"),
+        }
+    }
+
+    /// The report names the port state for each hypothesis, so a failure
+    /// can be read without rerunning the test.
+    #[test]
+    fn late_connection_report_distinguishes_a_free_port_from_a_reused_one() {
+        let held = TcpListener::bind("127.0.0.1:0").expect("bind a held port");
+        let held_address = held.local_addr().expect("held address");
+        let reused = late_connection_report(held_address, "finished");
+        assert!(reused.contains("another socket owns the port"), "{reused}");
+        drop(held);
+        let free = TcpListener::bind("127.0.0.1:0").expect("bind a free port");
+        let free_address = free.local_addr().expect("free address");
+        drop(free);
+        let freed = late_connection_report(free_address, "finished");
+        assert!(freed.contains("the port is free"), "{freed}");
+        assert!(freed.contains("join: finished"), "{freed}");
     }
 
     /// A connected client that never sends data cannot keep the handler in a
