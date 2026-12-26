@@ -506,7 +506,7 @@ Repository documents referenced: `docs/CORE_LANGUAGE_II.md`, `docs/ARGUMENT_LABE
 - Every integer kind converts to every other kind. `Int64` and `UInt64` are the same types as `Int` and `UInt`.
 - The value is extended (`sext` for signed sources, `zext` for unsigned), truncated, or kept, and then checked. Only the checks that the source range can violate are emitted (§14.4 table below). Widening conversions emit no check. The argument is evaluated once.
 - A provably out-of-range constant is a compile-time error, `integer overflow in constant expression`. Runtime values out of range trap in Debug and Release, with no output.
-- Labeled forms, including `T(exactly: value)`, are rejected during check with `semantic.unsupported_integer_conversion` until the refactor and feature PRs in §14.5 land.
+- `T(exactly: value)` is implemented (§14.6). Other labeled integer conversions are still rejected with `semantic.unsupported_integer_conversion`.
 - `Int(Float64)` keeps its behavior, including `try`. `Int64(Float64)` now behaves exactly like `Int(Float64)`: the alias check that decides failability was comparing the spelling `Int` and missed the alias.
 
 | Source → target | Emitted check | Reason |
@@ -532,7 +532,7 @@ Repository documents referenced: `docs/CORE_LANGUAGE_II.md`, `docs/ARGUMENT_LABE
 
 ### 14.5 Decision and audit: `ConversionError` and `T(exactly: value)`
 
-**Status:** decision approved (option A, 2026-12-25). The refactor is implemented on `refactor/core-2a-conversion-error-enum` and awaits review; it is not merged. `exactly:` stays rejected with `semantic.unsupported_integer_conversion` until the feature PR lands.
+**Status:** decision approved (option A, 2026-12-25). The refactor is implemented on `refactor/core-2a-conversion-error-enum` and awaits review; it is not merged. `exactly:` is implemented in §14.6.
 
 **Implemented in the refactor**
 
@@ -566,3 +566,67 @@ Binding a caught error as its typed case (rather than legacy text) would require
 **Consequence for the representation change**
 
 The change is an in-scope representation change of a builtin type, not a new public ABI. `ConversionError` is not exposed to `foreign` or `@export` (narrow and error types are already rejected there), so no ABI is expanded. The FFI gate (§14.3) remains a prerequisite before any new type is exposed through a public ABI.
+
+### 14.6 `T(exactly: value)` (CORE-2A-1b-3)
+
+**Status:** implemented on `feat/core-2a-exactly-conversion`; not merged. Contract: §4.4 (checked conversion), §5.6 (float table), and §14.5 decision 3.
+
+**Contract**
+
+- `T(exactly: value)` takes one integer or `Float64` value and returns `Result<T, ConversionError>`. It never traps, never throws, and never produces a range diagnostic.
+- Failure cases: `outOfRange` for integers outside `T`, and for finite floats outside `T`; `fractional` for finite floats that are not whole; `nonFinite` for NaN and both infinities.
+- `-0.0` converts to `0`.
+- Other labels on integer conversions stay rejected.
+- Trapping `T(x)` and `try T(f)` are unchanged, including the legacy text `conversion error`.
+
+**Reuse**
+
+- Analysis reuses `result_enum_type` and the synthetic `ConversionError` enum. It records the accepted spans in `Analysis.exact_integer_conversions`, so a user function with the same name stays an ordinary labeled call.
+- IR lowers an accepted call to the builtin `exactly:<T>`. The name contains `:`, which no identifier can contain, so a user function of any name cannot collide with it.
+- Integer sources reuse the representability checks of the trapping conversion. `integer_conversion` and `exact_conversion` both call `integer_conversion_parts` and `combine_failures`, so the bounds exist in one place.
+- The failure constructor is generalized to any error enum (`emit_result_failure`). `ArithmeticError` keeps its existing path.
+
+**Precondition order (LLVM)**
+
+- Integer sources: the converted value is computed unconditionally. Each failure check runs before the outcome, and the failure branch never carries the value.
+- Float sources: NaN and infinities are tested first. The range is tested second, with `fcmp oge`/`olt` against `[minimum, maximum)`. Only then does `fptosi` (signed) or `fptoui` (unsigned) run, so truncation never sees an out-of-range or non-finite input. Fraction is tested last, by truncating and widening back.
+
+**Tests**
+
+- Semantics: accepted integer, `Float64`, and unsigned sources; a `Bool` source is rejected; another label is rejected; a user function named like a conversion keeps its labeled call.
+- CLI, Debug and Release: a boundary matrix of 411 results (`tests/fixtures/exactly_matrix.ashe`) over Int, UInt64, and Float64 sources and eight target kinds, with expected output computed by an independent Python oracle; exhaustive `Int8`/`UInt8` source and target conversions (`256` values each direction); the three `ConversionError` cases through `switch`; check-time acceptance.
+
+**Limitations**
+
+- Literal context (`T(literal)` and literals not representable in the target, §14.5 decision 4) is not included. It is the next independent PR.
+- `Float64` sources are supported only through `exactly:`. Typed `try T(f)` for other kinds is not part of this change.
+- `exactly:` is not constant-folded. A constant call is evaluated at runtime.
+- `print` of a `ConversionError` keeps the legacy text `conversion error` for every case. Cases are observable through `switch`.
+- The trapping conversion's LLVM IR was compared byte for byte with `origin/main` on a three-program corpus (`000`, `001`, `002`): identical.
+
+**Failure precedence (Float64 sources)**
+
+When several conditions hold, the first failing check in this order is the reported case:
+
+1. `nonFinite`: NaN, `+inf`, or `-inf`. Tested first because range and truncation are undefined for them.
+2. `outOfRange`: finite and outside `[minimum, maximum)`. Tested before fraction, so a fractional value outside the range reports `outOfRange` (for example `-129.5` for `Int8`).
+3. `fractional`: finite, inside the range, and not whole.
+
+Integer sources have one failure case, `outOfRange`.
+
+Fractional values next to the representable limits follow the same order: `127.5` for `Int8` is `fractional` (inside the range), `128.5` and `-128.5` are `outOfRange` (outside the range, so the fraction is not examined), `-0.5` for `UInt8` is `outOfRange`, and `255.5` for `UInt8` is `fractional`. These are covered by a case test and by the matrix.
+
+**Boundary coverage**
+
+The matrix includes the exact doubles adjacent to `2^63` and `2^64` (`2^63 - 1024`, `2^63`, `2^63 + 2048`, `2^64 - 2048`, `2^64`, `2^64 + 4096`) and their negative neighbours. The oracle takes the exact rational of each literal's `Float64` value, since a literal is a `Float64` and not its decimal text.
+
+**Sanitizers**
+
+- ASan and UBSan are applied to the runtime in Debug (`-O0`) and Release (`-O2`), and the helper checks for leaked allocations, on the full boundary matrix.
+- UBSan does not instrument generated Ashe IR. The evidence that truncation never runs on an invalid input is a control-flow check on the emitted IR: the block containing `fptosi`/`fptoui` has exactly one predecessor and is dominated by the NaN/infinity test and by both range comparisons, for `Int8`, `Int`, `UInt8`, and `UInt64`. A negative control shows that the checker rejects a truncation reached without its guards.
+
+**Impact of `Analysis.exact_integer_conversions`**
+
+- `Analysis` is constructed only in `analyzer/mod.rs`. No crate destructures it, and the only reader is the IR lowerer.
+- The field follows the existing span-keyed pattern of `generic_call_targets`, which the IR already uses for call decisions. No existing semantic metadata records "this span is a builtin conversion", so a dedicated set is needed. The set is a subset of `expression_types` keys.
+- The field is additive and public. A future consumer that builds `Analysis` with a struct literal must add it.

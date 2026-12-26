@@ -146,6 +146,9 @@ pub struct Analysis {
     pub inferred_function_returns: HashMap<String, Type>,
     /// Spans of whole local values transferred into owned contexts.
     pub ownership_transfers: HashSet<Span>,
+    /// Spans of `T(exactly: value)` calls accepted by the analyzer. Lowering uses
+    /// this set, not the name, so a user function of the same name is unaffected.
+    pub exact_integer_conversions: HashSet<Span>,
     /// Captured values and copyability by task block, keyed by task span.
     pub task_captures: HashMap<Span, Vec<TaskCapture>>,
     /// Single inferred failure effect of each task block, keyed by task span.

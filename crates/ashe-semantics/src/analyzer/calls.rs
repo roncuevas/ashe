@@ -272,6 +272,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     .and_then(|labels| labels.first())
                     .and_then(|label| label.as_deref())
             {
+                if label == "exactly" {
+                    return self.exact_integer_conversion(
+                        name,
+                        target,
+                        &arguments[0],
+                        symbols,
+                        call_span,
+                    );
+                }
                 self.expression_type(&arguments[0], symbols);
                 self.error(
                     SemanticErrorKind::UnsupportedIntegerConversion(format!(
@@ -506,5 +515,35 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
         }
         Some(Type::Enum(enum_name.to_owned()))
+    }
+    /// Types `T(exactly: value)`: the value must be an integer or `Float64`,
+    /// and the call returns `Result<T, ConversionError>`. The call never throws
+    /// and never traps.
+    fn exact_integer_conversion(
+        &mut self,
+        name: &str,
+        target: IntegerKind,
+        argument: &Expression,
+        symbols: &HashMap<String, LocalBinding>,
+        call_span: Span,
+    ) -> Option<Type> {
+        let result_type = self.result_enum_type(
+            Type::Integer(target),
+            Type::Enum("ConversionError".to_owned()),
+        );
+        let argument_type = self.expression_type(argument, symbols);
+        match argument_type {
+            Some(Type::Integer(_) | Type::Float64) => {
+                self.exact_integer_conversions.insert(call_span);
+            }
+            Some(_) => self.error(
+                SemanticErrorKind::UnsupportedIntegerConversion(format!(
+                    "`{name}(exactly:)` takes an integer or Float64 value"
+                )),
+                argument.span,
+            ),
+            None => {}
+        }
+        Some(result_type)
     }
 }
