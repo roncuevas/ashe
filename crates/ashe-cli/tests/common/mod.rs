@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+mod client_budget;
 pub(crate) use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -407,7 +408,7 @@ impl RealBridgeConsumer {
             }
             _ => {}
         };
-        let output = command.output().expect("run real bridge Ashe consumer");
+        let output = client_budget::run_client(command).expect("run real bridge Ashe consumer");
         (started.elapsed(), output)
     }
 }
