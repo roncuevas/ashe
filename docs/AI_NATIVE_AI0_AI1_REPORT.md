@@ -197,6 +197,8 @@ The earlier plan expected an identity extension inside `ashe-semantics` before a
 - `ResolvedModules` maps each span to its `ModuleId` through `SourceFile`.
 - `analyze` already runs before lowering and can serve as the gate.
 
+**Correction (CORE review):** the bundled program rewrites declaration names to canonical names, so listings must read pristine per-module programs, and identity must include namespace; both are in the contract's corrected section 5 and section 10.
+
 The real blocker is different: the module loader that builds the module sources lives in `ashe-cli` and is not reusable. Extracting it is a separate, behavior-preserving change that needs CORE sign-off. The contract is in [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md).
 
 References (slice 2) do still need an extension of `Analysis`, which will be proposed separately.
