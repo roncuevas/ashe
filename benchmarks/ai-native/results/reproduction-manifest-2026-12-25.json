@@ -1,0 +1,51 @@
+{
+  "comparison": {
+    "async": {
+      "compared": 12,
+      "matched": 12,
+      "mismatched": [],
+      "only_in_current": [],
+      "only_in_reference": []
+    },
+    "counts": {
+      "compared": 480,
+      "matched": 480,
+      "mismatched": [],
+      "only_in_current": [],
+      "only_in_reference": []
+    }
+  },
+  "passed": true,
+  "provenance": {
+    "ashe": {
+      "binary_sha256": "7d66a21b7dcfc0c612cd6d93d81d11b7d1bd9be4901c5e7af92e0ad4474bf92e",
+      "version": "ashe 0.1.0"
+    },
+    "captured_at_utc": "2026-12-26T00:09:57.891491+00:00",
+    "clang": "Homebrew clang version 22.1.8",
+    "git": {
+      "commit": "834b01f0a000eb6c4895cf8d5cb86ade4454b10e",
+      "tracked_changes": false
+    },
+    "host": {
+      "machine": "arm64",
+      "platform": "macOS-27.3.1-arm64-arm-64bit-Mach-O"
+    },
+    "lock_sha256": "b00ff8bd9060f13ec3d74fa909c5c256d7c39ebfb9de0f240ff81d85921bea51",
+    "python": {
+      "packages": {
+        "tiktoken": "0.14.0",
+        "tokenizers": "0.23.3"
+      },
+      "version": "3.14.7"
+    },
+    "requirements_sha256": "d7bb3a7d382b8bf6ebdbc60e8da0c877b49d3ca6226c87ff7ac900a9abd841f1"
+  },
+  "purpose": "AI-1 reproduction of the existing tokenizer baseline",
+  "schema_version": 1,
+  "steps": {
+    "count_async": "ok",
+    "count_tokens": "ok",
+    "validate": "ok"
+  }
+}
