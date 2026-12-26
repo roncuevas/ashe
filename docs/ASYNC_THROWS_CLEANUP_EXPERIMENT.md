@@ -12,7 +12,7 @@ This is a small memoization of emitted code, not a runtime cleanup table. It add
 
 ## Reproduction and results
 
-The fixture is [`async-throws-cleanup-64.ashe`](../benchmarks/fixtures/async-throws-cleanup-64.ashe). Its SHA-256 is recorded with all samples and module hashes in [`async-throws-cleanup-64-20261226.json`](../benchmarks/results/async-throws-cleanup-64-20261226.json). A is main at `411995b`; B is cleanup sharing from #71 at `2efd2a3`; C is the throws prototype at `06086a5`. Each generated program exited successfully with stdout `0\n` and empty stderr. All three LLVM modules passed `opt -passes=verify` using LLVM 22.1.8.
+The fixture is [`async-throws-cleanup-64.ashe`](../benchmarks/fixtures/async-throws-cleanup-64.ashe), with the exact expected output in [`async-throws-cleanup-64.stdout`](../benchmarks/fixtures/async-throws-cleanup-64.stdout). Its SHA-256 is recorded with all samples and module hashes in [`async-throws-cleanup-64-20261226.json`](../benchmarks/results/async-throws-cleanup-64-20261226.json). A is main at `411995b`; B is cleanup sharing from #71 at `2efd2a3`; C is the throws prototype at `06086a5`. Each generated program exited successfully with stdout `0\n` and empty stderr. All three LLVM modules passed `opt -passes=verify` using LLVM 22.1.8.
 
 | Metric | A: main | B: #71 cleanup | C: throws prototype | C vs B |
 |---|---:|---:|---:|---:|

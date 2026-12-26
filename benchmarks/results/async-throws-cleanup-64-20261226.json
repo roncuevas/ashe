@@ -10,6 +10,7 @@
     "path": "benchmarks/fixtures/async-throws-cleanup-64.ashe",
     "bytes": 4548,
     "sha256": "2092768dac999df1f1f3ef2edb6769cccddf9d97fe54bd5b10a4647f32625862",
+    "expected_stdout_path": "benchmarks/fixtures/async-throws-cleanup-64.stdout",
     "verified_stdout": "0\n",
     "verified_stderr": "",
     "verified_exit_code": 0
