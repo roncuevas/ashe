@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Render token-count and validation records as Markdown tables (AI-1).
 
-Missing records and unavailable toolchains are shown as explicit gaps
-("n/a"), never as zero, so a skipped language cannot look cheaper.
+Missing records for a language that has at least one record are shown as
+explicit gaps ("n/a"), never as zero, so a partial language cannot look
+cheaper. A language with no records at all is not a column: it is absent from
+the table, and the validation table lists only the languages it was given.
 """
 
 from __future__ import annotations

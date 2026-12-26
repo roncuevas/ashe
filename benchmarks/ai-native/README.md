@@ -11,7 +11,7 @@ benchmark result.
 | File | Purpose |
 |---|---|
 | `reproduce_baseline.py` | Runs validation and both counters into a new output directory, records provenance, and compares every record with `benchmarks/results/*-20261217.json`. |
-| `summarize_counts.py` | Renders token counts and validation status as Markdown. Missing languages or records appear as `n/a`, never as `0`. |
+| `summarize_counts.py` | Renders token counts and validation status as Markdown. Missing records for a present language appear as `n/a`, never as `0`; a language with no records is absent from the table. |
 | `test_reproduce_baseline.py`, `test_summarize_counts.py` | Positive and negative tests, including a real comparison against the committed snapshot. |
 | `results/reproduction-manifest-2026-12-25.json` | Provenance and comparison result of the run that produced the summary below. |
 | `results/baseline-token-counts-2026-12-25.md` | Generated tables: 3 tokenizer identities x 4 variants x 8 languages x 5 tasks. |

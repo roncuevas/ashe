@@ -55,6 +55,15 @@ class CompareRecordsTests(unittest.TestCase):
         result = harness.compare_records([record], [dict(record)])
         self.assertEqual(result["matched"], 1)
 
+    def test_duplicate_keys_fail_instead_of_hiding_a_mismatch(self):
+        record = count_record(sha="a", count=5)
+        conflicting = count_record(sha="a", count=6)
+        with self.assertRaises(ValueError):
+            harness.compare_records([record, conflicting], [record])
+        with self.assertRaises(ValueError):
+            harness.compare_records([record], [record, conflicting])
+
+
 
 class ProvenanceHelpersTests(unittest.TestCase):
     def test_sha256_file_matches_hashlib(self):

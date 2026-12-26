@@ -103,12 +103,23 @@ def _record_key(record: Mapping[str, Any]) -> tuple[str, ...]:
     return (record["fixture"], record["tokenizer_id"])
 
 
+def _keyed(records: Iterable[Mapping[str, Any]], side: str) -> dict[tuple[Any, ...], Mapping[str, Any]]:
+    """Index records by key. A duplicate key is an error, never a silent overwrite."""
+    keyed: dict[tuple[Any, ...], Mapping[str, Any]] = {}
+    for record in records:
+        key = _record_key(record)
+        if key in keyed:
+            raise ValueError(f"duplicate {side} record for key {list(key)}")
+        keyed[key] = record
+    return keyed
+
+
 def compare_records(
     current: Iterable[Mapping[str, Any]], reference: Iterable[Mapping[str, Any]]
 ) -> dict[str, Any]:
     """Compare token counts and source hashes by key; never ignore a gap."""
-    current_map = {_record_key(r): r for r in current}
-    reference_map = {_record_key(r): r for r in reference}
+    current_map = _keyed(current, "current")
+    reference_map = _keyed(reference, "reference")
     shared = sorted(set(current_map) & set(reference_map))
     mismatched = [
         {

@@ -2,7 +2,7 @@
 
 **Scope:** audit, reuse comparison, measurement baseline, Ashe-only corpus, latency baseline, and AI-2 integration contract. No change to the compiler, language, CLI, packages, CI, or release. No agent campaign and no paid model call.
 **Base:** `origin/main` at `411995b` (includes PR #70). The earlier baseline at `834b01f` is superseded; the repeated evidence in section 4 uses the new base.
-**Branch:** `research/ai-native-ai0-ai1`, rebased onto `411995b`, with atomic commits. Authorized to commit and push as a draft PR; no merge, tag, or release.
+**Branch:** `research/ai-native-ai0-ai1` (PR #72), rebased onto `411995b` and later merged with `main`. Atomic commits. No tag or release.
 **Host:** macOS 27.3.1 arm64. Rust/Cargo 1.99.1, Clang 22.1.8 (Homebrew), Python 3.14.7 (system) and the pinned venv with tiktoken 0.14.0 and tokenizers 0.23.3.
 **Binary used for every measurement:** `ashe` debug build of `411995b`, SHA-256 `68411b3e85c6df63…`.
 **Companion documents:** [`AI_NATIVE_ROADMAP.md`](AI_NATIVE_ROADMAP.md), [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md), harness in [`../benchmarks/ai-native/`](../benchmarks/ai-native/).
@@ -12,7 +12,7 @@
 | Item | Observed on 2026-12-26 (UTC) |
 |---|---|
 | `origin/main` | `411995b` (PR #70 merged). Earlier base `834b01f`. |
-| Open PRs | #69 HTTP test servers (ready for review); #71 async cleanup (draft). #70 merged. |
+| Open PRs at the time of this report | #72 this report; #73 phase 0a loader; #71 async cleanup. #69 and #70 merged. |
 | Files changed by #69 | `crates/ashe-cli/tests/common/*`, `io3_http.rs`, `native_io_bridge.rs` |
 | Files changed by #71 | async codegen files, `async_frame_liveness.rs`, `docs/ASYNC_CLEANUP_EXPERIMENT.md`, one `.json.gz` result |
 | Files changed by #70 (merged) | `async_child_errors.rs`, `function_async_taskgroup.rs` |
@@ -41,7 +41,7 @@ Options per area: **R** existing Ashe or repository code reused; **T** third-par
 | Output reduction ideas | **D** RTK (Apache-2.0; active) | Recoverable-log concept only |
 | Parser technology | **R** existing recursive descent | No benefit shown for combinators or generated parsers |
 
-Reference repositories checked through the GitHub API on 2026-12-25 (license, archive state, last push, HEAD). Their APIs and fitness were **not** evaluated beyond these metadata and the notes above.
+Reference repositories checked through the GitHub API on 2026-12-25 and 2026-12-26 (license, archive state, last push, HEAD; the blood push date 2026-12-26 was read on the second day). Their APIs and fitness were **not** evaluated beyond these metadata and the notes above.
 
 | Repository | License | Archived | Last push | HEAD observed |
 |---|---|---|---|---|
@@ -75,7 +75,7 @@ Committed on `research/ai-native-ai0-ai1` (all under `benchmarks/ai-native/` unl
 
 Tests: 46 tests under `benchmarks/ai-native/` and the existing 45 under `benchmarks/`, all passing. Tests include positive and negative cases, and one positive check against the committed snapshot for each claim they make.
 
-Not implemented, by decision: the AI-2 slice (blocked on approval and on phase 0, see sections 6 and 9); a read-only prototype; any agent run.
+Not implemented, by decision: the AI-2 slice (approved as a contract; phase 0a is PR #73; `ashe symbols` is not authorized); a read-only prototype; any agent run.
 
 ## 4. Baseline evidence
 
@@ -85,7 +85,7 @@ Not implemented, by decision: the AI-2 slice (blocked on approval and on phase 0
 |---|---|
 | Token records, 480 (160 files x 3 tokenizers) | **480/480 match** the committed v0.4 snapshot by count and source hash |
 | Async records, 12 | **12/12 match** |
-| Tokenizer validation, existing fixtures | Ashe, Python, Ruby, Rust, Swift: 20/20 variants each. Julia, Kotlin, Lua: skipped (no toolchain). |
+| Tokenizer validation, existing fixtures | Ashe, Python, Ruby, Rust, Swift: 20/20 variants each, as recorded by the reproduction run (`validate: ok` in `reproduction-manifest-2026-12-25.json`). The committed per-tokenizer validation file is from 2026-12-15 (`tokenizer-validation-macos-arm64.json`). Julia, Kotlin, Lua: skipped (no toolchain). |
 | Negative reproduction (invalid interpreter) | Exit 1, failing step named |
 
 ### 4.2 Ashe-only corpus (15 entries, all verified)
@@ -148,7 +148,7 @@ Command: `ashe check <target>`, debug binary `68411b3e…`, 3 warm-up rounds and
 | medium | `modules_basic` package | 4 | 24 | 5.6 ms | 6.3 ms | 5.8 MiB |
 | large | generated package, 80 modules x 12 public functions | 82 | 3,045 | 54.0 ms | 57.2 ms | 17.0 MiB |
 
-Reproducibility: on the earlier base, two complete runs gave p50 values within about 5 % of each other for every class (small 4.8 and 5.0 ms; medium 5.3 and 5.4 ms; large 53.1 and 53.7 ms). The table above is from the rebased run.
+Reproducibility: an earlier run on the pre-rebase base (small 4.8 and 5.0 ms; medium 5.3 and 5.4 ms; large 53.1 and 53.7 ms) is quoted for context only; its raw output is not committed. The table above is the committed rebased run.
 
 Limits:
 
@@ -197,7 +197,7 @@ The earlier plan expected an identity extension inside `ashe-semantics` before a
 - `ResolvedModules` maps each span to its `ModuleId` through `SourceFile`.
 - `analyze` already runs before lowering and can serve as the gate.
 
-**Correction (CORE review):** the bundled program rewrites declaration names to canonical names, so listings must read pristine per-module programs, and identity must include namespace; both are in the contract's corrected section 5 and section 10.
+**Correction (CORE review):** the bundled program rewrites declaration names to canonical names, so listings must read pristine per-module programs, and identity must include namespace; the pristine-program rule is in contract section 2 and the identity rule in section 5.
 
 The real blocker is different: the module loader that builds the module sources lives in `ashe-cli` and is not reusable. Extracting it is a separate, behavior-preserving change that needs CORE sign-off. The contract is in [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md).
 
@@ -217,9 +217,9 @@ No numeric target is proposed. A target needs a campaign's baseline first.
 ## 8. Verdicts
 
 - **AI-0: GO** for audit, reuse comparison, coordination, and ADRs. The ADRs are in the roadmap.
-- **AI-1, technical close: GO** for the baseline on the scope listed: reproduction of existing evidence, 15-entry corpus verified on `411995b`, latency and RSS baseline with two runs, and the decomposed savings method.
+- **AI-1, technical close: GO** for the baseline on the scope listed: reproduction of existing evidence, 15-entry corpus verified on `411995b`, latency and RSS baseline (one committed run on the rebased binary), and the decomposed savings method.
   - Open within AI-1: cross-language equivalents for the new categories (the corpus is Ashe-only); a release-build latency comparison; the agent campaign (intentionally not run).
-- **AI-2 readiness: approved by CORE; phase 0a implemented in PR #73** of the phase 0 loader extraction and of the contract decisions in section 9 of its document. Slice 1 does not change grammar, AST, `Analysis`, or diagnostics. No AI-2 code has been written.
+- **AI-2 readiness: approved by CORE; phase 0a implemented in PR #73** of the phase 0 loader extraction and of the contract decisions in section 12 of its document. Slice 1 does not change grammar, AST, `Analysis`, or diagnostics. No AI-2 code has been written.
 
 This verdict covers this scope only. It is not a release, tag, merge, or CI-passed claim. CI has not been run on this branch.
 
@@ -227,11 +227,11 @@ This verdict covers this scope only. It is not a release, tag, merge, or CI-pass
 
 Resolved by the CORE owner on 2026-12-25:
 
-1. Phase 0 loader extraction: approved and implemented in draft PR #73 (`refactor/ashe-loader-phase0a`). Phase 0b, `ashe symbols`, and references remain unauthorized.
+1. Phase 0 loader extraction: approved and implemented in PR #73 (`refactor/ashe-loader-phase0a`). Phase 0b, `ashe symbols`, and references remain unauthorized.
 2. `ashe symbols --format json` (read-only, fail-closed, no `partial`): approved as a contract (`AI_NATIVE_AI2_CONTRACT.md`). Not implemented.
 3. Cross-language equivalents for the new categories: open. Not in scope for AI-1 closure.
 4. Agent campaign and budget: not authorized. Not run.
-5. Draft PR review: PR #72 stays a draft for documentation; PR #73 stays a draft until CORE review and the owner's decision on its performance note.
+5. Review: both PRs go through independent review on their exact heads before any merge. Merge is decided by the owner.
 
 ## 10. Checklist from the plan (section 7)
 
@@ -249,5 +249,5 @@ Resolved by the CORE owner on 2026-12-25:
 | A/B protocol with budget; no unauthorized quota | Specified; no budget estimated; no run |
 | Optional read-only prototype | Not built |
 | Barriers for AI-2 | Done: contract |
-| `git diff --check`, tests, CI | Diff check and tests run locally; CI pending on the draft PR |
+| `git diff --check`, tests, CI | Diff check and tests run locally; CI on the PR head is the merge gate |
 | GO/NO-GO limited to scope | Section 8 |
