@@ -320,6 +320,35 @@ fn main() {
 }
 
 #[test]
+fn fallible_cleanup_keeps_catch_targets_and_async_error_phases_distinct() {
+    let source = r#"
+enum Failure { case before case after }
+async fn pause() { print("paused") }
+fn fail_before() throws Failure -> Int { throw Failure.before() }
+async fn fail_after() throws Failure -> Int {
+    await pause()
+    throw Failure.after()
+}
+fn main() {
+    do {
+        do { print(try fail_before()) }
+        catch inner { print(inner) }
+        taskgroup {
+            async const child = fail_after()
+            print(try await child)
+        }
+    } catch outer {
+        print(outer)
+    }
+}
+"#;
+    let ast = parse(source).expect("nested fallible cleanup parses");
+    let analysis = analyze(source, &ast).expect("nested fallible cleanup type-checks");
+    let llvm = emit_with_allocation_tracking(&lower(&ast, &analysis).unwrap()).unwrap();
+    assert_sanitized_execution(&llvm, "before\npaused\nafter\n");
+}
+
+#[test]
 fn many_fallible_awaits_share_cleanup_and_preserve_catch_output() {
     let mut source = String::from(
         "enum Failure { case failed } async fn leaf(fail: copy Bool) throws Failure -> Int { if fail { throw Failure.failed() } return 1 } fn main() { do { taskgroup {\n",

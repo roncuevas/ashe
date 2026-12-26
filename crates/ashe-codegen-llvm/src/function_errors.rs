@@ -153,41 +153,54 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .rev()
             .flat_map(|scope| scope.entries.iter().rev())
             .filter(|temporary| temporary.disposition == TemporaryDisposition::Pending)
-            .map(|temporary| format!("{:?}:{}", temporary.value.type_, temporary.value.operand))
+            .map(|temporary| ErrorCleanupTemporary {
+                type_: temporary.value.type_.clone(),
+                operand: temporary.value.operand.clone(),
+            })
             .collect::<Vec<_>>();
         let binding_state = |name: &str, span: Span| {
             let key = (name.to_owned(), span);
-            let local = self
-                .binding_locals
-                .get(&key)
-                .map(|local| (&local.pointer, &local.type_));
-            let flag = self.owned_flags.get(&key);
-            let async_child = self.async_group_children.contains(&key);
-            format!("{local:?}:{flag:?}:{async_child}")
+            let local = self.binding_locals.get(&key);
+            ErrorCleanupBinding {
+                name: name.to_owned(),
+                span,
+                storage: local.map(|local| local.pointer.clone()),
+                type_: local.map(|local| local.type_.clone()),
+                ownership_flag: self.owned_flags.get(&key).cloned(),
+                async_child: self.async_group_children.contains(&key),
+            }
         };
         let groups = self
             .active_taskgroups
             .iter()
-            .map(|group| {
-                let children = group
+            .map(|group| ErrorCleanupGroup {
+                children: group
                     .children
                     .iter()
-                    .map(|(name, span)| format!("{name:?}:{span:?}:{}", binding_state(name, *span)))
-                    .collect::<Vec<_>>();
-                format!("{children:?}:{:?}", group.queue)
+                    .map(|(name, span)| binding_state(name, *span))
+                    .collect(),
+                queue: group.queue.clone(),
             })
             .collect::<Vec<_>>();
         let error_drops = self
             .current_error_drops
             .iter()
-            .map(|drop| format!("{drop:?}:{}", binding_state(&drop.name, drop.span)))
+            .map(|drop| ErrorCleanupDrop {
+                binding: binding_state(&drop.name, drop.span),
+                drop: drop.clone(),
+            })
             .collect::<Vec<_>>();
-        let key = format!(
-            "{taskgroup_depth}|{:?}|{groups:?}|{error_drops:?}|{pending_temporaries:?}",
-            target
-                .as_ref()
-                .map(|target| (&target.label, &target.error_slot)),
-        );
+        let key = ErrorCleanupKey {
+            taskgroup_depth,
+            catch_target: target.as_ref().map(|target| ErrorCleanupCatchTarget {
+                label: target.label.clone(),
+                error_slot: target.error_slot.clone(),
+                taskgroup_depth: target.taskgroup_depth,
+            }),
+            groups,
+            error_drops,
+            pending_temporaries,
+        };
         if let Some((cached_key, cleanup_label, error_slot)) = &self.error_cleanup_tail
             && cached_key == &key
         {

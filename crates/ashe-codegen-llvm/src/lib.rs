@@ -747,6 +747,50 @@ struct ActiveTaskGroup {
     queue: Option<String>,
 }
 
+#[derive(Eq, PartialEq)]
+struct ErrorCleanupKey {
+    taskgroup_depth: usize,
+    catch_target: Option<ErrorCleanupCatchTarget>,
+    groups: Vec<ErrorCleanupGroup>,
+    error_drops: Vec<ErrorCleanupDrop>,
+    pending_temporaries: Vec<ErrorCleanupTemporary>,
+}
+
+#[derive(Eq, PartialEq)]
+struct ErrorCleanupCatchTarget {
+    label: String,
+    error_slot: String,
+    taskgroup_depth: usize,
+}
+
+#[derive(Eq, PartialEq)]
+struct ErrorCleanupGroup {
+    children: Vec<ErrorCleanupBinding>,
+    queue: Option<String>,
+}
+
+#[derive(Eq, PartialEq)]
+struct ErrorCleanupBinding {
+    name: String,
+    span: Span,
+    storage: Option<String>,
+    type_: Option<Type>,
+    ownership_flag: Option<String>,
+    async_child: bool,
+}
+
+#[derive(Eq, PartialEq)]
+struct ErrorCleanupDrop {
+    binding: ErrorCleanupBinding,
+    drop: DropBinding,
+}
+
+#[derive(Eq, PartialEq)]
+struct ErrorCleanupTemporary {
+    type_: Type,
+    operand: String,
+}
+
 struct FunctionEmitter<'function, 'module, 'debug> {
     function: &'function Function,
     module: &'module mut ModuleEmitter,
@@ -767,7 +811,7 @@ struct FunctionEmitter<'function, 'module, 'debug> {
     current_error_drops: Vec<DropBinding>,
     temporary_cleanup_scopes: Vec<TemporaryCleanupScope>,
     await_cleanup: Option<String>,
-    error_cleanup_tail: Option<(String, String, String)>,
+    error_cleanup_tail: Option<(ErrorCleanupKey, String, String)>,
     active_taskgroups: Vec<ActiveTaskGroup>,
     owned_flags: HashMap<(String, Span), String>,
     owned_binding_order: Vec<(String, Span)>,
