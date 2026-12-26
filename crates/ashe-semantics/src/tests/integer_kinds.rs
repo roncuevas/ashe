@@ -414,3 +414,49 @@ fn other_labels_on_integer_conversions_are_still_rejected() {
         "{errors:?}"
     );
 }
+
+/// `T(literal)` types the literal as `T` when `T` holds it, so the full
+/// `UInt64` range and the `Int8` minimum are accepted without a suffix.
+#[test]
+fn a_literal_conversion_argument_takes_the_target_kind_when_it_fits() {
+    analyze_source(
+        "fn main() { print(UInt64(18446744073709551615)) print(Int8(-128)) print(Int8(127)) }",
+    )
+    .expect("literals that fit the target are accepted");
+}
+
+/// A literal outside the target is still a constant overflow of the
+/// conversion, as before: `Int8(200)` and `UInt8(-1)` are compile errors.
+#[test]
+fn a_literal_outside_the_conversion_target_is_a_constant_overflow() {
+    for source in [
+        "fn main() { print(Int8(200)) }",
+        "fn main() { print(UInt8(-1)) }",
+    ] {
+        let errors = analyze_source(source).expect_err(source);
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::IntegerOverflow)),
+            "{source}: {errors:?}"
+        );
+    }
+}
+
+/// `exactly:` types a literal outside the target as `Int` or `UInt64`, so the
+/// conversion reports `failure` at run time rather than rejecting the literal.
+#[test]
+fn an_exactly_literal_outside_the_target_is_typed_for_failure() {
+    analyze_source(
+        "fn main() { print(UInt8(exactly: 300)) print(UInt8(exactly: 18446744073709551615)) }",
+    )
+    .expect("the literal is representable in a supported type");
+}
+
+/// Compound literal arithmetic keeps its `Int` evaluation, so an intermediate
+/// value above the target does not turn an accepted conversion into an error.
+#[test]
+fn compound_literal_arithmetic_inside_a_conversion_keeps_int_evaluation() {
+    analyze_source("fn main() { print(UInt8(200 + 100 - 100)) }")
+        .expect("the compound constant is 200 and fits UInt8");
+}
