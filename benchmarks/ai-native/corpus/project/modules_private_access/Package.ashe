@@ -1,0 +1,3 @@
+package "ModulesPrivateAccess" {
+    version "0.1.0"
+}

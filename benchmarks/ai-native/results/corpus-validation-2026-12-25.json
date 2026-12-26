@@ -1,0 +1,103 @@
+{
+  "ashe_binary_sha256": "68411b3e85c6df6378a06f4753cbeedce36c6e7872939d01ca689a6231b2e842",
+  "captured_at_utc": "2026-12-26T00:23:52.193281+00:00",
+  "host": {
+    "machine": "arm64",
+    "platform": "macOS-27.3.1-arm64-arm-64bit-Mach-O"
+  },
+  "manifest_sha256": "14b1372e8d8d0e01d349f27e5a4176cfdfe70468eb5fd52e6521b1b57102915b",
+  "passed": 15,
+  "results": [
+    {
+      "id": "ownership_borrow_mutable",
+      "kind": "single",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "id": "ownership_own_copy",
+      "kind": "single",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "id": "errors_throws_do_catch",
+      "kind": "single",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "id": "errors_checked_arithmetic",
+      "kind": "single",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "id": "async_taskgroup_await",
+      "kind": "single",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "id": "ffi_libc_libm",
+      "kind": "single",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "id": "modules_basic",
+      "kind": "project",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "id": "std_modules_foundation",
+      "kind": "project",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "id": "json_bridge_serde",
+      "kind": "project",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "id": "neg_mutable_borrow_const",
+      "kind": "negative",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "id": "neg_use_after_move",
+      "kind": "negative",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "id": "neg_missing_try",
+      "kind": "negative",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "id": "neg_await_outside_group",
+      "kind": "negative",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "id": "neg_unknown_name",
+      "kind": "negative",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "id": "neg_private_access",
+      "kind": "negative",
+      "passed": true,
+      "problems": []
+    }
+  ],
+  "total": 15
+}

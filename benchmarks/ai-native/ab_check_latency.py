@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Interleaved A/B latency of `ashe check` for two binaries (baseline, candidate).
+
+Per round and per workload class, both binaries run back to back; the order
+alternates each round to cancel position effects. Reports p50/p95 per binary,
+peak RSS, and a 95% bootstrap interval for the median paired difference
+(candidate minus baseline). Each report records the SHA-256 of both binaries,
+the repository revision and the host, so a result can be tied to its inputs.
+
+Usage:
+  ab_check_latency.py --baseline BIN --candidate BIN --output OUT.json
+                      [--warmup 5] [--repeats 60]
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import platform
+import random
+import shutil
+import statistics
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BENCH = HERE.parent
+ROOT = BENCH.parent
+
+import sys  # noqa: E402
+
+sys.path.insert(0, str(BENCH))
+sys.path.insert(0, str(HERE))
+import measure_cli  # noqa: E402
+import measure_check_latency as mcl  # noqa: E402
+
+
+def bootstrap_median_ci(values: list[float], iterations: int = 10000, seed: int = 20261225):
+    rng = random.Random(seed)
+    n = len(values)
+    medians = sorted(statistics.median(rng.choices(values, k=n)) for _ in range(iterations))
+    return medians[int(0.025 * iterations)], medians[int(0.975 * iterations)]
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--baseline", type=Path, required=True)
+    p.add_argument("--candidate", type=Path, required=True)
+    p.add_argument("--warmup", type=int, default=5)
+    p.add_argument("--repeats", type=int, default=60)
+    p.add_argument("--output", type=Path, required=True)
+    a = p.parse_args(argv)
+    if a.repeats < 1 or a.warmup < 0:
+        p.error("--repeats must be at least 1 and --warmup at least 0")
+    for flag, path in (("--baseline", a.baseline), ("--candidate", a.candidate)):
+        if not path.is_file():
+            p.error(f"{flag} is not a file: {path}")
+    binaries = {"baseline": a.baseline.resolve(), "candidate": a.candidate.resolve()}
+
+    with tempfile.TemporaryDirectory(prefix="ashe-ab-") as d:
+        work = Path(d)
+        large = mcl.write_files(work / "large", mcl.generated_large_project())
+        small = work / "small" / mcl.SMALL.name
+        small.parent.mkdir()
+        shutil.copyfile(mcl.SMALL, small)
+        medium = work / "medium"
+        shutil.copytree(mcl.MEDIUM, medium, ignore=shutil.ignore_patterns(".ashe"))
+        classes = {"small": small, "medium": medium, "large": large}
+        for target in classes.values():
+            for binary in binaries.values():
+                mcl.verify_class(binary, target, None)
+
+        pairs: dict[str, list[float]] = {name: [] for name in classes}
+        samples: dict[str, dict[str, list[dict]]] = {
+            name: {"baseline": [], "candidate": []} for name in classes
+        }
+        for r in range(a.warmup + a.repeats):
+            order = ["baseline", "candidate"] if r % 2 == 0 else ["candidate", "baseline"]
+            for name, target in classes.items():
+                times = {}
+                for label in order:
+                    cmd = [str(binaries[label]), "check", str(target)]
+                    m = measure_cli.measure_command(cmd)
+                    measure_cli.require_success(m, cmd)
+                    times[label] = m
+                if r >= a.warmup:
+                    samples[name]["baseline"].append(times["baseline"])
+                    samples[name]["candidate"].append(times["candidate"])
+                    pairs[name].append(
+                        (times["candidate"]["elapsed_seconds"] - times["baseline"]["elapsed_seconds"]) * 1000
+                    )
+
+        report: dict = {
+            "repeats": a.repeats,
+            "warmup": a.warmup,
+            "provenance": {
+                "repository_revision": measure_cli.repository_revision(ROOT),
+                "host": platform.platform(),
+                "machine": platform.machine(),
+                "binaries": {label: {"path": str(path), "sha256": sha256_file(path)}
+                             for label, path in binaries.items()},
+            },
+            "classes": {},
+        }
+        for name in classes:
+            row: dict = {}
+            for label in binaries:
+                secs = [s["elapsed_seconds"] * 1000 for s in samples[name][label]]
+                rss = [s["peak_rss_bytes"] / (1024 * 1024) for s in samples[name][label]]
+                row[label] = {
+                    "p50_ms": measure_cli.percentile(secs, 0.5),
+                    "p95_ms": measure_cli.percentile(secs, 0.95),
+                    "median_rss_mib": statistics.median(rss),
+                    "all_ms": [round(x, 3) for x in secs],
+                }
+            lo, hi = bootstrap_median_ci(pairs[name])
+            row["paired_median_delta_ms"] = statistics.median(pairs[name])
+            row["paired_median_delta_ci95_ms"] = [lo, hi]
+            report["classes"][name] = row
+
+    a.output.write_text(json.dumps(report, indent=2) + "\n")
+    for name, row in report["classes"].items():
+        b, c = row["baseline"], row["candidate"]
+        print(f"{name:7} base p50={b['p50_ms']:.2f} p95={b['p95_ms']:.2f} rss={b['median_rss_mib']:.2f} | "
+              f"cand p50={c['p50_ms']:.2f} p95={c['p95_ms']:.2f} rss={c['median_rss_mib']:.2f} | "
+              f"paired median delta={row['paired_median_delta_ms']:+.3f} ms "
+              f"CI95=[{row['paired_median_delta_ci95_ms'][0]:+.3f},{row['paired_median_delta_ci95_ms'][1]:+.3f}]")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

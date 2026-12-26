@@ -1,0 +1,5 @@
+import Geometry
+
+fn main() {
+    print(secret())
+}
