@@ -929,3 +929,15 @@ fn future_of_a_conversion_error_function_allows_repeated_awaits_of_copyable_resu
     analyze_source("async fn load(value: copy ConversionError) -> Int { return 1 } fn main() {}")
         .expect("copy ConversionError parameters remain accepted in async functions");
 }
+
+#[test]
+fn arithmetic_and_conversion_error_cases_are_copyable_payload_free_enums() {
+    analyze_source(
+        "fn keep(value: copy ArithmeticError) -> ArithmeticError { return value } fn main() { print(keep(ArithmeticError.overflow())) }",
+    )
+    .expect("payload-free ArithmeticError cases are Copyable");
+    analyze_source(
+        "fn keep(value: copy ConversionError) -> ConversionError { return value } fn main() { print(keep(ConversionError.fractional())) }",
+    )
+    .expect("payload-free ConversionError cases are Copyable");
+}

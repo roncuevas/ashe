@@ -1,6 +1,6 @@
 //! Emit raw LLVM IR for reproducible, compiler-internal benchmark fixtures.
 
-use std::{env, fs, process};
+use std::{env, fs, process, time::Instant};
 
 fn main() {
     if let Err(error) = run() {
@@ -10,18 +10,37 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
+    let started = Instant::now();
     let path = env::args_os()
         .nth(1)
         .ok_or_else(|| "usage: emit_llvm_fixture <source.ashe>".to_owned())?;
     let source = fs::read_to_string(&path)
         .map_err(|error| format!("could not read {}: {error}", path.to_string_lossy()))?;
+    record("emitter_source_read", started);
+    let started = Instant::now();
     let ast = ashe_parser::parse(&source).map_err(|error| format!("parse failed: {error:?}"))?;
+    record("emitter_frontend_total", started);
+    let started = Instant::now();
     let analysis = ashe_semantics::analyze(&source, &ast)
         .map_err(|errors| format!("semantic analysis failed: {errors:?}"))?;
+    record("semantic", started);
+    let started = Instant::now();
     let ir = ashe_ir::lower(&ast, &analysis)
         .map_err(|errors| format!("IR lowering failed: {errors:?}"))?;
+    record("ir_lowering", started);
+    let started = Instant::now();
     let llvm_ir = ashe_codegen_llvm::emit(&ir)
         .map_err(|errors| format!("LLVM emission failed: {errors:?}"))?;
+    record("llvm_emission", started);
     print!("{llvm_ir}");
     Ok(())
+}
+
+fn record(stage: &str, started: Instant) {
+    if env::var_os("ASHE_PROFILE_TIMINGS").is_some() {
+        eprintln!(
+            "ASHE_PROFILE_STAGE\t{stage}\t{}",
+            started.elapsed().as_nanos()
+        );
+    }
 }

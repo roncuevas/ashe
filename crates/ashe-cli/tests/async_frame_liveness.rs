@@ -179,6 +179,27 @@ fn main() { taskgroup { async const pending = work() return } }
         "await first()\n    await second()\n    await third()",
         "const a = first() const b = second() const c = third() await a await b await c",
     );
+    let ast = parse(source).unwrap();
+    let analysis = analyze(source, &ast).unwrap();
+    let debug = ashe_codegen_llvm::emit_with_debug_info(
+        &lower(&ast, &analysis).unwrap(),
+        "async_cleanup.ashe",
+        "/",
+        source,
+        false,
+    )
+    .unwrap();
+    let work_start = debug.find("define ptr @ashe_work(").unwrap();
+    let work_end = debug[work_start + 1..]
+        .find("\ndefine ")
+        .map_or(debug.len(), |offset| work_start + 1 + offset);
+    let work = &debug[work_start..work_end];
+    assert_eq!(
+        work.lines()
+            .filter(|line| line.starts_with("await.cleanup."))
+            .count(),
+        3
+    );
     for (source, tails) in [(source, 3), (registered.as_str(), 1)] {
         let ast = parse(source).unwrap();
         let analysis = analyze(source, &ast).unwrap();
@@ -306,4 +327,40 @@ fn many_fallible_awaits_share_cleanup_and_preserve_catch_output() {
         2
     );
     assert_sanitized_execution(&llvm, "0\n");
+}
+
+fn ownership_changes_between_awaits_get_distinct_cleanup_tails() {
+    let source = r#"
+struct Box { values: Array<String> }
+enum Packet { case box(Box) }
+async fn first() { print("first") }
+async fn second() { print("second") }
+async fn third() { print("third") }
+async fn work() {
+    const before = ["before"]
+    await first()
+    const box = Box(values: [before[0], "after"])
+    const alias = box
+    await second()
+    const packet = Packet.box(alias)
+    const maybe: Box? = box
+    await third()
+    if const unwrapped = maybe { print(unwrapped.values[1]) }
+    switch packet { case .box(value): print(value.values[0]) }
+}
+fn main() { taskgroup { async const pending = work() return } }
+"#;
+    let ast = parse(source).expect("heterogeneous async ownership parses");
+    let analysis = analyze(source, &ast).expect("heterogeneous async ownership type-checks");
+    let llvm = emit_with_allocation_tracking(&lower(&ast, &analysis).unwrap()).unwrap();
+    assert_eq!(llvm.matches("\nawait.cleanup.").count(), 3);
+
+    for (name, expected) in [
+        ("first", "first\n"),
+        ("second", "first\nsecond\n"),
+        ("third", "first\nsecond\nthird\n"),
+    ] {
+        let cancelled = insert_test_suspension(&llvm, name);
+        assert_sanitized_execution(&cancelled, expected);
+    }
 }

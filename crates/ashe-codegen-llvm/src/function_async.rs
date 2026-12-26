@@ -226,7 +226,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.emit_cancel_future_frame(&future.operand, &future.type_, expression.span);
         // Only the awaited frame is edge-specific. Registration, group boundaries
         // and scope restoration invalidate this tail. Moves use the existing live flags.
-        let previous = self.await_cleanup.clone();
+        let previous = if self.debug_info.is_none() {
+            self.await_cleanup.clone()
+        } else {
+            None
+        };
         let cleanup = previous
             .clone()
             .unwrap_or_else(|| self.label("await.cleanup"));
