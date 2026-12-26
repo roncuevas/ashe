@@ -1,0 +1,324 @@
+{
+  "benchmark": "async cleanup shared-tail final 64-operation validation",
+  "captured_at_utc": "2026-12-26T05:35:21.608311+00:00",
+  "host": {
+    "platform": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "clang": "Homebrew clang version 22.1.8"
+  },
+  "baseline_commit": "411995b62d6652314f03ef11a96a269ae54c6f33",
+  "candidate_commit": "bf24d2bfa3e86a9b0ff6c0ff7af27e27d63f2440",
+  "fixture": {
+    "workload": "taskgroup_async_child_await_all",
+    "size": 64,
+    "source_bytes": 3965,
+    "source_sha256": "ecc8b2b621ac6bade013792226846856832b1b922bfd6ec9552b6c442e0249f7",
+    "expected_stdout": "2080\n",
+    "validated_on_both_variants": true
+  },
+  "llvm": {
+    "baseline": {
+      "bytes": 16354554,
+      "sha256": "42ac9c4f46b017cd0f78933fb96a4c3c4b6e9c841447fa5e6ec57a812c9f4397",
+      "functions": 20,
+      "blocks": 81135,
+      "instructions": 265033
+    },
+    "candidate": {
+      "bytes": 880410,
+      "sha256": "7092aed4d61633aa2819f29c9b1bc62fcfd3ea5b654264d038df5f00eb8de55b",
+      "functions": 20,
+      "blocks": 4529,
+      "instructions": 14925
+    }
+  },
+  "clang_o2_paired": {
+    "order": [
+      [
+        "A-main-411995b",
+        "B-final-bf24d2b"
+      ],
+      [
+        "B-final-bf24d2b",
+        "A-main-411995b"
+      ],
+      [
+        "A-main-411995b",
+        "B-final-bf24d2b"
+      ]
+    ],
+    "samples": {
+      "A-main-411995b": {
+        "times_seconds": [
+          127.305352625,
+          127.13041775,
+          127.450191
+        ],
+        "median_seconds": 127.305352625,
+        "optimized_llvm_bytes": 25662254,
+        "optimized_llvm_sha256": "67bf6a4956a281af2261b3c5fc9c0e287d02c0793a523145a6c769633880a662",
+        "optimized_output_stable_across_pairs": true,
+        "input_llvm_bytes": 16354554,
+        "input_llvm_sha256": "42ac9c4f46b017cd0f78933fb96a4c3c4b6e9c841447fa5e6ec57a812c9f4397"
+      },
+      "B-final-bf24d2b": {
+        "times_seconds": [
+          1.0898065,
+          1.0820735,
+          1.083511292
+        ],
+        "median_seconds": 1.083511292,
+        "optimized_llvm_bytes": 1793378,
+        "optimized_llvm_sha256": "cba97d94770490f46efebe9ca60894e317f4e075763a4428e2cc68b5abe59314",
+        "optimized_output_stable_across_pairs": true,
+        "input_llvm_bytes": 880410,
+        "input_llvm_sha256": "7092aed4d61633aa2819f29c9b1bc62fcfd3ea5b654264d038df5f00eb8de55b"
+      }
+    },
+    "raw_reports": [
+      {
+        "path": "async-cleanup-clang-A-pair1.txt.gz",
+        "sha256_gzip": "02c87a1a560151b6b20af0ef4e8980fee0a83494f4f0d8639a2815e5b941264a",
+        "sha256_uncompressed": "5243afc11536679bddefe834ebb53f61702f9fff7b88182cc54c6500bd4cdeb1"
+      },
+      {
+        "path": "async-cleanup-clang-B-pair1.txt.gz",
+        "sha256_gzip": "65c02b9f000e80e207d0fe22f3ca27b4ec8f5e9e581201752bd442e4991bfbb8",
+        "sha256_uncompressed": "55bdf644427fae135110c4b53d84c5986f60ef3c60b1f86110ded4dc4c807d10"
+      },
+      {
+        "path": "async-cleanup-clang-B-pair2.txt.gz",
+        "sha256_gzip": "29f24cc19624a63b8704f51bb53db043c543b42c8b16be848967af437fdf1721",
+        "sha256_uncompressed": "fe7794b0191a7d9fd662b96b85bcec131627c8b80bb8dd1e5a809d34ce8c2619"
+      },
+      {
+        "path": "async-cleanup-clang-A-pair2.txt.gz",
+        "sha256_gzip": "4f1b74b16f1974b4176ca6c6502e9b06eb81340e83208d02d6056360ac4c7f25",
+        "sha256_uncompressed": "14360f56d2b3ee77b2d12a2bca3fefb717d24f61bb3585aab33a7255c6b0e1dc"
+      },
+      {
+        "path": "async-cleanup-clang-A-pair3.txt.gz",
+        "sha256_gzip": "9d867a084328f33c0c17943299ffeec1b2fac8b5a100a534fbe3cab8c23d882a",
+        "sha256_uncompressed": "1123dc12dc4f52cc88c52e3131a414c96241a4a94061b243b6a3d77d53851b06"
+      },
+      {
+        "path": "async-cleanup-clang-B-pair3.txt.gz",
+        "sha256_gzip": "2dbc139c58a189867927c41d222f3b64875de6f3e8b851560201b4caf474579f",
+        "sha256_uncompressed": "5be2f3aac2430f8abed408c74152af6cb78a87215f59328a642d259776806a53"
+      }
+    ],
+    "flags": [
+      "-O2",
+      "-ftime-report=per-pass",
+      "-S",
+      "-emit-llvm"
+    ],
+    "input_modules_opt_verify": true,
+    "percentile_claims": "three samples per variant; p50 only, no p95 or confidence interval"
+  },
+  "candidate_compiler_profile": {
+    "cli_check_samples": [
+      {
+        "elapsed_seconds": 0.017569457995705307,
+        "peak_rss_bytes": 8929280,
+        "compiler_stages_ns": {
+          "lex": 328541,
+          "parse": 186667,
+          "source_read": 638083,
+          "frontend_total": 646500,
+          "monomorphization": 750,
+          "ownership_analysis": 120875,
+          "type_resolution": 2833,
+          "semantic": 1186625,
+          "ir_lowering": 430917,
+          "llvm_emission": 9416833
+        }
+      },
+      {
+        "elapsed_seconds": 0.017332332994556054,
+        "peak_rss_bytes": 8962048,
+        "compiler_stages_ns": {
+          "lex": 331833,
+          "parse": 183042,
+          "source_read": 618916,
+          "frontend_total": 627375,
+          "monomorphization": 709,
+          "ownership_analysis": 121208,
+          "type_resolution": 2876,
+          "semantic": 1143666,
+          "ir_lowering": 429250,
+          "llvm_emission": 9573084
+        }
+      },
+      {
+        "elapsed_seconds": 0.017600666993530467,
+        "peak_rss_bytes": 8978432,
+        "compiler_stages_ns": {
+          "lex": 329709,
+          "parse": 197333,
+          "source_read": 636000,
+          "frontend_total": 644500,
+          "monomorphization": 750,
+          "ownership_analysis": 131750,
+          "type_resolution": 2584,
+          "semantic": 1177209,
+          "ir_lowering": 435042,
+          "llvm_emission": 9473583
+        }
+      },
+      {
+        "elapsed_seconds": 0.016836541995871812,
+        "peak_rss_bytes": 8929280,
+        "compiler_stages_ns": {
+          "lex": 333458,
+          "parse": 185125,
+          "source_read": 627750,
+          "frontend_total": 636708,
+          "monomorphization": 708,
+          "ownership_analysis": 119625,
+          "type_resolution": 2584,
+          "semantic": 1138208,
+          "ir_lowering": 427042,
+          "llvm_emission": 9189792
+        }
+      },
+      {
+        "elapsed_seconds": 0.016881832998478785,
+        "peak_rss_bytes": 8896512,
+        "compiler_stages_ns": {
+          "lex": 330208,
+          "parse": 185208,
+          "source_read": 618083,
+          "frontend_total": 626875,
+          "monomorphization": 708,
+          "ownership_analysis": 119584,
+          "type_resolution": 2750,
+          "semantic": 1154375,
+          "ir_lowering": 429166,
+          "llvm_emission": 9452583
+        }
+      }
+    ],
+    "emitter_process_wall_ns": 230201458,
+    "emitter_stages_ns": {
+      "emitter_source_read": 207792,
+      "lex": 389292,
+      "parse": 240834,
+      "emitter_frontend_total": 668000,
+      "monomorphization": 625,
+      "ownership_analysis": 174708,
+      "type_resolution": 666,
+      "semantic": 1967167,
+      "ir_lowering": 645000,
+      "llvm_emission": 9434250
+    },
+    "clang_report": {
+      "workload": "taskgroup_async_child_await_all",
+      "size": 64,
+      "llvm_bytes": 880410,
+      "llvm_sha256": "7092aed4d61633aa2819f29c9b1bc62fcfd3ea5b654264d038df5f00eb8de55b",
+      "optimized_llvm_bytes": 1793447,
+      "optimized_llvm_sha256": "f144daf73ab857ecc9401719cf7d54acee9ca9b1933267ce84e63390b3eeaccd",
+      "optimized_llvm": {
+        "functions": 10,
+        "blocks": 3484,
+        "instructions": 22559,
+        "suspend_points": 0,
+        "await_cancel_labels": 260,
+        "taskgroup_cancel_labels": 9439,
+        "temporary_assignments": 12109
+      },
+      "raw_report": "async-cleanup-final-64.clang-time-report.txt.gz",
+      "raw_report_sha256": "b870a5f90a00e6f2808d9ddf6f2b4e48288310edfcc335ec8f5551286fb9dd39",
+      "clang": "Homebrew clang version 22.1.8"
+    },
+    "median_check_peak_rss_bytes": 8929280
+  },
+  "full_cli_builds": [
+    {
+      "variant": "A-main-411995b",
+      "profile": "debug",
+      "command": [
+        "/private/tmp/ashe-throws-compare-target/debug/ashe",
+        "build",
+        "/private/tmp/async-cleanup-taskgroup64.ashe",
+        "-o",
+        "/private/tmp/async-cleanup-build-A-main-411995b-debug"
+      ],
+      "build_wall_seconds": 13.495709917,
+      "executable_bytes": 6552808,
+      "executable_sha256": "2ff1b907b8bf1424f8d74b4596da676a8cda469e6cbf220b281b69c3b2cbaaf9",
+      "run_stdout": "2080\n",
+      "run_stderr": "",
+      "run_status": 0
+    },
+    {
+      "variant": "A-main-411995b",
+      "profile": "release",
+      "command": [
+        "/private/tmp/ashe-throws-compare-target/debug/ashe",
+        "build",
+        "/private/tmp/async-cleanup-taskgroup64.ashe",
+        "-o",
+        "/private/tmp/async-cleanup-build-A-main-411995b-release",
+        "--release"
+      ],
+      "build_wall_seconds": 145.822092292,
+      "executable_bytes": 3889864,
+      "executable_sha256": "f489ccb3e8977380c41d455477a5e259df4457cd6f3151870d6bcc23f9d01076",
+      "run_stdout": "2080\n",
+      "run_stderr": "",
+      "run_status": 0
+    },
+    {
+      "variant": "B-final-bf24d2b",
+      "profile": "debug",
+      "command": [
+        "/private/tmp/ashe-clean67/target/debug/ashe",
+        "build",
+        "/private/tmp/async-cleanup-taskgroup64.ashe",
+        "-o",
+        "/private/tmp/async-cleanup-build-B-final-bf24d2b-debug"
+      ],
+      "build_wall_seconds": 12.8018235,
+      "executable_bytes": 6536296,
+      "executable_sha256": "a1018ae5f6f1f7d8fd4e224e65451408f10c94134d24c3858ba99619526bdd44",
+      "run_stdout": "2080\n",
+      "run_stderr": "",
+      "run_status": 0
+    },
+    {
+      "variant": "B-final-bf24d2b",
+      "profile": "release",
+      "command": [
+        "/private/tmp/ashe-clean67/target/debug/ashe",
+        "build",
+        "/private/tmp/async-cleanup-taskgroup64.ashe",
+        "-o",
+        "/private/tmp/async-cleanup-build-B-final-bf24d2b-release",
+        "--release"
+      ],
+      "build_wall_seconds": 145.42073875,
+      "executable_bytes": 3889864,
+      "executable_sha256": "2885d8f9d1dcbfe1cae0f55aa6b8c2952a4b37871ae121045d8ebcbb2a03f64d",
+      "run_stdout": "2080\n",
+      "run_stderr": "",
+      "run_status": 0
+    }
+  ],
+  "validations": {
+    "workspace": "cargo test --workspace --locked: 704 passed, 5 ignored",
+    "clippy": "cargo clippy --workspace --all-targets --locked -- -D warnings passed",
+    "format": "cargo fmt --all -- --check passed",
+    "diff_check": "git diff --check passed",
+    "focused_frame_liveness": "7 passed on cleanup branch",
+    "lldb": "await and following source lines resolved and stepped; destroy symbol resolved and hit after normal completion"
+  },
+  "limitations": [
+    "The cleanup cache is disabled when DWARF is emitted. Both CLI Debug and Release builds use DWARF, so complete build times and executable sizes do not materially improve in this prototype.",
+    "The large Clang O2 improvement applies to the no-DWARF emitter path used by check and this diagnostic harness.",
+    "Runtime work is unchanged; the earlier paired runtime measurements in ASYNC_CLEANUP_EXPERIMENT.md still describe this non-DWARF candidate path. No new runtime percentile, allocation, or hardware-counter campaign was run here.",
+    "Full CLI build timings have one sample per profile and are descriptive only."
+  ]
+}

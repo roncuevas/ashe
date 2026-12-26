@@ -132,3 +132,122 @@ fn main() {
         "checkpoint\nkept second\n42\nsync body ran\n",
     );
 }
+
+#[test]
+fn unchanged_group_shares_await_cleanup_and_scales_by_child_count() {
+    let mut previous = 0;
+    for size in [8, 16, 32, 64] {
+        let mut source = String::from(
+            "async fn leaf(n: copy Int) -> Int { return n } fn main() { taskgroup {\n",
+        );
+        for i in 0..size {
+            source.push_str(&format!("async const c{i} = leaf({i})\n"));
+        }
+        let args = (0..size).map(|i| format!("await c{i}")).collect::<Vec<_>>();
+        source.push_str(&format!("print({}) }} }}", args.join(" + ")));
+        let ast = parse(&source).unwrap();
+        let analysis = analyze(&source, &ast).unwrap();
+        let llvm = ashe_codegen_llvm::emit(&lower(&ast, &analysis).unwrap()).unwrap();
+        let blocks = llvm.lines().filter(|line| line.ends_with(':')).count();
+        assert_eq!(llvm.matches("\nawait.cleanup.").count(), 1);
+        // Leave room above 2x linear growth, below the 4x quadratic asymptote.
+        assert!(
+            previous == 0 || blocks < 3 * previous,
+            "{previous} -> {blocks}"
+        );
+        previous = blocks;
+    }
+}
+
+#[test]
+fn cancel_at_each_await_with_owned_array_and_string() {
+    let source = r#"
+async fn first() { print("1") }
+async fn second() { print("2") }
+async fn third() { print("3") }
+async fn work() {
+    const value = "live \(42)"
+    const values = [value]
+    await first()
+    await second()
+    await third()
+    print(values[0])
+}
+fn main() { taskgroup { async const pending = work() return } }
+"#;
+    let registered = source.replace(
+        "await first()\n    await second()\n    await third()",
+        "const a = first() const b = second() const c = third() await a await b await c",
+    );
+    let ast = parse(source).unwrap();
+    let analysis = analyze(source, &ast).unwrap();
+    let debug = ashe_codegen_llvm::emit_with_debug_info(
+        &lower(&ast, &analysis).unwrap(),
+        "async_cleanup.ashe",
+        "/",
+        source,
+        false,
+    )
+    .unwrap();
+    let work_start = debug.find("define ptr @ashe_work(").unwrap();
+    let work_end = debug[work_start + 1..]
+        .find("\ndefine ")
+        .map_or(debug.len(), |offset| work_start + 1 + offset);
+    let work = &debug[work_start..work_end];
+    assert_eq!(
+        work.lines()
+            .filter(|line| line.starts_with("await.cleanup."))
+            .count(),
+        3
+    );
+    for (source, tails) in [(source, 3), (registered.as_str(), 1)] {
+        let ast = parse(source).unwrap();
+        let analysis = analyze(source, &ast).unwrap();
+        let llvm = emit_with_allocation_tracking(&lower(&ast, &analysis).unwrap()).unwrap();
+        assert_eq!(llvm.matches("\nawait.cleanup.").count(), tails);
+        for (name, output) in [
+            ("first", "1\n"),
+            ("second", "1\n2\n"),
+            ("third", "1\n2\n3\n"),
+        ] {
+            assert_sanitized_execution(&insert_test_suspension(&llvm, name), output);
+        }
+    }
+}
+
+#[test]
+fn ownership_changes_between_awaits_get_distinct_cleanup_tails() {
+    let source = r#"
+struct Box { values: Array<String> }
+enum Packet { case box(Box) }
+async fn first() { print("first") }
+async fn second() { print("second") }
+async fn third() { print("third") }
+async fn work() {
+    const before = ["before"]
+    await first()
+    const box = Box(values: [before[0], "after"])
+    const alias = box
+    await second()
+    const packet = Packet.box(alias)
+    const maybe: Box? = box
+    await third()
+    if const unwrapped = maybe { print(unwrapped.values[1]) }
+    switch packet { case .box(value): print(value.values[0]) }
+}
+fn main() { taskgroup { async const pending = work() return } }
+"#;
+    let ast = parse(source).expect("heterogeneous async ownership parses");
+    let analysis = analyze(source, &ast).expect("heterogeneous async ownership type-checks");
+    let llvm = emit_with_allocation_tracking(&lower(&ast, &analysis).unwrap()).unwrap();
+    assert_eq!(llvm.matches("\nawait.cleanup.").count(), 3);
+
+    for (name, expected) in [
+        ("first", "first\n"),
+        ("second", "first\nsecond\n"),
+        ("third", "first\nsecond\nthird\n"),
+    ] {
+        let cancelled = insert_test_suspension(&llvm, name);
+        assert_sanitized_execution(&cancelled, expected);
+    }
+}
