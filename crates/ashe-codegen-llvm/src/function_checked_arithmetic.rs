@@ -214,19 +214,32 @@ impl FunctionEmitter<'_, '_, '_> {
         arithmetic_error_tag: &str,
         span: Span,
     ) -> String {
-        let error_type = Type::Enum("ArithmeticError".to_owned());
-        let error_llvm_type = llvm_type(&error_type).expect("ArithmeticError has LLVM type");
-        let error_value = self.build_enum_aggregate(
-            &error_type,
+        self.emit_result_failure(
+            result_type,
+            result_llvm_type,
+            &Type::Enum("ArithmeticError".to_owned()),
             arithmetic_error_tag,
-            None,
-            &error_llvm_type,
             span,
-        );
+        )
+    }
+
+    /// `.failure(error)` for a `Result` whose error is the enum `error_type`,
+    /// with `error_tag` as the case index of that error.
+    pub(super) fn emit_result_failure(
+        &mut self,
+        result_type: &Type,
+        result_llvm_type: &str,
+        error_type: &Type,
+        error_tag: &str,
+        span: Span,
+    ) -> String {
+        let error_llvm_type = llvm_type(error_type).expect("error enum has LLVM type");
+        let error_value =
+            self.build_enum_aggregate(error_type, error_tag, None, &error_llvm_type, span);
         self.build_enum_aggregate(
             result_type,
             "1",
-            Some((1, &error_type, &error_value)),
+            Some((1, error_type, &error_value)),
             result_llvm_type,
             span,
         )

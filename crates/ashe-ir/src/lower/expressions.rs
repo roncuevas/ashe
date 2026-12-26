@@ -1,4 +1,5 @@
 use super::*;
+use ashe_semantics::IntegerKind;
 
 impl Lowerer<'_> {
     pub(super) fn expression(&mut self, expression: &AstExpression) -> Expression {
@@ -161,6 +162,19 @@ impl Lowerer<'_> {
                 right: Box::new(self.expression(right)),
             },
             AstExpressionKind::LabeledCall { callee, arguments } => {
+                // Accepted `T(exactly: value)` calls lower to a dedicated builtin.
+                // The analyzer decides by span, so a user function of the same
+                // name is still an ordinary labeled call.
+                if self.analysis.exact_integer_conversions.contains(&span)
+                    && let AstExpressionKind::Identifier(name) = &callee.kind
+                    && let Some(target) = IntegerKind::from_type_name(name)
+                    && let [argument] = arguments.as_slice()
+                {
+                    return ExpressionKind::Call {
+                        function: format!("__ashe_exactly_{}", target.name()),
+                        arguments: vec![self.expression(&argument.value)],
+                    };
+                }
                 let positional = AstExpression {
                     kind: AstExpressionKind::Call {
                         callee: callee.clone(),

@@ -22,16 +22,49 @@ impl FunctionEmitter<'_, '_, '_> {
         target: IntegerKind,
         value: Value,
     ) -> Value {
-        let source_ty = llvm_integer(source);
-        let target_ty = llvm_integer(target);
-        let operand = value.operand;
         if source == target {
             return Value {
                 type_: Type::Integer(target),
-                operand,
+                operand: value.operand,
             };
         }
+        let (converted, failures) = self.integer_conversion_parts(source, target, &value.operand);
+        let Some(failed) = self.combine_failures(failures) else {
+            return Value {
+                type_: Type::Integer(target),
+                operand: converted,
+            };
+        };
+        let trap_label = self.label("conversion.trap");
+        let ok_label = self.label("conversion.ok");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {failed}, label %{trap_label}, label %{ok_label}"
+        );
+        self.terminated = true;
+        self.start_block(&trap_label);
+        self.emit_integer_trap();
+        self.start_block(&ok_label);
+        Value {
+            type_: Type::Integer(target),
+            operand: converted,
+        }
+    }
 
+    /// The converted operand and the representability checks that can fail.
+    ///
+    /// Shared by the trapping conversion and `T(exactly:)`, so both use the same
+    /// bounds. The converted value is computed unconditionally: extension and
+    /// truncation are defined for every input, and a failing check decides
+    /// whether the value is used.
+    pub(super) fn integer_conversion_parts(
+        &mut self,
+        source: IntegerKind,
+        target: IntegerKind,
+        operand: &str,
+    ) -> (String, Vec<String>) {
+        let source_ty = llvm_integer(source);
+        let target_ty = llvm_integer(target);
         let converted = if target.bits > source.bits {
             let extension = if source.signed { "sext" } else { "zext" };
             let result = self.temp();
@@ -49,7 +82,7 @@ impl FunctionEmitter<'_, '_, '_> {
             result
         } else {
             // Same width: the bit pattern is kept and only the range is checked.
-            operand.clone()
+            operand.to_owned()
         };
 
         let mut failures = Vec::new();
@@ -72,32 +105,18 @@ impl FunctionEmitter<'_, '_, '_> {
             );
             failures.push(above);
         }
+        (converted, failures)
+    }
 
-        let Some(first) = failures.first().cloned() else {
-            return Value {
-                type_: Type::Integer(target),
-                operand: converted,
-            };
-        };
-        let mut failed = first;
-        for check in failures.iter().skip(1) {
+    /// Ors the failure flags into one `i1`, or `None` when no check is needed.
+    pub(super) fn combine_failures(&mut self, failures: Vec<String>) -> Option<String> {
+        let mut failures = failures.into_iter();
+        let mut failed = failures.next()?;
+        for check in failures {
             let combined = self.temp();
             let _ = writeln!(self.output, "  {combined} = or i1 {failed}, {check}");
             failed = combined;
         }
-        let trap_label = self.label("conversion.trap");
-        let ok_label = self.label("conversion.ok");
-        let _ = writeln!(
-            self.output,
-            "  br i1 {failed}, label %{trap_label}, label %{ok_label}"
-        );
-        self.terminated = true;
-        self.start_block(&trap_label);
-        self.emit_integer_trap();
-        self.start_block(&ok_label);
-        Value {
-            type_: Type::Integer(target),
-            operand: converted,
-        }
+        Some(failed)
     }
 }

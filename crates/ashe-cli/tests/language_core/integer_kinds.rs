@@ -430,10 +430,18 @@ fn provably_out_of_range_constant_conversions_are_rejected_during_check() {
 }
 
 #[test]
-fn exactly_conversions_are_reported_as_unavailable_during_check() {
-    let source =
+fn exactly_conversions_are_accepted_during_check_and_other_labels_are_not() {
+    let accepted =
         SourceFile::new("fn main() {\n    const v: Int = 5\n    print(UInt8(exactly: v))\n}");
-    let output = run_check(source.path());
+    let output = run_check(accepted.path());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let rejected =
+        SourceFile::new("fn main() {\n    const v: Int = 5\n    print(UInt8(value: v))\n}");
+    let output = run_check(rejected.path());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1));
     assert!(
@@ -561,6 +569,145 @@ fn repeated_awaits_of_a_conversion_error_future_run_in_debug_and_release() {
         assert_eq!(
             String::from_utf8_lossy(&output.stdout),
             "4\n",
+            "release={release}"
+        );
+    }
+}
+
+/// `T(exactly: value)` over a boundary matrix of integer and Float64 sources.
+/// The fixture's expected output was computed independently of the compiler.
+#[test]
+fn exactly_matrix_matches_the_independent_oracle_in_debug_and_release() {
+    let source = SourceFile::new(include_str!("../fixtures/exactly_matrix.ashe"));
+    let expected = include_str!("../fixtures/exactly_matrix.stdout");
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "release={release}"
+        );
+        assert!(output.stderr.is_empty(), "release={release}");
+    }
+}
+
+/// Every `Int8` and `UInt8` value converts through `exactly:` with the expected
+/// success count, sum, and failure count, in Debug and Release.
+#[test]
+fn exhaustive_int8_and_uint8_exactly_conversions_run_in_debug_and_release() {
+    let source = SourceFile::new(
+        r#"fn main() {
+    var ok = 0
+    var sum = 0
+    var bad = 0
+    for i in 0..<256 {
+        const v: Int8 = Int8(i - 128)
+        switch UInt8(exactly: v) {
+        case .success(value):
+            ok = ok + 1
+            sum = sum + Int(value)
+        case .failure(error):
+            bad = bad + 1
+        }
+    }
+    print("Int8->UInt8 \(ok) \(sum) \(bad)")
+    ok = 0
+    sum = 0
+    bad = 0
+    for i in 0..<256 {
+        const u: UInt8 = UInt8(i)
+        switch Int8(exactly: u) {
+        case .success(value):
+            ok = ok + 1
+            sum = sum + Int(value)
+        case .failure(error):
+            bad = bad + 1
+        }
+    }
+    print("UInt8->Int8 \(ok) \(sum) \(bad)")
+    ok = 0
+    sum = 0
+    bad = 0
+    for i in 0..<256 {
+        const v: Int8 = Int8(i - 128)
+        switch Int8(exactly: v) {
+        case .success(value):
+            ok = ok + 1
+            sum = sum + Int(value)
+        case .failure(error):
+            bad = bad + 1
+        }
+    }
+    print("Int8->Int8 \(ok) \(sum) \(bad)")
+    ok = 0
+    sum = 0
+    bad = 0
+    for i in 0..<256 {
+        const u: UInt8 = UInt8(i)
+        switch UInt8(exactly: u) {
+        case .success(value):
+            ok = ok + 1
+            sum = sum + Int(value)
+        case .failure(error):
+            bad = bad + 1
+        }
+    }
+    print("UInt8->UInt8 \(ok) \(sum) \(bad)")
+}"#,
+    );
+    let expected = "Int8->UInt8 128 8128 128\nUInt8->Int8 128 8128 128\nInt8->Int8 256 -128 0\nUInt8->UInt8 256 32640 0\n";
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "release={release}"
+        );
+    }
+}
+
+/// The three `ConversionError` cases are distinguishable through `exactly:`:
+/// NaN and infinities are `nonFinite`, fractions are `fractional`, and values
+/// outside the target are `outOfRange`. Negative zero converts to `0`.
+#[test]
+fn exactly_failures_carry_the_case_that_explains_them() {
+    let source = SourceFile::new(
+        r#"fn name(result: Result<Int8, ConversionError>) -> String {
+    switch result {
+    case .success(value): return "ok \(value)"
+    case .failure(error):
+        switch error {
+        case .outOfRange: return "outOfRange"
+        case .fractional: return "fractional"
+        case .nonFinite: return "nonFinite"
+        }
+    }
+}
+fn main() {
+    const zero: Float64 = 0.0
+    const nan: Float64 = zero / zero
+    const inf: Float64 = 1.0 / zero
+    print(name(Int8(exactly: nan)))
+    print(name(Int8(exactly: inf)))
+    print(name(Int8(exactly: 0.0 - inf)))
+    print(name(Int8(exactly: 2.5)))
+    print(name(Int8(exactly: -0.5)))
+    print(name(Int8(exactly: 200.0)))
+    print(name(Int8(exactly: 1000)))
+    print(name(Int8(exactly: -0.0)))
+    print(name(Int8(exactly: 127.0)))
+    print(name(Int8(exactly: -128.0)))
+}"#,
+    );
+    let expected = "nonFinite\nnonFinite\nnonFinite\nfractional\nfractional\noutOfRange\noutOfRange\nok 0\nok 127\nok -128\n";
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(output.status.success(), "release={release}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
             "release={release}"
         );
     }

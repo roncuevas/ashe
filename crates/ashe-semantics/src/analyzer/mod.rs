@@ -9,6 +9,7 @@ pub(super) struct Analyzer<'source, 'program> {
     errors: Vec<SemanticError>,
     expression_types: HashMap<Span, Type>,
     single_use_future_expressions: HashSet<Span>,
+    exact_integer_conversions: HashSet<Span>,
     constant_integers: HashMap<Span, i128>,
     current_function_throws: Option<Type>,
     current_function_is_async: bool,
@@ -162,6 +163,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             errors: Vec::new(),
             expression_types: HashMap::new(),
             single_use_future_expressions: HashSet::new(),
+            exact_integer_conversions: HashSet::new(),
             constant_integers: HashMap::new(),
             current_function_throws: None,
             current_function_is_async: false,
@@ -285,6 +287,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     })
                     .collect(),
                 ownership_transfers,
+                exact_integer_conversions: self.exact_integer_conversions,
                 task_captures: self.task_captures,
                 task_error_types: self.task_error_types,
                 foreign_functions: self.foreign_functions,
