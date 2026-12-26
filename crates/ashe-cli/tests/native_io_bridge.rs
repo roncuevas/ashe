@@ -1,11 +1,12 @@
+#[path = "common/http_server.rs"]
+mod http_server;
+
 use std::ffi::OsString;
 use std::io::{Read, Write};
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
 
@@ -235,46 +236,23 @@ fn native_http_consumer_links_the_http_archive_without_cargo_or_rustc() {
         );
     }
 
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind local HTTP fixture");
-    listener
-        .set_nonblocking(true)
-        .expect("set local HTTP listener nonblocking");
-    let url = format!(
-        "http://{}/response",
-        listener.local_addr().expect("read local HTTP address")
-    );
-    let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(60);
-        for _ in 0..2 {
-            let mut stream = loop {
-                match listener.accept() {
-                    Ok((stream, _)) => break stream,
-                    Err(error)
-                        if error.kind() == std::io::ErrorKind::WouldBlock
-                            && Instant::now() < deadline =>
-                    {
-                        thread::sleep(Duration::from_millis(5));
-                    }
-                    Err(error) => panic!("accept local HTTP request before deadline: {error}"),
-                }
-            };
-            stream
-                .set_nonblocking(false)
-                .expect("set local HTTP stream blocking");
-            stream
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .expect("bound local HTTP request read");
-            let mut request = [0; 2048];
-            let request_bytes = stream.read(&mut request).expect("read local HTTP request");
-            assert!(
-                request_bytes > 0,
-                "HTTP client closed before sending a request"
-            );
-            stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: close\r\n\r\nashe-http-ok")
-                .expect("write local HTTP response");
-        }
+    let server = http_server::LocalServer::spawn(2, |mut stream| {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("bound local HTTP request read");
+        let mut request = [0; 2048];
+        let request_bytes = stream.read(&mut request).expect("read local HTTP request");
+        assert!(
+            request_bytes > 0,
+            "HTTP client closed before sending a request"
+        );
+        stream
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: close\r\n\r\nashe-http-ok",
+            )
+            .expect("write local HTTP response");
     });
+    let url = format!("http://{}/response", server.address());
 
     let c_source = include_str!("fixtures/tokio_http.c")
         .replace("__HTTP_URL__", &url)
