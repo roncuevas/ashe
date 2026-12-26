@@ -170,8 +170,10 @@ impl Lowerer<'_> {
                     && let Some(target) = IntegerKind::from_type_name(name)
                     && let [argument] = arguments.as_slice()
                 {
+                    // The name contains `:`, which no identifier can contain, so a
+                    // user function can never be mistaken for this builtin.
                     return ExpressionKind::Call {
-                        function: format!("__ashe_exactly_{}", target.name()),
+                        function: format!("exactly:{}", target.name()),
                         arguments: vec![self.expression(&argument.value)],
                     };
                 }

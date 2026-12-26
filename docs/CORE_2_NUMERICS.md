@@ -582,7 +582,7 @@ The change is an in-scope representation change of a builtin type, not a new pub
 **Reuse**
 
 - Analysis reuses `result_enum_type` and the synthetic `ConversionError` enum. It records the accepted spans in `Analysis.exact_integer_conversions`, so a user function with the same name stays an ordinary labeled call.
-- IR lowers an accepted call to the builtin `__ashe_exactly_<T>`.
+- IR lowers an accepted call to the builtin `exactly:<T>`. The name contains `:`, which no identifier can contain, so a user function of any name cannot collide with it.
 - Integer sources reuse the representability checks of the trapping conversion. `integer_conversion` and `exact_conversion` both call `integer_conversion_parts` and `combine_failures`, so the bounds exist in one place.
 - The failure constructor is generalized to any error enum (`emit_result_failure`). `ArithmeticError` keeps its existing path.
 

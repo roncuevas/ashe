@@ -10,7 +10,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     ) -> Value {
         // `T(exactly: value)`, accepted by the analyzer, is a builtin with its
         // own precondition checks. It is never shadowed by a user function.
-        if let Some(name) = function.strip_prefix("__ashe_exactly_")
+        if let Some(name) = function.strip_prefix("exactly:")
             && let Some(target) = IntegerKind::from_type_name(name)
             && let [argument] = arguments
         {

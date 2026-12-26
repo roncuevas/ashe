@@ -712,3 +712,25 @@ fn main() {
         );
     }
 }
+
+/// A user function whose name matches the internal builtin spelling is an
+/// ordinary call, in Debug and Release, and does not change `exactly:`.
+#[test]
+fn user_functions_named_like_the_exactly_builtin_are_ordinary_calls() {
+    let source = SourceFile::new(
+        "fn __ashe_exactly_Int(value: Int) -> Int { return value + 1 }\nfn main() {\n    print(__ashe_exactly_Int(5))\n    print(Int(exactly: 5))\n}",
+    );
+    for release in [false, true] {
+        let output = run_program(&source, release);
+        assert!(
+            output.status.success(),
+            "release={release}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "6\nsuccess(5)\n",
+            "release={release}"
+        );
+    }
+}
