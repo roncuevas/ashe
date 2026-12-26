@@ -175,3 +175,28 @@ fn report_module_layout_error(path: &str, message: &str, command: &str, json_dia
         eprintln!("{path}: module error: {message}");
     }
 }
+
+#[cfg(test)]
+mod lock_policy_tests {
+    use super::{LockPolicy, lock_policy};
+
+    #[test]
+    fn check_without_locked_never_touches_the_lockfile() {
+        assert!(matches!(lock_policy("check", false), LockPolicy::Ignore));
+    }
+
+    #[test]
+    fn check_with_locked_verifies_without_writing() {
+        assert!(matches!(lock_policy("check", true), LockPolicy::Verify));
+    }
+
+    #[test]
+    fn build_without_locked_writes_the_lockfile() {
+        assert!(matches!(lock_policy("build", false), LockPolicy::Write));
+    }
+
+    #[test]
+    fn build_with_locked_verifies_without_writing() {
+        assert!(matches!(lock_policy("build", true), LockPolicy::Verify));
+    }
+}
