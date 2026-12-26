@@ -273,12 +273,28 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
     pub(super) fn attach_debug_locations(&mut self, output_start: usize, location_id: usize) {
         let mut annotated = String::with_capacity(self.output.len() - output_start);
+        let implicit_location_id = self.debug_info.and_then(|debug| {
+            debug
+                .function_implicit_locations
+                .get(&self.function.name)
+                .copied()
+        });
+        let mut in_compiler_cleanup = false;
         for line in self.output[output_start..].split_inclusive('\n') {
+            if !line.starts_with("  ") && line.ends_with(':') {
+                in_compiler_cleanup =
+                    line.starts_with("await.cleanup.") || line.starts_with("error.cleanup.");
+            }
             if line.starts_with("  ") && !line.contains("!dbg") {
-                if let Some(instruction) = line.strip_suffix('\n') {
-                    let _ = writeln!(annotated, "{instruction}, !dbg !{location_id}");
+                let instruction_location = if in_compiler_cleanup {
+                    implicit_location_id.unwrap_or(location_id)
                 } else {
-                    let _ = write!(annotated, "{line}, !dbg !{location_id}");
+                    location_id
+                };
+                if let Some(instruction) = line.strip_suffix('\n') {
+                    let _ = writeln!(annotated, "{instruction}, !dbg !{instruction_location}");
+                } else {
+                    let _ = write!(annotated, "{line}, !dbg !{instruction_location}");
                 }
             } else {
                 annotated.push_str(line);

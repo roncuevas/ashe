@@ -266,10 +266,25 @@ pub(crate) fn assert_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
         "  call void @ashe_test_assert_no_live_allocations()\n  call void @ashe_cleanup_allocations()\n  ret i32 %exit.status\n}\n",
         1,
     );
-    let instrumented_ir = add_sanitizer_attribute(
+    assert_sanitized_ir_execution(
         &format!("{instrumented_ir}{LIVE_ALLOCATIONS_PROBE}"),
-        "sanitize_address",
+        expected_stdout,
     );
+}
+
+pub(crate) fn assert_debug_sanitized_execution(llvm_ir: &str, expected_stdout: &str) {
+    assert_eq!(
+        llvm_ir
+            .matches("@.ashe.allocations = internal global ptr null")
+            .count(),
+        0,
+        "debug emitter does not include the test allocation registry"
+    );
+    assert_sanitized_ir_execution(llvm_ir, expected_stdout);
+}
+
+fn assert_sanitized_ir_execution(llvm_ir: &str, expected_stdout: &str) {
+    let instrumented_ir = add_sanitizer_attribute(llvm_ir, "sanitize_address");
     let file_id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
     let stem =
         std::env::temp_dir().join(format!("ashe-sanitizer-{}-{file_id}", std::process::id()));
