@@ -79,6 +79,41 @@ fn invalid_main_signature_fails_like_check() {
 }
 
 #[test]
+fn dropping_missing_main_keeps_every_other_error() {
+    // `check` reports both errors; the query drops only the missing-`main` one.
+    let root = write_package(
+        "masked-errors",
+        &[(
+            "Lib.ashe",
+            "public fn answer() -> Int { return missing }\nfn second() -> Int { return also_missing }\n",
+        )],
+    );
+    let check_envelope: Value =
+        serde_json::from_slice(&check(&root).stderr).expect("check envelope");
+    let check_codes: Vec<&str> = check_envelope["diagnostics"]
+        .as_array()
+        .expect("diagnostics")
+        .iter()
+        .map(|diagnostic| diagnostic["code"].as_str().expect("code"))
+        .collect();
+    assert!(
+        check_codes.contains(&"semantic.missing_entry_point"),
+        "{check_codes:?}"
+    );
+    assert_eq!(
+        check_codes
+            .iter()
+            .filter(|code| **code == "semantic.unknown_name")
+            .count(),
+        2,
+        "{check_codes:?}"
+    );
+    let mut actual = failure_codes(&symbols(&root));
+    actual.sort();
+    assert_eq!(actual, ["semantic.unknown_name", "semantic.unknown_name"]);
+}
+
+#[test]
 fn semantic_error_in_a_library_fails_like_check() {
     let root = write_package(
         "library-error",

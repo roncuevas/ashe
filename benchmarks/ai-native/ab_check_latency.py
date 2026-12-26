@@ -80,6 +80,7 @@ def main(argv: list[str] | None = None) -> int:
                 mcl.verify_class(binary, target, None)
 
         pairs: dict[str, list[float]] = {name: [] for name in classes}
+        rss_pairs: dict[str, list[float]] = {name: [] for name in classes}
         samples: dict[str, dict[str, list[dict]]] = {
             name: {"baseline": [], "candidate": []} for name in classes
         }
@@ -97,6 +98,10 @@ def main(argv: list[str] | None = None) -> int:
                     samples[name]["candidate"].append(times["candidate"])
                     pairs[name].append(
                         (times["candidate"]["elapsed_seconds"] - times["baseline"]["elapsed_seconds"]) * 1000
+                    )
+                    rss_pairs[name].append(
+                        (times["candidate"]["peak_rss_bytes"] - times["baseline"]["peak_rss_bytes"])
+                        / (1024 * 1024)
                     )
 
         report: dict = {
@@ -120,11 +125,16 @@ def main(argv: list[str] | None = None) -> int:
                     "p50_ms": measure_cli.percentile(secs, 0.5),
                     "p95_ms": measure_cli.percentile(secs, 0.95),
                     "median_rss_mib": statistics.median(rss),
+                    "p95_rss_mib": measure_cli.percentile(rss, 0.95),
                     "all_ms": [round(x, 3) for x in secs],
+                    "all_rss_mib": [round(x, 3) for x in rss],
                 }
             lo, hi = bootstrap_median_ci(pairs[name])
             row["paired_median_delta_ms"] = statistics.median(pairs[name])
             row["paired_median_delta_ci95_ms"] = [lo, hi]
+            rss_lo, rss_hi = bootstrap_median_ci(rss_pairs[name])
+            row["paired_median_rss_delta_mib"] = statistics.median(rss_pairs[name])
+            row["paired_median_rss_delta_ci95_mib"] = [rss_lo, rss_hi]
             report["classes"][name] = row
 
     a.output.write_text(json.dumps(report, indent=2) + "\n")
@@ -133,7 +143,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{name:7} base p50={b['p50_ms']:.2f} p95={b['p95_ms']:.2f} rss={b['median_rss_mib']:.2f} | "
               f"cand p50={c['p50_ms']:.2f} p95={c['p95_ms']:.2f} rss={c['median_rss_mib']:.2f} | "
               f"paired median delta={row['paired_median_delta_ms']:+.3f} ms "
-              f"CI95=[{row['paired_median_delta_ci95_ms'][0]:+.3f},{row['paired_median_delta_ci95_ms'][1]:+.3f}]")
+              f"CI95=[{row['paired_median_delta_ci95_ms'][0]:+.3f},{row['paired_median_delta_ci95_ms'][1]:+.3f}] | "
+              f"paired RSS delta={row['paired_median_rss_delta_mib']:+.3f} MiB "
+              f"CI95=[{row['paired_median_rss_delta_ci95_mib'][0]:+.3f},{row['paired_median_rss_delta_ci95_mib'][1]:+.3f}]")
     return 0
 
 

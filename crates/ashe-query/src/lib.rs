@@ -35,11 +35,12 @@ pub enum QueryError {
 /// Lists the top-level declarations of the package rooted at `root`, sorted by
 /// `(package, module, file, range.start)`.
 ///
-/// The query refuses, with `bridge.discovery_unavailable`, any package in the
-/// graph (the root or a dependency) that has an `AsheBridge.toml` recipe, and
-/// any generated modules the CLI's hook supplies for the root. Bridge discovery
-/// is not in the loader until phase 0b, so these packages cannot be listed
-/// completely; the query never returns a partial list.
+/// Before loading, every package in the graph (the root and each dependency)
+/// is checked for generated modules, using the same triggers as the CLI: an
+/// `AsheBridge.toml` at the package root, or the modules `generated` returns for
+/// that root. Any such package is refused with `bridge.discovery_unavailable`
+/// until bridge discovery moves into the loader (phase 0b). The query never
+/// returns a partial list.
 pub fn package_symbols(
     root: &Path,
     generated: GeneratedModules<'_>,
@@ -51,15 +52,11 @@ pub fn package_symbols(
         })
     })?;
     for package in &graph.packages {
-        if recipe_exists(&package.root) {
-            return Err(QueryError::Load(bridge_unavailable(
-                &package.root,
-                &package.manifest.name,
-            )));
-        }
+        refuse_generated(&package.root, &package.manifest.name, generated)
+            .map_err(QueryError::Load)?;
     }
-    let refuse_generated = |root: &Path, package: &str| refuse_generated(root, package, generated);
-    let project = load_project_sources(root, LockPolicy::Ignore, &refuse_generated)
+    // Every generated trigger was refused above, so the loader gets no generated modules.
+    let project = load_project_sources(root, LockPolicy::Ignore, &no_generated_modules)
         .map_err(QueryError::Load)?;
     let records = collect::package_declarations(project.modules(), project.root_name());
     let resolved = project.clone().resolve().map_err(QueryError::Load)?;
@@ -81,18 +78,20 @@ pub fn package_symbols(
     Ok(records)
 }
 
-/// Refuses generated modules; the root's hook output is checked against the same rule.
+fn no_generated_modules(_root: &Path, _package: &str) -> Result<Vec<ModuleSource>, LoadError> {
+    Ok(Vec::new())
+}
+
+/// Refuses a package that has a recipe or that the CLI's generator would populate.
 fn refuse_generated(
     root: &Path,
     package: &str,
     generated: GeneratedModules<'_>,
-) -> Result<Vec<ModuleSource>, LoadError> {
-    let modules = generated(root, package)?;
-    if modules.is_empty() {
-        Ok(modules)
-    } else {
-        Err(bridge_unavailable(root, package))
+) -> Result<(), LoadError> {
+    if recipe_exists(root) || !generated(root, package)?.is_empty() {
+        return Err(bridge_unavailable(root, package));
     }
+    Ok(())
 }
 
 /// A present recipe, or one that cannot be inspected, counts as present.

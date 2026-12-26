@@ -16,3 +16,6 @@ ashe-semantics = { path = "../ashe-semantics", version = "0.1.0" }
 [lib]
 name = "ashe_query"
 path = "src/lib.rs"
+
+[dev-dependencies]
+ashe-parser = { path = "../ashe-parser", version = "0.1.0" }
