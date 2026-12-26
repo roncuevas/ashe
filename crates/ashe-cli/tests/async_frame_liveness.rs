@@ -329,6 +329,7 @@ fn many_fallible_awaits_share_cleanup_and_preserve_catch_output() {
     assert_sanitized_execution(&llvm, "0\n");
 }
 
+#[test]
 fn ownership_changes_between_awaits_get_distinct_cleanup_tails() {
     let source = r#"
 struct Box { values: Array<String> }
