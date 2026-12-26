@@ -424,7 +424,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
 
         self.start_block(&cancel_label);
-        for (name, span) in children {
+        for (index, (name, span)) in children.iter().enumerate() {
             let Some(local) = self.binding_locals.get(&(name.clone(), *span)).cloned() else {
                 continue;
             };
@@ -433,10 +433,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             let _ = writeln!(
                 self.output,
                 "  call void @ashe_io_queue_enter(ptr {queue}, i32 {})",
-                children
-                    .iter()
-                    .position(|child| child == &(name.clone(), *span))
-                    .map_or(1, |index| index + 1)
+                index + 1
             );
             self.emit_cancel_future_frame(&frame, &local.type_, *span);
         }
