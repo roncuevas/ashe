@@ -44,23 +44,24 @@ Rules:
 
 ## 4. Declarations and collision rules
 
-The compiler checks names in three namespaces. The matrix below was checked against `ashe check` on the current tree (binary built from `411995b`). Every row is a test.
+The compiler checks names in three namespaces. The matrix below was checked against `ashe check` with the candidate binary built from PR #73 (head `bd2733c`, same semantics as `411995b`). Every row is a test.
 
 | Kind | Namespace | Diagnostic code on collision |
 |---|---|---|
 | `function` | value | `semantic.duplicate_function` |
-| `foreign_function` | value | `semantic.duplicate_function` (with a `fn` in the same module); `semantic.duplicate_foreign_symbol` (two foreign symbols) |
+| `foreign_function` | value | `semantic.duplicate_function` (with a `fn` in the same module); two foreign symbols with one name emit both `semantic.duplicate_foreign_symbol` and `semantic.duplicate_function` |
 | `struct` | type | `semantic.duplicate_struct` |
 | `enum` | type | `semantic.duplicate_enum` (enum with enum); `semantic.duplicate_struct` (enum with struct) |
-| `typealias` | type | `semantic.duplicate_type_alias` |
+| `typealias` | type and protocol | `semantic.duplicate_type_alias` with a struct, enum, another alias, or protocol of the same name |
 | `protocol` | protocol | `semantic.duplicate_protocol_declaration` |
 
 Rules that follow from the matrix:
 
 - Types (`struct`, `enum`, `typealias`) conflict with one another in one module, including a clash with a built-in type name (`struct Int` is rejected with `semantic.duplicate_struct`).
+- A `typealias` also conflicts with a `protocol` of the same name (`protocol P` with `typealias P` is rejected with `semantic.duplicate_type_alias`).
 - Functions and foreign functions conflict with one another (one value namespace). Repeated base names are rejected, so overloads are not listed.
-- Protocols have their own namespace: `protocol P` with `struct P`, `enum P`, `typealias P`, or `fn P` is accepted.
-- Cross-namespace pairs are accepted: `struct P` with `fn P`, `enum P` with `fn P`, `typealias P` with `fn P`, `foreign fn f` with `struct f`, `protocol P` with `struct P`.
+- Protocols conflict only with protocols and with type aliases. `protocol P` with `struct P`, `enum P`, or `fn P` is accepted.
+- Cross-namespace pairs are accepted: `struct P` with `fn P`, `enum P` with `fn P`, `typealias P` with `fn P`, `foreign fn f` with `struct f`, `protocol P` with `struct P`, `protocol P` with `enum P`, `protocol P` with `fn P`.
 
 Therefore one module can contain `struct Point` and `fn Point`. Identity must separate them by kind.
 
@@ -219,7 +220,7 @@ Fail closed, with no `partial` field in v1. Errors reuse existing codes: `semant
 - **Determinism:** three consecutive runs and a copy of the tree in another directory give identical bytes.
 - **Read-only:** the lockfile and the whole tree are unchanged after a query; no process is spawned (review plus the `cargo tree` assertion).
 - **Isolation:** the `cargo tree` assertion in section 2.
-- **Performance (PR #73, measured):** with clean debug builds, `ashe check` small/medium/large paired median deltas are +0.04, −0.00, and −0.00 ms, all within ±0.5 ms. Release deltas are within ±0.04 ms. An earlier +0.5 ms debug offset came from incremental build state and did not reproduce with clean builds. Method: interleaved baseline and candidate runs on the same host, the same binary profile, and the same fixtures. Report every sample, p50 and p95, and a 95 % bootstrap interval for the median difference. The 5 % run-to-run drift seen in AI-1 is a noise reference, not a statistical guarantee.
+- **Performance (PR #73, measured):** evidence committed in `benchmarks/ai-native/results/ai2-phase0a-ab-clean-debug-2026-12-26.json` (clean debug builds; candidate built from commit `d45d185`, before the `LoadedProject` split, which does not change the CLI path) and `…-ab-release-2026-12-26.json` (release, incremental builds of the same commit). Clean debug paired median deltas: small +0.04 ms, medium −0.00 ms, large −0.00 ms, all with 95 % bootstrap intervals that include or nearly include zero. Release deltas are within ±0.04 ms. An earlier +0.5 ms debug offset came from incremental build state and did not reproduce with clean builds. Method: interleaved baseline and candidate runs on the same host, the same binary profile, and the same fixtures. Report every sample, p50 and p95, and a 95 % bootstrap interval for the median difference. The 5 % run-to-run drift seen in AI-1 is a noise reference, not a statistical guarantee.
 
 ## 12. Decisions
 

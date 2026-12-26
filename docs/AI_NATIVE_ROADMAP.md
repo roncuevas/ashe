@@ -1,8 +1,8 @@
 # AI-Native roadmap (proposal)
 
-**Status:** proposal from the AI-0/AI-1 line. It authorizes no compiler, language, CLI, package, or CI change. Phases AI-2 and later need explicit approval, as the gates below state.
+**Status:** AI-0 and AI-1 closed on this branch. AI-2 slice 1 contract approved by CORE on 2026-12-25 (decisions in `AI_NATIVE_AI2_CONTRACT.md`, section 12). Phase 0a is implemented in PR #73. Phase 0b, `ashe symbols`, and slice 2 (references) are not authorized.
 **Evidence:** [`AI_NATIVE_AI0_AI1_REPORT.md`](AI_NATIVE_AI0_AI1_REPORT.md).
-**Base:** `origin/main` at `834b01f0a000eb6c4895cf8d5cb86ade4454b10e` (2026-12-25).
+**Base:** this branch was measured on `origin/main` `411995b`. It is merged with later `main` (see PR #72 history).
 
 Authoritative sources that this roadmap references and does not duplicate: [`AI_NATIVE_DESIGN.md`](AI_NATIVE_DESIGN.md), [`AGENT_OPTIMIZATION.md`](AGENT_OPTIMIZATION.md), [`reuse-decisions.md`](reuse-decisions.md), [`DIAGNOSTICS.md`](DIAGNOSTICS.md), [`CLI.md`](CLI.md), [`ROADMAP.md`](ROADMAP.md), [`STATUS.md`](STATUS.md), and [`CORE_LANGUAGE_II.md`](CORE_LANGUAGE_II.md). Where this proposal and a confirmed decision disagree, the confirmed decision wins.
 
@@ -38,7 +38,7 @@ Authoritative sources that this roadmap references and does not duplicate: [`AI_
 |---|---|---|
 | AI-0 | Audit, reuse comparison, coordination, ADRs | Done in this line; proposal only |
 | AI-1 | Reproducible token baseline, corpus, and latency baseline | Done for the Ashe-only corpus (15 entries verified), `ashe check` latency and RSS, and the savings decomposition. Cross-language corpus extension and the agent campaign are pending. |
-| AI-2 | Read-only semantic index and CLI queries | **Needs approval** before any change to `crates/` |
+| AI-2 | Read-only semantic index and CLI queries | Slice 1 contract approved; phase 0a in PR #73; `ashe symbols` not authorized |
 | AI-3 | Budgeted context selection | After AI-2 gate |
 | AI-4 | Lossless syntax tree, formatter, source maps | After CORE coordination and grammar stabilization |
 | AI-5 | Compact representation, measured and reversible | After AI-4 and agent evidence |
@@ -47,36 +47,17 @@ Authoritative sources that this roadmap references and does not duplicate: [`AI_
 | AI-8 | MCP, LSP and agent skills over one engine | After a stable CLI |
 | AI-9 | Integrated evaluation and maintenance | Final gate |
 
-## AI-2 proposal: read-only semantic index (first vertical slice)
+## AI-2 slice 1: read-only semantic index
 
-This is a proposal for review. Command names are not implemented and are not stable APIs.
+The single specification is [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md). This roadmap does not repeat it. Summary of what the contract fixes:
 
-### Scope of slice 1
+- Command: `ashe symbols --format json` for a package or source file, read-only, no external process, no write to `Package.lock`.
+- Scope: `function`, `foreign_function`, `struct`, `enum`, `typealias`, `protocol`. Imports, enum cases, fields, and requirements are not listed.
+- Identity: `{package}.{module}#{kind}:{name}`, with namespace separating value, type, and protocol names. Discriminator reserved and empty in v1.
+- Fail closed: any load, resolution, or analysis error prints the existing diagnostic envelope and no symbol list. No `partial` field in schema version 1.
+- Dependencies: `ashe-loader` (phase 0a, PR #73), `ashe-semantics` for the gate, `ashe-modules`, `ashe-package`, `ashe-parser`. No `ashe-ir` or `ashe-codegen-llvm`.
 
-- Commands: `ashe symbols --format json <file-or-package>` only. Other commands in the plan (`show`, `references`, `dependencies`, `explain`, `guide`) wait for later slices.
-- Symbols: top-level `fn`, `struct`, `enum`, `protocol`, `typealias`, and `import` declarations. Each record has a qualified identity (package, module, declaration name, and discriminator for overloads), kind, signature text, relative file path, byte range, and one-based line and column.
-- Output: versioned JSON (`schemaVersion`), deterministic ordering, relative paths only, and the same `range`/`location` convention as [`DIAGNOSTICS.md`](DIAGNOSTICS.md).
-
-### Files likely affected (to be confirmed)
-
-- Phase 0 (separate PR): move the module loader out of `crates/ashe-cli/src/module_loader.rs` into a library function that returns structured errors.
-- New crate `crates/ashe-query/` (read-only; depends on `ashe-lexer`, `ashe-parser`, `ashe-modules`, `ashe-semantics`, `ashe-package`; not on `ashe-ir` or `ashe-codegen-llvm`).
-- `crates/ashe-cli/src/` gets a new subcommand dispatch only.
-- No change to `ashe-semantics` for slice 1. References (slice 2) will propose one.
-
-### Coexistence with CORE
-
-- CORE is actively changing the lexer, parser, AST and semantic layers. AI-2 must not edit those files before the coordination check in the report passes. The declaration-identity extension is the first change that needs that check.
-- The query crate must compile with and without the CORE work in flight. Tests run against the current `origin/main`.
-
-### Tests and gate
-
-- Positive: symbols of each fixture in `benchmarks/fixtures/` match hand-written expected output.
-- Negative: parse errors, unknown names and invalid module layout return the existing diagnostic codes and no partial symbol list without a `partial` flag.
-- Collisions, shadowing, labels, cross-module and alias cases, and Unicode identifiers where the lexer allows them.
-- Equivalence: `ashe symbols` output for a revision is byte-identical across runs and hosts.
-- Overhead: `ashe check` latency and RSS must not regress; measure with the AI-1 protocol before and after.
-- No execution of the user program, no LLVM emission, no native loading for a query.
+Phase order: 0a (loader, PR #73), then 0b (generated-module discovery, not authorized), then slice 1, then references (proposal to follow).
 
 ## Coordination rules
 
