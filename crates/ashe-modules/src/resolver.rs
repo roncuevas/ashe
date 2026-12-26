@@ -42,6 +42,7 @@ struct Symbol {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum DeclarationKind {
     Function,
+    Foreign,
     Struct,
     Enum,
     TypeAlias,
@@ -52,6 +53,7 @@ impl DeclarationKind {
     fn label(self) -> &'static str {
         match self {
             Self::Function => "fn",
+            Self::Foreign => "foreign",
             Self::Struct => "struct",
             Self::Enum => "enum",
             Self::TypeAlias => "typealias",
@@ -512,6 +514,28 @@ fn collect_symbols(
             module: source.id.clone(),
             span: decl.span,
         }));
+        symbols.extend(
+            source
+                .program
+                .foreign_blocks
+                .iter()
+                .flat_map(|block| block.functions.iter())
+                .map(|function| Symbol {
+                    name: function.name.clone(),
+                    canonical_name: canonical_name(
+                        &source.id,
+                        DeclarationKind::Foreign,
+                        &function.name,
+                    ),
+                    namespace: Namespace::Function,
+                    // A foreign declaration cannot be `public` (the parser rejects
+                    // it), so it is private to its module.
+                    visibility: Visibility::Private,
+                    kind: DeclarationKind::Foreign,
+                    module: source.id.clone(),
+                    span: function.span,
+                }),
+        );
         symbols.extend(source.program.protocols.iter().map(|decl| Symbol {
             name: decl.name.clone(),
             canonical_name: canonical_name(&source.id, DeclarationKind::Protocol, &decl.name),
@@ -521,28 +545,18 @@ fn collect_symbols(
             module: source.id.clone(),
             span: decl.span,
         }));
+        // Foreign symbols are private to their module, so a same-named foreign
+        // symbol in another module is not a collision. Two foreign symbols of
+        // one name in one module are reported by the analyzer, which checks the
+        // C symbol they link to.
         let mut names = BTreeMap::new();
         for symbol in &symbols {
             let key = (symbol.namespace, symbol.name.clone());
-            if let Some(previous) = names.insert(key, symbol) {
+            if let Some(previous) = names.insert(key, symbol)
+                && !(symbol.kind == DeclarationKind::Foreign
+                    && previous.kind == DeclarationKind::Foreign)
+            {
                 errors.push(duplicate_declaration(source, symbol, previous));
-            }
-        }
-        // Foreign functions share the value namespace with `fn`, but are not
-        // importable symbols. They are checked here, and only against `fn`:
-        // two foreign symbols with one name keep their own diagnostics.
-        for (function, span) in foreign_functions(source) {
-            if let Some(previous) = names.get(&(Namespace::Function, function.clone())) {
-                let symbol = Symbol {
-                    name: function,
-                    canonical_name: String::new(),
-                    namespace: Namespace::Function,
-                    visibility: Visibility::Private,
-                    kind: DeclarationKind::Function,
-                    module: source.id.clone(),
-                    span,
-                };
-                errors.push(duplicate_declaration(source, &symbol, previous));
             }
         }
         // A type alias and a protocol of one name conflict even though they
@@ -565,17 +579,6 @@ fn collect_symbols(
         result.insert(source.id.clone(), symbols);
     }
     result
-}
-
-/// A foreign function name and its span, in declaration order.
-fn foreign_functions(source: &ModuleSource) -> Vec<(String, ashe_ast::Span)> {
-    source
-        .program
-        .foreign_blocks
-        .iter()
-        .flat_map(|block| block.functions.iter())
-        .map(|function| (function.name.clone(), function.span))
-        .collect()
 }
 
 /// The collision diagnostic for `symbol`, related to the earlier declaration.

@@ -74,7 +74,7 @@ In v0.5 one source file is one module (`docs/PACKAGES_AND_MODULES.md`). A module
 - The same name in two files of one package is **not** a collision. The files are different modules. `fn f` in `main.ashe` with `foreign fn f` in `other.ashe` is valid, and so is `protocol P` in one module with `typealias P` in another.
 - Within one file, a package applies the same collision rules as a single file, and reports `module.duplicate_declaration` instead of `semantic.duplicate_*`. The resolver emits this code for every package collision, so one code covers the package path.
 - Two pairs are rejected in packages only since PR #79, which makes the package path match the single-file rules: `fn` with `foreign fn` of one name, and `protocol` with `typealias` of one name, in either order. Packages that declared one of these pairs before PR #79 no longer compile. The single-file behavior is unchanged.
-- A foreign function is not an importable symbol of its module. `A.g()` from another module is rejected. Bare `g()` from another module is currently still resolved to the foreign function (it reports `semantic.unsafe_call_required`), a visibility gap that predates PR #79 and is tracked separately.
+- A foreign function is private to its module, like a private `fn`. From another module, `g()` after an import reports `module.inaccessible_symbol`, and without an import it reports `semantic.unknown_function`. Two modules that declare one C symbol still report `semantic.duplicate_foreign_symbol`; whether they may share one is an open decision.
 - `struct Int` in a package reports `semantic.recursive_struct`, not the `semantic.duplicate_struct` in the table above. It is an open question and is not decided here.
 
 ## 5. Identity

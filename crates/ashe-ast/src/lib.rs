@@ -343,7 +343,11 @@ pub struct ForeignBlockDecl {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ForeignFunctionDecl {
+    /// Name the declaration is referenced by. Module resolution may rename it.
     pub name: String,
+    /// External C symbol the declaration links to. Set from the source name by
+    /// the parser; module resolution never changes it.
+    pub symbol: String,
     pub async_span: Option<Span>,
     pub type_parameters: Vec<TypeParameter>,
     pub parameters: Vec<Parameter>,
