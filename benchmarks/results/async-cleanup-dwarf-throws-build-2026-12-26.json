@@ -54,7 +54,8 @@
       "bytes": 1468259,
       "error_cleanup_blocks": 2,
       "functions": 20,
-      "implicit_locations": true,
+      "implicit_location_node_present": true,
+      "implicit_cleanup_instruction_refs": false,
       "instructions": 21348,
       "opt_verify": "passed",
       "path": "generated from benchmarks/fixtures/async-throws-cleanup-64.ashe with emit_with_debug_info",
@@ -99,6 +100,36 @@
         "stdout": "0\n"
       }
     }
+  },
+  "post_debug_location_followup": {
+    "commit": "58ca10ceef62053c8fc967320e3bec0d3b3fc17c",
+    "fixture_source_sha256": "2092768dac999df1f1f3ef2edb6769cccddf9d97fe54bd5b10a4647f32625862",
+    "expected_stdout": "0\n",
+    "expected_stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "profiles": {
+      "debug": {
+        "binary_bytes": 2917232,
+        "binary_sha256": "5996b6f24422be33d5b0bfa9077244a7e48b2d4d59dda24919c0fd2d39aa4efa",
+        "dwarfdump_verify": "passed",
+        "run_exit": 0,
+        "stderr_empty": true,
+        "stdout": "0\n"
+      },
+      "release": {
+        "binary_bytes": 2832064,
+        "binary_sha256": "82f7e9c19689a18e3c519bf55902a6a6c5ac4899b12724b2ca7732752a78118f",
+        "dwarfdump_verify": "passed",
+        "run_exit": 0,
+        "stderr_empty": true,
+        "stdout": "0\n"
+      }
+    },
+    "toolchain": {
+      "clang": "Homebrew clang version 22.1.8",
+      "llvm_dwarfdump": "Homebrew LLVM version 22.1.8",
+      "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
+    },
+    "timing_and_rss": "not measured in this verification run"
   },
   "commit": "b690f03c9cd1834764e80987d9cc4ee5b2f9f313",
   "expected_stdout": "0\n",
