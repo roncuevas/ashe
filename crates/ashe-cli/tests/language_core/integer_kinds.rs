@@ -758,9 +758,9 @@ fn user_functions_named_like_the_exactly_builtin_are_ordinary_calls() {
 #[test]
 fn contextual_literal_conversions_run_in_debug_and_release() {
     let source = SourceFile::new(
-        "fn main() {\n    print(UInt64(18446744073709551615))\n    print(Int8(-128))\n    print(Int8(127))\n    print(UInt8(200 + 100 - 100))\n    print(Int64(-9223372036854775808))\n    print(UInt64(exactly: 18446744073709551615))\n    print(UInt8(exactly: 300))\n    print(UInt8(-0))\n    print(Int8(-(+128)))\n    print(UInt8(exactly: -0))\n}",
+        "fn main() {\n    print(UInt64(18446744073709551615))\n    print(Int8(-128))\n    print(Int8(127))\n    print(UInt8(200 + 100 - 100))\n    print(Int64(-9223372036854775808))\n    print(UInt64(exactly: 18446744073709551615))\n    print(UInt8(exactly: 300))\n    print(UInt8(-0))\n    print(Int8(-(+128)))\n    print(UInt8(exactly: -0))\n    print(UInt64(+18446744073709551615))\n}",
     );
-    let expected = "18446744073709551615\n-128\n127\n200\n-9223372036854775808\nsuccess(18446744073709551615)\nfailure(conversion error)\n0\n-128\nsuccess(0)\n";
+    let expected = "18446744073709551615\n-128\n127\n200\n-9223372036854775808\nsuccess(18446744073709551615)\nfailure(conversion error)\n0\n-128\nsuccess(0)\n18446744073709551615\n";
     for release in [false, true] {
         let output = run_program(&source, release);
         assert!(output.status.success(), "release={release}");

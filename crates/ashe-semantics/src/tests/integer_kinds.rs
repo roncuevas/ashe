@@ -468,3 +468,13 @@ fn signed_literals_under_a_conversion_keep_their_ordinary_typing() {
     analyze_source("fn main() { print(UInt8(-0)) print(Int8(-(+128))) print(UInt8(exactly: -0)) }")
         .expect("these conversions were accepted before contextual literals");
 }
+
+/// A directly positive literal takes the target kind like a bare literal, so
+/// `+` does not change the outcome of the conversion.
+#[test]
+fn directly_positive_literals_take_the_conversion_target() {
+    analyze_source(
+        "fn main() { print(UInt64(+18446744073709551615)) print(Int8(exactly: +18446744073709551615)) }",
+    )
+    .expect("a directly positive literal is typed like a bare literal");
+}

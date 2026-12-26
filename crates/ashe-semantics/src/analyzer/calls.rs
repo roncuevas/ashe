@@ -589,13 +589,17 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 }
 
-/// An integer literal, or `-literal` for a signed target. A unary sign under an
+/// An integer literal, `+literal`, or `-literal` for a signed target. A unary sign under an
 /// unsigned target stays with the ordinary `Int` typing (`UInt8(-0)` is not a
 /// negation of an unsigned value), and a sign nested in another expression is
 /// never retyped (`Int8(-(+128))` keeps its `Int` evaluation).
 fn is_direct_integer_literal(expression: &Expression, target: IntegerKind) -> bool {
     match &expression.kind {
         ExpressionKind::IntegerLiteral(_) => true,
+        ExpressionKind::Unary {
+            operator: UnaryOperator::Positive,
+            operand,
+        } => matches!(operand.kind, ExpressionKind::IntegerLiteral(_)),
         ExpressionKind::Unary {
             operator: UnaryOperator::Negative,
             operand,
