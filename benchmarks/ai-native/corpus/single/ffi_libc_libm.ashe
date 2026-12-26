@@ -1,0 +1,12 @@
+foreign "C" from "m" {
+    fn cbrt(value: Float64) -> Float64
+}
+
+foreign "C" from "c" {
+    fn labs(value: Int) -> Int
+}
+
+fn main() {
+    print(unsafe { labs(-42) })
+    print(unsafe { cbrt(27.0) })
+}

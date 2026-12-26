@@ -1,0 +1,14 @@
+async fn square(value: copy Int) -> Int {
+    return value * value
+}
+
+fn main() {
+    taskgroup {
+        async const first = square(2)
+        async const second = square(3)
+        const a = await first
+        const b = await second
+        print(a + b)
+    }
+    print("joined")
+}

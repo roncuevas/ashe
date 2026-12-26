@@ -123,3 +123,9 @@ Scope: comparison only. No dependency, runtime code, or ABI is added. Implementa
 **Evaluation criteria (for CORE-2B):** correctness of shortest round-trip output for `Float64` and `Float32`; performance at equal workloads (measured, not assumed); binary size added to generated programs; portability across macOS ARM64 and Fedora; license and notice obligations; maintenance status. No performance figures are claimed here.
 
 **Recommendation.** Plan CORE-2B around a vendored, reviewed C implementation of Ryu (Apache-2.0) for the runtime, with `std::to_chars` and Rust `core::fmt` used only as differential oracles in tests. The exact shortest-output reference, `Float32` handling, and precision of `Float(Int)` remain CORE-2B decisions. No dependency is adopted by this document.
+
+## AI-native measurement and tooling candidates — 2026-12-25
+
+The AI-0/AI-1 line reuses the existing tokenizer harness (`benchmarks/count_tokens.py`, `count_async_tokens.py`, `validate_tokenizer_fixtures.py`) and the pinned `tiktoken 0.14.0` and `tokenizers 0.23.3` packages. Its reproduction matched the committed v0.4 snapshots exactly (480/480 token records and 12/12 async records). The isolated harness in `benchmarks/ai-native/` adds provenance and comparison only.
+
+No production dependency is added. Rowan (CST), Salsa (incremental queries), tree-sitter, Aider's repo map and RTK are recorded as candidates. Each is deferred to the AI-4, AI-7 or study stage, because each would change frontend, build or runtime behavior. Licenses and last-push dates were checked through the GitHub API on this date; their APIs were not evaluated. The full reasoning and the current `Analysis` gap (no symbol table or reference index) are in [`AI_NATIVE_AI0_AI1_REPORT.md`](AI_NATIVE_AI0_AI1_REPORT.md) and [`AI_NATIVE_ROADMAP.md`](AI_NATIVE_ROADMAP.md).

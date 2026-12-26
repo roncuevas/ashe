@@ -1,7 +1,6 @@
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -19,7 +18,10 @@ mod rust_api_discovery;
 mod rust_api_normalizer;
 mod rust_api_recipe;
 
+use ashe_loader::SourceReadError;
 use ashe_parser::FrontendError;
+
+pub(crate) use ashe_loader::read_source;
 
 static NEXT_TEMP_ID: AtomicUsize = AtomicUsize::new(0);
 
@@ -248,28 +250,6 @@ fn report_source_error(
             }
         }
     }
-}
-
-fn read_source(path: &Path) -> Result<String, SourceReadError> {
-    let bytes = fs::read(path).map_err(SourceReadError::Io)?;
-    String::from_utf8(bytes).map_err(|error| {
-        let valid_up_to = error.utf8_error().valid_up_to();
-        let error_len = error.utf8_error().error_len();
-        SourceReadError::InvalidUtf8 {
-            bytes: error.into_bytes(),
-            valid_up_to,
-            error_len,
-        }
-    })
-}
-
-enum SourceReadError {
-    Io(io::Error),
-    InvalidUtf8 {
-        bytes: Vec<u8>,
-        valid_up_to: usize,
-        error_len: Option<usize>,
-    },
 }
 
 fn report_external_error(

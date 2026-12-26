@@ -1,0 +1,8 @@
+async fn work() -> Int {
+    return 1
+}
+
+fn main() {
+    const value = await work()
+    print(value)
+}
