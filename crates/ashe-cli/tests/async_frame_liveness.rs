@@ -221,7 +221,7 @@ fn main() { taskgroup { async const pending = work() return } }
 #[test]
 fn equivalent_fallible_awaits_share_with_and_without_debug_locations() {
     let mut source = String::from(
-        "enum Failure { case failed } async fn leaf(fail: copy Bool) throws Failure -> Int { if fail { throw Failure.failed() } return 1 } fn main() { do { taskgroup {\n",
+        "enum Failure { case failed } async fn leaf(fail: copy Bool) throws Failure -> Int { if fail { throw Failure.failed() } return 1 } fn main() { const resource = \"managed\"\n do { taskgroup {\n",
     );
     for index in 0..8 {
         source.push_str(&format!(
@@ -236,7 +236,7 @@ fn equivalent_fallible_awaits_share_with_and_without_debug_locations() {
             .collect::<Vec<_>>()
             .join(" + "),
     );
-    source.push_str(" ) } } catch error { print(0) } }");
+    source.push_str(" ) } } catch error { print(0) } print(resource) }");
     let ast = parse(&source).expect("fallible taskgroup parses");
     let analysis = analyze(&source, &ast).expect("fallible taskgroup type-checks");
     let ir = lower(&ast, &analysis).unwrap();
@@ -258,7 +258,7 @@ fn equivalent_fallible_awaits_share_with_and_without_debug_locations() {
             .count(),
         2
     );
-    assert_sanitized_execution(&llvm, "0\n");
+    assert_sanitized_execution(&llvm, "0\nmanaged\n");
 
     let debug =
         ashe_codegen_llvm::emit_with_debug_info(&ir, "fallible.ashe", "/", &source, false).unwrap();
@@ -287,19 +287,32 @@ fn equivalent_fallible_awaits_share_with_and_without_debug_locations() {
         })
         .and_then(|line| line.split_once(" = ").map(|(id, _)| id))
         .expect("main has an implicit cleanup location");
-    let cleanup_uses_implicit_location = main.lines().scan(false, |in_cleanup, line| {
+    let mut in_cleanup = false;
+    let mut in_cleanup_successor = false;
+    let mut saw_cleanup_successor = false;
+    let mut cleanup_successor_has_user_location = false;
+    for line in main.lines() {
         if !line.starts_with("  ") && line.ends_with(':') {
-            *in_cleanup = line.starts_with("await.cleanup.") || line.starts_with("error.cleanup.");
+            let cleanup_entry =
+                line.starts_with("await.cleanup.") || line.starts_with("error.cleanup.");
+            let cleanup_successor = line.starts_with("drop.live.")
+                || line.starts_with("drop.end.")
+                || line.starts_with("taskgroup.cancel.");
+            in_cleanup = cleanup_entry || (in_cleanup && cleanup_successor);
+            in_cleanup_successor = in_cleanup && cleanup_successor;
+            saw_cleanup_successor |= in_cleanup_successor;
         }
-        Some(
-            *in_cleanup
-                && line.starts_with("  ")
-                && line.contains(&format!("!dbg {implicit_location}")),
-        )
-    });
+        cleanup_successor_has_user_location |= in_cleanup_successor
+            && line.starts_with("  ")
+            && !line.contains(&format!("!dbg {implicit_location}"));
+    }
     assert!(
-        cleanup_uses_implicit_location.into_iter().any(|uses| uses),
-        "shared cleanup instructions in main must reference its implicit location"
+        saw_cleanup_successor,
+        "the managed taskgroup fixture must emit a cleanup successor block"
+    );
+    assert!(
+        !cleanup_successor_has_user_location,
+        "shared cleanup successor instructions in main must reference its implicit location"
     );
 }
 

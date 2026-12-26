@@ -283,8 +283,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         for line in self.output[output_start..].split_inclusive('\n') {
             let block_label = line.strip_suffix('\n').unwrap_or(line);
             if !block_label.starts_with("  ") && block_label.ends_with(':') {
-                in_compiler_cleanup = block_label.starts_with("await.cleanup.")
+                let cleanup_entry = block_label.starts_with("await.cleanup.")
                     || block_label.starts_with("error.cleanup.");
+                let cleanup_successor = block_label.starts_with("drop.live.")
+                    || block_label.starts_with("drop.end.")
+                    || block_label.starts_with("taskgroup.cancel.");
+                in_compiler_cleanup = cleanup_entry || (in_compiler_cleanup && cleanup_successor);
             }
             if line.starts_with("  ") && !line.contains("!dbg") {
                 let instruction_location = if in_compiler_cleanup {
