@@ -2,7 +2,7 @@
 
 **Status:** AI-0 and AI-1 closed on this branch. AI-2 slice 1 contract approved by CORE on 2026-12-25 (decisions in `AI_NATIVE_AI2_CONTRACT.md`, section 12). Phase 0a is implemented in PR #73. Phase 0b, `ashe symbols`, and slice 2 (references) are not authorized.
 **Evidence:** [`AI_NATIVE_AI0_AI1_REPORT.md`](AI_NATIVE_AI0_AI1_REPORT.md).
-**Base:** this branch was measured on `origin/main` `411995b`. It is merged with later `main` (see PR #72 history).
+**Base:** the evidence was measured on `origin/main` `411995b`. The branch merges `origin/main` `0004d63`, whose only change is PR #69, which touches tests only, so that evidence still holds.
 
 Authoritative sources that this roadmap references and does not duplicate: [`AI_NATIVE_DESIGN.md`](AI_NATIVE_DESIGN.md), [`AGENT_OPTIMIZATION.md`](AGENT_OPTIMIZATION.md), [`reuse-decisions.md`](reuse-decisions.md), [`DIAGNOSTICS.md`](DIAGNOSTICS.md), [`CLI.md`](CLI.md), [`ROADMAP.md`](ROADMAP.md), [`STATUS.md`](STATUS.md), and [`CORE_LANGUAGE_II.md`](CORE_LANGUAGE_II.md). Where this proposal and a confirmed decision disagree, the confirmed decision wins.
 
@@ -51,7 +51,7 @@ Authoritative sources that this roadmap references and does not duplicate: [`AI_
 
 The single specification is [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md). This roadmap does not repeat it. Summary of what the contract fixes:
 
-- Command: `ashe symbols --format json` for a package or source file, read-only, no external process, no write to `Package.lock`.
+- Command: `ashe symbols --format json` for a package, read-only, no external process, no write to `Package.lock`.
 - Scope: `function`, `foreign_function`, `struct`, `enum`, `typealias`, `protocol`. Imports, enum cases, fields, and requirements are not listed.
 - Identity: `{package}.{module}#{kind}:{name}`, with namespace separating value, type, and protocol names. Discriminator reserved and empty in v1.
 - Fail closed: any load, resolution, or analysis error prints the existing diagnostic envelope and no symbol list. No `partial` field in schema version 1.
@@ -63,14 +63,14 @@ Phase order: 0a (loader, PR #73), then 0b (generated-module discovery, not autho
 
 1. Do not edit lexer, parser, AST, semantics, IR, formatter, or CLI production code while CORE changes those layers, unless the owner approves.
 2. Do not edit CI workflows, release gates, `STATUS.md`, `ROADMAP.md`, or release checklists from this line.
-3. Check open PRs before each slice. As of 2026-12-25, #69, #70 and #71 touch HTTP tests, async codegen and async cleanup; none touches the AI-native paths listed here.
+3. Check open PRs before each slice. As of 2026-12-26, #71 (async cleanup) and #73 (phase 0a loader) are open; neither touches the AI-native paths listed here.
 4. Rebase only this branch, and only with permission.
 
 ## Risks
 
 | Risk | Mitigation |
 |---|---|
-| Analysis lacks identities; a naive index would guess references | Add identities as an explicit extension; mark unresolved relations `partial` |
+| Analysis lacks identities; a naive index would guess references | Add identities as an explicit extension; slice 1 has no references, and slice 2 is proposed separately |
 | Token savings are overstated from syntax counts | Report agent-level outcomes separately; no savings claim without a campaign |
 | CORE churn invalidates the baseline | Pin binary hash and commit in every report; re-run the reproduction on each change |
 | Fixture corpus does not cover modules, async, HTTP or multi-file tasks | Extend the corpus before drawing conclusions (AI-1 item 2) |

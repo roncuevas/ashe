@@ -192,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"Ashe binary not found: {args.ashe_binary}")
     try:
         manifest = reproduce(args.ashe_binary.resolve(), args.python, args.output_dir.resolve())
-    except (RuntimeError, OSError, KeyError, json.JSONDecodeError) as error:
+    except (RuntimeError, OSError, KeyError, ValueError, json.JSONDecodeError) as error:
         print(f"reproduction failed: {error}", file=sys.stderr)
         return 1
     for name, section in manifest["comparison"].items():

@@ -11,6 +11,7 @@ benchmark result.
 | File | Purpose |
 |---|---|
 | `reproduce_baseline.py` | Runs validation and both counters into a new output directory, records provenance, and compares every record with `benchmarks/results/*-20261217.json`. |
+| `ab_check_latency.py` | Interleaved A/B latency of `ashe check` for a baseline and a candidate binary, with p50/p95, RSS, a 95 % bootstrap interval for the paired median difference, and binary SHA-256 plus repository revision in the output. |
 | `summarize_counts.py` | Renders token counts and validation status as Markdown. Missing records for a present language appear as `n/a`, never as `0`; a language with no records is absent from the table. |
 | `test_reproduce_baseline.py`, `test_summarize_counts.py` | Positive and negative tests, including a real comparison against the committed snapshot. |
 | `results/reproduction-manifest-2026-12-25.json` | Provenance and comparison result of the run that produced the summary below. |
@@ -48,7 +49,7 @@ The harness exits 1 if any step fails or any record differs from the snapshot.
 
 - The tables count source text only. A language without an installed toolchain
   (Julia, Kotlin, Lua in the 2026-12-25 run) is counted but not output-verified;
-  `n/a` in the validation table marks it as skipped.
+  `no (skipped)` in the validation table marks a skipped language.
 - Counts are per file. They are not additive across files or prompts.
 - The Qwen (`hf:`) tokenizer is an open-model proxy. It is not an exact count for
   any closed provider model.

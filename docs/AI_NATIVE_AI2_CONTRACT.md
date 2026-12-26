@@ -2,7 +2,7 @@
 
 **Status:** approved by the CORE owner on 2026-12-25 for decisions 1–7 in section 12. This document is the single specification for AI-2 slice 1. It supersedes every earlier version of this file.
 
-- Phase 0a (loader extraction, no behavior change): implemented in draft PR #73 (branch `refactor/ashe-loader-phase0a`), single implementing agent. Adds `load_project_sources` and `LoadedProject` for queries.
+- Phase 0a (loader extraction, no behavior change): implemented in PR #73 (branch `refactor/ashe-loader-phase0a`), single implementing agent. Adds `load_project_sources` and `LoadedProject` for queries.
 - Phase 0b (read-only generated-module discovery) and slice 2 (references): not authorized yet.
 - No grammar, AST, `Analysis`, or diagnostic code changes in slice 1.
 
@@ -44,7 +44,7 @@ Rules:
 
 ## 4. Declarations and collision rules
 
-The compiler checks names in three namespaces. The matrix below was checked against `ashe check` with the candidate binary built from PR #73 (head `bd2733c`, same semantics as `411995b`). Every row is a test.
+The compiler checks names in three namespaces. The matrix below was checked by hand against `ashe check` on 2026-12-26 with a debug build of PR #73. Each row must become a regression test before slice 1 merges; none exists yet.
 
 | Kind | Namespace | Diagnostic code on collision |
 |---|---|---|
@@ -220,7 +220,7 @@ Fail closed, with no `partial` field in v1. Errors reuse existing codes: `semant
 - **Determinism:** three consecutive runs and a copy of the tree in another directory give identical bytes.
 - **Read-only:** the lockfile and the whole tree are unchanged after a query; no process is spawned (review plus the `cargo tree` assertion).
 - **Isolation:** the `cargo tree` assertion in section 2.
-- **Performance (PR #73, measured):** evidence committed in `benchmarks/ai-native/results/ai2-phase0a-ab-clean-debug-2026-12-26.json` (clean debug builds; candidate built from commit `d45d185`, before the `LoadedProject` split, which does not change the CLI path) and `…-ab-release-2026-12-26.json` (release, incremental builds of the same commit). Clean debug paired median deltas: small +0.04 ms, medium −0.00 ms, large −0.00 ms, all with 95 % bootstrap intervals that include or nearly include zero. Release deltas are within ±0.04 ms. An earlier +0.5 ms debug offset came from incremental build state and did not reproduce with clean builds. Method: interleaved baseline and candidate runs on the same host, the same binary profile, and the same fixtures. Report every sample, p50 and p95, and a 95 % bootstrap interval for the median difference. The 5 % run-to-run drift seen in AI-1 is a noise reference, not a statistical guarantee.
+- **Performance (PR #73, measured):** two interleaved A/B runs of `ashe check` against a baseline built from `origin/main` `411995b`, 5 warm-up and 60 measured rounds per class. Committed evidence: `benchmarks/ai-native/results/ai2-phase0a-ab-clean-debug-2026-12-26.json` (debug, both binaries from clean target directories) and `…-ab-release-2026-12-26.json` (release, incremental builds). The harness is `benchmarks/ai-native/ab_check_latency.py`; later runs record binary SHA-256, the repository revision and the host in their output. These two files were produced before that provenance field existed, so they do not record binary hashes or host details; treat them as the run summary, not as a reproducible artifact. Debug paired median deltas (candidate minus baseline, 95 % bootstrap interval): small +0.041 ms [−0.030, +0.080]; medium −0.004 ms [−0.075, +0.045]; large −0.002 ms [−0.437, +0.347]. Every interval includes zero. Release paired median deltas: small +0.040 ms [+0.008, +0.070], an interval that excludes zero; medium −0.034 ms [−0.084, +0.028]; large +0.021 ms [−0.105, +0.095]. The release p95 moves more than the median: small 6.41 → 7.47 ms, large 28.05 → 31.91 ms, medium 7.98 → 7.06 ms. The release small effect is about 0.04 ms, which is small in absolute terms but is not noise at this sample size. An earlier +0.5 ms debug offset came from incremental build state and did not reproduce with clean builds. Scope: `check` only, one host.
 
 ## 12. Decisions
 

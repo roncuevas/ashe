@@ -4,7 +4,7 @@
 **Base:** `origin/main` at `411995b` (includes PR #70). The earlier baseline at `834b01f` is superseded; the repeated evidence in section 4 uses the new base.
 **Branch:** `research/ai-native-ai0-ai1` (PR #72), rebased onto `411995b` and later merged with `main`. Atomic commits. No tag or release.
 **Host:** macOS 27.3.1 arm64. Rust/Cargo 1.99.1, Clang 22.1.8 (Homebrew), Python 3.14.7 (system) and the pinned venv with tiktoken 0.14.0 and tokenizers 0.23.3.
-**Binary used for every measurement:** `ashe` debug build of `411995b`, SHA-256 `68411b3e85c6df63…`.
+**Binary used for every measurement:** `ashe` debug build of `411995b`, SHA-256 `68411b3e85c6df63…`. The reproduction manifest records commit `480125c`; `git diff 480125c 411995b -- crates` is empty, so the compiler code is the same.
 **Companion documents:** [`AI_NATIVE_ROADMAP.md`](AI_NATIVE_ROADMAP.md), [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md), harness in [`../benchmarks/ai-native/`](../benchmarks/ai-native/).
 
 ## 1. Coordination state
@@ -41,7 +41,7 @@ Options per area: **R** existing Ashe or repository code reused; **T** third-par
 | Output reduction ideas | **D** RTK (Apache-2.0; active) | Recoverable-log concept only |
 | Parser technology | **R** existing recursive descent | No benefit shown for combinators or generated parsers |
 
-Reference repositories checked through the GitHub API on 2026-12-25 and 2026-12-26 (license, archive state, last push, HEAD; the blood push date 2026-12-26 was read on the second day). Their APIs and fitness were **not** evaluated beyond these metadata and the notes above.
+Reference repositories checked through the GitHub API (license, archive state, last push, HEAD). Their APIs and fitness were **not** evaluated beyond these metadata and the notes above.
 
 | Repository | License | Archived | Last push | HEAD observed |
 |---|---|---|---|---|
@@ -71,9 +71,9 @@ Committed on `research/ai-native-ai0-ai1` (all under `benchmarks/ai-native/` unl
 | `feat(benchmarks): add verified Ashe corpus, latency and savings analysis` | `corpus/` (manifest, 15 programs and projects, expected outputs), `validate_corpus.py`, `count_corpus.py`, `measure_check_latency.py`, `savings_analysis.py`, three test files, README section, result files |
 | `docs(benchmarks): correct cl100k generics count for Ashe to 120` | `benchmarks/README.md`, one sentence |
 | `docs(ai-native): add AI-0/AI-1 roadmap, report and AI-2 contract` | `docs/AI_NATIVE_ROADMAP.md`, this report, `docs/AI_NATIVE_AI2_CONTRACT.md`, a section in `docs/reuse-decisions.md` |
-| Evidence refresh on `411995b` (next commit) | Updated result files for the new binary |
+| Evidence refresh on `411995b` (commit `ab2a03a`) | Updated result files for the new binary |
 
-Tests: 46 tests under `benchmarks/ai-native/` and the existing 45 under `benchmarks/`, all passing. Tests include positive and negative cases, and one positive check against the committed snapshot for each claim they make.
+Tests: 47 tests under `benchmarks/ai-native/` and the existing 45 under `benchmarks/`, all passing. Tests include positive and negative cases, and one positive check against the committed snapshot for each claim they make.
 
 Not implemented, by decision: the AI-2 slice (approved as a contract; phase 0a is PR #73; `ashe symbols` is not authorized); a read-only prototype; any agent run.
 
@@ -85,7 +85,7 @@ Not implemented, by decision: the AI-2 slice (approved as a contract; phase 0a i
 |---|---|
 | Token records, 480 (160 files x 3 tokenizers) | **480/480 match** the committed v0.4 snapshot by count and source hash |
 | Async records, 12 | **12/12 match** |
-| Tokenizer validation, existing fixtures | Ashe, Python, Ruby, Rust, Swift: 20/20 variants each, as recorded by the reproduction run (`validate: ok` in `reproduction-manifest-2026-12-25.json`). The committed per-tokenizer validation file is from 2026-12-15 (`tokenizer-validation-macos-arm64.json`). Julia, Kotlin, Lua: skipped (no toolchain). |
+| Tokenizer validation, existing fixtures | Ashe, Python, Ruby, Rust, Swift: 20/20 variants each, in the committed validation file of 2026-12-15 (`tokenizer-validation-macos-arm64.json`). The reproduction manifest of 2026-12-25 records only `validate: ok`. Julia, Kotlin, Lua: skipped (no toolchain). |
 | Negative reproduction (invalid interpreter) | Exit 1, failing step named |
 
 ### 4.2 Ashe-only corpus (15 entries, all verified)
@@ -144,7 +144,7 @@ Command: `ashe check <target>`, debug binary `68411b3e…`, 3 warm-up rounds and
 
 | class | input | files | non-blank lines | p50 | p95 | peak RSS (median) |
 |---|---|---|---|---|---|---|
-| small | one file | 1 | 15 | 5.1 ms | 5.8 ms | 5.0 MiB |
+| small | one file | 1 | 15 | 5.0 ms | 5.8 ms | 5.0 MiB |
 | medium | `modules_basic` package | 4 | 24 | 5.6 ms | 6.3 ms | 5.8 MiB |
 | large | generated package, 80 modules x 12 public functions | 82 | 3,045 | 54.0 ms | 57.2 ms | 17.0 MiB |
 
@@ -243,7 +243,7 @@ Resolved by the CORE owner on 2026-12-25:
 | Roadmap and ADRs | Done |
 | Compiler baseline by hash, toolchain, host | Done: `68411b3e…` |
 | Existing counters and validators reproduced | Done: exact match |
-| Isolated harness with positive and negative tests; reproducible outputs | Done: 46 tests; manifests and results |
+| Isolated harness with positive and negative tests; reproducible outputs | Done: 47 tests; manifests and results |
 | Corpus extended without missing features | Done for Ashe-only: 15 verified entries; HTTP excluded with reason |
 | Token report by variant and tokenizer | Done for the existing corpus; corpus counts added |
 | A/B protocol with budget; no unauthorized quota | Specified; no budget estimated; no run |
