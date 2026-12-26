@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import platform
 import shutil
 import statistics
@@ -88,6 +89,7 @@ def main(argv: list[str] | None = None) -> int:
         classes = {"small": small, "medium": medium, "large": large}
 
         report: dict = {
+            "loadavg_before_run": list(os.getloadavg()),
             "warmup": a.warmup,
             "repeats": a.repeats,
             "provenance": {
@@ -122,6 +124,7 @@ def main(argv: list[str] | None = None) -> int:
                 "all_rss_mib": [round(x, 3) for x in rss],
             }
 
+    report["loadavg_after_run"] = list(os.getloadavg())
     a.output.write_text(json.dumps(report, indent=2) + "\n")
     for name, row in report["classes"].items():
         print(f"{name:7} symbols={row['symbols']:5} output={row['output_bytes']:8} B "
