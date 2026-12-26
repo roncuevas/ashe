@@ -41,7 +41,7 @@ Options per area: **R** existing Ashe or repository code reused; **T** third-par
 | Output reduction ideas | **D** RTK (Apache-2.0; active) | Recoverable-log concept only |
 | Parser technology | **R** existing recursive descent | No benefit shown for combinators or generated parsers |
 
-Reference repositories checked through the GitHub API (license, archive state, last push, HEAD). Their APIs and fitness were **not** evaluated beyond these metadata and the notes above.
+Reference repositories checked through the GitHub API on the snapshot date (license, archive state, last push, HEAD; the last-push values are as of that snapshot and change over time). Their APIs and fitness were **not** evaluated beyond these metadata and the notes above.
 
 | Repository | License | Archived | Last push | HEAD observed |
 |---|---|---|---|---|
@@ -79,13 +79,13 @@ Not implemented, by decision: the AI-2 slice (approved as a contract; phase 0a i
 
 ## 4. Baseline evidence
 
-### 4.1 Reproduction of the existing evidence (new binary)
+### 4.1 Reproduction of the existing evidence (rebased binary; tokenizer evidence is historical)
 
 | Check | Result |
 |---|---|
 | Token records, 480 (160 files x 3 tokenizers) | **480/480 match** the committed v0.4 snapshot by count and source hash |
 | Async records, 12 | **12/12 match** |
-| Tokenizer validation, existing fixtures | Ashe, Python, Ruby, Rust, Swift: 20/20 variants each, in the committed validation file of 2026-12-15 (`tokenizer-validation-macos-arm64.json`). The reproduction manifest of 2026-12-25 records only `validate: ok`. Julia, Kotlin, Lua: skipped (no toolchain). |
+| Tokenizer validation, existing fixtures | Ashe, Python, Ruby, Rust, Swift: 20/20 variants each in the committed file of 2026-12-15 (`tokenizer-validation-macos-arm64.json`, binary `01fd2f4a…`, macOS 27.2.1). That file was not re-run on `411995b`. The reproduction manifest of 2026-12-25 records only `validate: ok`. Julia, Kotlin, Lua: skipped (no toolchain). |
 | Negative reproduction (invalid interpreter) | Exit 1, failing step named |
 
 ### 4.2 Ashe-only corpus (15 entries, all verified)
@@ -171,7 +171,7 @@ Source: the committed v0.4 snapshot (480 records). For each language, tokenizer,
 
 Per-task values for Ashe (cl100k_base, without comments): summary 18.5 %, invoice 9.2 %, generics 18.3 %, array_copy 18.6 %, protocols 23.2 %. The minimum and maximum across tasks are 9.2 % and 23.2 %.
 
-Ranking of Ashe among eight languages is variant-dependent: canonical is highest on `invoice` and `generics`; compact is highest on `summary`, `invoice`, and `generics`. Ashe has the largest mean reduction of the eight languages (Kotlin 16.5 %, Rust 16.3 %).
+Ranking of Ashe among eight languages is variant-dependent: canonical is highest on `invoice` and `generics`; compact is highest on `invoice` and `generics`, and tied with Rust on `summary` (53 tokens each). Ashe has the largest mean reduction of the eight languages (Kotlin 16.5 %, Rust 16.3 %).
 
 Interpretation: this is a per-file syntax measurement on a finite corpus. It is not an agent saving, and five tasks support no confidence interval. The number is reproducible with `benchmarks/ai-native/savings_analysis.py`, and the full decomposition is in `results/savings-method-2026-12-25.md`.
 

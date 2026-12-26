@@ -13,7 +13,7 @@ benchmark result.
 | `reproduce_baseline.py` | Runs validation and both counters into a new output directory, records provenance, and compares every record with `benchmarks/results/*-20261217.json`. |
 | `ab_check_latency.py` | Interleaved A/B latency of `ashe check` for a baseline and a candidate binary, with p50/p95, RSS, a 95 % bootstrap interval for the paired median difference, and binary SHA-256 plus repository revision in the output. |
 | `summarize_counts.py` | Renders token counts and validation status as Markdown. Missing records for a present language appear as `n/a`, never as `0`; a language with no records is absent from the table. |
-| `test_reproduce_baseline.py`, `test_summarize_counts.py` | Positive and negative tests, including a real comparison against the committed snapshot. |
+| `test_*.py` | Positive and negative tests for each harness, including a real comparison against the committed snapshot. Files: `test_reproduce_baseline.py`, `test_summarize_counts.py`, `test_savings_analysis.py`, `test_validate_corpus.py`, `test_measure_check_latency.py`, `test_ab_check_latency.py`. |
 | `results/reproduction-manifest-2026-12-25.json` | Provenance and comparison result of the run that produced the summary below. |
 | `results/baseline-token-counts-2026-12-25.md` | Generated tables: 3 tokenizer identities x 4 variants x 8 languages x 5 tasks. |
 

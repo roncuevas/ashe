@@ -59,6 +59,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--repeats", type=int, default=60)
     p.add_argument("--output", type=Path, required=True)
     a = p.parse_args(argv)
+    if a.repeats < 1 or a.warmup < 0:
+        p.error("--repeats must be at least 1 and --warmup at least 0")
+    for flag, path in (("--baseline", a.baseline), ("--candidate", a.candidate)):
+        if not path.is_file():
+            p.error(f"{flag} is not a file: {path}")
     binaries = {"baseline": a.baseline.resolve(), "candidate": a.candidate.resolve()}
 
     with tempfile.TemporaryDirectory(prefix="ashe-ab-") as d:
