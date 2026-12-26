@@ -414,3 +414,97 @@ fn other_labels_on_integer_conversions_are_still_rejected() {
         "{errors:?}"
     );
 }
+
+/// `T(literal)` types the literal as `T` when `T` holds it, so the full
+/// `UInt64` range and the `Int8` minimum are accepted without a suffix.
+#[test]
+fn a_literal_conversion_argument_takes_the_target_kind_when_it_fits() {
+    analyze_source(
+        "fn main() { print(UInt64(18446744073709551615)) print(Int8(-128)) print(Int8(127)) }",
+    )
+    .expect("literals that fit the target are accepted");
+}
+
+/// A literal outside the target is still a constant overflow of the
+/// conversion, as before: `Int8(200)` and `UInt8(-1)` are compile errors.
+#[test]
+fn a_literal_outside_the_conversion_target_is_a_constant_overflow() {
+    for source in [
+        "fn main() { print(Int8(200)) }",
+        "fn main() { print(UInt8(-1)) }",
+    ] {
+        let errors = analyze_source(source).expect_err(source);
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::IntegerOverflow)),
+            "{source}: {errors:?}"
+        );
+    }
+}
+
+/// `exactly:` types a literal outside the target as `Int` or `UInt64`, so the
+/// conversion reports `failure` at run time rather than rejecting the literal.
+#[test]
+fn an_exactly_literal_outside_the_target_is_typed_for_failure() {
+    analyze_source(
+        "fn main() { print(UInt8(exactly: 300)) print(UInt8(exactly: 18446744073709551615)) }",
+    )
+    .expect("the literal is representable in a supported type");
+}
+
+/// Compound literal arithmetic keeps its `Int` evaluation, so an intermediate
+/// value above the target does not turn an accepted conversion into an error.
+#[test]
+fn compound_literal_arithmetic_inside_a_conversion_keeps_int_evaluation() {
+    analyze_source("fn main() { print(UInt8(200 + 100 - 100)) }")
+        .expect("the compound constant is 200 and fits UInt8");
+}
+
+/// A negation under an unsigned target keeps its ordinary `Int` typing, and a
+/// nested sign is never retyped, so these conversions still analyze as before.
+#[test]
+fn signed_literals_under_a_conversion_keep_their_ordinary_typing() {
+    analyze_source("fn main() { print(UInt8(-0)) print(Int8(-(+128))) print(UInt8(exactly: -0)) }")
+        .expect("these conversions were accepted before contextual literals");
+}
+
+/// A directly positive literal takes the target kind like a bare literal, so
+/// `+` does not change the outcome of the conversion.
+#[test]
+fn directly_positive_literals_take_the_conversion_target() {
+    analyze_source(
+        "fn main() { print(UInt64(+18446744073709551615)) print(Int8(exactly: +18446744073709551615)) }",
+    )
+    .expect("a directly positive literal is typed like a bare literal");
+}
+
+/// A literal that no supported source type holds is a constant overflow at the
+/// literal, for a negative, a positive, and a compound form. `exactly:` does not
+/// turn it into `failure`, because there is no source type to convert from.
+#[test]
+fn exactly_literal_outside_every_source_type_is_a_constant_overflow() {
+    for source in [
+        "fn main() { print(UInt8(exactly: -9223372036854775809)) }",
+        "fn main() { print(UInt8(exactly: 18446744073709551616)) }",
+        "fn main() { print(UInt8(exactly: 18446744073709551616 - 1)) }",
+    ] {
+        let errors = analyze_source(source).expect_err(source);
+        assert!(
+            errors
+                .iter()
+                .any(|error| matches!(error.kind, SemanticErrorKind::IntegerOverflow)),
+            "{source}: {errors:?}"
+        );
+    }
+}
+
+/// Compound literal arithmetic inside `exactly:` keeps its `Int` evaluation, so
+/// the same expression as before is accepted, and its failure cases still fail.
+#[test]
+fn exactly_compound_literal_arithmetic_keeps_int_evaluation() {
+    analyze_source(
+        "fn main() { print(UInt8(exactly: 200 + 100 - 100)) print(UInt8(exactly: 200 + 100)) }",
+    )
+    .expect("compound constants keep the Int evaluation of exactly:");
+}

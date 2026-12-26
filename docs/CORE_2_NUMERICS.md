@@ -526,7 +526,7 @@ Repository documents referenced: `docs/CORE_LANGUAGE_II.md`, `docs/ARGUMENT_LABE
 - LLVM for the 83-program corpus is byte-identical to `origin/main` (d9b443f).
 
 **Limits found while verifying:**
-- An untyped literal is `Int`. `UInt64(18446744073709551615)` is therefore rejected by the literal rule, not by the conversion. Typed constants (`const big: UInt64 = ...`) work. Whether a literal argument should take its type from the conversion target is open; it is not decided here.
+- An untyped literal is `Int`. A literal argument takes its target's kind when that kind holds it (§14.7). Typed constants (`const big: UInt64 = ...`) work.
 - Trap output: a trapping program prints nothing even when earlier lines ran, because the process is killed before the buffered stdout is flushed. This is existing behavior and is what the tests assert.
 - Exhaustive trap detection is sampled per pair, not complete: one process per unrepresentable value would take hours. The runtime check of all representable values and the constant check of every literal cover the complement.
 
@@ -598,7 +598,7 @@ The change is an in-scope representation change of a builtin type, not a new pub
 
 **Limitations**
 
-- Literal context (`T(literal)` and literals not representable in the target, §14.5 decision 4) is not included. It is the next independent PR.
+- Literal context is implemented in §14.7.
 - `Float64` sources are supported only through `exactly:`. Typed `try T(f)` for other kinds is not part of this change.
 - `exactly:` is not constant-folded. A constant call is evaluated at runtime.
 - `print` of a `ConversionError` keeps the legacy text `conversion error` for every case. Cases are observable through `switch`.
@@ -630,3 +630,14 @@ The matrix includes the exact doubles adjacent to `2^63` and `2^64` (`2^63 - 102
 - `Analysis` is constructed only in `analyzer/mod.rs`. No crate destructures it, and the only reader is the IR lowerer.
 - The field follows the existing span-keyed pattern of `generic_call_targets`, which the IR already uses for call decisions. No existing semantic metadata records "this span is a builtin conversion", so a dedicated set is needed. The set is a subset of `expression_types` keys.
 - The field is additive and public. A future consumer that builds `Analysis` with a struct literal must add it.
+
+### 14.7 Contextual literals in conversions
+
+- A single integer literal, optionally under unary `+` or `-`, takes the target kind of `T(literal)` when that kind holds its value. `UInt64(18446744073709551615)` and `Int8(-128)` are accepted; `Int8(200)` and `UInt8(-1)` are constant overflows, as before.
+- `T(exactly: literal)` tries the target, then `Int`, then `UInt64`. A literal outside the target therefore yields `failure` at run time.
+- A literal that no source type holds is rejected at compile time with `integer overflow in constant expression`, at the literal's span. This covers a negative value below `Int.min` (`UInt8(exactly: -9223372036854775809)`), a positive value above `UInt64.max` (`UInt8(exactly: 18446744073709551616)`), and compound forms that overflow in `Int` (`UInt8(exactly: 18446744073709551616 - 1)`). This is the same diagnostic as before this change: `exactly:` never produces `failure` for a value with no source type. The compound case may report the same error twice at one span, because the constant evaluator checks both the literal and its parent node. That duplication predates this change.
+- Literal arithmetic is not retyped: `UInt8(200 + 100 - 100)` and `UInt8(exactly: 200 + 100 - 100)` keep their `Int` evaluation. `exactly: 200 + 100` is `failure`, and `UInt8(200 + 100)` is a constant overflow, as before.
+- Nested signs are not retyped: `Int8(-(+128))` keeps its `Int` evaluation and is accepted. `UInt8(-0)` and `UInt8(exactly: -0)` keep their `Int` typing, because a sign under an unsigned target is not a negation of an unsigned value.
+- The range test reuses the constant evaluator (`const_integer_value`) and the representability check (`IntegerKind::contains`). No second evaluator was added.
+- Tests: semantic cases in `tests/integer_kinds.rs`, and a runtime test in Debug and Release in `tests/language_core/integer_kinds.rs`.
+- Not included: contextual typing of literals through `exactly:` in expressions other than a direct conversion argument, and constant folding of conversions.
