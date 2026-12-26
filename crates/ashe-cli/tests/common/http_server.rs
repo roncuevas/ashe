@@ -299,10 +299,102 @@ mod negative_controls {
     fn client_starting_after_the_budget_is_not_served() {
         let server = LocalServer::spawn(1, |_| panic!("late client must not be served"));
         let address = server.address();
-        server
+        let join_error = server
             .join_within(Duration::from_millis(50))
             .expect_err("the budget expires before the client starts");
-        assert!(TcpStream::connect(address).is_err());
+        match TcpStream::connect(address) {
+            Err(_) => {}
+            Ok(stream) => {
+                drop(stream);
+                panic!("{}", late_connection_report(address, &join_error));
+            }
+        }
+    }
+
+    /// Describes a late connection that succeeded after cancellation. It runs
+    /// only on the failure path and reads no state the test relies on, so it
+    /// cannot change the outcome.
+    ///
+    /// It records observations, not a cause. The result of a probe `bind` to
+    /// the same address, the `join_within` result, and the listening sockets
+    /// on the port (which identify the process) are reported as they are. The
+    /// open question is whether the accepted connection came from a listener
+    /// still open after cancellation or from a socket that reused the port.
+    fn late_connection_report(address: SocketAddr, join_error: &str) -> String {
+        let probe = match TcpListener::bind(address) {
+            Ok(listener) => {
+                drop(listener);
+                "bind succeeded".to_owned()
+            }
+            Err(error) => format!("bind failed with {:?}", error.kind()),
+        };
+        format!(
+            "late connection to {address} was accepted after cancellation; \
+             join: {join_error}; probe: {probe}; listening sockets on the port: {}",
+            listening_sockets(
+                "lsof",
+                &["-nP", &format!("-iTCP:{}", address.port()), "-sTCP:LISTEN"],
+                LSOF_BUDGET,
+            )
+        )
+    }
+
+    /// Budget for the diagnostic `lsof` call. A failure report must not block
+    /// on the tool, so the call is killed when the budget expires.
+    const LSOF_BUDGET: Duration = Duration::from_secs(2);
+
+    /// The listening sockets on `port`, from `program` (`lsof` in the test).
+    /// The result is always a note: the output, or why it is unavailable.
+    /// The original test failure is kept by the caller, not by this note.
+    fn listening_sockets(program: &str, args: &[&str], budget: Duration) -> String {
+        let mut child = match std::process::Command::new(program)
+            .args(args)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(error) => return format!("{program} unavailable ({error})"),
+        };
+        let deadline = Instant::now() + budget;
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => {
+                    return match child.wait_with_output() {
+                        Ok(output) => String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+                        Err(error) => format!("{program} output unreadable ({error})"),
+                    };
+                }
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+                Ok(None) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return format!("{program} timed out after {budget:?}");
+                }
+                Err(error) => return format!("{program} wait failed ({error})"),
+            }
+        }
+    }
+
+    /// The report states what the probe observed, for a held port and a freed
+    /// one, without assigning a cause.
+    #[test]
+    fn late_connection_report_states_the_probe_result() {
+        let held = TcpListener::bind("127.0.0.1:0").expect("bind a held port");
+        let held_address = held.local_addr().expect("held address");
+        let reported = late_connection_report(held_address, "finished");
+        assert!(
+            reported.contains("bind failed with AddrInUse"),
+            "{reported}"
+        );
+        assert!(reported.contains("join: finished"), "{reported}");
+        drop(held);
+        let free = TcpListener::bind("127.0.0.1:0").expect("bind a free port");
+        let free_address = free.local_addr().expect("free address");
+        drop(free);
+        let reported = late_connection_report(free_address, "finished");
+        assert!(reported.contains("bind succeeded"), "{reported}");
+        assert!(!reported.contains("port reuse"), "{reported}");
     }
 
     /// A connected client that never sends data cannot keep the handler in a
@@ -381,5 +473,24 @@ mod negative_controls {
             .join_within(Duration::from_secs(10))
             .expect("two connections for two expected requests succeed");
         assert_eq!(Arc::strong_count(&probe), 1);
+    }
+
+    /// A missing diagnostic tool yields a note, not a panic or a hang.
+    #[test]
+    fn a_missing_listing_tool_is_reported_as_a_note() {
+        let note = listening_sockets("ashe-no-such-diagnostic-tool", &[], LSOF_BUDGET);
+        assert!(
+            note.starts_with("ashe-no-such-diagnostic-tool unavailable"),
+            "{note}"
+        );
+    }
+
+    /// A tool that does not finish within the budget is killed and reported.
+    #[test]
+    fn a_listing_tool_that_overruns_its_budget_is_killed_and_reported() {
+        let started = Instant::now();
+        let note = listening_sockets("sleep", &["5"], Duration::from_millis(100));
+        assert!(note.contains("timed out"), "{note}");
+        assert!(started.elapsed() < Duration::from_secs(10), "bounded wait");
     }
 }
