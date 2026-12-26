@@ -73,7 +73,7 @@ Committed on `research/ai-native-ai0-ai1` (all under `benchmarks/ai-native/` unl
 | `docs(ai-native): add AI-0/AI-1 roadmap, report and AI-2 contract` | `docs/AI_NATIVE_ROADMAP.md`, this report, `docs/AI_NATIVE_AI2_CONTRACT.md`, a section in `docs/reuse-decisions.md` |
 | Evidence refresh on `411995b` (commit `ab2a03a`) | Updated result files for the new binary |
 
-Tests: 47 tests under `benchmarks/ai-native/` and the existing 45 under `benchmarks/`, all passing. Tests include positive and negative cases, and one positive check against the committed snapshot for each claim they make.
+Tests: 53 tests under `benchmarks/ai-native/` and the existing 45 under `benchmarks/`, all passing. Tests include positive and negative cases, and one positive check against the committed snapshot for each claim they make.
 
 Not implemented, by decision: the AI-2 slice (approved as a contract; phase 0a is PR #73; `ashe symbols` is not authorized); a read-only prototype; any agent run.
 
@@ -243,7 +243,7 @@ Resolved by the CORE owner on 2026-12-25:
 | Roadmap and ADRs | Done |
 | Compiler baseline by hash, toolchain, host | Done: `68411b3e…` |
 | Existing counters and validators reproduced | Done: exact match |
-| Isolated harness with positive and negative tests; reproducible outputs | Done: 47 tests; manifests and results |
+| Isolated harness with positive and negative tests; reproducible outputs | Done: 53 tests; manifests and results |
 | Corpus extended without missing features | Done for Ashe-only: 15 verified entries; HTTP excluded with reason |
 | Token report by variant and tokenizer | Done for the existing corpus; corpus counts added |
 | A/B protocol with budget; no unauthorized quota | Specified; no budget estimated; no run |
