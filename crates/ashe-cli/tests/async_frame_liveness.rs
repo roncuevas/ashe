@@ -193,3 +193,40 @@ fn main() { taskgroup { async const pending = work() return } }
         }
     }
 }
+
+#[test]
+fn ownership_changes_between_awaits_get_distinct_cleanup_tails() {
+    let source = r#"
+struct Box { values: Array<String> }
+enum Packet { case box(Box) }
+async fn first() { print("first") }
+async fn second() { print("second") }
+async fn third() { print("third") }
+async fn work() {
+    const before = ["before"]
+    await first()
+    const box = Box(values: [before[0], "after"])
+    const alias = box
+    await second()
+    const packet = Packet.box(alias)
+    const maybe: Box? = box
+    await third()
+    if const unwrapped = maybe { print(unwrapped.values[1]) }
+    switch packet { case .box(value): print(value.values[0]) }
+}
+fn main() { taskgroup { async const pending = work() return } }
+"#;
+    let ast = parse(source).expect("heterogeneous async ownership parses");
+    let analysis = analyze(source, &ast).expect("heterogeneous async ownership type-checks");
+    let llvm = emit_with_allocation_tracking(&lower(&ast, &analysis).unwrap()).unwrap();
+    assert_eq!(llvm.matches("\nawait.cleanup.").count(), 3);
+
+    for (name, expected) in [
+        ("first", "first\n"),
+        ("second", "first\nsecond\n"),
+        ("third", "first\nsecond\nthird\n"),
+    ] {
+        let cancelled = insert_test_suspension(&llvm, name);
+        assert_sanitized_execution(&cancelled, expected);
+    }
+}
