@@ -18,13 +18,13 @@
   "passed": true,
   "provenance": {
     "ashe": {
-      "binary_sha256": "7d66a21b7dcfc0c612cd6d93d81d11b7d1bd9be4901c5e7af92e0ad4474bf92e",
+      "binary_sha256": "68411b3e85c6df6378a06f4753cbeedce36c6e7872939d01ca689a6231b2e842",
       "version": "ashe 0.1.0"
     },
-    "captured_at_utc": "2026-12-26T00:09:57.891491+00:00",
+    "captured_at_utc": "2026-12-26T00:23:25.619302+00:00",
     "clang": "Homebrew clang version 22.1.8",
     "git": {
-      "commit": "834b01f0a000eb6c4895cf8d5cb86ade4454b10e",
+      "commit": "480125c726473973f2ccc4a27c9fe5b0cd8813df",
       "tracked_changes": false
     },
     "host": {
