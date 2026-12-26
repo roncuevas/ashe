@@ -26,6 +26,14 @@ class GeneratedProjectTests(unittest.TestCase):
 
 
 class SummaryTests(unittest.TestCase):
+    def test_samples_keep_round_order_when_unsorted(self):
+        # Round order must survive summarize(); a sorted copy would hide outliers.
+        elapsed = [0.005, 0.001, 0.003]
+        samples = [{"elapsed_seconds": e, "peak_rss_bytes": 1024 * 1024} for e in elapsed]
+        result = mcl.summarize(samples)
+        self.assertEqual(result["samples_ms"], [5.0, 1.0, 3.0])
+        self.assertEqual(result["peak_rss_mib"], [1.0, 1.0, 1.0])
+
     def test_percentiles_and_rss_units(self):
         samples = [{"elapsed_seconds": s / 1000, "peak_rss_bytes": 2 * 1024 * 1024}
                    for s in range(1, 21)]
