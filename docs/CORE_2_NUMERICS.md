@@ -614,6 +614,8 @@ When several conditions hold, the first failing check in this order is the repor
 
 Integer sources have one failure case, `outOfRange`.
 
+Fractional values next to the representable limits follow the same order: `127.5` for `Int8` is `fractional` (inside the range), `128.5` and `-128.5` are `outOfRange` (outside the range, so the fraction is not examined), `-0.5` for `UInt8` is `outOfRange`, and `255.5` for `UInt8` is `fractional`. These are covered by a case test and by the matrix.
+
 **Boundary coverage**
 
 The matrix includes the exact doubles adjacent to `2^63` and `2^64` (`2^63 - 1024`, `2^63`, `2^63 + 2048`, `2^64 - 2048`, `2^64`, `2^64 + 4096`) and their negative neighbours. The oracle takes the exact rational of each literal's `Float64` value, since a literal is a `Float64` and not its decimal text.
@@ -621,7 +623,7 @@ The matrix includes the exact doubles adjacent to `2^63` and `2^64` (`2^63 - 102
 **Sanitizers**
 
 - ASan and UBSan are applied to the runtime in Debug (`-O0`) and Release (`-O2`), and the helper checks for leaked allocations, on the full boundary matrix.
-- UBSan does not instrument generated Ashe IR. The evidence that truncation never runs on an invalid input is structural: a test checks that `fptosi`/`fptoui` follow the NaN and range guards in the emitted IR.
+- UBSan does not instrument generated Ashe IR. The evidence that truncation never runs on an invalid input is a control-flow check on the emitted IR: the block containing `fptosi`/`fptoui` has exactly one predecessor and is dominated by the NaN/infinity test and by both range comparisons, for `Int8`, `Int`, `UInt8`, and `UInt64`. A negative control shows that the checker rejects a truncation reached without its guards.
 
 **Impact of `Analysis.exact_integer_conversions`**
 

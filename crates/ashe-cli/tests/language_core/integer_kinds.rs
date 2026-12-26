@@ -699,9 +699,26 @@ fn main() {
     print(name(Int8(exactly: -0.0)))
     print(name(Int8(exactly: 127.0)))
     print(name(Int8(exactly: -128.0)))
+    print(name(Int8(exactly: 127.5)))
+    print(name(Int8(exactly: 128.5)))
+    print(name(Int8(exactly: -128.5)))
+    print(nameUInt8(UInt8(exactly: -0.5)))
+    print(nameUInt8(UInt8(exactly: 255.5)))
+    print(nameUInt8(UInt8(exactly: 256.5)))
+}
+fn nameUInt8(result: Result<UInt8, ConversionError>) -> String {
+    switch result {
+    case .success(value): return "ok \(value)"
+    case .failure(error):
+        switch error {
+        case .outOfRange: return "outOfRange"
+        case .fractional: return "fractional"
+        case .nonFinite: return "nonFinite"
+        }
+    }
 }"#,
     );
-    let expected = "nonFinite\nnonFinite\nnonFinite\nfractional\nfractional\noutOfRange\noutOfRange\nok 0\nok 127\nok -128\n";
+    let expected = "nonFinite\nnonFinite\nnonFinite\nfractional\nfractional\noutOfRange\noutOfRange\nok 0\nok 127\nok -128\nfractional\noutOfRange\noutOfRange\noutOfRange\nfractional\noutOfRange\n";
     for release in [false, true] {
         let output = run_program(&source, release);
         assert!(output.status.success(), "release={release}");
