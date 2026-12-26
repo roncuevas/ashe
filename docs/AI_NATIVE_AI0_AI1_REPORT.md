@@ -1,48 +1,51 @@
 # AI-Native AI-0 / AI-1 report
 
-**Scope:** audit, reuse comparison, measurement baseline, and an isolated harness. No compiler, language, CLI, package, CI, or release change. No agent campaign and no paid model call.
-**Base:** `origin/main` = `834b01f0a000eb6c4895cf8d5cb86ade4454b10e` (merge of PR #67). Verified at the start of the line.
-**Branch:** `research/ai-native-ai0-ai1` in a separate worktree (`ashe-ai-native`), created from that commit. Changes are uncommitted; no push, no PR, no merge.
-**Host:** macOS 27.3.1 arm64. Rust/Cargo 1.99.1, Clang 22.1.8 (Homebrew), Python 3.14.7, tiktoken 0.14.0, tokenizers 0.23.3.
-**Proposal:** [`AI_NATIVE_ROADMAP.md`](AI_NATIVE_ROADMAP.md).
+**Scope:** audit, reuse comparison, measurement baseline, Ashe-only corpus, latency baseline, and AI-2 integration contract. No change to the compiler, language, CLI, packages, CI, or release. No agent campaign and no paid model call.
+**Base:** `origin/main` at `411995b` (includes PR #70). The earlier baseline at `834b01f` is superseded; the repeated evidence in section 4 uses the new base.
+**Branch:** `research/ai-native-ai0-ai1`, rebased onto `411995b`, with atomic commits. Authorized to commit and push as a draft PR; no merge, tag, or release.
+**Host:** macOS 27.3.1 arm64. Rust/Cargo 1.99.1, Clang 22.1.8 (Homebrew), Python 3.14.7 (system) and the pinned venv with tiktoken 0.14.0 and tokenizers 0.23.3.
+**Binary used for every measurement:** `ashe` debug build of `411995b`, SHA-256 `68411b3e85c6df63…`.
+**Companion documents:** [`AI_NATIVE_ROADMAP.md`](AI_NATIVE_ROADMAP.md), [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md), harness in [`../benchmarks/ai-native/`](../benchmarks/ai-native/).
 
 ## 1. Coordination state
 
-| Item | Observed |
+| Item | Observed on 2026-12-26 (UTC) |
 |---|---|
-| Local `HEAD` and `origin/main` | Identical: `834b01f` |
-| Open PRs (all to `main`) | #69 HTTP test servers (`fix/io-http-test-accept-deadline`); #70 fallible-join cancellation index (`perf/fallible-join-index`); #71 async cleanup draft (`experiment/async-cleanup`, draft) |
-| Files changed by PRs | #69: `crates/ashe-cli/tests/common/*`, `io3_http.rs`, `native_io_bridge.rs`. #70: `crates/ashe-cli/tests/async_child_errors.rs`, `crates/ashe-codegen-llvm/src/function_async_taskgroup.rs`. #71: async codegen, liveness tests, `docs/ASYNC_CLEANUP_EXPERIMENT.md`, a `.json.gz` result |
-| Overlap with this line's files | **None.** Added paths are `docs/AI_NATIVE_*.md`, `docs/reuse-decisions.md` (section appended), and `benchmarks/ai-native/`. |
-| Other worktrees | Several exist under `~/orca`, `~/Documents` and `/private/tmp`. None was inspected, changed, or cleaned. |
-| Local build output | `.ai-native-target/` is excluded through git's resolved `info/exclude` (local only, not versioned). |
+| `origin/main` | `411995b` (PR #70 merged). Earlier base `834b01f`. |
+| Open PRs | #69 HTTP test servers (ready for review); #71 async cleanup (draft). #70 merged. |
+| Files changed by #69 | `crates/ashe-cli/tests/common/*`, `io3_http.rs`, `native_io_bridge.rs` |
+| Files changed by #71 | async codegen files, `async_frame_liveness.rs`, `docs/ASYNC_CLEANUP_EXPERIMENT.md`, one `.json.gz` result |
+| Files changed by #70 (merged) | `async_child_errors.rs`, `function_async_taskgroup.rs` |
+| Overlap with this line | **None.** This line adds `benchmarks/ai-native/**`, `docs/AI_NATIVE_*.md`, and small edits to `benchmarks/README.md` and `docs/reuse-decisions.md`. None of these appears in any PR or in the `834b01f..411995b` diff. |
+| Rebase | Performed on the unpublished branch only. No force push was needed. |
+| Other worktrees | Listed with `git worktree list`; none inspected, changed, or cleaned. |
 
-Caveat: the observed PR state is a snapshot from 2026-12-25 (UTC). Re-check before any integration.
+Caveat: this is a snapshot. Re-check before integration.
 
-## 2. Reuse comparison
+## 2. Reuse decisions
 
-Options per area: **R** existing Ashe code reused; **T** third-party library; **A** adapt upstream; **M** minimal new code.
+Options per area: **R** existing Ashe or repository code reused; **T** third-party library; **M** minimal new code; **D** deferred.
 
 | Area | Choice | Evidence |
 |---|---|---|
-| Token counting | **R** `benchmarks/count_tokens.py`, `count_async_tokens.py`, `validate_tokenizer_fixtures.py` | Reproduced exactly (section 4). No new BPE engine. |
-| Tokenizer libraries | **R** pinned `tiktoken 0.14.0` (MIT), `tokenizers 0.23.3` (Apache-2.0) with hashes | `requirements-tokenizers.txt` installed with `--require-hashes`; versions confirmed in the manifest |
-| Tokenizer asset | **R** Qwen2.5-Coder-7B-Instruct at the locked revision | `tokenizer-lock.json`; open-model proxy only |
-| Diagnostics for agents | **R** `ashe check --diagnostics json`, schema v1 | Verified on a deliberately broken file: code `semantic.unknown_name`, byte range, one-based line/column, relative path |
-| Module identity and bundling | **R** `ashe-modules`, `ashe-package`, CLI module loader | `resolve` and `resolve_package` exist; the CLI shifts spans for bundles; `SourceFile::local_offset` maps back |
-| Semantic facts | **R** `ashe-semantics::analyze` → `Analysis` | Types by `Span`, generic instances, ownership transfers, task captures. **No** symbol table or reference index: **M** needed (ADR-002) |
-| Lossless syntax tree | **Defer** Rowan (Apache-2.0, last push 2026-12-12) | Would change the frontend; requires CORE coordination. Evaluate at AI-4. |
-| Incremental queries | **Defer** Salsa (Apache-2.0, pushed 2026-12-25) | Measure repeated analysis first (AI-7) |
-| Structural repo map | **Study** Aider (Apache-2.0, last push 2026-05-22) | Idea only. Activity is older than the others; re-check before any reuse. |
-| Output reduction for tools | **Study** RTK (Apache-2.0, active) | Recoverable logs concept; not a dependency |
-| Parser technology | **Keep** existing recursive descent | No benefit shown for a combinator or generated parser |
-| Formatter | **Defer** to AI-4 | Requires CST/trivia decision |
+| Token counting and validation | **R** `count_tokens.py`, `count_async_tokens.py`, `validate_tokenizer_fixtures.py`, `tokenizer_fixtures.py` | Reproduced exactly (section 4.1). New code calls them or imports their functions; no new BPE engine. |
+| Tokenizers | **R** pinned `tiktoken 0.14.0` (MIT), `tokenizers 0.23.3` (Apache-2.0), locked by hash | `requirements-tokenizers.txt` installed with `--require-hashes`; versions in the manifest |
+| Open-model tokenizer | **R** Qwen2.5-Coder-7B-Instruct at the locked revision | Open-model proxy only; not an exact count for any closed model |
+| Isolated child measurement and percentiles | **R** `measure_cli.measure_command`, `measure_cli.percentile`, `require_success` | Used unchanged by `measure_check_latency.py` |
+| Diagnostics for agents | **R** `ashe check --diagnostics json`, schema v1 | Read from stderr; the corpus gate checks exact codes |
+| Module identity, visibility, bundling | **R** `ashe-modules`, `ashe-package`, the CLI module loader | Loader is in `ashe-cli` and is `pub(super)`; AI-2 needs it extracted (contract section 3) |
+| Semantic facts | **R** `ashe-semantics::analyze` | Used as a gate by AI-2; references need a separate extension |
+| Lossless syntax tree | **D** Rowan (Apache-2.0; last push 2026-12-12) | Changes the frontend; decide at AI-4 with CORE |
+| Incremental queries | **D** Salsa (Apache-2.0; pushed 2026-12-25) | Measure repeated analysis first (AI-7) |
+| Repository map ideas | **D** Aider (Apache-2.0; last push 2026-05-22) | Study only; activity is older than the others |
+| Output reduction ideas | **D** RTK (Apache-2.0; active) | Recoverable-log concept only |
+| Parser technology | **R** existing recursive descent | No benefit shown for combinators or generated parsers |
 
-Reference repositories checked with the GitHub API on 2026-12-25 (license, archive state, last push, default-branch HEAD). Their APIs and fitness were **not** verified beyond these metadata and the study notes above.
+Reference repositories checked through the GitHub API on 2026-12-25 (license, archive state, last push, HEAD). Their APIs and fitness were **not** evaluated beyond these metadata and the notes above.
 
 | Repository | License | Archived | Last push | HEAD observed |
 |---|---|---|---|---|
-| anomalyco/blood | MIT | no | 2026-12-26 | `cdf9f093661a` (pre-alpha; its benchmarks are its own workloads) |
+| anomalyco/blood | MIT | no | 2026-12-26 | `cdf9f093661a` (pre-alpha; own workloads) |
 | anomalyco/blood-benchmarks | MIT | no | 2026-12-25 | `0e90979cd3e1` |
 | rust-lang/rust-analyzer | Apache-2.0 | no | 2026-12-25 | `7a25ec2e3a79` |
 | rust-analyzer/rowan | Apache-2.0 | no | 2026-12-12 | `e3640be87f7e` |
@@ -56,135 +59,191 @@ Reference repositories checked with the GitHub API on 2026-12-25 (license, archi
 | openai/tiktoken | MIT | no | 2026-11-08 | `79dc2c053368` |
 | huggingface/tokenizers | Apache-2.0 | no | 2026-12-24 | `b54f6462d17b` |
 
-No upstream code is copied, vendored, or executed. No upstream installer was run.
+No upstream code is copied, vendored, or executed.
 
-## 3. What was implemented, designed, and deferred
+## 3. What was implemented
 
-**Implemented (uncommitted, in `ashe-ai-native`):**
+Committed on `research/ai-native-ai0-ai1` (all under `benchmarks/ai-native/` unless noted):
 
-- `benchmarks/ai-native/reproduce_baseline.py`: runs the existing validator and both counters into a new directory, records provenance (commit, dirty flag, binary SHA-256, Clang version, pinned package versions, lock and requirements hashes, host), and compares every record with the committed v0.4 snapshot.
-- `benchmarks/ai-native/summarize_counts.py`: Markdown tables by tokenizer and variant; unavailable languages and missing records render as `n/a`.
-- `benchmarks/ai-native/test_reproduce_baseline.py`, `test_summarize_counts.py`: 19 tests, positive and negative, including checks against the committed snapshot.
-- `benchmarks/ai-native/README.md`: reproduction commands and limits.
-- `benchmarks/ai-native/results/reproduction-manifest-2026-12-25.json` and `baseline-token-counts-2026-12-25.md`: small, versioned evidence.
-- `docs/AI_NATIVE_ROADMAP.md`: roadmap, ADR-001 to ADR-004, AI-2 slice proposal, coordination rules, risks.
-- `docs/AI_NATIVE_AI0_AI1_REPORT.md`: this report.
+| Commit | Content |
+|---|---|
+| `feat(benchmarks): add AI-native tokenizer reproduction harness` | `reproduce_baseline.py`, `summarize_counts.py`, two test files, reproduction manifest, generated Markdown tables |
+| `feat(benchmarks): add verified Ashe corpus, latency and savings analysis` | `corpus/` (manifest, 15 programs and projects, expected outputs), `validate_corpus.py`, `count_corpus.py`, `measure_check_latency.py`, `savings_analysis.py`, three test files, README section, result files |
+| `docs(benchmarks): correct cl100k generics count for Ashe to 120` | `benchmarks/README.md`, one sentence |
+| `docs(ai-native): add AI-0/AI-1 roadmap, report and AI-2 contract` | `docs/AI_NATIVE_ROADMAP.md`, this report, `docs/AI_NATIVE_AI2_CONTRACT.md`, a section in `docs/reuse-decisions.md` |
+| Evidence refresh on `411995b` (next commit) | Updated result files for the new binary |
 
-**Designed, not implemented:** the AI-2 read-only slice (section 7 of the roadmap); the agent A/B protocol in section 6 below.
+Tests: 46 tests under `benchmarks/ai-native/` and the existing 45 under `benchmarks/`, all passing. Tests include positive and negative cases, and one positive check against the committed snapshot for each claim they make.
 
-**Not done in this pass (AI-1 items still open):**
+Not implemented, by decision: the AI-2 slice (blocked on approval and on phase 0, see sections 6 and 9); a read-only prototype; any agent run.
 
-- Corpus extension (HTTP/JSON, async, taskgroups, modules, multi-file, diagnostics, refactors). No new fixture was written, so no new oracle was validated. Writing them requires a feature-by-feature check against the pinned binary; that check is the next step.
-- Compile-latency and RSS baseline for `ashe check`. A 5-run probe read 0.00 s at the shell's resolution, which is too coarse to be a baseline. A perf-counter sampler with p50/p95 and interleaving is needed.
-- Agent campaign (groups A–E). Only the protocol is specified. No model was run, and no quota was used.
-- Read-only prototype. Not built, per the plan's "optional" status. The AI-2 proposal asks for approval first.
+## 4. Baseline evidence
 
-## 4. Baseline: reproduction and results
-
-### 4.1 Reproduction of existing evidence
+### 4.1 Reproduction of the existing evidence (new binary)
 
 | Check | Result |
 |---|---|
-| Unit tests, existing `benchmarks/test_*.py` | 45 tests, OK |
-| New harness tests, `benchmarks/ai-native/test_*.py` | 19 tests, OK |
-| Tokenizer validation, 8 languages, binary `7d66a21b…bf92e` | Ashe, Python, Ruby, Rust, Swift: 20/20 variants passed each. Julia, Kotlin, Lua: skipped (toolchains absent). |
-| Token counts, 480 records (160 files x 3 tokenizers) | **480/480 match** the committed `token-counts-v0.4-reference-baseline-20261217.json` by token count and source hash |
-| Async counts, 12 records (4 fixtures x 3 tokenizers) | **12/12 match** the committed `token-counts-v0.4-async-20261217.json` |
-| End-to-end `reproduce_baseline.py` | PASS, manifest written |
-| Negative: invalid interpreter | Exit 1 with the failing step named |
-| `git diff --check` | Clean |
+| Token records, 480 (160 files x 3 tokenizers) | **480/480 match** the committed v0.4 snapshot by count and source hash |
+| Async records, 12 | **12/12 match** |
+| Tokenizer validation, existing fixtures | Ashe, Python, Ruby, Rust, Swift: 20/20 variants each. Julia, Kotlin, Lua: skipped (no toolchain). |
+| Negative reproduction (invalid interpreter) | Exit 1, failing step named |
 
-### 4.2 Canonical variant, `cl100k_base` (tokens per file)
+### 4.2 Ashe-only corpus (15 entries, all verified)
 
-| task | Ashe | Julia* | Kotlin* | Lua* | Python | Ruby | Rust | Swift |
-|---|---|---|---|---|---|---|---|---|
-| summary | 65 | 56 | 60 | 55 | 53 | 47 | 66 | 57 |
-| invoice | 173 | 102 | 130 | 115 | 116 | 83 | 130 | 126 |
-| generics | 120 | 55 | 73 | 64 | 54 | 53 | 80 | 64 |
-| array_copy | 43 | 33 | 45 | 110 | 32 | 33 | 46 | 34 |
-| protocols | 69 | 45 | 69 | 66 | 82 | 57 | 95 | 64 |
+Every positive entry was run with `ashe run` on a fresh copy and must match its expected stdout exactly with empty stderr and exit 0. Every negative entry must produce exactly the listed diagnostic codes from `ashe check --diagnostics json` with exit 1.
 
-\* Counted but not output-verified on this host (toolchain absent).
+| id | category | kind | provenance | oracle or code |
+|---|---|---|---|---|
+| ownership_borrow_mutable | ownership | single | authored | 1 + 1 + 1 = 3 |
+| ownership_own_copy | ownership | single | authored | 21; copy doubles 21 to 42 |
+| errors_throws_do_catch | errors | single | authored | parse(4) = 8; parse(-3) throws, caught |
+| errors_checked_arithmetic | errors | single | existing fixture | existing expected output |
+| async_taskgroup_await | async | single | authored | 2² + 3² = 13, then `joined` |
+| ffi_libc_libm | interop | single | authored | labs(-42) = 42; cbrt(27) = 3 |
+| modules_basic | modules | project (3 modules) | authored | distances 7 and 0 |
+| std_modules_foundation | modules | project | existing fixture | existing expected output |
+| json_bridge_serde | interop | project + bridge | authored | `{"a":[1,2],"b":2}` and `JsonError.invalidJson` |
+| neg_mutable_borrow_const | ownership | negative | authored | `semantic.mutable_borrow_requires_mutable_binding` |
+| neg_use_after_move | ownership | negative | authored | `semantic.use_after_move` |
+| neg_missing_try | errors | negative | authored | `semantic.missing_try` |
+| neg_await_outside_group | async | negative | authored | `semantic.await_outside_async_function` |
+| neg_unknown_name | names | negative | authored | `semantic.unknown_name` |
+| neg_private_access | modules | negative project | authored | `module.inaccessible_symbol` |
 
-All eight tokenizer/variant combinations are in [`results/baseline-token-counts-2026-12-25.md`](../benchmarks/ai-native/results/baseline-token-counts-2026-12-25.md).
+Result: **15/15 pass** on binary `68411b3e…`. The validator also rejects malformed manifests and failing preparation steps; both are tested.
 
-Ranking of Ashe among the eight languages (`cl100k_base`):
+Compiler behavior observed while writing the corpus, which constrained the programs:
 
-- **Canonical:** highest in `invoice` (173) and `generics` (120); second in `summary` (Rust 66 is higher); fourth in `array_copy` (Lua 110 is higher); third in `protocols` (Rust 95 and Python 82 are higher).
-- **Compact:** highest in `summary` (53), `invoice` (157) and `generics` (98); fourth in `array_copy` (35; Lua 88 is higher); third in `protocols` (53, tied with Kotlin; Rust 72 and Python 65 are higher).
+- Struct fields with more than one entry need commas. Field visibility modifiers are not accepted.
+- Declarations used across modules must be `public`; the default is private.
+- Enum cases do not take commas.
+- Async errors inside task groups are not executable yet (per `SYNTAX.md`), so the async entry uses only the executable subset.
+- `ashe run` on a package rewrites `Package.lock`; the corpus validator runs on copies so the fixture in the repository is never modified. The lock of the new `modules_basic` project is committed because it is deterministic.
 
-So the compact variant changes Ashe's position in this corpus. Ranking is variant-dependent and must be reported per variant.
+Excluded: **HTTP.** No public HTTP API is validated. `docs/STATUS.md` records a private HTTP/1 GET provider (IO3-B1) only.
 
-Canonical-to-compact reduction for `cl100k_base` over the five tasks (summary, invoice, generics, array_copy, protocols):
+JSON: covered through the generated serde_json bridge, which builds offline from the local Cargo cache. Without the cache, that entry fails in its prepare step, and the validator reports the failure.
 
-| language | summary / invoice / generics / array_copy / protocols | mean |
+Interop: covered with real system libraries (libc and libm). The corpus does not build a custom C library.
+
+### 4.3 Token counts of the corpus
+
+`count_corpus.py` counts every Ashe file, including `Package.ashe` manifests, which the agent also reads. Totals across all 16 files for the corpus (sum of per-file counts, an approximation, not a prompt count):
+
+| tokenizer | total |
+|---|---|
+| cl100k_base | 794 |
+| o200k_base | 793 |
+| Qwen (hf) | 803 |
+
+Per-file rows are in `results/corpus-token-counts-2026-12-25.json`. The corpus is canonical only; it has no compact variant.
+
+### 4.4 Latency and peak RSS of `ashe check`
+
+Command: `ashe check <target>`, debug binary `68411b3e…`, 3 warm-up rounds and 30 measured rounds per class, interleaved across classes. Each class was verified before timing: `check` exits 0 with empty stderr, and `run` prints exactly the expected stdout (for the generated class, the expected output follows a formula).
+
+| class | input | files | non-blank lines | p50 | p95 | peak RSS (median) |
+|---|---|---|---|---|---|---|
+| small | one file | 1 | 15 | 5.1 ms | 5.8 ms | 5.0 MiB |
+| medium | `modules_basic` package | 4 | 24 | 5.6 ms | 6.3 ms | 5.8 MiB |
+| large | generated package, 80 modules x 12 public functions | 82 | 3,045 | 54.0 ms | 57.2 ms | 17.0 MiB |
+
+Reproducibility: on the earlier base, two complete runs gave p50 values within about 5 % of each other for every class (small 4.8 and 5.0 ms; medium 5.3 and 5.4 ms; large 53.1 and 53.7 ms). The table above is from the rebased run.
+
+Limits:
+
+- Wall time of whole processes, including process startup. These are not lexer or analysis-only times.
+- Debug build only. A release comparison is not measured; the compiler's `check` does not run Clang.
+- One host. Compare only matching binary hashes.
+- The large class is generated, so it is synthetic and reports its size explicitly.
+
+### 4.5 Canonical-to-compact reduction: how the 17.6 % is computed
+
+Source: the committed v0.4 snapshot (480 records). For each language, tokenizer, and task: `reduction = 1 - compact / canonical`. Five tasks.
+
+| Choice | Value for Ashe | Why |
 |---|---|---|
-| **Ashe** | 18.5 / 9.2 / 18.3 / 18.6 / 23.2 % | **17.6 %** (largest mean of the eight) |
-| Kotlin | 20.0 / 8.5 / 15.1 / 15.6 / 23.2 % | 16.5 % |
-| Rust | 19.7 / 10.0 / 12.5 / 15.2 / 24.2 % | 16.3 % |
-| Swift | 17.5 / 4.0 / 12.5 / 8.8 / 20.3 % | 12.6 % |
-| Python | 15.1 / 0.0 / 7.4 / 9.4 / 20.7 % | 10.5 % |
-| Lua | 14.5 / 4.3 / 10.9 / 20.0 / 24.2 % | 14.8 % |
-| Julia | 16.1 / 4.9 / 7.3 / 12.1 / 2.2 % | 8.5 % |
-| Ruby | 10.6 / 1.2 / 7.5 / 12.1 / 12.3 % | 8.8 % |
+| **Headline**: unweighted mean of the five per-task percentages, cl100k_base, without comments | **17.6 %** | Each task counts equally. The result does not depend on how long each task is. |
+| Token-weighted: 1 - sum(compact) / sum(canonical), same tokenizer and variant | 15.7 % | Weights large tasks more. The `invoice` task is the largest and saves 9.2 %. |
+| Same as headline, with comments | 15.1 % | The commented variants reduce less. |
+| Same as headline, Qwen tokenizer | 17.1 % | Open-model tokenizer proxy. |
+| Same as headline, o200k_base | 17.3 % | Second OpenAI encoding. |
 
-This is a per-file syntax measurement on a finite corpus. It is not an agent saving. It is consistent with the preliminary v0.4 signal (about 15 %) mentioned in the plan, but that signal is not a result of this HEAD, and this line does not establish an agent-level reduction.
+Per-task values for Ashe (cl100k_base, without comments): summary 18.5 %, invoice 9.2 %, generics 18.3 %, array_copy 18.6 %, protocols 23.2 %. The minimum and maximum across tasks are 9.2 % and 23.2 %.
 
-- These are syntax counts for five single-file tasks. They are not agent costs and not a judgment of language quality.
-- Counts are per file and are not summed across files.
+Ranking of Ashe among eight languages is variant-dependent: canonical is highest on `invoice` and `generics`; compact is highest on `summary`, `invoice`, and `generics`. Ashe has the largest mean reduction of the eight languages (Kotlin 16.5 %, Rust 16.3 %).
 
-### 4.3 Documentation discrepancy (found, not corrected here)
+Interpretation: this is a per-file syntax measurement on a finite corpus. It is not an agent saving, and five tasks support no confidence interval. The number is reproducible with `benchmarks/ai-native/savings_analysis.py`, and the full decomposition is in `results/savings-method-2026-12-25.md`.
 
-`benchmarks/README.md` states that for canonical `generics`, `cl100k_base` gives **Ashe 122**. The committed snapshot gives **120** for `cl100k_base`, **119** for `o200k_base`, and **122** for the Qwen Hugging Face tokenizer. The 122 is the Hugging Face value. The README mislabels the tokenizer. This is a one-line documentation fix in a shared benchmark document, so it is recorded here for the owner and not edited in this line.
+### 4.6 Documentation discrepancy: corrected
 
-### 4.4 Async fixtures (`cl100k_base`, from the committed snapshot)
+`benchmarks/README.md` said `cl100k_base` gave Ashe 122 for canonical `generics`. The committed snapshot gives 120 for cl100k_base, 119 for o200k_base, and 122 for the Qwen Hugging Face tokenizer. The sentence now says so. The other seven values in that sentence were checked against the snapshot and are unchanged.
 
-`async_await` 59 · `async_task` 41 · `async_taskgroup` 39 · `async_taskgroup_work` 160.
+## 5. Defects found and fixed during this line
 
-## 5. Agent-level evaluation protocol (specified, not run)
+| Found by | Defect | Fix |
+|---|---|---|
+| Negative test | Validator crashed (`KeyError`) on a manifest entry without `expected_stdout` | Missing fields are reported as problems |
+| Negative test | A failing preparation step aborted the whole run instead of being reported | Per-entry failures are recorded as failures; tested |
+| Test arithmetic | Expected value in a savings test was wrong | Corrected; the function was right |
+| Re-reading the contract | The contract assumed repeated function names could be distinguished by labels; they are rejected today | Discriminator reserved; collisions tested as rejections |
+| Reading the code | The AI-0 plan required an `ashe-semantics` change before AI-2 | Not required for slice 1 (section 6) |
 
-- Groups: A normal tools (rg, file reads, tests); B A + repo map or signatures; C A + selected semantic context; D compact view; E combinations with diagnostics and structured edits.
-- Same task, commit, model and version, effort, base tools, budget, initial prompt, and limits. Isolated working tree per attempt. Hidden tests are not given to the agent. Independent oracles.
-- Repetitions per group, fixed seeds where possible, alternating order, individual results and distributions.
-- Metrics: input and output tokens, reasoning tokens when exposed without double counting, cache read/write, tool output tokens, calls, retries, observed cost, p50/p95 time, first-attempt success, final success, regressions, diff quality, runtime and RSS.
-- Reports: tokens per successful task and success rate per arm; no removal of failures from the denominator; raw, cached and billed tokens reported separately.
+## 6. AI-2 integration finding
+
+The earlier plan expected an identity extension inside `ashe-semantics` before any query. Reading the code shows that a declaration listing needs no change there:
+
+- The AST carries names, visibility, labels, ownership, type names, and spans.
+- `ResolvedModules` maps each span to its `ModuleId` through `SourceFile`.
+- `analyze` already runs before lowering and can serve as the gate.
+
+The real blocker is different: the module loader that builds the module sources lives in `ashe-cli` and is not reusable. Extracting it is a separate, behavior-preserving change that needs CORE sign-off. The contract is in [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md).
+
+References (slice 2) do still need an extension of `Analysis`, which will be proposed separately.
+
+## 7. Agent-level evaluation (specified, not run)
+
+- Groups: A normal tools (rg, file reads, tests); B A plus repo map or signatures; C A plus selected semantic context; D compact view; E combinations with diagnostics and structured edits.
+- Same task, commit, model, effort, base tools, budget, initial prompt, and limits. Isolated working tree per attempt; hidden tests withheld; independent oracles.
+- Repetitions, fixed seeds where possible, alternating order, individual results and distributions.
+- Metrics: input and output tokens; reasoning tokens when exposed without double counting; cache read and write; tool-output tokens; calls; retries; observed cost; p50/p95 time; first-attempt and final success; regressions; diff quality; runtime and RSS.
+- Reports: tokens per successful task and success rate per arm; failures stay in the denominator; raw, cached, and billed tokens reported separately.
 - Requires explicit authorization for any paid call or quota use. Offline replay is not a model benchmark.
 
-**Numerical targets:** none proposed. The plan forbids inventing a saving percentage before a real campaign exists. The first campaign should establish the baseline that a target would be set from.
-
-## 6. Decisions needed from the owner
-
-1. **Approve or reject AI-2 slice 1** (`ashe symbols --format json`) and the new crate `crates/ashe-query/`.
-2. **Declaration-identity extension of `ashe-semantics`.** Who owns it, and when it can land given CORE changes to the same crate.
-3. **Coordination.** Whether CORE accepts a read-only query path that calls `analyze` after `parse` and before `lower`.
-4. **Corpus scope.** Which of the missing categories (HTTP/JSON, async, modules, multi-file, refactor) are in scope for the first extension, and whether any private code may be used (the plan says no without permission).
-5. **Authorization for a paid agent campaign** and the budget, if one is wanted.
-6. **Permission to commit and open a draft PR** for this branch. Nothing has been committed or pushed.
-7. **Documentation fix** for the 122/120 label in `benchmarks/README.md` (section 4.3).
-
-## 7. Checklist from the plan (section 7)
-
-| Item | Status |
-|---|---|
-| Code inventory and exact revision; main and PRs updated | Done (sections 1–2) |
-| Isolated worktree and branch; no overlap | Done; overlap measured as none |
-| Reuse-first audit with versions and licenses | Done for the 13 references (metadata observed; APIs not verified) |
-| Roadmap and ADRs | Done (`AI_NATIVE_ROADMAP.md`) |
-| Compiler baseline by hash, toolchain and host | Done (binary SHA-256 in the manifest) |
-| Existing counters and validators reproduced | Done: exact match |
-| Isolated harness, positive and negative tests, reproducible outputs | Done (19 tests; manifest) |
-| Corpus extension without nonexistent features | **Open** |
-| Token report by variant and tokenizer | Done for existing corpus; source tokens only |
-| A/B plan with budget, no unauthorized quota | Specified; no budget estimated (needs owner) |
-| Optional read-only prototype | Not built |
-| Barriers for AI-2 | Done (roadmap, decisions 1–3) |
-| `git diff --check`, tests, CI status | Diff check and tests run; CI not run (no push) |
-| GO/NO-GO limited to scope | Section 8 |
+No numeric target is proposed. A target needs a campaign's baseline first.
 
 ## 8. Verdicts
 
-- **AI-0: GO.** Audit, reuse comparison, coordination, and ADRs are complete for this scope.
-- **AI-1: GO for the reproduction and harness; open for the corpus, latency, and agent campaign.** The baseline reproduces exactly. The claims about agent savings are not established by this line and must not be cited.
-- **AI-2 readiness: GO conditioned on owner approval.** The compiler already runs `parse` and `analyze` before lowering, so a read-only query has a clean entry point. It is blocked on the missing declaration-identity layer in `ashe-semantics` and on CORE coordination. No production code has been changed.
+- **AI-0: GO** for audit, reuse comparison, coordination, and ADRs. The ADRs are in the roadmap.
+- **AI-1, technical close: GO** for the baseline on the scope listed: reproduction of existing evidence, 15-entry corpus verified on `411995b`, latency and RSS baseline with two runs, and the decomposed savings method.
+  - Open within AI-1: cross-language equivalents for the new categories (the corpus is Ashe-only); a release-build latency comparison; the agent campaign (intentionally not run).
+- **AI-2 readiness: GO conditioned on CORE approval** of the phase 0 loader extraction and of the contract decisions in section 9 of its document. Slice 1 does not change grammar, AST, `Analysis`, or diagnostics. No AI-2 code has been written.
 
-This verdict covers the scope above only. It is not a release, tag, merge, or CI-passed claim.
+This verdict covers this scope only. It is not a release, tag, merge, or CI-passed claim. CI has not been run on this branch.
+
+## 9. Decisions needed from the owners
+
+1. **CORE owner:** approve the phase 0 loader extraction, the target crate (`ashe-package` or a new `ashe-loader`), and the contract's identity and output rules.
+2. **Owner:** approve `crates/ashe-query/` and the first command `ashe symbols --format json`, fail-closed, with no `partial` field in schema version 1.
+3. **Owner:** decide whether cross-language equivalents for the new categories are in scope, and whether private code may be used (the plan says no without permission).
+4. **Owner:** approve an agent campaign and its budget, if one is wanted.
+5. **Owner:** confirm that the draft PR may stay open for review and CI.
+
+## 10. Checklist from the plan (section 7)
+
+| Item | Status |
+|---|---|
+| Inventory of code and exact revision; `main` and PRs re-checked | Done: `411995b`, sections 1–2 |
+| Isolated worktree and branch; overlap measured | Done: none |
+| Reuse audit with licenses and metadata | Done for 13 references (metadata only) |
+| Roadmap and ADRs | Done |
+| Compiler baseline by hash, toolchain, host | Done: `68411b3e…` |
+| Existing counters and validators reproduced | Done: exact match |
+| Isolated harness with positive and negative tests; reproducible outputs | Done: 46 tests; manifests and results |
+| Corpus extended without missing features | Done for Ashe-only: 15 verified entries; HTTP excluded with reason |
+| Token report by variant and tokenizer | Done for the existing corpus; corpus counts added |
+| A/B protocol with budget; no unauthorized quota | Specified; no budget estimated; no run |
+| Optional read-only prototype | Not built |
+| Barriers for AI-2 | Done: contract |
+| `git diff --check`, tests, CI | Diff check and tests run locally; CI pending on the draft PR |
+| GO/NO-GO limited to scope | Section 8 |
