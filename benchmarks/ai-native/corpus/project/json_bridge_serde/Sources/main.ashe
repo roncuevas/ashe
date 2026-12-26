@@ -1,0 +1,10 @@
+import JSON
+
+fn main() {
+    do {
+        print(try normalize("{ \"b\": 2, \"a\": [1, 2] }"))
+        print(try normalize("{ bad json"))
+    } catch error {
+        print("error \(error)")
+    }
+}

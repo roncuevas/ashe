@@ -1,0 +1,85 @@
+# AI-Native measurement harness (AI-1)
+
+Isolated tooling for the AI-Native baseline. It reuses the existing tokenizer
+validator and counters in `benchmarks/` and adds provenance, record-by-record
+comparison with the committed reference snapshot, and Markdown summaries.
+It does not change the compiler, the CLI, the workspace, or any published
+benchmark result.
+
+## Contents
+
+| File | Purpose |
+|---|---|
+| `reproduce_baseline.py` | Runs validation and both counters into a new output directory, records provenance, and compares every record with `benchmarks/results/*-20261217.json`. |
+| `summarize_counts.py` | Renders token counts and validation status as Markdown. Missing languages or records appear as `n/a`, never as `0`. |
+| `test_reproduce_baseline.py`, `test_summarize_counts.py` | Positive and negative tests, including a real comparison against the committed snapshot. |
+| `results/reproduction-manifest-2026-12-25.json` | Provenance and comparison result of the run that produced the summary below. |
+| `results/baseline-token-counts-2026-12-25.md` | Generated tables: 3 tokenizer identities x 4 variants x 8 languages x 5 tasks. |
+
+## Reproduce
+
+Use the pinned tokenizer environment and write raw outputs outside the repository.
+The paths below are examples.
+
+```sh
+export CARGO_TARGET_DIR="$PWD/.ai-native-target"   # keep build output out of git
+cargo build -p ashe-cli --locked
+
+python3 -m venv "$OUT/tok-venv"
+"$OUT/tok-venv/bin/python" -m pip install --require-hashes -r benchmarks/requirements-tokenizers.txt
+
+python3 -m unittest discover -s benchmarks/ai-native -p 'test_*.py'
+python3 benchmarks/ai-native/reproduce_baseline.py \
+  --ashe-binary "$CARGO_TARGET_DIR/debug/ashe" \
+  --python "$OUT/tok-venv/bin/python" \
+  --output-dir "$OUT/run"
+
+python3 benchmarks/ai-native/summarize_counts.py \
+  --counts "$OUT/run/token-counts.json" \
+  --validation "$OUT/run/tokenizer-validation.json" \
+  --output "$OUT/run/baseline.md"
+```
+
+`$OUT` is any new directory outside the repository. The first run may download
+tokenizer assets; they are cached and verified against `tokenizer-lock.json`.
+The harness exits 1 if any step fails or any record differs from the snapshot.
+
+## Scope and limits
+
+- The tables count source text only. A language without an installed toolchain
+  (Julia, Kotlin, Lua in the 2026-12-25 run) is counted but not output-verified;
+  `n/a` in the validation table marks it as skipped.
+- Counts are per file. They are not additive across files or prompts.
+- The Qwen (`hf:`) tokenizer is an open-model proxy. It is not an exact count for
+  any closed provider model.
+- This harness does not run an agent, a model, or any paid API.
+
+## Corpus, latency, and savings (AI-1, second part)
+
+| File | Purpose |
+|---|---|
+| `corpus/manifest.json` | 15 verified Ashe entries (single files, packages, negative diagnostics) and the excluded categories with reasons. |
+| `validate_corpus.py` | Positive entries: exact stdout, empty stderr, exit 0. Negative entries: the exact diagnostic-code set from `ashe check --diagnostics json`. Each run uses a fresh copy, so no lock or build output touches the repository. |
+| `count_corpus.py` | Pinned-tokenizer counts for every Ashe file (reuses `benchmarks/count_tokens.py`). Project totals are sums and are labelled as approximations. |
+| `measure_check_latency.py` | p50/p95 wall time and peak RSS of `ashe check` for small, medium, and large inputs. Reuses `benchmarks/measure_cli.py`. Each class is verified before timing. |
+| `savings_analysis.py` | Decomposes the canonical-to-compact reduction (headline 17.6 %) by weighting, tokenizer, and comments. |
+| `results/` | Small outputs: corpus validation, corpus token counts, latency baseline, savings method. |
+
+Commands (debug binary; the same binary is used by every step):
+
+```sh
+python3 benchmarks/ai-native/validate_corpus.py --ashe-binary "$CARGO_TARGET_DIR/debug/ashe" --output "$OUT/corpus-validation.json"
+"$OUT/tok-venv/bin/python" benchmarks/ai-native/count_corpus.py --output "$OUT/corpus-token-counts.json"
+python3 benchmarks/ai-native/measure_check_latency.py --binary "$CARGO_TARGET_DIR/debug/ashe" --warmup 3 --repeats 30 --output "$OUT/check-latency.json"
+python3 benchmarks/ai-native/savings_analysis.py --output "$OUT/savings.md"
+```
+
+The `bridge` project (`corpus/project/json_bridge_serde`) runs `ashe bridge build --offline`. It needs `serde_json =1.0.157` in the local Cargo registry cache. Without that cache, the entry fails in the prepare step, which is reported as a failure, not skipped.
+
+### Savings: how the 17.6 % is computed
+
+- Data: the committed v0.4 snapshot, 480 records (5 tasks x 8 languages x 4 variants x 3 tokenizers).
+- Per task: `reduction = 1 - compact / canonical`, computed per language and tokenizer.
+- Headline: the **unweighted mean of the five per-task percentages**, cl100k_base, without comments. For Ashe it is 17.6 %.
+- Sensitivity (same data): token-weighted (1 - sum(compact) / sum(canonical)) gives 15.7 %; with comments the headline gives 15.1 %; the Qwen tokenizer gives 17.1 %.
+- No confidence interval is claimed: five tasks are too few. Min, max, and median are in the generated file.

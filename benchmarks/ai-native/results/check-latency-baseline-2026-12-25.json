@@ -1,0 +1,64 @@
+{
+  "ashe_binary_sha256": "7d66a21b7dcfc0c612cd6d93d81d11b7d1bd9be4901c5e7af92e0ad4474bf92e",
+  "captured_at_utc": "2026-12-26T00:21:00.192243+00:00",
+  "classes": {
+    "large": {
+      "input": {
+        "ashe_files": 82,
+        "bytes": 68424,
+        "nonblank_lines": 3045
+      },
+      "input_tree_sha256": "15c4671dcbbe7b61191ecea3cc53a3241be3a222b7c49ec4330837e83f4c8027",
+      "median_ms": 53.05822900845669,
+      "p50_ms": 53.05270801181905,
+      "p95_ms": 54.9915419833269,
+      "peak_rss_max_mib": 17.5625,
+      "peak_rss_median_mib": 16.8359375,
+      "samples": 30,
+      "target_kind": "package"
+    },
+    "medium": {
+      "input": {
+        "ashe_files": 4,
+        "bytes": 516,
+        "nonblank_lines": 24
+      },
+      "input_tree_sha256": "f7d29dbae2a252b05489091579cd811941447ebdea58e7429f8900ab44425ba0",
+      "median_ms": 5.361271018045954,
+      "p50_ms": 5.293250025715679,
+      "p95_ms": 5.969625024590641,
+      "peak_rss_max_mib": 5.890625,
+      "peak_rss_median_mib": 5.8515625,
+      "samples": 30,
+      "target_kind": "package"
+    },
+    "small": {
+      "input": {
+        "ashe_files": 1,
+        "bytes": 326,
+        "nonblank_lines": 15
+      },
+      "input_tree_sha256": "78e2db81a102acbf8c5f865a1e90bf13d68834e4defc84a738f0b5c9bbe6f758",
+      "median_ms": 4.8158545105252415,
+      "p50_ms": 4.809042002307251,
+      "p95_ms": 5.127459007780999,
+      "peak_rss_max_mib": 4.96875,
+      "peak_rss_median_mib": 4.953125,
+      "samples": 30,
+      "target_kind": "file"
+    }
+  },
+  "command": "ashe check <target>",
+  "host": {
+    "machine": "arm64",
+    "platform": "macOS-27.3.1-arm64-arm-64bit-Mach-O"
+  },
+  "limitations": [
+    "wall-clock latency of whole processes; includes process startup",
+    "no native compile or run is timed by this script",
+    "one host and one debug build; compare only matching binary hashes"
+  ],
+  "repeats": 30,
+  "schema_version": 1,
+  "warmup": 3
+}

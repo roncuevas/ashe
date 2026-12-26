@@ -1,0 +1,14 @@
+enum ParseError {
+    case empty
+}
+
+fn parse(value: Int) throws ParseError -> Int {
+    if value == 0 {
+        throw ParseError.empty
+    }
+    return value
+}
+
+fn main() {
+    print(parse(0))
+}

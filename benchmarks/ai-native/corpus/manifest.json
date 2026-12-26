@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "description": "AI-1 Ashe-only corpus. Every entry is verified against the current compiler: positive entries by exact stdout, empty stderr and exit 0; negative entries by the exact set of diagnostic codes. Paths are relative to the repository root.",
+  "entries": [
+    {
+      "id": "ownership_borrow_mutable",
+      "category": "ownership",
+      "kind": "single",
+      "path": "benchmarks/ai-native/corpus/single/ownership_borrow_mutable.ashe",
+      "expected_stdout": "benchmarks/ai-native/corpus/single/ownership_borrow_mutable.stdout",
+      "provenance": "authored",
+      "oracle": "two increments of initial value 1 give 3",
+      "features": ["struct", "borrow mutable", "borrow", "var"]
+    },
+    {
+      "id": "ownership_own_copy",
+      "category": "ownership",
+      "kind": "single",
+      "path": "benchmarks/ai-native/corpus/single/ownership_own_copy.ashe",
+      "expected_stdout": "benchmarks/ai-native/corpus/single/ownership_own_copy.stdout",
+      "provenance": "authored",
+      "oracle": "consume returns 21; copy parameter doubles 21 to 42",
+      "features": ["own", "copy", "struct"]
+    },
+    {
+      "id": "errors_throws_do_catch",
+      "category": "errors",
+      "kind": "single",
+      "path": "benchmarks/ai-native/corpus/single/errors_throws_do_catch.ashe",
+      "expected_stdout": "benchmarks/ai-native/corpus/single/errors_throws_do_catch.stdout",
+      "provenance": "authored",
+      "oracle": "parse(4) = 8; parse(-3) throws negative(-3) caught by do/catch",
+      "features": ["throws", "throw", "try", "do/catch", "enum payload"]
+    },
+    {
+      "id": "errors_checked_arithmetic",
+      "category": "errors",
+      "kind": "single",
+      "path": "benchmarks/fixtures/ashe/errors.ashe",
+      "expected_stdout": "benchmarks/fixtures/ashe/errors.stdout",
+      "provenance": "existing-fixture",
+      "oracle": "existing fixture expected output",
+      "features": ["Result", "checkedDivide", "switch"]
+    },
+    {
+      "id": "async_taskgroup_await",
+      "category": "async",
+      "kind": "single",
+      "path": "benchmarks/ai-native/corpus/single/async_taskgroup_await.ashe",
+      "expected_stdout": "benchmarks/ai-native/corpus/single/async_taskgroup_await.stdout",
+      "provenance": "authored",
+      "oracle": "2^2 + 3^2 = 13, then joined",
+      "features": ["async fn", "taskgroup", "async const", "await"]
+    },
+    {
+      "id": "ffi_libc_libm",
+      "category": "interop",
+      "kind": "single",
+      "path": "benchmarks/ai-native/corpus/single/ffi_libc_libm.ashe",
+      "expected_stdout": "benchmarks/ai-native/corpus/single/ffi_libc_libm.stdout",
+      "provenance": "authored",
+      "oracle": "labs(-42) = 42; cbrt(27) = 3",
+      "features": ["foreign \"C\"", "unsafe", "Float64"]
+    },
+    {
+      "id": "modules_basic",
+      "category": "modules",
+      "kind": "project",
+      "path": "benchmarks/ai-native/corpus/project/modules_basic",
+      "expected_stdout": "benchmarks/ai-native/corpus/project/modules_basic/expected.stdout",
+      "provenance": "authored",
+      "oracle": "manhattan((3,4)) = 7; manhattan(origin) = 0",
+      "features": ["multi-file package", "public", "import", "struct", "borrow"]
+    },
+    {
+      "id": "std_modules_foundation",
+      "category": "modules",
+      "kind": "project",
+      "path": "benchmarks/fixtures/packages/v0.5-foundation",
+      "expected_stdout": "benchmarks/fixtures/packages/v0.5-foundation/Sources/main.stdout",
+      "provenance": "existing-fixture",
+      "oracle": "existing package fixture expected output",
+      "features": ["package", "Std.Collections", "Std.Math", "Std.Text"]
+    },
+    {
+      "id": "json_bridge_serde",
+      "category": "interop",
+      "kind": "project",
+      "path": "benchmarks/ai-native/corpus/project/json_bridge_serde",
+      "expected_stdout": "benchmarks/ai-native/corpus/project/json_bridge_serde/expected.stdout",
+      "prepare": ["ashe bridge build AsheBridge.toml --offline"],
+      "provenance": "authored",
+      "oracle": "serde_json compact output with sorted keys; invalid input throws JsonError.invalidJson",
+      "features": ["bridge recipe", "serde_json 1.0.157", "throws", "do/catch"],
+      "requires": "serde_json 1.0.157 in the local Cargo registry cache (--offline)"
+    },
+    {
+      "id": "neg_mutable_borrow_const",
+      "category": "ownership",
+      "kind": "negative",
+      "path": "benchmarks/ai-native/corpus/negative/ownership_mutable_borrow_const.ashe",
+      "expected_codes": ["semantic.mutable_borrow_requires_mutable_binding"],
+      "provenance": "authored"
+    },
+    {
+      "id": "neg_use_after_move",
+      "category": "ownership",
+      "kind": "negative",
+      "path": "benchmarks/ai-native/corpus/negative/ownership_use_after_move.ashe",
+      "expected_codes": ["semantic.use_after_move"],
+      "provenance": "authored"
+    },
+    {
+      "id": "neg_missing_try",
+      "category": "errors",
+      "kind": "negative",
+      "path": "benchmarks/ai-native/corpus/negative/errors_missing_try.ashe",
+      "expected_codes": ["semantic.missing_try"],
+      "provenance": "authored"
+    },
+    {
+      "id": "neg_await_outside_group",
+      "category": "async",
+      "kind": "negative",
+      "path": "benchmarks/ai-native/corpus/negative/async_await_outside_group.ashe",
+      "expected_codes": ["semantic.await_outside_async_function"],
+      "provenance": "authored"
+    },
+    {
+      "id": "neg_unknown_name",
+      "category": "names",
+      "kind": "negative",
+      "path": "benchmarks/ai-native/corpus/negative/names_unknown.ashe",
+      "expected_codes": ["semantic.unknown_name"],
+      "provenance": "authored"
+    },
+    {
+      "id": "neg_private_access",
+      "category": "modules",
+      "kind": "negative",
+      "path": "benchmarks/ai-native/corpus/project/modules_private_access",
+      "expected_codes": ["module.inaccessible_symbol"],
+      "provenance": "authored"
+    }
+  ],
+  "excluded": [
+    {
+      "category": "http",
+      "reason": "No public HTTP API is validated. docs/STATUS.md records only a private HTTP/1 GET provider (IO3-B1). Excluded until a public API is approved."
+    }
+  ]
+}

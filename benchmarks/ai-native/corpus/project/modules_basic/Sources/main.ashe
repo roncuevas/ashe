@@ -1,0 +1,9 @@
+import Geometry.Point
+import Text.Label
+
+fn main() {
+    const start = origin()
+    const target = Point(x: 3, y: 4)
+    print(describe(manhattan(target)))
+    print(describe(manhattan(start)))
+}
