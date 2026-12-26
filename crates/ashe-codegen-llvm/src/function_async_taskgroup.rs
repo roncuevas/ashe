@@ -145,6 +145,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             Some(queue)
         };
         self.async_group_children.extend(children.iter().cloned());
+        self.await_cleanup = None;
         self.active_taskgroups.push(ActiveTaskGroup {
             children: children.clone(),
             queue: queue.clone(),
@@ -163,11 +164,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
 
         if self.terminated {
+            self.await_cleanup = None;
             self.active_taskgroups.pop();
             return;
         }
 
         let primary_error = self.emit_taskgroup_join(&children, queue.as_deref());
+        self.await_cleanup = None;
         self.active_taskgroups.pop();
 
         for statement in body {

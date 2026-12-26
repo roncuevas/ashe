@@ -33,6 +33,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             loop_targets: Vec::new(),
             current_error_drops: Vec::new(),
             temporary_cleanup_scopes: Vec::new(),
+            await_cleanup: None,
             active_taskgroups: Vec::new(),
             owned_flags: HashMap::new(),
             owned_binding_order: Vec::new(),
@@ -485,6 +486,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.entry_initializations
                 .push(format!("store i1 false, ptr {flag}"));
             let _ = writeln!(self.output, "  store i1 true, ptr {flag}");
+            self.await_cleanup = None;
             self.owned_flags.insert(key, flag);
             self.owned_binding_order.push((name.to_owned(), span));
         }
