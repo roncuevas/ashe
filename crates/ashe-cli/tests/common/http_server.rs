@@ -315,26 +315,25 @@ mod negative_controls {
     /// only on the failure path and reads no state the test relies on, so it
     /// cannot change the outcome.
     ///
-    /// The report separates two hypotheses. If the port is free once the
-    /// server is gone, the accepted connection came from a listener that was
-    /// still open. If the port is owned by another socket, the port was reused
-    /// by someone else after the server closed it. `join_error` says whether
-    /// the server thread finished.
+    /// It records observations, not a cause. The result of a probe `bind` to
+    /// the same address, the `join_within` result, and the listening sockets
+    /// on the port (which identify the process) are reported as they are. The
+    /// open question is whether the accepted connection came from a listener
+    /// still open after cancellation or from a socket that reused the port.
     fn late_connection_report(address: SocketAddr, join_error: &str) -> String {
-        let port_state = match TcpListener::bind(address) {
+        let probe = match TcpListener::bind(address) {
             Ok(listener) => {
                 drop(listener);
-                "the port is free: the accepted connection came from a listener still open"
-                    .to_owned()
+                "bind succeeded (no listener held the port at probe time)".to_owned()
             }
             Err(error) => format!(
-                "bind failed with {:?}: another socket owns the port (port reuse)",
+                "bind failed with {:?} (a socket held the port at probe time)",
                 error.kind()
             ),
         };
         format!(
             "late connection to {address} was accepted after cancellation; \
-             join: {join_error}; {port_state}; listeners on the port: {}",
+             join: {join_error}; probe: {probe}; listening sockets on the port: {}",
             listening_sockets(address.port())
         )
     }
@@ -350,21 +349,25 @@ mod negative_controls {
         }
     }
 
-    /// The report names the port state for each hypothesis, so a failure
-    /// can be read without rerunning the test.
+    /// The report states what the probe observed, for a held port and a freed
+    /// one, without assigning a cause.
     #[test]
-    fn late_connection_report_distinguishes_a_free_port_from_a_reused_one() {
+    fn late_connection_report_states_the_probe_result() {
         let held = TcpListener::bind("127.0.0.1:0").expect("bind a held port");
         let held_address = held.local_addr().expect("held address");
-        let reused = late_connection_report(held_address, "finished");
-        assert!(reused.contains("another socket owns the port"), "{reused}");
+        let reported = late_connection_report(held_address, "finished");
+        assert!(
+            reported.contains("bind failed with AddrInUse"),
+            "{reported}"
+        );
+        assert!(reported.contains("join: finished"), "{reported}");
         drop(held);
         let free = TcpListener::bind("127.0.0.1:0").expect("bind a free port");
         let free_address = free.local_addr().expect("free address");
         drop(free);
-        let freed = late_connection_report(free_address, "finished");
-        assert!(freed.contains("the port is free"), "{freed}");
-        assert!(freed.contains("join: finished"), "{freed}");
+        let reported = late_connection_report(free_address, "finished");
+        assert!(reported.contains("bind succeeded"), "{reported}");
+        assert!(!reported.contains("port reuse"), "{reported}");
     }
 
     /// A connected client that never sends data cannot keep the handler in a
