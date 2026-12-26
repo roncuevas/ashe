@@ -324,28 +324,55 @@ mod negative_controls {
         let probe = match TcpListener::bind(address) {
             Ok(listener) => {
                 drop(listener);
-                "bind succeeded (no listener held the port at probe time)".to_owned()
+                "bind succeeded".to_owned()
             }
-            Err(error) => format!(
-                "bind failed with {:?} (a socket held the port at probe time)",
-                error.kind()
-            ),
+            Err(error) => format!("bind failed with {:?}", error.kind()),
         };
         format!(
             "late connection to {address} was accepted after cancellation; \
              join: {join_error}; probe: {probe}; listening sockets on the port: {}",
-            listening_sockets(address.port())
+            listening_sockets(
+                "lsof",
+                &["-nP", &format!("-iTCP:{}", address.port()), "-sTCP:LISTEN"],
+                LSOF_BUDGET,
+            )
         )
     }
 
-    /// The listening sockets on `port`, from `lsof` when it is available.
-    fn listening_sockets(port: u16) -> String {
-        match std::process::Command::new("lsof")
-            .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN"])
-            .output()
+    /// Budget for the diagnostic `lsof` call. A failure report must not block
+    /// on the tool, so the call is killed when the budget expires.
+    const LSOF_BUDGET: Duration = Duration::from_secs(2);
+
+    /// The listening sockets on `port`, from `program` (`lsof` in the test).
+    /// The result is always a note: the output, or why it is unavailable.
+    /// The original test failure is kept by the caller, not by this note.
+    fn listening_sockets(program: &str, args: &[&str], budget: Duration) -> String {
+        let mut child = match std::process::Command::new(program)
+            .args(args)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
         {
-            Ok(output) => String::from_utf8_lossy(&output.stdout).trim().to_owned(),
-            Err(error) => format!("lsof unavailable ({error})"),
+            Ok(child) => child,
+            Err(error) => return format!("{program} unavailable ({error})"),
+        };
+        let deadline = Instant::now() + budget;
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => {
+                    return match child.wait_with_output() {
+                        Ok(output) => String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+                        Err(error) => format!("{program} output unreadable ({error})"),
+                    };
+                }
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+                Ok(None) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return format!("{program} timed out after {budget:?}");
+                }
+                Err(error) => return format!("{program} wait failed ({error})"),
+            }
         }
     }
 
@@ -446,5 +473,24 @@ mod negative_controls {
             .join_within(Duration::from_secs(10))
             .expect("two connections for two expected requests succeed");
         assert_eq!(Arc::strong_count(&probe), 1);
+    }
+
+    /// A missing diagnostic tool yields a note, not a panic or a hang.
+    #[test]
+    fn a_missing_listing_tool_is_reported_as_a_note() {
+        let note = listening_sockets("ashe-no-such-diagnostic-tool", &[], LSOF_BUDGET);
+        assert!(
+            note.starts_with("ashe-no-such-diagnostic-tool unavailable"),
+            "{note}"
+        );
+    }
+
+    /// A tool that does not finish within the budget is killed and reported.
+    #[test]
+    fn a_listing_tool_that_overruns_its_budget_is_killed_and_reported() {
+        let started = Instant::now();
+        let note = listening_sockets("sleep", &["5"], Duration::from_millis(100));
+        assert!(note.contains("timed out"), "{note}");
+        assert!(started.elapsed() < Duration::from_secs(10), "bounded wait");
     }
 }
