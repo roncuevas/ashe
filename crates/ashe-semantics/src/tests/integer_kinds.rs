@@ -460,3 +460,11 @@ fn compound_literal_arithmetic_inside_a_conversion_keeps_int_evaluation() {
     analyze_source("fn main() { print(UInt8(200 + 100 - 100)) }")
         .expect("the compound constant is 200 and fits UInt8");
 }
+
+/// A negation under an unsigned target keeps its ordinary `Int` typing, and a
+/// nested sign is never retyped, so these conversions still analyze as before.
+#[test]
+fn signed_literals_under_a_conversion_keep_their_ordinary_typing() {
+    analyze_source("fn main() { print(UInt8(-0)) print(Int8(-(+128))) print(UInt8(exactly: -0)) }")
+        .expect("these conversions were accepted before contextual literals");
+}

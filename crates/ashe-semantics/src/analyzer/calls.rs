@@ -538,7 +538,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         target: IntegerKind,
         exact: bool,
     ) -> Option<Type> {
-        if is_single_integer_literal(argument)
+        if is_direct_integer_literal(argument, target)
             && let Ok(Some(value)) = crate::const_integer_value(argument, symbols, &self.signatures)
         {
             let mut candidates = vec![target];
@@ -589,14 +589,17 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 }
 
-/// An integer literal, possibly under unary `+` or `-`.
-fn is_single_integer_literal(expression: &Expression) -> bool {
+/// An integer literal, or `-literal` for a signed target. A unary sign under an
+/// unsigned target stays with the ordinary `Int` typing (`UInt8(-0)` is not a
+/// negation of an unsigned value), and a sign nested in another expression is
+/// never retyped (`Int8(-(+128))` keeps its `Int` evaluation).
+fn is_direct_integer_literal(expression: &Expression, target: IntegerKind) -> bool {
     match &expression.kind {
         ExpressionKind::IntegerLiteral(_) => true,
         ExpressionKind::Unary {
-            operator: UnaryOperator::Positive | UnaryOperator::Negative,
+            operator: UnaryOperator::Negative,
             operand,
-        } => is_single_integer_literal(operand),
+        } => target.signed && matches!(operand.kind, ExpressionKind::IntegerLiteral(_)),
         _ => false,
     }
 }
