@@ -1,6 +1,9 @@
 #[path = "io3_http/cases.rs"]
 mod cases;
 mod common;
+#[path = "common/http_server.rs"]
+mod http_server;
+use http_server::LocalServer;
 #[path = "io3_http/tls.rs"]
 mod tls;
 pub(crate) use tls::{generate_tls_fixtures, local_tls_server};
@@ -87,71 +90,38 @@ fn main() {
     compile_ashe(source)
 }
 
-fn local_server(requests: usize, status: u16, delay_ms: u64) -> (String, JoinHandle<()>) {
-    local_server_with_timeout(requests, status, delay_ms, Duration::from_secs(60))
+fn local_server(requests: usize, status: u16, delay_ms: u64) -> (String, LocalServer) {
+    let server = LocalServer::spawn(requests, move |mut stream| {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("set server read timeout");
+        let mut request = [0u8; 2048];
+        let _ = stream.read(&mut request).expect("read request headers");
+        if delay_ms > 0 {
+            thread::sleep(Duration::from_millis(delay_ms));
+        }
+        let body = b"ashe-http-ok";
+        let reason = if status == 200 { "OK" } else { "Not Found" };
+        let _ = write!(
+            stream,
+            "HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(body);
+    });
+    (format!("http://{}/response", server.address()), server)
 }
 
-fn local_server_with_timeout(
-    requests: usize,
-    status: u16,
-    delay_ms: u64,
-    accept_timeout: Duration,
-) -> (String, JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind deterministic loopback server");
-    listener
-        .set_nonblocking(true)
-        .expect("set deterministic server accept mode");
-    let address = listener.local_addr().expect("read loopback address");
-    let server = thread::spawn(move || {
-        let deadline = Instant::now() + accept_timeout;
-        for _ in 0..requests {
-            let mut stream = accept_before(&listener, deadline);
-            stream
-                .set_nonblocking(false)
-                .expect("set accepted request stream to blocking mode");
-            stream
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .expect("set server read timeout");
-            let mut request = [0u8; 2048];
-            let _ = stream.read(&mut request).expect("read request headers");
-            if delay_ms > 0 {
-                thread::sleep(Duration::from_millis(delay_ms));
-            }
-            let body = b"ashe-http-ok";
-            let reason = if status == 200 { "OK" } else { "Not Found" };
-            let _ = write!(
-                stream,
-                "HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            let _ = stream.write_all(body);
-        }
+fn local_raw_response_server(requests: usize, response: Vec<u8>) -> (String, LocalServer) {
+    let server = LocalServer::spawn(requests, move |mut stream| {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("set server read timeout");
+        let mut request = [0u8; 2048];
+        let _ = stream.read(&mut request).expect("read request headers");
+        let _ = stream.write_all(&response);
     });
-    (format!("http://{address}/response"), server)
-}
-
-fn local_raw_response_server(requests: usize, response: Vec<u8>) -> (String, JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind deterministic loopback server");
-    listener
-        .set_nonblocking(true)
-        .expect("set deterministic server accept mode");
-    let address = listener.local_addr().expect("read loopback server address");
-    let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(60);
-        for _ in 0..requests {
-            let mut stream = accept_before(&listener, deadline);
-            stream
-                .set_nonblocking(false)
-                .expect("set accepted request stream to blocking mode");
-            stream
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .expect("set server read timeout");
-            let mut request = [0u8; 2048];
-            let _ = stream.read(&mut request).expect("read request headers");
-            let _ = stream.write_all(&response);
-        }
-    });
-    (format!("http://{address}/response"), server)
+    (format!("http://{}/response", server.address()), server)
 }
 
 struct LocalBenchmarkServer {
@@ -224,91 +194,63 @@ fn local_benchmark_server() -> (String, LocalBenchmarkServer) {
     )
 }
 
-fn local_keep_alive_server() -> (String, JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind keep-alive HTTP server");
-    let address = listener
-        .local_addr()
-        .expect("read keep-alive server address");
-    let server = thread::spawn(move || {
+fn local_keep_alive_server() -> (String, LocalServer) {
+    let server = LocalServer::spawn(2, |stream| {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("set keep-alive read timeout");
+        let mut reader = BufReader::new(stream);
         for _ in 0..2 {
-            let (stream, _) = listener.accept().expect("accept pooled HTTP connection");
-            stream
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .expect("set keep-alive read timeout");
-            let mut reader = BufReader::new(stream);
-            for _ in 0..2 {
-                let mut line = String::new();
-                reader.read_line(&mut line).expect("read HTTP request line");
-                assert!(
-                    line.starts_with("GET "),
-                    "expected HTTP GET line, got {line:?}"
-                );
-                loop {
-                    line.clear();
-                    reader
-                        .read_line(&mut line)
-                        .expect("read HTTP request header");
-                    if line == "\r\n" {
-                        break;
-                    }
-                    assert!(
-                        !line.is_empty(),
-                        "connection closed before request headers ended"
-                    );
-                }
+            let mut line = String::new();
+            reader.read_line(&mut line).expect("read HTTP request line");
+            assert!(
+                line.starts_with("GET "),
+                "expected HTTP GET line, got {line:?}"
+            );
+            loop {
+                line.clear();
                 reader
-                    .get_mut()
-                    .write_all(
-                        b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: keep-alive\r\n\r\nashe-http-ok",
-                    )
-                    .expect("write keep-alive response");
+                    .read_line(&mut line)
+                    .expect("read HTTP request header");
+                if line == "\r\n" {
+                    break;
+                }
+                assert!(
+                    !line.is_empty(),
+                    "connection closed before request headers ended"
+                );
             }
+            reader
+                .get_mut()
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: keep-alive\r\n\r\nashe-http-ok",
+                )
+                .expect("write keep-alive response");
         }
     });
-    (format!("http://{address}/pooled"), server)
+    (format!("http://{}/pooled", server.address()), server)
 }
 
-fn local_bad_tls_server(requests: usize) -> (String, JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind failed TLS server");
-    listener
-        .set_nonblocking(true)
-        .expect("set failed TLS server nonblocking");
-    let address = listener
-        .local_addr()
-        .expect("read failed TLS server address");
-    let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(60);
-        for _ in 0..requests {
-            let mut stream = accept_before(&listener, deadline);
-            let mut hello = [0u8; 64];
-            let _ = stream.read(&mut hello);
-            let _ = stream.write_all(b"not a TLS handshake");
-        }
+fn local_bad_tls_server(requests: usize) -> (String, LocalServer) {
+    let server = LocalServer::spawn(requests, |mut stream| {
+        let mut hello = [0u8; 64];
+        let _ = stream.read(&mut hello);
+        let _ = stream.write_all(b"not a TLS handshake");
     });
-    (format!("http://{address}"), server)
+    (format!("http://{}", server.address()), server)
 }
 
-fn local_stalled_tls_server(requests: usize) -> (String, JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind stalled TLS server");
-    listener
-        .set_nonblocking(true)
-        .expect("set stalled TLS server nonblocking");
-    let address = listener
-        .local_addr()
-        .expect("read stalled TLS server address");
-    let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(60);
-        for _ in 0..requests {
-            let mut stream = accept_before(&listener, deadline);
-            stream
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .expect("set stalled TLS read timeout");
-            let mut hello = [0u8; 1024];
-            let _ = stream.read(&mut hello);
-            thread::sleep(Duration::from_millis(500));
-        }
+fn local_stalled_tls_server(requests: usize) -> (String, LocalServer) {
+    let server = LocalServer::spawn(requests, |mut stream| {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("set stalled TLS read timeout");
+        let mut hello = [0u8; 1024];
+        let _ = stream.read(&mut hello);
+        // Simulated stall of the response; not a synchronization point.
+        thread::sleep(Duration::from_millis(500));
     });
-    (format!("http://{address}"), server)
+    (format!("http://{}", server.address()), server)
 }
 
 fn local_delayed_response_server(
@@ -317,106 +259,54 @@ fn local_delayed_response_server(
     first_body: Vec<u8>,
     final_body: Vec<u8>,
     delay: Duration,
-) -> (String, JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind deterministic loopback server");
-    listener
-        .set_nonblocking(true)
-        .expect("set deterministic server accept mode");
-    let address = listener.local_addr().expect("read loopback server address");
-    let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(60);
-        for _ in 0..requests {
-            let mut stream = accept_before(&listener, deadline);
-            stream
-                .set_nonblocking(false)
-                .expect("set accepted request stream to blocking mode");
-            let mut request = [0u8; 2048];
-            let _ = stream.read(&mut request).expect("read request headers");
-            if delay_before_headers {
-                thread::sleep(delay);
-                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: close\r\n\r\nashe-http-ok");
-            } else {
-                let header = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    first_body.len() + final_body.len()
-                );
-                let _ = stream.write_all(header.as_bytes());
-                let _ = stream.write_all(&first_body);
-                thread::sleep(delay);
-                let _ = stream.write_all(&final_body);
-            }
-        }
-    });
-    (format!("http://{address}/delayed"), server)
-}
-
-fn local_header_overflow_server() -> (String, JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind local header limit server");
-    listener
-        .set_nonblocking(true)
-        .expect("set local header listener nonblocking");
-    let address = listener
-        .local_addr()
-        .expect("read local header server address");
-    let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(60);
-        let mut response = String::from("HTTP/1.1 200 OK\r\n");
-        for header in 0..65 {
-            response.push_str(&format!("X-Overflow-{header}: x\r\n"));
-        }
-        response.push_str("Content-Length: 0\r\nConnection: close\r\n\r\n");
-        for _ in 0..2 {
-            let mut stream = accept_before(&listener, deadline);
-            stream
-                .set_nonblocking(false)
-                .expect("set local header stream blocking");
-            let mut request = [0u8; 2048];
-            let _ = stream.read(&mut request).expect("read local HTTP request");
-            stream
-                .write_all(response.as_bytes())
-                .expect("write oversized HTTP header list");
-        }
-    });
-    (format!("http://{address}/headers"), server)
-}
-
-fn local_chunked_server(requests: usize) -> (String, JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback chunked server");
-    listener
-        .set_nonblocking(true)
-        .expect("set chunked server accept mode");
-    let address = listener
-        .local_addr()
-        .expect("read loopback chunked address");
-    let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(60);
-        for _ in 0..requests {
-            let mut stream = accept_before(&listener, deadline);
-            stream
-                .set_nonblocking(false)
-                .expect("set accepted chunked stream to blocking mode");
-            let mut request = [0u8; 2048];
-            let _ = stream.read(&mut request);
+) -> (String, LocalServer) {
+    let server = LocalServer::spawn(requests, move |mut stream| {
+        let mut request = [0u8; 2048];
+        let _ = stream.read(&mut request).expect("read request headers");
+        if delay_before_headers {
+            thread::sleep(delay);
             let _ = stream.write_all(
-                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\nc\r\nashe-http-ok\r\n0\r\n\r\n",
+                b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: close\r\n\r\nashe-http-ok",
             );
+        } else {
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                first_body.len() + final_body.len()
+            );
+            let _ = stream.write_all(header.as_bytes());
+            let _ = stream.write_all(&first_body);
+            thread::sleep(delay);
+            let _ = stream.write_all(&final_body);
         }
     });
-    (format!("http://{address}/chunked"), server)
+    (format!("http://{}/delayed", server.address()), server)
 }
 
-fn accept_before(listener: &TcpListener, deadline: Instant) -> std::net::TcpStream {
-    loop {
-        match listener.accept() {
-            Ok((stream, _)) => return stream,
-            Err(error)
-                if error.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline =>
-            {
-                thread::sleep(Duration::from_millis(5));
-            }
-            Err(error) => panic!("accept local HTTP request before deadline: {error}"),
-        }
+fn local_header_overflow_server() -> (String, LocalServer) {
+    let mut response = String::from("HTTP/1.1 200 OK\r\n");
+    for header in 0..65 {
+        response.push_str(&format!("X-Overflow-{header}: x\r\n"));
     }
+    response.push_str("Content-Length: 0\r\nConnection: close\r\n\r\n");
+    let server = LocalServer::spawn(2, move |mut stream| {
+        let mut request = [0u8; 2048];
+        let _ = stream.read(&mut request).expect("read local HTTP request");
+        stream
+            .write_all(response.as_bytes())
+            .expect("write oversized HTTP header list");
+    });
+    (format!("http://{}/headers", server.address()), server)
+}
+
+fn local_chunked_server(requests: usize) -> (String, LocalServer) {
+    let server = LocalServer::spawn(requests, |mut stream| {
+        let mut request = [0u8; 2048];
+        let _ = stream.read(&mut request);
+        let _ = stream.write_all(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\nc\r\nashe-http-ok\r\n0\r\n\r\n",
+        );
+    });
+    (format!("http://{}/chunked", server.address()), server)
 }
 
 fn fixture(url: &str, limit: usize) -> String {
