@@ -1,8 +1,9 @@
-//! Integration tests for `ashe symbols` (AI-2 slice 1).
+//! Integration tests for `ashe symbols` and `ashe references` (AI-2).
 
 mod bridges;
 mod collisions;
 mod contract;
 mod generated;
+mod references;
 mod support;
 mod targets;

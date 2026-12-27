@@ -19,6 +19,7 @@ ashe bridge build <AsheBridge.toml> [--locked] [--offline] [--release]
 ashe bridge discover <AsheBridge.toml> [--offline]
 ashe check <source-file> --diagnostics json
 ashe symbols --format json <package-root>
+ashe references --format json <package-root> (--symbol <id> | --file <path> --offset <byte>)
 ashe --version
 ```
 
@@ -39,6 +40,8 @@ The native backend is an early subset. Ordinary runtime integer arithmetic traps
 ## Symbol listing
 
 `ashe symbols --format json <package-root>` prints the top-level declarations of a package as JSON on stdout: functions, foreign functions, structs, enums, type aliases, and protocols, each with its canonical identity, visibility, signature, file, byte range, and one-based location. The command is read-only: it never writes `Package.lock`, runs no external process, and never lowers to IR or LLVM. It runs the same resolution and semantic checks as `ashe check <package-root>`, except that a library package does not need `fn main()`. On any error it prints the diagnostic envelope on stderr, exits 1, and prints no symbol list. The root package's generated bridge modules are listed when their generation is current, as `check` requires; recipes in dependencies are ignored, as `check` ignores them. Generated declarations have a `file` under `Generated/` and placeholder bodies, not behaviour. Read-only does not mean isolated from the filesystem. The schema and its known limits are in [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md).
+
+`ashe references --format json <package-root>` prints the uses, in the root package, of one top-level declaration. Select it with `--symbol <id>`, an id as `symbols` prints it (dependency and `Std` declarations too), or with `--file <path> --offset <byte>` on its name at a declaration or a use. It has the same checks and read-only behaviour as `symbols`, and answers nothing for a program that fails them. Locals, parameters, members and enum cases are not supported. The response is in [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md), section 8.
 
 ## Shared-library builds
 

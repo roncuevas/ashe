@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Interleaved A/B latency of `ashe check` for two binaries (baseline, candidate).
+"""Interleaved A/B latency of `ashe check`, `build` or `symbols` for two binaries.
 
 Per round and per workload class, both binaries run back to back; the order
 alternates each round to cancel position effects. Reports p50/p95 per binary,
@@ -9,7 +9,7 @@ the repository revision and the host, so a result can be tied to its inputs.
 
 Usage:
   ab_check_latency.py --baseline BIN --candidate BIN --output OUT.json
-                      [--warmup 5] [--repeats 60]
+                      [--command check|build|symbols] [--warmup 5] [--repeats 60]
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ sys.path.insert(0, str(BENCH))
 sys.path.insert(0, str(HERE))
 import measure_cli  # noqa: E402
 import measure_check_latency as mcl  # noqa: E402
+import measure_symbols  # noqa: E402
 
 
 def bootstrap_median_ci(values: list[float], iterations: int = 10000, seed: int = 20261225):
@@ -56,6 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--baseline", type=Path, required=True)
     p.add_argument("--candidate", type=Path, required=True)
+    p.add_argument("--command", choices=("check", "build", "symbols"), default="check")
     p.add_argument("--warmup", type=int, default=5)
     p.add_argument("--repeats", type=int, default=60)
     p.add_argument("--output", type=Path, required=True)
@@ -76,9 +78,33 @@ def main(argv: list[str] | None = None) -> int:
         medium = work / "medium"
         shutil.copytree(mcl.MEDIUM, medium, ignore=shutil.ignore_patterns(".ashe"))
         classes = {"small": small, "medium": medium, "large": large}
-        for target in classes.values():
-            for binary in binaries.values():
-                mcl.verify_class(binary, target, None)
+        expected: dict[str, bytes] = {}
+        if a.command == "symbols":
+            # `symbols` reads packages only; the expected documents do not come
+            # from the binaries under test.
+            package = work / "small-package"
+            mcl.write_files(package, {
+                "Package.ashe": 'package "SmallSymbols" {\n    version "0.1.0"\n}\n',
+                "Sources/main.ashe": mcl.SMALL.read_text(),
+            })
+            classes["small"] = package
+            expected = measure_symbols.expected_outputs()
+            for name, target in classes.items():
+                for binary in binaries.values():
+                    measure_symbols.verify(binary, target, expected[name])
+        else:
+            for target in classes.values():
+                for binary in binaries.values():
+                    mcl.verify_class(binary, target, None)
+
+        def invocation(label: str, name: str, target: Path) -> tuple[list[str], str]:
+            binary = str(binaries[label])
+            if a.command == "symbols":
+                return measure_symbols.symbols_command(binaries[label], target), expected[name].decode()
+            if a.command == "build":
+                output = work / f"built-{name}-{label}"
+                return [binary, "build", str(target), "-o", str(output)], f"Built {output}\n"
+            return [binary, "check", str(target)], f"Checked {target}\n"
 
         pairs: dict[str, list[float]] = {name: [] for name in classes}
         rss_pairs: dict[str, list[float]] = {name: [] for name in classes}
@@ -90,9 +116,9 @@ def main(argv: list[str] | None = None) -> int:
             for name, target in classes.items():
                 times = {}
                 for label in order:
-                    cmd = [str(binaries[label]), "check", str(target)]
+                    cmd, stdout = invocation(label, name, target)
                     m = measure_cli.measure_command(cmd)
-                    mcl.require_exact(m, cmd, f"Checked {target}\n")
+                    mcl.require_exact(m, cmd, stdout)
                     times[label] = m
                 if r >= a.warmup:
                     samples[name]["baseline"].append(times["baseline"])
@@ -106,6 +132,7 @@ def main(argv: list[str] | None = None) -> int:
                     )
 
         report: dict = {
+            "command": a.command,
             "loadavg_before_run": list(os.getloadavg()),
             "repeats": a.repeats,
             "warmup": a.warmup,

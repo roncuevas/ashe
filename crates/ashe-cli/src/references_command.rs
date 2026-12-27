@@ -1,0 +1,153 @@
+//! `ashe references --format json <package-root> (--symbol <id> | --file <path>
+//! --offset <byte>)`: read-only uses of one top-level declaration (AI-2 slice 2,
+//! phase 2a). The query lives in `ashe-query`.
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use ashe_query::{Place, QueryError, ReferenceQuery, References};
+use serde_json::{Value, json};
+
+use crate::{diagnostics, module_loader, report_external_error, report_json, usage_error};
+
+const COMMAND: &str = "references";
+
+pub(crate) fn run(arguments: &[OsString]) -> ExitCode {
+    let Some((root, query)) = parse(arguments) else {
+        return usage_error();
+    };
+    if !root.join("Package.ashe").is_file() {
+        return usage_error();
+    }
+    let generated = &module_loader::discover_generated_modules;
+    match ashe_query::package_references(&root, generated, &query) {
+        Ok(found) => {
+            println!("{}", render(&found));
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            report(&root, error);
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn report(root: &std::path::Path, error: QueryError) {
+    match error {
+        QueryError::Load(error) => module_loader::report_load_error(error, COMMAND, true),
+        QueryError::Semantic { errors, files } => {
+            report_json(COMMAND, diagnostics::semantics_from_files(&errors, &files));
+        }
+        QueryError::UnknownSymbol(id) => report_external_error(
+            root,
+            COMMAND,
+            true,
+            "query.unknown_symbol",
+            format!("no top-level declaration has the id `{id}`"),
+        ),
+        QueryError::NoSymbolAtPosition { file, offset } => report_external_error(
+            root,
+            COMMAND,
+            true,
+            "query.no_symbol_at_position",
+            format!("no top-level symbol is named at byte {offset} of `{file}`"),
+        ),
+    }
+}
+
+/// `--format json`, the root and one selector, with flags in any order.
+fn parse(arguments: &[OsString]) -> Option<(PathBuf, ReferenceQuery)> {
+    let (mut root, mut format, mut symbol, mut file, mut offset) = (None, None, None, None, None);
+    let mut rest = arguments.iter();
+    while let Some(argument) = rest.next() {
+        let slot = match argument.to_str() {
+            Some("--format") => &mut format,
+            Some("--symbol") => &mut symbol,
+            Some("--file") => &mut file,
+            Some("--offset") => &mut offset,
+            Some(flag) if flag.starts_with("--") => return None,
+            _ if root.is_none() => {
+                root = Some(PathBuf::from(argument));
+                continue;
+            }
+            _ => return None,
+        };
+        if slot.replace(rest.next()?.to_str()?.to_owned()).is_some() {
+            return None;
+        }
+    }
+    if format.as_deref() != Some("json") {
+        return None;
+    }
+    let query = match (symbol, file, offset) {
+        (Some(id), None, None) => ReferenceQuery::Symbol(id),
+        (None, Some(file), Some(offset)) => ReferenceQuery::Position {
+            file,
+            offset: offset.parse().ok()?,
+        },
+        _ => return None,
+    };
+    Some((root?, query))
+}
+
+fn render(found: &References) -> String {
+    let mut target = place_value(&found.definition);
+    target["id"] = found.target.canonical().into();
+    let document = json!({
+        "schemaVersion": 1,
+        "command": COMMAND,
+        "success": true,
+        "target": target,
+        "references": found.references.iter().map(place_value).collect::<Vec<_>>(),
+        "files": found
+            .files
+            .iter()
+            .map(|(file, sha256)| json!({ "file": file, "sha256": sha256 }))
+            .collect::<Vec<_>>(),
+    });
+    serde_json::to_string_pretty(&document).expect("reference document serializes")
+}
+
+fn place_value(place: &Place) -> Value {
+    json!({
+        "file": place.file,
+        "range": { "start": place.range.start, "end": place.range.end },
+        "location": { "line": place.location.line, "column": place.location.column },
+        "origin": place.origin.as_str(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_one_selector_and_rejects_the_rest() {
+        let parse = |line: &str| {
+            parse(&line.split(' ').map(OsString::from).collect::<Vec<_>>()).map(|(_, q)| q)
+        };
+        assert_eq!(
+            parse("--format json pkg --symbol a.b#struct:C"),
+            Some(ReferenceQuery::Symbol("a.b#struct:C".into()))
+        );
+        assert_eq!(
+            parse("pkg --offset 3 --file Sources/main.ashe --format json"),
+            Some(ReferenceQuery::Position {
+                file: "Sources/main.ashe".into(),
+                offset: 3
+            })
+        );
+        for rejected in [
+            "--format json pkg",
+            "pkg --symbol x",
+            "--format json pkg --symbol x --file f --offset 1",
+            "--format json pkg --file f",
+            "--format json pkg --file f --offset -1",
+            "--format json pkg other --symbol x",
+            "--format json pkg --symbol x --symbol y",
+        ] {
+            assert_eq!(parse(rejected), None, "{rejected}");
+        }
+    }
+}
