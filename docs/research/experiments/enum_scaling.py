@@ -28,13 +28,16 @@ for k in map(int, sys.argv[2:] or ("1", "4", "16", "64")):
                 'let mut t=0;for _ in 0..10{for e in &a{t+=val(e)}}println!("{}",t)}\n')
     subprocess.run([ashe, "build", "e.ashe", "-o", "e.a", "--release"], check=True, capture_output=True)
     subprocess.run(["rustc", "-O", "-Coverflow-checks=on", "e.rs", "-o", "e.r"], check=True)
-    row = []
-    for name in ("e.a", "e.r"):
+    programs = ("e.a", "e.r")
+    for name in programs:
         cold = subprocess.run([f"./{name}"], capture_output=True)
         if cold.returncode or cold.stdout != expected or cold.stderr:
             sys.exit(f"{name}: cold run rejected (exit={cold.returncode}, stdout_matches={cold.stdout == expected}, stderr_bytes={len(cold.stderr)})")
-        best = []
-        for _ in range(5):
+    samples_s = {name: [] for name in programs}
+    max_rss_bytes = {name: [] for name in programs}
+    for round_index in range(5):
+        order = programs if round_index % 2 == 0 else tuple(reversed(programs))
+        for name in order:
             done = subprocess.run([time_command, "-l", "-o", "time.txt", f"./{name}"], capture_output=True)
             if done.returncode or done.stdout != expected or done.stderr:
                 sys.exit(f"{name}: timed run rejected (exit={done.returncode}, stdout_matches={done.stdout == expected}, stderr_bytes={len(done.stderr)})")
@@ -43,7 +46,13 @@ for k in map(int, sys.argv[2:] or ("1", "4", "16", "64")):
             peak = re.search(r"(\d+)  maximum resident", report)
             if real is None or peak is None:
                 sys.exit(f"{name}: incomplete /usr/bin/time report: {report!r}")
-            best.append((float(real[1]), int(peak[1])))
-        seconds, peak = min(best)
-        row.append(f"{seconds:.2f} s {peak / 1e6:.0f} MB")
-    print(f"{k} cases: Ashe {row[0]}, Rust {row[1]}")
+            samples_s[name].append(float(real[1]))
+            max_rss_bytes[name].append(int(peak[1]))
+    print(json.dumps({
+        "cases": k,
+        "samples_s": samples_s,
+        "p50_s": {name: sorted(values)[len(values) // 2] for name, values in samples_s.items()},
+        "p95_s": {name: max(values) for name, values in samples_s.items()},
+        "max_rss_bytes": max_rss_bytes,
+        "paired_delta_s": [ashe_s - rust_s for ashe_s, rust_s in zip(samples_s["e.a"], samples_s["e.r"])],
+    }))
