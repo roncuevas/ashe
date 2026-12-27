@@ -236,3 +236,9 @@ A second investigation read the same code separately. Full evidence is in [`INDE
 | `ashe-ir` depends on `ashe-parser` | DISAGREED | Test-only dependency; corrected above |
 
 **Added recommendation.** Make the IR carry every ownership action, so that codegen only translates it. Decide whether that needs a control-flow IR before closures and `defer` are designed. The review compares three target architectures, with diagrams, in its section 4.
+
+## Phase 4: correction on ownership and the backend
+
+The Phase 3 note above is COMPLEMENTED by a closer reading. Language rules (moves, borrows, `Copyable`) live only in `ashe-semantics`. What is split is their *lowering*: drop flags, the end of temporaries, some retains, `switch` payload ownership, and child cancellation are worked out in the LLVM crate. Generating retain and release code there is normal and should stay.
+
+A second backend would not repeat language rules, but it would have to rediscover those five facts. Section 15.4 of [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md) proposes an IR contract. The recommended first step is a shared cleanup tree in the current IR, not a new IR.

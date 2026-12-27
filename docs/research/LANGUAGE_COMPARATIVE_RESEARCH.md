@@ -216,3 +216,11 @@ Code examples and evidence are in section 7 of [`INDEPENDENT_ARCHITECTURE_REVIEW
 | Unary minus | NEW FINDING | `-a * 2` means `-(a * 2)` and can trap when the true result fits |
 
 Decisions for the owner, from most to least expensive to delay: error conversion, unary minus, resource types. Nothing here approves a syntax change.
+
+## Phase 4: corrections and proposals
+
+- **Resource types.** The Phase 3 statement that `own` protects little is QUESTIONED and corrected. `own` consumes any value, so using it twice is rejected. A copy made beforehand, or a forgotten `close`, is still accepted.
+- **Unary minus.** Binding tighter never changes a printed result; it only changes which edge cases trap. Checked for all 8-bit pairs.
+- **Errors.** The obstacle to conversion is that errors are passed as text. A typed error value comes first.
+
+Comparisons, hypothetical syntax, and minimum scope are in section 16 of [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md). Nothing there is approved.

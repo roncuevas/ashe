@@ -158,3 +158,15 @@ Earlier phases ran no benchmarks. A later review measured small synthetic progra
 | Agent tokens | Better errors before new syntax | [Research on type errors](https://arxiv.org/abs/2606.01522) favors detail | No | Low | Attempts per solved task | Partly |
 
 **Revised order:** cleanup sharing, trap reports, enum layout, strings and output, prebuilt runtime. Build a realistic edit trace before any incremental engine; that earlier recommendation stands.
+
+## Phase 4: causes and measured potential
+
+| Phase 3 opportunity | Verdict | Cause and potential |
+|---|---|---|
+| Share error cleanup | COMPLEMENTED | Starts in the IR, not only in codegen. Early `return` is affected too. A prototype cut 16.8 s to 0.46 s |
+| "LLVM is the victim" | CONFIRMED | With 200 exits, 76% of pass time went to merging duplicated block endings |
+| Direct string building | CONFIRMED | The memory stream and number allocations are about 70% of the time |
+| Write strings in one call | CONFIRMED | `putchar` per byte explains all of it |
+| Tagged union | COMPLEMENTED | Also saves time: 64 cases took 0.31 s against 0.01 s in Rust |
+
+Swift 6.4.4 shows the same quadratic growth for this pattern (11.4 s at 400 calls), so its cleanup emission is not a model. Details are in sections 15.1–15.3 of [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md); scripts are in [`experiments/`](experiments/README.md).
