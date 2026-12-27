@@ -11,17 +11,17 @@ Evidence is cited by file and function on `origin/main` at the time of writing. 
 | Concurrency semantics | `async`, `await`, `Future`, `taskgroup`, error observation, cooperative cancellation, join order | CORE (Ashe semantics) | No. Changing these is a language change. |
 | Executor | Drives Ashe frames on the owner thread: resumes them, observes completions, runs cleanup | IO, with codegen | Only behind an equivalent contract (section 3). |
 | Scheduler | The ordering policy among ready frames within the semantic rules (round-robin, earliest-created failure) | IO, bound by CORE's rules | Partially: the policy may vary only if it reproduces the observable order. |
-| Thread manager | Creates and joins the threads that run the provider | IO | Yes, in principle. Today it is inside the provider (section 6). |
+| Thread manager | Creates and joins the threads that run the provider | IO | Candidate; not substitutable until a second implementation passes section 8. Today it is inside the provider (section 6). |
 | Coroutine frames | LLVM stackless frames: layout, suspension points, destruction | LLVM backend | No. Frame layout is tied to `llvm.coro.*`. |
 | IO bridge | The C ABI between generated code and the Rust sink: operations, events, cancellation state | IO | Its signatures are the candidate boundary (section 3), but it is not a contract yet. |
-| External providers | Timers and HTTP (Tokio today) | IO | Yes by design; only `tokio_provider.rs` depends on Tokio. |
+| External providers | Timers and HTTP (Tokio today) | IO | Candidate; not substitutable until a second implementation passes section 8. Only `tokio_provider.rs` depends on Tokio. |
 
 ## 2. Where each responsibility lives today
 
 | Responsibility | Location | Substitution status |
 |---|---|---|
 | Semantic rules for taskgroup, errors, cancellation | `ashe-semantics`, `ashe-ir` (`Await`, `TaskGroup`), `docs/CONCURRENCY.md` | Semantic. Not a component. |
-| Frame creation, suspension, destruction | `ashe-codegen-llvm/src/function_async.rs` (`llvm.coro.free`, `llvm.coro.destroy` at line 483) and `async_runtime.rs` (`ashe_runtime_future_destroy`, `alwaysinline`) | Coupled to LLVM coroutines. |
+| Frame creation, suspension, destruction | `ashe-codegen-llvm/src/function_async.rs` (`llvm.coro.free` at line 483) and `async_runtime.rs` (`ashe_runtime_future_destroy`, and `llvm.coro.destroy` at lines 27–29) | Coupled to LLVM coroutines. |
 | Taskgroup emission: join, error observation, cleanup flags | `function_async_taskgroup.rs` | Coupled to codegen. It emits the calls below. |
 | Per-program ready queue, slots, frame and operation indexes | `ashe-cli/src/commands/io_runtime.c` (`ashe_io_queue_create/start/finish/destroy`) | C source, compiled into programs that use async. Candidate for substitution. |
 | Sink: pending events, operation registry, states, cancel, retire, close | `ashe-cli/src/io_bridge.rs` (`ashe_io_sink_*`, `Mutex` and `Condvar` per sink, process-wide `REGISTRY`) | Rust with a C ABI. Candidate for substitution. |
@@ -48,7 +48,7 @@ An operation is registered for a group (`operation_register`), receives an event
 
 ### 4.2 Thread affinity and migration
 
-- Frames and non-atomic managed values belong to the owner thread (`docs/V0.9_IO0_PROVIDER_CONTRACT.md`). The provider notifies the sink; it does not resume frames. In `tokio_provider.rs`, a grep for frame resumption (`resume`, `poll_once`, `ashe_runtime_future`, `coro`) found no match. The provider's only calls into the sink are `notify` (lines 334, 555) and `publish_http_result` (lines 359, 379). This is a grep result, not a test.
+- Frames and non-atomic managed values belong to the owner thread (`docs/V0.9_IO0_PROVIDER_CONTRACT.md`). The provider notifies the sink; it does not resume frames. In `tokio_provider.rs`, a grep for frame resumption (`resume`, `poll_once`, `ashe_runtime_future`, `coro`) found no match. The provider's calls into the sink include `notify` (lines 334, 555), `publish_http_result` (lines 359, 379), `fail_sink` (nine call sites), and direct state changes under `lock_sink` (six places). A replacement must reproduce all of these. This is a grep result, not a test.
 - **Migration:** none. Frames do not move between threads, and no task is re-scheduled onto another thread. If a future scheduler wanted migration, it would need the non-atomic counts to become atomic or the frames to stay pinned; this is a semantic decision for CORE, not an executor detail.
 
 ### 4.3 Concurrent wakeups, duplicates, and stale notifications
@@ -58,13 +58,13 @@ An operation is registered for a group (`operation_register`), receives an event
 - A readiness event for an operation already marked ready returns `STATUS_DUPLICATE`; for a terminal operation it returns `STATUS_STALE`.
 - A completion for an operation with a pending cancellation returns `STATUS_CANCEL_WON`; a second completion returns `STATUS_DUPLICATE`.
 - A notification for an unknown cookie returns `STATUS_STALE`. Registration takes a slot and a `generation` that must be non-zero (`operation_register`). How the cookie encodes the generation, and therefore whether a reused slot can receive an old event, was not traced in this pass.
-- Wakeup is queued only when the operation is armed, so a readiness event for an unarmed operation does not enqueue.
+- A readiness event queues a wakeup only when the operation is armed. Completion and cancel-acknowledgement events queue regardless of `armed` (`io_bridge.rs:442–446`).
 
 These paths were read; the concurrency between `notify_inner` and `next_event` is protected by one `Mutex` per sink, so the state transitions are serialized. A stress test of duplicate and late events under load is not present in this audit (see section 8).
 
 ### 4.4 Cancellation
 
-`operation_cancel` is idempotent in every state:
+`operation_cancel` returns FAILED or CLOSED first, then applies this table (`io_bridge.rs:558–563`):
 
 | Current terminal state | Result |
 |---|---|
@@ -78,7 +78,7 @@ The provider side is `tokio_provider.rs` (`process_cancel`, `cancel`). The test 
 
 ### 4.5 Frame destruction
 
-Frames are destroyed by `ashe_runtime_future_destroy` and by `llvm.coro.destroy` on the cleanup path (`function_async.rs`). Destruction of a frame that is still suspended is the cleanup path of cancellation. `async_frame_liveness.rs` exists; its coverage of this path was not read. The exact ordering between frame destruction and sink retirement was not traced in this pass.
+Frames are destroyed by `ashe_runtime_future_destroy` and by `llvm.coro.destroy` on the cleanup path (`async_runtime.rs`, lines 27–29). Destruction of a frame that is still suspended is the cleanup path of cancellation. `async_frame_liveness.rs` exists; its coverage of this path was not read. The exact ordering between frame destruction and sink retirement was not traced in this pass.
 
 ### 4.6 Acknowledgement
 
@@ -109,7 +109,7 @@ With the current code, a pending operation at close is a refusal, not a cancella
 
 | Concept | Current implementation | Owner | An allocator may change it? |
 |---|---|---|---|
-| Allocator | libc `malloc`/`free` in generated IR (`runtime.rs`, `function_array_access.rs`, `function_ffi.rs`, `ffi.rs`) and in `io_runtime.c` | runtime | Yes |
+| Allocator | libc `malloc`/`free` in generated IR (`runtime.rs`, `function_array_access.rs`, `function_ffi.rs`, `ffi.rs`) and in `io_runtime.c` | runtime | Candidate; not substitutable until section 8 passes |
 | Deallocator pairing | Every `free` must receive a pointer from `malloc` in the same runtime | runtime | Only as a matched pair |
 | Ownership | Semantic rules plus drop glue emitted by LLVM | CORE | No |
 | Borrowing | Semantic only | CORE | No |
@@ -118,7 +118,7 @@ With the current code, a pending operation at close is a refusal, not a cancella
 | Destruction | Drop glue, `ashe_array_release` with optional element dropper, frame destruction | LLVM and runtime | No |
 | Layout | String descriptor `{ i64 byte_length, ptr data, i64 reference_count }`; element layout limited for 64-bit ABIs (`C_RUNTIME_BOUNDARY.md`) | LLVM and runtime | No |
 | Buffer transfer | `own` moves at the semantic level; sink HTTP results hold provider data until retire | CORE and IO | Transfer rules no; provider buffer handling yes |
-| Copy operations | `memcpy`, `memcmp` over explicit lengths (`ashe_wrap_c_string` copies `strlen + 1` bytes) | runtime | Yes |
+| Copy operations | `memcpy`, `memcmp` over explicit lengths (`ashe_wrap_c_string` copies `strlen + 1` bytes) | runtime | Candidate; not substitutable until section 8 passes |
 
 ### 5.2 Size, alignment, and the allocator/deallocator pair
 
@@ -128,7 +128,7 @@ With the current code, a pending operation at close is a refusal, not a cancella
 
 ### 5.3 Zero-size allocations
 
-Two call sites were checked: the array write path allocates a header, and `ashe_wrap_c_string` allocates `strlen + 1` bytes, so neither requests zero bytes. The other `malloc` sites were not all audited, so the claim that no site requests zero bytes is not established. A contract must require a non-zero size or define the behavior of zero explicitly.
+Every `malloc` site checked requests at least one byte: the array write path allocates a header, `ashe_wrap_c_string` allocates `strlen + 1`, `ffi.rs:298` and `function_ffi.rs:379` use a size of at least 1, `ffi.rs:323` sits behind an empty check, and `io_runtime.c:630` rejects a zero count. The allocation sites at `function_async.rs:375`, `function_arrays.rs:55`, `function_array_append.rs:207`, and `runtime.rs:227/250/266` were not traced for zero size, so the claim that no site requests zero bytes is not established. A contract must require a non-zero size or define the behavior of zero explicitly.
 
 ### 5.4 Overflow
 
@@ -164,7 +164,7 @@ The right-hand column is an implementation choice and may change if the left-han
 
 ## 7. Which responsibilities a replacement could realistically take
 
-- **Could be replaced, with a contract:** the C ready queue (`io_runtime.c`), the sink state machine (`io_bridge.rs`), the provider driver thread and runtime (`tokio_provider.rs`), and the allocator behind a fixed set of symbols.
+- **Candidates for substitution, once a contract exists and a second implementation passes section 8:** the C ready queue (`io_runtime.c`), the sink state machine (`io_bridge.rs`), the provider driver thread and runtime (`tokio_provider.rs`), and the allocator behind a fixed set of symbols.
 - **Coupled to LLVM and not replaceable without a backend change:** frame layout and suspension (`llvm.coro.*`), taskgroup emission, drop glue, and retain/release emission.
 - **Semantic, not a component:** the ordering rules, the cancellation rules, the ownership rules, and the non-atomic count rule.
 
