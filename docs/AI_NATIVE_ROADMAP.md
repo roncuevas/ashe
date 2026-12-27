@@ -1,6 +1,6 @@
 # AI-Native roadmap (proposal)
 
-**Status:** AI-0 and AI-1 are closed. AI-2 slice 1 contract was approved by CORE on 2026-12-25 (decisions in `AI_NATIVE_AI2_CONTRACT.md`, section 12); phase 0a is integrated through PR #73 (`e78307a87`) and the package collision rules through PR #79 (`56b62c0`). Slice 1 (`ashe-query`/`ashe symbols`) is merged through PR #78 (`42bfc23`); it is not a cross-syntax identity layer. Phase 0b (generated-module listing) is closed through PR #104 (`150d52d`). AI-2 slice 2a (top-level declaration references) is integrated through PR #114 at `d012895`; local references, expression types, partial analysis and AI-3 remain separate gates. The design and phase contract is [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md).
+**Status:** AI-0 and AI-1 are closed. AI-2 slice 1 contract was approved by CORE on 2026-12-25 (decisions in `AI_NATIVE_AI2_CONTRACT.md`, section 12); phase 0a is integrated through PR #73 (`e78307a87`) and the package collision rules through PR #79 (`56b62c0`). Slice 1 (`ashe-query`/`ashe symbols`) is merged through PR #78 (`42bfc23`); it is not a cross-syntax identity layer. Phase 0b (generated-module listing) is closed through PR #104 (`150d52d`). Slice 2 (references and types) is designed in [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md); only phase 2a is authorized.
 **Evidence:** [`AI_NATIVE_AI0_AI1_REPORT.md`](AI_NATIVE_AI0_AI1_REPORT.md).
 **Evidence scope:** the tokenizer and latency results are historical measurements pinned to the commits and tool versions recorded in the report. They characterize the current human syntax; they do not measure an agent-oriented grammar.
 
@@ -30,7 +30,7 @@ Authoritative sources that this roadmap references and does not duplicate: [`AI_
 ### ADR-004: Concrete tree (CST) and incremental engines are deferred
 
 - **Decision.** Do not adopt Rowan or Salsa now. Re-evaluate at AI-4 (formatter, trivia, source maps) and AI-7 (incremental checks) with measurements.
-- **Why.** The formatter and lossless-tree requirements are not yet specified for Ashe. Adopting either engine before the CORE grammar stabilizes would lock in losslessness and source-mapping assumptions without a demonstrated consumer.
+- **Why.** The formatter and lossless-tree requirements are not yet specified for Ashe. Adopting either engine before the CORE grammar stabilizes would conflict with the coordination rule in the plan.
 
 ## Phases and authorization
 
@@ -38,9 +38,9 @@ Authoritative sources that this roadmap references and does not duplicate: [`AI_
 |---|---|---|
 | AI-0 | Audit, reuse comparison, coordination, ADRs | Done in this line; proposal only |
 | AI-1 | Reproducible token baseline, corpus, and latency baseline | Done for the Ashe-only corpus (15 entries verified), `ashe check` latency and RSS, and the savings decomposition. Cross-language corpus extension and the agent campaign are pending. |
-| AI-2 | Read-only semantic index and CLI queries | Phase 0a merged (PR #73) and package collision rules merged (PR #79); slice 1 merged (PR #78, `ashe symbols` over the human frontend); generated-module listing (0b) closed (PR #104); slice 2a top-level declaration references integrated through PR #114 (`d012895`); phases 2b/2c and AI-3 remain gated |
+| AI-2 | Read-only semantic index and CLI queries | Phase 0a merged (PR #73) and package collision rules merged (PR #79); slice 1 merged (PR #78, `ashe symbols` over the human frontend); generated-module listing (0b) closed (PR #104); references and types (slice 2) designed; only 2a authorized |
 | AI-3 | Budgeted context selection | After AI-2 gate |
-| AI-4 | Lossless syntax tree, formatter, source maps | After the relevant grammar stabilizes in main; define per-representation losslessness and cross-representation provenance |
+| AI-4 | Lossless syntax tree, formatter, source maps | After CORE coordination and grammar stabilization; define per-representation losslessness and cross-representation provenance |
 | AI-5 | Agent-oriented source representation, measured and reversible | After AI-4 and agent evidence; same canonical AST/semantics, no grammar selected by this document |
 | AI-6 | Structured edits and refactors | After AI-2/AI-4 and a security review |
 | AI-7 | Incremental queries, caches, affected tests | After a measured baseline |
@@ -67,7 +67,7 @@ The single specification is [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT
 - Fail closed: any load, resolution, or analysis error prints the existing diagnostic envelope and no symbol list. No `partial` field in schema version 1.
 - Dependencies: `ashe-loader` (phase 0a, merged), `ashe-semantics` for the gate, `ashe-modules`, `ashe-package`, `ashe-ast`. No `ashe-ir` or `ashe-codegen-llvm`.
 
-Phase order: 0a (loader, PR #73), then slice 1 (PR #78, merged), then 0b (generated-module listing, PR #104, closed), then top-level references (2a, PR #114, integrated). Local references/types and partial analysis are not implied. Slice 1 is a query service and does not select, parse or define another source syntax. Corrections measured during slice 1 are in `AI_NATIVE_AI2_CONTRACT.md`, section 13.
+Phase order: 0a (loader, PR #73), then slice 1 (PR #78, merged), then 0b (generated-module listing, PR #104, closed), then references and types ([design](AI_NATIVE_AI2_SLICE2_DESIGN.md); only phase 2a authorized). Slice 1 is a query service and does not select, parse or define another source syntax. Corrections measured during slice 1 are in `AI_NATIVE_AI2_CONTRACT.md`, section 13.
 
 ## Coordination and integrated contracts
 
