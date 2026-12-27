@@ -354,5 +354,196 @@
         }
       }
     }
-  ]
+  ],
+  "summary": {
+    "baseline": "C_81",
+    "candidate": "D_81_86",
+    "percentile_method": "nearest-rank: sorted[ceil(fraction * n) - 1]; with n=6, p95 equals the maximum sample",
+    "bootstrap_method": "round-paired candidate-minus-baseline differences resampled with replacement; 20,000 replicates; seed 20261218; 95% percentile interval at sorted indices 499 and 19499",
+    "bootstrap_replicates": 20000,
+    "bootstrap_seed": 20261218,
+    "note": "Point estimates and intervals describe six interleaved pairs per profile on one host and fixture; paired differences, not unpaired marginal samples, define the median-delta interval.",
+    "profiles": {
+      "debug": {
+        "pairs": 6,
+        "build_seconds": {
+          "unit": "seconds",
+          "C_81_samples": [
+            12.086934917,
+            2.1048975,
+            1.346178833,
+            3.113747459,
+            1.86470425,
+            1.216540167
+          ],
+          "D_81_86_samples": [
+            5.578772334,
+            1.180013541,
+            0.846836292,
+            7.016319292,
+            0.868691625,
+            0.840708292
+          ],
+          "C_81_p50": 1.984800875,
+          "C_81_p95": 12.086934917,
+          "D_81_86_p50": 1.024352583,
+          "D_81_86_p95": 7.016319292,
+          "p50_change_percent": -48.390158634931076,
+          "paired_median_delta_candidate_minus_baseline": -0.7121132499999998,
+          "paired_median_delta_bootstrap_95_percent_interval": [
+            -3.752087604,
+            1.7633699790000001
+          ]
+        },
+        "peak_rss_bytes": {
+          "unit": "bytes",
+          "C_81_samples": [
+            117604352,
+            138067968,
+            136560640,
+            138133504,
+            139984896,
+            139116544
+          ],
+          "D_81_86_samples": [
+            81772544,
+            88408064,
+            81379328,
+            83984384,
+            88227840,
+            85295104
+          ],
+          "C_81_p50": 138100736.0,
+          "C_81_p95": 139984896,
+          "D_81_86_p50": 84639744.0,
+          "D_81_86_p95": 88408064,
+          "p50_change_percent": -38.711590936054094,
+          "paired_median_delta_candidate_minus_baseline": -52789248.0,
+          "paired_median_delta_bootstrap_95_percent_interval": [
+            -54665216.0,
+            -42745856.0
+          ]
+        },
+        "binary_bytes": {
+          "unit": "bytes",
+          "C_81_samples": [
+            2917264,
+            2917264,
+            2917264,
+            2917280,
+            2917280,
+            2917280
+          ],
+          "D_81_86_samples": [
+            2785168,
+            2785168,
+            2785168,
+            2785184,
+            2785184,
+            2785184
+          ],
+          "C_81_p50": 2917272.0,
+          "C_81_p95": 2917280,
+          "D_81_86_p50": 2785176.0,
+          "D_81_86_p95": 2785184,
+          "p50_change_percent": -4.528065946541838,
+          "paired_median_delta_candidate_minus_baseline": -132096.0,
+          "paired_median_delta_bootstrap_95_percent_interval": [
+            -132096.0,
+            -132096.0
+          ]
+        }
+      },
+      "release": {
+        "pairs": 6,
+        "build_seconds": {
+          "unit": "seconds",
+          "C_81_samples": [
+            3.78068125,
+            33.093496417,
+            4.63730675,
+            3.730437916,
+            2.975265917,
+            2.90559375
+          ],
+          "D_81_86_samples": [
+            1.704305,
+            8.833413542,
+            1.981896666,
+            1.882664167,
+            1.3370935,
+            1.325245334
+          ],
+          "C_81_p50": 3.755559583,
+          "C_81_p95": 33.093496417,
+          "D_81_86_p50": 1.7934845835,
+          "D_81_86_p95": 8.833413542,
+          "p50_change_percent": -52.244544551538276,
+          "paired_median_delta_candidate_minus_baseline": -1.9620749995,
+          "paired_median_delta_bootstrap_95_percent_interval": [
+            -13.457746479499997,
+            -1.6092604165000002
+          ]
+        },
+        "peak_rss_bytes": {
+          "unit": "bytes",
+          "C_81_samples": [
+            216793088,
+            202145792,
+            214679552,
+            214401024,
+            223019008,
+            222232576
+          ],
+          "D_81_86_samples": [
+            125648896,
+            122568704,
+            122896384,
+            125632512,
+            122093568,
+            122093568
+          ],
+          "C_81_p50": 215736320.0,
+          "C_81_p95": 223019008,
+          "D_81_86_p50": 122732544.0,
+          "D_81_86_p95": 125648896,
+          "p50_change_percent": -43.10992975128157,
+          "paired_median_delta_candidate_minus_baseline": -91463680.0,
+          "paired_median_delta_bootstrap_95_percent_interval": [
+            -100532224.0,
+            -84172800.0
+          ]
+        },
+        "binary_bytes": {
+          "unit": "bytes",
+          "C_81_samples": [
+            2832096,
+            2832096,
+            2832096,
+            2832096,
+            2832096,
+            2832096
+          ],
+          "D_81_86_samples": [
+            2716512,
+            2716512,
+            2716512,
+            2716512,
+            2716512,
+            2716512
+          ],
+          "C_81_p50": 2832096.0,
+          "C_81_p95": 2832096,
+          "D_81_86_p50": 2716512.0,
+          "D_81_86_p95": 2716512,
+          "p50_change_percent": -4.081217585844548,
+          "paired_median_delta_candidate_minus_baseline": -115584.0,
+          "paired_median_delta_bootstrap_95_percent_interval": [
+            -115584.0,
+            -115584.0
+          ]
+        }
+      }
+    }
+  }
 }
