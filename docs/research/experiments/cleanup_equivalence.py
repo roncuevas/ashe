@@ -59,10 +59,18 @@ for seed in range(N):
             results.append(("rejected", built.stderr))
             continue
         ran = subprocess.run(["./f.out"], capture_output=True, text=True, env=env)
-        counts = re.search(r"allocs=(\d+) frees=(\d+)", ran.stderr)
-        if len(sys.argv) > 4 and counts is None:
-            sys.exit(f"seed {seed}: allocation counter report missing for {compiler}: {ran.stderr!r}")
-        results.append((ran.returncode, ran.stdout, counts and counts.groups()))
+        runtime_stderr = ran.stderr
+        counts = None
+        if len(sys.argv) > 4:
+            reports = list(re.finditer(r"(?m)^allocs=(\d+) frees=(\d+) reallocs=(\d+) bytes=(\d+)\r?(?:\n|\Z)", runtime_stderr))
+            if len(reports) != 1:
+                sys.exit(f"seed {seed}: expected one allocation counter report for {compiler}, found {len(reports)}: {runtime_stderr!r}")
+            report = reports[0]
+            counts = report.groups()[:2]
+            runtime_stderr = runtime_stderr[:report.start()] + runtime_stderr[report.end():]
+        if runtime_stderr:
+            sys.exit(f"seed {seed}: unexpected runtime stderr from {compiler}: {runtime_stderr!r}")
+        results.append((ran.returncode, ran.stdout, runtime_stderr, counts))
     if results[0] != results[1]:
         sys.exit(f"seed {seed} differs in {os.getcwd()}: {results}")
     if results[0][0] == "rejected":
@@ -71,7 +79,7 @@ for seed in range(N):
     if results[0][0] != 0:
         sys.exit(f"seed {seed} failed: {results[0]}")
     compared += 1
-    if results[0][2]:
-        allocs, frees = map(int, results[0][2])
+    if results[0][3]:
+        allocs, frees = map(int, results[0][3])
         live.add(allocs - frees)
 print(f"identical {compared}, rejected {rejected}, live allocations at exit {sorted(live)}")
