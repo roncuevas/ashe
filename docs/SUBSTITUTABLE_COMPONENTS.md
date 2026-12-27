@@ -92,17 +92,13 @@ Each proposal is independent, small, and gated on evidence. None is implemented 
 
 Facts were taken from `Cargo.toml` files (dependency graph of the workspace), from `grep` of `tokio`, `reqwest`, `Command::new`, and `ashe_runtime_` across `crates/`, and from the existing documents `C_RUNTIME_BOUNDARY.md`, `V0.9_IO0_PROVIDER_CONTRACT.md`, and `COMPILER_ARCHITECTURE.md`. No test was run, because no code changed.
 
-## 8. Syntactic identity and frontends
+## 8. Syntactic identity (principle)
 
-**Status:** principle only. No grammar is defined or changed by this section. AI-Native owns it and has not reviewed it.
+**Status:** principle only. It is not a source-authority decision and defines no grammar. Reviewed by PR comment; AI-Native review of the revised head is requested, not yet received.
 
-Ashe has one semantics and may have several syntactic representations of it. The decision recorded in `AI_NATIVE_ROADMAP.md` is that the human-readable `.ashe` source is the only authoritative artifact in Git. Other representations are derived from it.
+- **Implemented today:** one syntax, the human `.ashe` syntax. `ashe symbols` is an AI-2 semantic query over the analysis. It is not a syntax and not a source representation.
+- **Principle:** Ashe may later have more than one frontend, for example a first-class agent syntax with its own parser. Any such frontend must converge to the same canonical language model and shared types, ownership, semantic analysis, IR, and execution guarantees. It may not define its own type system or ownership rules.
+- **Selection:** runtime and archive selection (for example which bridge variant is linked) follows semantic and IR usage, never the source representation.
+- **Semantic reversibility:** a conversion between representations preserves language meaning. Exact byte-for-byte round trips are reserved for a lossless same-representation concrete syntax tree with trivia. That contract is not defined here.
 
-- **Human representation:** the current `.ashe` syntax. It is authoritative and is the form reviewed and committed.
-- **Agent representation:** read-only views derived from the compiler's own analysis. `ashe symbols` is the first such view. A view is not a second grammar and does not define language rules.
-- **Canonical shared semantics:** one AST and one analysis. Every representation maps onto them. A program's meaning is whatever the canonical semantics says, whatever its surface form.
-- **Substitutable frontends:** a frontend is compatible only if, for each program, it produces the same canonical AST and the same analysis result. Conformance is tested on the existing fixtures, not by inspection.
-- **Reversible conversion:** any compact or alternative encoding must decode back to the same canonical source. This is a requirement for any future encoding, to be tested by round trip before adoption.
-- **No duplication of the type system or ownership:** a representation carries no types, ownership rules, or diagnostics of its own. A view that re-derives types or ownership would be a second implementation of the semantics and is not permitted.
-
-**Not decided here:** any agent-oriented grammar, any new keyword, and any compact encoding. These are later stages in the AI-Native roadmap and need their own evidence and review.
+**Left open, not decided here:** agent grammar; which artifact is authoritative in Git; extension mechanisms; input selectors; persistent identifiers; compact encodings (the Caveman work).
