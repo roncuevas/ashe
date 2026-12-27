@@ -198,6 +198,7 @@ impl Parser<'_, '_> {
             tokens: &tokens,
             known_struct_names: self.known_struct_names.clone(),
             current: 0,
+            split_closer: None,
             interpolation_depth: self.interpolation_depth + 1,
         };
         let expression = parser.expression(0)?;

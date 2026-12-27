@@ -54,12 +54,22 @@ impl<'source> Lexer<'source> {
                     '{' => self.single(TokenKind::LeftBrace, start),
                     '}' => self.single(TokenKind::RightBrace, start),
                     ':' => self.single(TokenKind::Colon, start),
+                    '<' if self.peek_next() == Some('<') => {
+                        self.advance();
+                        self.advance();
+                        self.push(TokenKind::ShiftLeft, start);
+                    }
                     '<' if self.peek_next() == Some('=') => {
                         self.advance();
                         self.advance();
                         self.push(TokenKind::LessEqual, start);
                     }
                     '<' => self.single(TokenKind::Less, start),
+                    '>' if self.peek_next() == Some('>') => {
+                        self.advance();
+                        self.advance();
+                        self.push(TokenKind::ShiftRight, start);
+                    }
                     '>' if self.peek_next() == Some('=') => {
                         self.advance();
                         self.advance();
@@ -77,6 +87,9 @@ impl<'source> Lexer<'source> {
                         self.advance();
                         self.push(TokenKind::OrOr, start);
                     }
+                    '|' => self.single(TokenKind::Pipe, start),
+                    '^' => self.single(TokenKind::Caret, start),
+                    '~' => self.single(TokenKind::Tilde, start),
                     ',' => self.single(TokenKind::Comma, start),
                     '.' if self.source[self.offset..].starts_with("..<") => {
                         for _ in 0..3 {
