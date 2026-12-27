@@ -263,7 +263,7 @@ int main(void) {
     assert_success(&sanitizer_build, "sanitizer adapter consumer build");
     let sanitizer_run = Command::new(&sanitized_consumer)
         .env(runtime_library_path_variable(), &directory.0)
-        .env("ASAN_OPTIONS", "detect_leaks=1:halt_on_error=1")
+        .env("ASAN_OPTIONS", common::asan_options())
         .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
         .output()
         .expect("run sanitizer-instrumented adapter consumer");

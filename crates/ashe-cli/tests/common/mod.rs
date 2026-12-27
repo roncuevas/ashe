@@ -8,6 +8,14 @@ use std::process::Output;
 use std::sync::atomic::AtomicUsize;
 pub(crate) use std::sync::atomic::Ordering;
 
+pub(crate) fn asan_options() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "halt_on_error=1"
+    } else {
+        "detect_leaks=1:halt_on_error=1"
+    }
+}
+
 pub(crate) static NEXT_FILE_ID: AtomicUsize = AtomicUsize::new(0);
 
 pub(crate) fn add_sanitizer_attribute(llvm_ir: &str, attribute: &str) -> String {

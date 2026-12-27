@@ -9,6 +9,15 @@ mod ffi_allocation_failure;
 mod native;
 mod string_adapter;
 
+#[cfg(test)]
+pub(super) fn asan_options() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "halt_on_error=1"
+    } else {
+        "detect_leaks=1:halt_on_error=1"
+    }
+}
+
 use crate::{
     BuildProfile, TemporaryPath, create_staged_output, debug_bundle_path, diagnostics, profile,
     promote_compiled_output, temporary_path,
