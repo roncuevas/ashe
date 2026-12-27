@@ -223,3 +223,55 @@ These recommendations are for a future separately authorized documentation chang
 **Order changed.** `deinit` need not wait for the reference-type decision: a non-copyable struct can have a destructor without shared references. AI-7 can stay late, because analysis is not the current bottleneck.
 
 **Earlier findings.** Documentation drift and the CORE, `Bytes`, and HTTP order are CONFIRMED.
+
+## Phase 4: exact contrast for each new finding
+
+Checked against `origin/main` `1bd8b21393bde5621a15779b0ab7352fcee4a2fd` on 2026-12-27. #104, #106, #107, and #108 have merged since Phase 3; #110 (AI-2 slice 2) is an open draft. This is a proposal and changes no official roadmap. Causes are in sections 15 and 16 of [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md).
+
+### Where each finding stands
+
+| # | Finding | Current state | Official document and section | Phase | Already planned? |
+|---:|---|---|---|---|---|
+| 1 | Quadratic cleanup on early exits | Defect in `main` | None. `CORE_LANGUAGE_II.md` §3.9, §8, §9 builds `defer` on it; `ASYNC_CLEANUP_DWARF_RESEARCH.md` covers async only | None | No |
+| 2 | Silent traps | Works as documented | `CORE_2_NUMERICS.md` Appendix A calls it "an observation for the diagnostics work"; §14.4 and §15 record it as existing behavior | None named | Noted, not scheduled |
+| 3 | Unary minus | Implemented and documented | `SYNTAX.md`; `CORE_2_NUMERICS.md` §6.3 does not list it as a decision | Before CORE-2B-2 (`%`) | No |
+| 4 | Enum storage | Sum of all cases | `OPEN_QUESTIONS.md`, language question 5 | None | Open question |
+| 5 | String building and output | C stream; one call per byte | `reuse-decisions.md`, "IR/backend", records stdio as the choice | None | No |
+| 6 | No in-place text append | Interpolation only | Not found | None | No |
+| 7 | Text-only errors, no conversion | Exact match | `CORE_LANGUAGE_II.md` §3.5; decision 7 excludes unions | CORE-6 | Typed `catch` only |
+| 8 | Non-copyable type with destructor | Copies allowed; no destructor | `CORE_LANGUAGE_II.md` §3.9 and §11 "Later"; `ROADMAP.md`, "Deferred feature backlog"; `IO3_B2_CORE_IO_HANDOFF.md` §10, question 4 | Later | `deinit` yes; non-copyable no |
+| 9 | Ownership lowering split across IR and backend | Works | `COMPILER_ARCHITECTURE.md`; `OWNERSHIP_AUDIT.md` | None | No |
+| 10 | Parser recovery and depth | Stops at first error; can overflow | `COMPILER_ARCHITECTURE.md`, parser duties | None | Duty stated, no stage |
+| 11 | Related locations in diagnostics | One location per error | `DIAGNOSTICS.md`, schema version 1; `ENGINEERING_GUIDELINES.md` §2.8 | None | Not found |
+| 12 | Growth tests and random differential tests | Async growth and input fuzzing only | `ENGINEERING_GUIDELINES.md` §5; `fuzz/README.md` | Cross-cutting | Partly |
+
+### What to do about it
+
+| # | Change priority? | New phase? | Depends on | Risk of waiting | Risk of acting too early |
+|---:|---|---|---|---|---|
+| 1 | Yes, first | No. Defect fix | Nothing | Ordinary functions take 20 s to build; `defer` multiplies it | A wrong merge double-frees. Needs the tests in 15.1 |
+| 2 | Yes | No | Tests that expect silence must change | Every failure is harder to find; tools adapt to silence | Message format becomes a contract. Mark it unstable |
+| 3 | Yes, decide now | No | Owner | Each new program can depend on it | Very low: only trap cases change |
+| 4 | Yes, before exported enums | No | Backend only | Layout leaks into bindings; heavy syntax trees | Low if niches wait |
+| 5 | Moderate | No | Coordinate with CORE-2B float text | None structural; easy later | Low |
+| 6 | Moderate | Small library slice | Method syntax (CORE-4) or built-in, as arrays have | Users write quadratic loops | Fixing an API before methods exist |
+| 7 | Decide with CORE-6 | No. Widen CORE-6 to a typed error value | Owner | Libraries hide causes in strings | Freezing a spelling before layered code exists |
+| 8 | Yes: design now, build before streaming | Yes, a small one: "resource types, stage 1" | 1; owner; IO handoff question 4 | Public I/O ships handles that can be copied | Hard cases (generics, async) enter the design |
+| 9 | With 1 | No | 1 | Each new exit kind adds backend cases | A full control-flow IR before its consumers |
+| 10 | Yes for depth, moderate for recovery | No | Nothing | Crashes on generated input; blocks editors | False follow-on errors |
+| 11 | Moderate | No | Schema change | People and agents guess at the other half of the error | Fixing a schema before two consumers exist |
+| 12 | Yes, with 1 | No | Nothing | The next growth defect is also invisible | None significant; keep it off timed CI |
+
+### Order
+
+```text
+1 cleanup tree + 12 growth and random tests + 9 explicit ownership in IR
+   ├─▶ CORE-12 defer
+   └─▶ 8 resource types, stage 1 ─▶ public streaming I/O
+3 unary minus ─▶ CORE-2B-2 (%)
+7 typed error value ─▶ CORE-6 ─▶ conversion in try
+4 enum storage ─▶ any exported enum
+2, 5, 10, 11 are independent
+```
+
+The Phase 3 table said unary minus should be decided before CORE-3. CORE-2B-2 comes earlier and adds `%`, so that is the better deadline.

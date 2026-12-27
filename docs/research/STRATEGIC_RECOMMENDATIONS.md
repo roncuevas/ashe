@@ -301,3 +301,147 @@ This section joins both investigations. Evidence, diagrams, and scripts are in [
 - Phase 1 described ownership cleanup as centralized. It is shared between IR lowering and the LLVM backend.
 
 Remaining disagreements, with the experiment that would settle each, are in section 12 of the review.
+
+## Phase 4: final consolidated decisions
+
+This is the closing position of both investigations. It replaces earlier rankings in this file where they differ; those stay as history. Evidence: sections 15–18 of [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md). Roadmap mapping: Phase 4 of [`ROADMAP_GAP_ANALYSIS.md`](ROADMAP_GAP_ANALYSIS.md).
+
+**Origin:** *both* means confirmed by the two investigations. *Second* means found by the second. *First* means found by the first and not contradicted.
+
+### Ten most important architectural decisions
+
+| # | Decision | Label | Origin |
+|---:|---|---|---|
+| 1 | One semantic authority; every tool and syntax uses it | KEEP | Both |
+| 2 | Typed tree IR, extended with a shared cleanup tree | IMPROVE | Second |
+| 3 | IR states every ownership action; the backend only translates | ADAPT | Second |
+| 4 | Decide on a control-flow IR before closures and `defer` | EXPERIMENT | Second |
+| 5 | Borrows last only for a call, as a permanent rule | KEEP | Second |
+| 6 | Ahead-of-time LLVM through Clang | KEEP | Both |
+| 7 | Internal layouts are never a public contract | KEEP | Both |
+| 8 | Errors travel as typed values, not text | ADOPT | Second |
+| 9 | Snapshot-local node IDs at the first generated node or second frontend | PREPARE | Both; timing differs |
+| 10 | Provider-neutral names and contract tests, without a plug-in interface | PREPARE | Both |
+
+### Ten priority technical problems
+
+| # | Problem | Label | Evidence |
+|---:|---|---|---|
+| 1 | Quadratic cleanup on `try`, `throw`, and `return` | ADOPT the fix | 400 exits: 17–22 s |
+| 2 | Traps give no reason or location and lose output | ADOPT | Ran here; report cost under 1% |
+| 3 | No checker for ownership in the IR | ADOPT | Checks run only inside the backend |
+| 4 | Parser overflows on deep input and stops at one error | IMPROVE | 20,000 parentheses |
+| 5 | Resources can be copied or left open | PREPARE | Closed the same descriptor twice |
+| 6 | Errors lose their type between layers | ADAPT | Text pointer in the calling convention |
+| 7 | Enum storage is the sum of its cases | IMPROVE | 64 cases: 1,067 MB against 20 MB |
+| 8 | Text accumulation is quadratic | ADOPT an append operation | 200,000 steps: 1.7 s |
+| 9 | Unary minus traps on representable results | ADOPT tighter binding | 13 of 65,536 8-bit pairs |
+| 10 | No growth or random equivalence tests | ADOPT | Problem 1 went unnoticed |
+
+### Ten optimization opportunities
+
+| # | Opportunity | Label | Measured potential |
+|---:|---|---|---|
+| 1 | Share cleanup | ADOPT | 16.8 s to 0.46 s at 400 calls |
+| 2 | Store cleanup once in the IR | ADOPT | Removes the remaining `check` growth |
+| 3 | Fill strings directly, without a stream | ADOPT | About 330 to 50–100 ms per million |
+| 4 | Write output in one call | ADOPT | About 1,160 to 114 ms per million lines |
+| 5 | Tagged-union enums | IMPROVE | 4 to 50 times less memory |
+| 6 | Prebuilt async runtime object | ADOPT | Avoids compiling C on each async build; time not measured |
+| 7 | Cache constant folding per node | IMPROVE | 3,000 chained additions: 154 ms |
+| 8 | Null-pointer niche for `String?` and `Array?` | EXPERIMENT | 16 to 8 bytes |
+| 9 | Skip `dsymutil` when not needed | EXPERIMENT | About 0.03 s per build |
+| 10 | Incremental analysis | DEFER | Analysis is about 45 ms per 1,500 functions |
+
+### Ten differentiation opportunities
+
+Potential only. None has been tested with users.
+
+| # | Opportunity | Label | What would prove it |
+|---:|---|---|---|
+| 1 | Memory safety without lifetimes or a collector | KEEP | Task study against Rust |
+| 2 | Same arithmetic and bounds safety in every build | KEEP | Already true; Rust and Zig change by profile |
+| 3 | Traps that explain themselves in release builds | ADOPT | Time to find a fault. Swift `-O` prints nothing |
+| 4 | Errors that compose and stay exhaustive | ADAPT | Port a three-layer program |
+| 5 | Resources that close themselves, with simple rules | PREPARE | Same file and socket tasks as Rust and Swift |
+| 6 | Ownership errors that show both places | ADOPT | Repair success for people and agents |
+| 7 | One set of facts for editors, agents, and the compiler | PREPARE | A second consumer of `ashe-query` |
+| 8 | Predictable build time, tested for growth | ADOPT | Growth tests. Swift is also quadratic on this case |
+| 9 | Provider-neutral structured concurrency | PREPARE | A second provider passing the same tests |
+| 10 | Bindings that keep ownership explicit | ADAPT | One real Rust and one real Swift consumer |
+
+### Strengths and weaknesses
+
+| Strengths | Weaknesses |
+|---|---|
+| Clear crate direction; no LLVM in the frontend | IR repeats cleanup at each exit |
+| All language ownership rules in one crate | Ownership lowering split between two crates |
+| Loops and calls as fast as Rust in five programs | Text and output rely on C stdio |
+| Same safety in every profile | Failures are silent |
+| Bounded stages with evidence | Tests check shape more than growth |
+| Measured, small standard dependencies | One backend and one provider, so substitution is unproven |
+
+### Recommendations and the roadmap
+
+| Already there | Label |
+|---|---|
+| Nested mutation (CORE-10a), then collections | KEEP |
+| Typed `catch` (CORE-6) | IMPROVE: carry a typed value |
+| `defer` (CORE-12) | KEEP, after shared cleanup |
+| `deinit` ("Later") | IMPROVE: move earlier, for non-copyable structs only |
+| Enum storage (open question) | IMPROVE: give it a date |
+| Semantic queries, lossless syntax, formatter | KEEP |
+| Incremental queries (AI-7), agent syntax (AI-5) | DEFER until their gates have evidence |
+
+| Not there | Label |
+|---|---|
+| Shared cleanup and explicit ownership in the IR | ADOPT |
+| Trap reports as a scheduled item | ADOPT |
+| Unary minus decision | ADOPT |
+| Error conversion in `try` | ADAPT |
+| Non-copyable types | PREPARE |
+| Direct string building, text append, block output | ADOPT |
+| Parser depth limit | ADOPT |
+| Growth and random differential tests | ADOPT |
+| Related locations in diagnostics | ADOPT |
+
+| Do not do | Label |
+|---|---|
+| Cranelift, JIT, MLIR, link-time or profile-guided optimization, interning | DEFER |
+| Dependent types, required proofs, implicit isolation rules, dynamic typing | REJECT |
+| Copy Swift's cleanup emission | REJECT |
+| Weaken checks for speed | REJECT |
+
+### Differences that remain between the investigations
+
+| Question | First | Second | Settled by |
+|---|---|---|---|
+| Is incremental analysis a leading opportunity? | Yes, after a workload exists | No | Edit trace on over 20,000 lines; build it above 30% of the loop |
+| Should public semantics change now? | No | Three cases only: unary minus, errors, resources | The owner |
+| When to replace span keys? | Compare in AI-7 | At the first generated node | The CORE-3 design |
+| Study effects in signatures? | Experiment | Avoid | One deterministic I/O test with a service parameter |
+
+### Decisions that need the owner
+
+1. Bind unary minus tighter than `*`, before `%` is added?
+2. Print trap reports in both profiles, and treat the format as unstable?
+3. Widen CORE-6 to a typed error value? Allow a marked case for `try` later?
+4. Design non-copyable structs with `deinit` now, separate from reference types, and require them before public streaming?
+5. Is `Client` a non-copyable owner or a shared handle?
+6. Add in-place text append as a built-in, or wait for methods?
+7. Fix enum storage before any exported enum?
+8. Accept related locations as an addition to the diagnostics schema?
+
+### Experiments before deciding
+
+| # | Experiment | Decides |
+|---:|---|---|
+| 1 | Cleanup tree in the IR, covering return, loops, tasks, and temporaries | Tree or control-flow IR |
+| 2 | IR ownership checker over the existing tests | Whether the backend can stop tracking temporaries |
+| 3 | Shared enum payload, with sizes, speed, and sanitizers | Enum layout |
+| 4 | Trap report on Linux and with two threads | Flushing policy |
+| 5 | A three-layer program with each error form | Error conversion |
+| 6 | File and socket wrappers with non-copyable structs, including cancellation | Resource stage 1 |
+| 7 | Repair tasks with and without related locations | Diagnostics schema |
+| 8 | Edit trace on a large project | Incremental work and backends |
+| 9 | Repeat sections 15.1–15.3 on Linux | Whether the conclusions are portable |
