@@ -22,7 +22,7 @@ python3 gen_vectors.py 2000000
 clang -O2 -I <ryu checkout> -o ryu_bench <ryu>/ryu/{d2s,f2s,d2fixed,generic_128}.c ryu_bench.c -lm
 ./ryu_bench dump && python3 compare_reference.py . ryu.txt
 clang -O2 -I <ryu checkout> -o roundtrip_check <ryu>/ryu/{d2s,f2s,d2fixed,generic_128}.c roundtrip_check.c -lm
-./roundtrip_check
+./roundtrip_check          # exits 1 on any failure
 ./ryu_bench time            # Ryu, printf %.15g, libc shortest loop
 ./ryu_bench libc && python3 compare_reference.py . libc.txt
 rustc --edition 2021 -O -o rust_oracle rust_format_oracle.rs && ./rust_oracle && python3 compare_reference.py . rust.txt
@@ -39,19 +39,25 @@ its significant digit count, or its sign differs from the reference.
 | Ryu `d2s_buffered` vs CPython `repr` | 0 / 2,000,000 mismatches |
 | Ryu bit-exact round-trip | 0 failures |
 | No shorter digit string round-trips | 0 failures |
-| Ryu equals correctly rounded value at the same digit count | 0 failures |
+| Ryu canonical digits equal the correctly rounded decimal at the same digit count | 0 failures |
 | libc loop (`%.Pg` + `strtod`) vs reference | 0 / 2,000,000 mismatches |
 | `std::to_chars` vs reference | 0 / 2,000,000 mismatches |
 | Rust `format!("{:e}")` vs reference | 473 / 2,000,000 mismatches; all are exact 17-digit ties, both outputs round-trip |
 
-Timings (2,000,000 values, this host, two runs each):
+Timings (2,000,000 values, three runs each, same boundary for every candidate:
+only the conversion into a reused buffer is timed, with a summed length as the
+sink; output files are written in an untimed pass; the host was under varying
+load, so ranges are reported):
 
-| Implementation | Time |
+| Implementation | Time range |
 |---|---|
-| Ryu `d2s_buffered` | 0.062–0.079 s |
-| `printf("%.15g")` (current runtime) | 1.49–1.77 s |
-| libc shortest loop | 10.2–12.3 s |
-| `std::to_chars` | 0.29–0.33 s |
-| Rust `{:e}` | 0.47–0.48 s |
+| Ryu `d2s_buffered` | 0.067–0.122 s |
+| `std::to_chars` (scientific) | 0.071–0.147 s |
+| Rust `{:e}` into a reused `String` | 0.236–0.268 s |
+| `printf("%.15g")` (current runtime) | 1.61–2.15 s |
+| libc shortest loop | 12.5–15.6 s |
+
+Correctness of the Ryu output with canonical decimal comparison
+(`roundtrip_check.c`): 0 round-trip, 0 minimality, 0 nearest failures.
 
 Fedora x86_64 and aarch64 runs are not in this record; they are required before integration.
