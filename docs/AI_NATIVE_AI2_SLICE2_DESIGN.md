@@ -134,12 +134,12 @@ A limit found while implementing: in a package, a binding's type annotation is n
 
 ### Phase 2a measurements
 
-`c0c0541`..`5988ece` against `main` `8117365`, macOS ARM64, 60 interleaved rounds, exact output, load 6–19 (`benchmarks/ai-native/results/ai2-slice2a-*-2026-12-27.json`). Deltas are paired medians, candidate minus baseline.
+Implementation `c0c0541`..`5988ece` against `main` `8117365`; the `references` rows were measured again after the parenthesized-name fix,, macOS ARM64, 60 interleaved rounds, exact output, load 6–19 (`benchmarks/ai-native/results/ai2-slice2a-*-2026-12-27.json`). Deltas are paired medians, candidate minus baseline.
 
 - Release `check`, `build` and `symbols` latency: every 95 % interval includes zero.
 - Debug `build` and `symbols` latency: every interval includes zero. Debug `check` came out 0.7–0.8 ms lower, but an A/A run with an identical binary at another path showed +0.5 to +0.6 ms, so neither a speedup nor a sub-millisecond regression can be claimed or excluded there.
 - Peak RSS with recording off is higher in some cases: Release `check` large +0.26 MiB (1.6 %), Release `symbols` +0.13 to +0.14 MiB, Debug `symbols` large +0.69 MiB (3 %). Debug `check` is slightly lower. The cause was not determined; the Release binary grew by 88 KB.
-- Recording on (`references`) against off (`symbols`) on the same package: medium 5.18 against 5.10 ms p50 (Release). The documents differ, so larger fixtures are not comparable that way. Reference-dense fixture (2,000 uses, 430 KB): p50 28.2 ms and 16.2 MiB in Release, 122.6 ms and 18.5 MiB in Debug.
+- Recording on (`references`) against off (`symbols`) on the same package: medium 4.82 against 4.80 ms p50 (Release). The documents differ, so larger fixtures are not comparable that way. Reference-dense fixture (2,000 uses, 430 KB): p50 26.8 ms and 16.4 MiB in Release, 121.8 ms and 18.0 MiB in Debug.
 
 
 
