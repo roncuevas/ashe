@@ -1,0 +1,1 @@
+#[inline(never)] fn sum(xs:&[i64])->i64{ let mut s=0; for i in 0..xs.len(){ s+=xs[i]; } s } fn main(){ let mut xs=vec![0i64]; for i in 0..1000000{xs.push(i)} let mut t=0i64; for r in 0..1000{ t=t+sum(std::hint::black_box(&xs))-r;} println!("{}",t);}

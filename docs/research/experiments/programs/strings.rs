@@ -1,0 +1,1 @@
+struct U{id:i64,name:String} fn main(){ let mut us=vec![U{id:0,name:"a".into()}]; for i in 0..1000000i64 { us.push(U{id:i,name:format!("user {}",i)}) } let mut c=0; for u in &us { if u.name=="user 777" {c+=u.id} } println!("{}",c);}

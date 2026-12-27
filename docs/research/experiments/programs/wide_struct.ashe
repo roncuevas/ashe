@@ -1,0 +1,7 @@
+struct B { a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int, i: Int, j: Int, k: Int, l: Int, m: Int, n: Int, o: Int, p: Int }
+fn get(b: B, x: Int) -> Int { return b.a + b.p + x }
+fn main() { var bs = [B(a:1,b:1,c:1,d:1,e:1,f:1,g:1,h:1,i:1,j:1,k:1,l:1,m:1,n:1,o:1,p:1)]
+ for i in 0..<1000 { bs.append(B(a:i,b:1,c:1,d:1,e:1,f:1,g:1,h:1,i:1,j:1,k:1,l:1,m:1,n:1,o:1,p:1)) }
+ var t = 0
+ for r in 0..<100000 { for i in 0..<bs.count { t = get(bs[i], t) - r } }
+ print(t) }
