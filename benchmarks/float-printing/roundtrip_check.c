@@ -49,6 +49,40 @@ static int same(Decimal a, Decimal b) {
     return a.n == b.n && a.point == b.point && memcmp(a.d, b.d, (size_t)a.n) == 0;
 }
 
+/* Any decimal with `digits` significant digits that parses back to x must be
+ * the truncated exact expansion of x (floor) or its successor (ceil): both
+ * bracket x, and the round-trip interval is convex and contains x. The interval
+ * is asymmetric at powers of two, so the nearest decimal alone is not enough.
+ * %.800e prints the exact expansion of any binary64 value. */
+static int shorter_round_trips(double x, int digits) {
+    char exact[1024];
+    snprintf(exact, sizeof exact, "%.800e", x);
+    char m[1024]; int k = 0; int ex = 0;
+    const char *p = exact; if (*p == '-') p++;
+    for (; *p && *p != 'e'; p++) if (*p >= '0' && *p <= '9') m[k++] = *p;
+    ex = atoi(p + 1);
+    char floor_s[64]; char ceil_s[64];
+    /* Floor: first `digits` digits; remainder decides whether ceil differs. */
+    int nonzero_rest = 0;
+    for (int i = digits; i < k; i++) if (m[i] != '0') { nonzero_rest = 1; break; }
+    char head[64]; memcpy(head, m, (size_t)digits); head[digits] = 0;
+    int sign = x < 0;
+    snprintf(floor_s, sizeof floor_s, "%s%c.%se%d", sign ? "-" : "", head[0], digits > 1 ? head + 1 : "0", ex);
+    if (digits == 1) snprintf(floor_s, sizeof floor_s, "%s%ce%d", sign ? "-" : "", head[0], ex);
+    if (bits(strtod(floor_s, NULL)) == bits(x)) return 1;
+    if (!nonzero_rest) return 0;
+    /* Ceil: increment the `digits`-digit integer head. */
+    char inc[64]; memcpy(inc, head, (size_t)digits); inc[digits] = 0;
+    int e2 = ex; int carry = 1;
+    for (int i = digits - 1; i >= 0 && carry; i--) {
+        if (inc[i] == '9') { inc[i] = '0'; } else { inc[i]++; carry = 0; }
+    }
+    if (carry) { memmove(inc + 1, inc, (size_t)digits); inc[0] = '1'; inc[digits] = 0; e2 = ex + 1; }
+    snprintf(ceil_s, sizeof ceil_s, "%s%c%s%se%d", sign ? "-" : "", inc[0],
+             digits > 1 ? "." : "", digits > 1 ? inc + 1 : "", e2);
+    return bits(strtod(ceil_s, NULL)) == bits(x);
+}
+
 int main(void) {
     FILE *in = fopen("doubles.bin", "rb");
     FILE *ry = fopen("ryu.txt", "r");
@@ -62,10 +96,7 @@ int main(void) {
         if (bits(strtod(line, NULL)) != bits(x)) rt_fail++;
         if (x == 0) continue;
         Decimal rd = canon(line);
-        if (rd.n > 1) {
-            snprintf(buf, sizeof buf, "%.*e", rd.n - 2, x);
-            if (bits(strtod(buf, NULL)) == bits(x)) minimal_fail++;
-        }
+        if (rd.n > 1 && shorter_round_trips(x, rd.n - 1)) minimal_fail++;
         snprintf(buf, sizeof buf, "%.*e", rd.n - 1, x);
         if (!same(rd, canon(buf))) nearest_fail++;
     }
