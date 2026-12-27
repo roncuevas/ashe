@@ -60,7 +60,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                             symbols,
                         );
                     }
-                    BindingPattern::Name { name, .. } => {
+                    BindingPattern::Name { name, span } => {
                         if symbols.contains_key(name) {
                             self.error(
                                 SemanticErrorKind::DuplicateName(name.clone()),
@@ -77,9 +77,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                                 _ => None,
                             };
                             // Keep invalidly typed bindings in scope to avoid cascaded unknown-name errors.
+                            let definition = self.define(name, false, *span);
                             symbols.insert(
                                 name.clone(),
                                 LocalBinding {
+                                    definition,
                                     type_: binding_type,
                                     mutable: binding.mutable,
                                     constant_integer,
@@ -154,10 +156,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
             Statement::IfLet {
                 name,
-                target_span: _,
                 value,
                 then_block,
                 else_block,
+                target_span,
                 ..
             } => {
                 let value_type = self.expression_type(value, symbols);
@@ -172,9 +174,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     None => None,
                 };
                 let mut then_symbols = symbols.clone();
+                let definition = self.define(name, false, *target_span);
                 then_symbols.insert(
                     name.clone(),
                     LocalBinding {
+                        definition,
                         type_: unwrapped,
                         mutable: false,
                         constant_integer: None,
@@ -225,6 +229,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 start,
                 end,
                 body,
+                span,
                 ..
             } => {
                 for endpoint in [start, end] {
@@ -245,9 +250,18 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 // The body may reassign mutable bindings before any later iteration.
                 clear_mutable_constants(symbols);
                 let mut body_symbols = symbols.clone();
+                let definition = self.define(
+                    name,
+                    false,
+                    Span {
+                        start: span.start,
+                        end: start.span.start,
+                    },
+                );
                 body_symbols.insert(
                     name.clone(),
                     LocalBinding {
+                        definition,
                         type_: Some(Type::Integer(IntegerKind::INT)),
                         mutable: false,
                         constant_integer: None,
@@ -264,6 +278,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 name,
                 collection,
                 body,
+                span,
                 ..
             } => {
                 let collection_type = self.expression_type(collection, symbols);
@@ -284,9 +299,18 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 // The body may reassign mutable bindings before any later iteration.
                 clear_mutable_constants(symbols);
                 let mut body_symbols = symbols.clone();
+                let definition = self.define(
+                    name,
+                    false,
+                    Span {
+                        start: span.start,
+                        end: collection.span.start,
+                    },
+                );
                 body_symbols.insert(
                     name.clone(),
                     LocalBinding {
+                        definition,
                         type_: Some(element_type),
                         mutable: false,
                         constant_integer: None,
@@ -331,9 +355,18 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 self.caught_errors.truncate(caught_depth);
 
                 let mut catch_symbols = symbols.clone();
+                let definition = self.define(
+                    error_name,
+                    false,
+                    Span {
+                        start: body.span.end,
+                        end: catch_body.span.start,
+                    },
+                );
                 catch_symbols.insert(
                     error_name.clone(),
                     LocalBinding {
+                        definition,
                         type_: Some(Type::Error),
                         mutable: false,
                         constant_integer: None,
@@ -400,6 +433,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     available.insert(
                         name.clone(),
                         TaskCaptureBinding {
+                            definition: binding.definition,
                             type_: binding.type_.clone(),
                             mutable: binding.mutable,
                             copyable: binding

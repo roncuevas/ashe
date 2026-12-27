@@ -6,11 +6,14 @@ mod diagnostics;
 mod generic_inference;
 mod move_analysis;
 mod profile;
+mod recording;
 
 use analyzer::Analyzer;
 pub use analyzer::is_valid_portable_c_identifier;
 pub use diagnostics::{SemanticError, SemanticErrorKind};
 use generic_inference::*;
+use recording::{DefinitionId, Recorder};
+pub use recording::{LocalDefinition, LocalReferences};
 
 use ashe_ast::{
     BinaryOperator, BindingPattern, Expression, ExpressionKind, FunctionDecl, ParameterOwnership,
@@ -222,6 +225,18 @@ pub fn analyze_library(source: &str, program: &Program) -> Result<Analysis, Vec<
     Analyzer::new(source, program, false).run()
 }
 
+/// [`analyze`], or [`analyze_library`] when `library` is set, that also
+/// returns the local references. The analysis and its errors are the same.
+pub fn analyze_recording(
+    source: &str,
+    program: &Program,
+    library: bool,
+) -> Result<(Analysis, LocalReferences), Vec<SemanticError>> {
+    let mut analyzer = Analyzer::new(source, program, !library);
+    analyzer.record_locals();
+    analyzer.run_recording()
+}
+
 #[derive(Clone)]
 struct Signature {
     is_async: bool,
@@ -242,6 +257,8 @@ struct LocalBinding {
     type_: Option<Type>,
     mutable: bool,
     constant_integer: Option<i128>,
+    /// Which definition this is, while recording; see [`DefinitionId`].
+    definition: DefinitionId,
 }
 
 #[derive(Clone, Copy)]

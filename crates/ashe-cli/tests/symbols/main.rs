@@ -4,6 +4,7 @@ mod bridges;
 mod collisions;
 mod contract;
 mod generated;
+mod locals;
 mod references;
 mod support;
 mod targets;

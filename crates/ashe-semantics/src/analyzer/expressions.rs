@@ -168,7 +168,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     ) -> Option<Type> {
         let result = match &expression.kind {
             ExpressionKind::Identifier(name) => match symbols.get(name) {
-                Some(binding) => binding.type_.clone(),
+                Some(binding) => {
+                    self.record_use(expression.span, binding.definition);
+                    binding.type_.clone()
+                }
                 None => {
                     let capture = self
                         .task_capture_contexts
@@ -184,6 +187,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                             None
                         }
                         Some(binding) if binding.copyable => {
+                            self.record_use(expression.span, binding.definition);
                             let type_ = binding
                                 .type_
                                 .expect("a proven Copyable capture has a resolved type");
@@ -201,6 +205,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                             Some(type_)
                         }
                         Some(binding) => {
+                            self.record_use(expression.span, binding.definition);
                             let type_ = binding
                                 .type_
                                 .expect("a capture has a resolved type after name lookup");
