@@ -1,0 +1,112 @@
+{
+  "command": "symbols",
+  "schemaVersion": 1,
+  "success": true,
+  "symbols": [
+    {
+      "abi": null,
+      "file": "Sources/Geometry/Point.ashe",
+      "id": "ModulesBasic.Geometry.Point#struct:Point",
+      "kind": "struct",
+      "library": null,
+      "location": {
+        "column": 8,
+        "line": 1
+      },
+      "module": "Geometry.Point",
+      "name": "Point",
+      "namespace": "type",
+      "package": "ModulesBasic",
+      "range": {
+        "end": 46,
+        "start": 7
+      },
+      "signature": null,
+      "visibility": "public"
+    },
+    {
+      "abi": null,
+      "file": "Sources/Geometry/Point.ashe",
+      "id": "ModulesBasic.Geometry.Point#function:manhattan",
+      "kind": "function",
+      "library": null,
+      "location": {
+        "column": 8,
+        "line": 6
+      },
+      "module": "Geometry.Point",
+      "name": "manhattan",
+      "namespace": "value",
+      "package": "ModulesBasic",
+      "range": {
+        "end": 128,
+        "start": 55
+      },
+      "signature": "fn manhattan(_ point: borrow Point) -> Int",
+      "visibility": "public"
+    },
+    {
+      "abi": null,
+      "file": "Sources/Geometry/Point.ashe",
+      "id": "ModulesBasic.Geometry.Point#function:origin",
+      "kind": "function",
+      "library": null,
+      "location": {
+        "column": 8,
+        "line": 10
+      },
+      "module": "Geometry.Point",
+      "name": "origin",
+      "namespace": "value",
+      "package": "ModulesBasic",
+      "range": {
+        "end": 190,
+        "start": 137
+      },
+      "signature": "fn origin() -> Point",
+      "visibility": "public"
+    },
+    {
+      "abi": null,
+      "file": "Sources/Text/Label.ashe",
+      "id": "ModulesBasic.Text.Label#function:describe",
+      "kind": "function",
+      "library": null,
+      "location": {
+        "column": 8,
+        "line": 1
+      },
+      "module": "Text.Label",
+      "name": "describe",
+      "namespace": "value",
+      "package": "ModulesBasic",
+      "range": {
+        "end": 81,
+        "start": 7
+      },
+      "signature": "fn describe(_ distance: borrow Int) -> String",
+      "visibility": "public"
+    },
+    {
+      "abi": null,
+      "file": "Sources/main.ashe",
+      "id": "ModulesBasic.main#function:main",
+      "kind": "function",
+      "library": null,
+      "location": {
+        "column": 1,
+        "line": 4
+      },
+      "module": "main",
+      "name": "main",
+      "namespace": "value",
+      "package": "ModulesBasic",
+      "range": {
+        "end": 195,
+        "start": 41
+      },
+      "signature": "fn main()",
+      "visibility": "private"
+    }
+  ]
+}
