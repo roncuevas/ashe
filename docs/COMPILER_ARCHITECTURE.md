@@ -1,5 +1,7 @@
 # Compiler architecture
 
+Which components may be replaced, the coupling audit, and the conformance contract are in [`SUBSTITUTABLE_COMPONENTS.md`](SUBSTITUTABLE_COMPONENTS.md). No component is declared substitutable yet.
+
 ## High-level pipeline
 
 ```text
