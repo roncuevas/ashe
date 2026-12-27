@@ -1,6 +1,6 @@
 # AI-2 slice 2: references and expression types (design proposal)
 
-**Status:** approved on 2026-12-27 with the conditions recorded below (decisions E1–E6, section 11). Only phase 2a is authorized for implementation, in its own pull request, which is not to be merged without authorization. Phases 2b and 2c, partial analysis and AI-3 are not authorized. The slice 1 contract stays in [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md).
+**Status:** approved on 2026-12-27 with the conditions recorded below (decisions E1–E6, section 11). Phase 2a (top-level declaration references) is implemented in main through PR #114, merge `d012895`. Phases 2b and 2c, partial analysis and AI-3 are not authorized by this implementation. The slice 1 contract stays in [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md).
 
 ## 1. Goal and non-goals
 
