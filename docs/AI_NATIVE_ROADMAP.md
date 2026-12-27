@@ -73,7 +73,7 @@ Phase order: 0a (loader, PR #73), then slice 1 (draft PR #78, subject to current
 
 1. Do not edit lexer, parser, AST, semantics, IR, formatter, or CLI production code while CORE changes those layers, unless the owner approves.
 2. Do not edit CI workflows, release gates, `STATUS.md`, `ROADMAP.md`, or release checklists from this line.
-3. Check open PRs before each slice. As of 2026-12-27, #71, #73 and #85 are merged; #78, #92, #93, #94 and #95 are open proposals. Coordinate `ashe-query`'s layer classification with #92 and resolve the syntax-authority conflict in #93 before claiming a joint architecture contract.
+3. Check open PRs before each slice. As of 2026-12-27, #71, #73, #85, #92 and #94 are merged; #78, #93 and #95 remain open. #92 classifies `ashe-query`; #93 leaves source authority open and distinguishes `ashe symbols` as a semantic query. The #78 owner remains responsible for integrating and validating its shared roadmap changes before the joint architecture contract is treated as settled.
 4. Rebase only this branch, and only with permission.
 
 ## Risks

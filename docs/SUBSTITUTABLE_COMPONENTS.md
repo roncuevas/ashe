@@ -36,7 +36,7 @@ Ownership of each area: CORE owns types, memory, ownership, and the semantic ide
 | Allocator / memory | Generated code calls `malloc`, `free`, `memcpy`, `strlen`, `memcmp` directly (`docs/C_RUNTIME_BOUNDARY.md`) | No allocator contract. | Not demonstrated |
 | C runtime | Generated C runtime calls, documented as an implementation boundary, not an Ashe ABI | Documented; not an interface others can implement. | Not demonstrated |
 
-Two positive results: the frontend crates (lexer, parser, AST, semantics) depend on no LLVM, Tokio, or reqwest, and the backend depends only on the typed IR. `AGENTS.md` states the layering rule for LLVM only; the Tokio and reqwest rule extends it. The graph check in PR #92 (proposal P2) tests them as an invariant.
+Two positive results: the frontend crates (lexer, parser, AST, semantics) depend on no LLVM, Tokio, or reqwest, and the backend depends only on the typed IR. `AGENTS.md` states the layering rule for LLVM only; the Tokio and reqwest rule extends it. CI checks the workspace dependency graph through #92 and the nested I/O bridge through #94. Those checks establish dependency-layering constraints, not frontend equivalence or binary-level archive selection.
 
 ## 3. Conformance contract
 
@@ -67,7 +67,7 @@ Each coupling below is a fact from the code. Severity reflects the cost of repla
 
 **C4. Memory is tied to libc.** Generated code calls `malloc` and `free` directly, and the C runtime boundary doc lists those calls. An allocator change touches generated code, and no allocator contract exists. *High for allocator work.* Proposal P4.
 
-**C5. Tokio and reqwest are confined to one file.** `tokio_provider.rs` is the only source file that uses either crate, and it exposes only `pub(super)` items to `io_bridge`. In `ashe-cli/Cargo.toml`, Tokio is declared only as a build dependency and a dev dependency, not as a normal dependency. The production path reaches Tokio through the private I/O bridge that `build.rs` builds from `io-bridge/Cargo.toml.in`. That bridge has its own manifest and lock, so Cargo's graph does not show it. reqwest is an optional normal dependency of `ashe-cli` behind the `http` feature. *Low for the frontend; the nested bridge is a blind spot for any graph check.* Proposal P2 checks the frontend invariant and records the blind spot.
+**C5. Tokio and reqwest are confined to one file.** `tokio_provider.rs` is the only source file that uses either crate, and it exposes only `pub(super)` items to `io_bridge`. In `ashe-cli/Cargo.toml`, Tokio is declared only as a build dependency and a dev dependency, not as a normal dependency. The production path reaches Tokio through the private I/O bridge that `build.rs` builds from `io-bridge/Cargo.toml.in`. That bridge has its own manifest and lock, so Cargo's graph does not show it. reqwest is an optional normal dependency of `ashe-cli` behind the `http` feature. *Low for the frontend.* PRs #92 and #94 now check the workspace and nested bridge dependency graphs; they do not establish runtime replacement or link-time archive selection.
 
 **C6. Rust technology appears in the CLI's public-facing behavior.** Diagnostics, exit codes, and the JSON envelope are CLI-level; they do not expose Rust types. No Rust type leaks into the language, so this is a containment question, not a leak. *Low. Not verified against code yet.*
 
@@ -76,7 +76,7 @@ Each coupling below is a fact from the code. Severity reflects the cost of repla
 Each proposal is independent, small, and gated on evidence. None is implemented by this document.
 
 - **P1. This document** is the central statement of principles and audit. Keep it current when a boundary changes.
-- **P2. Layering invariant in CI.** Proposed in open PR #92 (`scripts/check_architecture.py`, run by the existing Fedora validation step); its bridge audit is in PR #94. It reads `cargo metadata` and checks the allowed workspace dependencies per crate in every dependency kind, and that no crate except `ashe-cli` reaches a denied external crate, transitively. It does not see the nested I/O bridge (section 4, C5). Owner: CI/CD.
+- **P2. Layering invariant in CI.** Implemented in main by #92 (`scripts/check_architecture.py`, run by the existing Fedora validation step) and #94 (nested I/O bridge manifest and lock audit). The workspace check reads `cargo metadata` and checks allowed dependencies per crate and dependency kind, including transitive denied dependencies. The bridge audit checks the isolated bridge graph separately. Neither check establishes frontend equivalence, runtime substitutability, or binary-level archive selection. Owner: CI/CD.
 - **P3. Toolchain contract for the linker.** Move the `clang` invocation behind one module with a documented contract: the tool, its version, its flags, and its failure modes. Keep the name `clang` as the default and add no trait until a second toolchain is actually needed. Owner: CORE with CI/CD.
 - **P4. Allocator and executor contracts before any change.** Documentary proposal in PR #95 (`docs/EXECUTOR_AND_MEMORY_CONTRACTS.md`, not yet on `main`): responsibilities, the candidate executor boundary (the existing `ashe_io_queue_*` and `ashe_io_sink_*` ABI), and an allocator contract with an alignment finding. No code change until CORE and IO review it and a second implementation is planned. Owner: CORE and IO.
 - **P5. Generator contract for bridges.** Document what a bridge generator must produce and how it is discovered, so that a non-Rust generator would fit the same contract. Owner: CORE and AI-Native for the user-visible rules.
@@ -86,7 +86,7 @@ Each proposal is independent, small, and gated on evidence. None is implemented 
 - No rewrite of the compiler and no speculative abstraction. The existing traits and modules stay until a second implementation needs them.
 - No replacement of a working component without evidence.
 - No claim of substitutability for any component in section 2 until its conformance tests pass against two implementations.
-- No dynamic dispatch added for modularity. The intended mechanism is static selection, specialization, and conditional linking, (no section above yet states this principle).
+- No dynamic dispatch is added solely to claim modularity. Static selection and conditional linking remain implementation options, subject to evidence and the needs of a second implementation.
 
 ## 7. Verification of this audit
 
@@ -102,3 +102,10 @@ Facts were taken from `Cargo.toml` files (dependency graph of the workspace), fr
 - **Semantic reversibility:** a conversion between representations preserves language meaning. Exact byte-for-byte round trips are reserved for a lossless same-representation concrete syntax tree with trivia. That contract is not defined here.
 
 **Left open, not decided here:** agent grammar; which artifact is authoritative in Git; extension mechanisms; input selectors; persistent identifiers; compact encodings (the Caveman work).
+
+### Backlog and evidence limits
+
+- The only implemented frontend is the human `.ashe` frontend. No second frontend, canonical conversion tool, lossless CST/source-map contract, or differential conformance suite is implemented.
+- `Analysis` still uses source `Span` for several facts. This document proposes no identity migration; cross-representation node correspondence and persistent identity remain future work, with persistent IDs deferred until a measured AI-7 need.
+- AI-Native's final review of the updated #93 head and coordination of the shared `AI_NATIVE_ROADMAP.md` changes with #78 remain pending. This PR does not edit the #78 branch.
+- Token savings, edit precision, malformed-input parity, and semantic/runtime equivalence for an agent representation are unmeasured. AI-5 remains gated on those results.
