@@ -60,6 +60,8 @@ for seed in range(N):
             continue
         ran = subprocess.run(["./f.out"], capture_output=True, text=True, env=env)
         counts = re.search(r"allocs=(\d+) frees=(\d+)", ran.stderr)
+        if len(sys.argv) > 4 and counts is None:
+            sys.exit(f"seed {seed}: allocation counter report missing for {compiler}: {ran.stderr!r}")
         results.append((ran.returncode, ran.stdout, counts and counts.groups()))
     if results[0] != results[1]:
         sys.exit(f"seed {seed} differs in {os.getcwd()}: {results}")

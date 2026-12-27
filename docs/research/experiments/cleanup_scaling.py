@@ -118,6 +118,7 @@ def main():
                 "n": n, "ll_lines": text.count("\n"), "ll_bytes": len(text),
                 "drop_calls": text.count("call void @ashe_drop_"), "debug_exe_bytes": size,
                 "median_s": {k: round(statistics.median(v), 3) for k, v in row.items()},
+                "samples_s": {k: [round(sample, 6) for sample in v] for k, v in row.items()},
             }))
 
 

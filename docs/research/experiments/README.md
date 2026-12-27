@@ -24,10 +24,10 @@ Host, tool versions, compiler commit, and every reported number are in [`results
 ashe build programs/fib.ashe -o fib.a --release          # the flag must follow the file
 rustc -C opt-level=2 -C overflow-checks=on programs/fib.rs -o fib.r
 swiftc -O programs/strings.swift -o strings.s
-python3 compare.py 11 ./fib.a ./fib.r
+python3 compare.py 11 --expected-output fib.expected ./fib.a ./fib.r
 ```
 
-`cleanup_scaling.py` builds its Rust version with `-O -Cpanic=abort`. Apply the prototype from the repository root of a throwaway copy with `patch -p0`, then delete that copy's `target` directory if it was copied too. Otherwise Cargo may reuse the old crate and the comparison measures nothing. This happened once here.
+`compare.py` requires a committed expected-output fixture and records individual timings only after exact stdout, empty stderr, and exit status pass. `cleanup_scaling.py` builds its Rust version with `-O -Cpanic=abort` and retains each round in `samples_s` alongside the median. Apply the prototype from the repository root of a throwaway copy with `patch -p0`, then delete that copy's `target` directory if it was copied too. Otherwise Cargo may reuse the old crate and the comparison measures nothing. This happened once here.
 
 ## Limits
 
