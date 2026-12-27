@@ -5,11 +5,11 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use ashe_loader::{LoadError, LockPolicy};
+use ashe_loader::{LoadError, LockPolicy, decode_source};
 use ashe_modules::{ModuleId, ModuleSource, ResolvedModules};
 use ashe_parser::parse;
 
-use crate::{bridge_generator, package_cli, read_source, rust_api_bindings};
+use crate::{bridge_generator, package_cli, rust_api_bindings};
 
 pub(super) use ashe_loader::{package_name, project_root};
 
@@ -53,6 +53,7 @@ pub(crate) fn discover_generated_modules(
             root,
             root_name,
             bridge.source,
+            bridge.source_bytes,
             bridge.module,
         )?);
     }
@@ -63,19 +64,23 @@ pub(crate) fn discover_generated_modules(
             root,
             root_name,
             generated.source,
+            generated.source_bytes,
             generated.module,
         )?);
     }
     Ok(modules)
 }
 
+/// Parses the verified `bytes` of `source_path`; the file is not read again.
 fn generated_module(
     root: &Path,
     root_name: &str,
     source_path: PathBuf,
+    bytes: Vec<u8>,
     module: String,
 ) -> Result<ModuleSource, LoadError> {
-    let source = read_source(&source_path).map_err(|error| LoadError::Source {
+    let display_path = package_relative(root, &source_path)?;
+    let source = decode_source(bytes).map_err(|error| LoadError::Source {
         path: source_path.clone(),
         error,
     })?;
@@ -88,14 +93,31 @@ fn generated_module(
             package: root_name.to_owned(),
             logical_path: vec![module],
         },
-        display_path: source_path
-            .strip_prefix(root)
-            .unwrap_or(&source_path)
-            .to_string_lossy()
-            .replace(std::path::MAIN_SEPARATOR, "/"),
+        display_path,
         source,
         program,
     })
+}
+
+/// `source_path` relative to the package root with `/` separators, whether
+/// discovery built it from `root` as given (v1) or from its canonical form (v2).
+/// The source itself is not canonicalized.
+fn package_relative(root: &Path, source_path: &Path) -> Result<String, LoadError> {
+    let canonical;
+    let relative = match source_path.strip_prefix(root) {
+        Ok(relative) => relative,
+        Err(_) => {
+            canonical = std::fs::canonicalize(root).map_err(|error| {
+                external_error(root, format!("cannot resolve Ashe package root: {error}"))
+            })?;
+            source_path.strip_prefix(&canonical).map_err(|_| {
+                external_error(root, "generated module is outside its package".into())
+            })?
+        }
+    };
+    Ok(relative
+        .to_string_lossy()
+        .replace(std::path::MAIN_SEPARATOR, "/"))
 }
 
 fn external_error(root: &Path, message: String) -> LoadError {
@@ -198,5 +220,27 @@ mod lock_policy_tests {
     #[test]
     fn build_with_locked_verifies_without_writing() {
         assert!(matches!(lock_policy("build", true), LockPolicy::Verify));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The path only names the module: nothing exists there, so the parsed
+    /// program can only come from the bytes the caller verified.
+    #[test]
+    fn generated_modules_parse_the_supplied_bytes_without_reading_the_file() {
+        let root = Path::new("/nonexistent/package");
+        let module = generated_module(
+            root,
+            "Demo",
+            root.join("Generated/JSON.ashe"),
+            b"public fn verified() {}\n".to_vec(),
+            "JSON".into(),
+        )
+        .unwrap_or_else(|_| panic!("verified bytes parse"));
+        assert_eq!(module.display_path, "Generated/JSON.ashe");
+        assert_eq!(module.program.functions[0].name, "verified");
     }
 }

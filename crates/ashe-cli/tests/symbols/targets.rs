@@ -4,7 +4,6 @@
 //! runs IR lowering, which `symbols` does not; that difference is not tested
 //! here because no lowering-only case has been found.
 
-use std::fs;
 use std::process::{Command, Output};
 
 use serde_json::Value;
@@ -147,31 +146,4 @@ fn library_without_main_still_runs_generic_expansion() {
 fn parity_holds_for_the_corpus_packages() {
     assert_parity(&corpus("modules_basic"));
     assert_parity(&corpus("modules_private_access"));
-}
-
-#[test]
-fn bridge_in_a_dependency_fails_closed_naming_the_package() {
-    let root = write_package("bridge-dependency", &[("main.ashe", "fn main() {}\n")]);
-    fs::write(
-        root.join("Package.ashe"),
-        "package \"Fixture\" {\n    version \"0.1.0\"\n    dependencies { package \"Dep\" path \"./dep\" }\n}\n",
-    )
-    .expect("write manifest");
-    let dependency = root.join("dep");
-    fs::create_dir_all(dependency.join("Sources")).expect("create dependency");
-    fs::write(
-        dependency.join("Package.ashe"),
-        "package \"Dep\" {\n    version \"0.1.0\"\n}\n",
-    )
-    .expect("write dependency manifest");
-    fs::write(
-        dependency.join("Sources/Lib.ashe"),
-        "public fn lib() -> Int { return 1 }\n",
-    )
-    .expect("write dependency source");
-    fs::write(dependency.join("AsheBridge.toml"), "version = 1\n").expect("write recipe");
-
-    let output = symbols(&root);
-    assert_eq!(failure_codes(&output), ["bridge.discovery_unavailable"]);
-    assert!(stderr(&output).contains("`Dep`"), "{}", stderr(&output));
 }

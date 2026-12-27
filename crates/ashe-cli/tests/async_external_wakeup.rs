@@ -2,9 +2,11 @@ mod common;
 
 use common::assert_ffi_sanitized_execution;
 use common::assert_ffi_sanitized_execution_with_real_bridge;
+use common::assert_ffi_sanitized_execution_with_runtime_prelude;
 use std::process::Command;
 
 const C_FIXTURE: &str = include_str!("fixtures/async_external_wakeup.c");
+const ROOT_WAIT_PRELUDE: &str = include_str!("fixtures/root_wait_interpose.h");
 
 const SAFE_WAKE_FIXTURE: &str = include_str!("fixtures/safe_external_wakeup.c");
 
@@ -450,16 +452,32 @@ fn main() {
 
 #[test]
 fn explicit_main_await_waits_for_external_notification() {
+    assert_root_wait_execution(5, "", "9\n1\n1\n");
+}
+
+#[test]
+fn root_wait_notification_reaches_a_producer_that_is_already_asleep() {
+    // Mode 10 holds the root wait until the producer is asleep again, the order
+    // that left both threads waiting until the alarm fired.
+    assert_root_wait_execution(
+        10,
+        "    print(unsafe { fixture_root_wait_held() })\n",
+        "9\n1\n1\n1\n",
+    );
+}
+
+fn assert_root_wait_execution(mode: u32, report: &str, expected_stdout: &str) {
     let source = r#"
 foreign "C" from "fixture" {
     fn fixture_begin(mode: Int) -> Int
     fn fixture_join() -> Int
     fn fixture_root_wait_calls() -> Int
+    fn fixture_root_wait_held() -> Int
     fn fixture_arm_timeout() -> Int
 }
 async fn ready() -> Int { return 9 }
 async fn waiting() -> Int {
-    const token = unsafe { fixture_begin(5) }
+    const token = unsafe { fixture_begin(MODE) }
     return await ready()
 }
 fn main() {
@@ -470,10 +488,17 @@ fn main() {
     }
     print(unsafe { fixture_join() })
     print(unsafe { fixture_root_wait_calls() })
-}
-"#;
-    let llvm_ir = compile_ashe(source);
-    assert_ffi_sanitized_execution(&llvm_ir, C_FIXTURE, "9\n1\n1\n");
+REPORT}
+"#
+    .replace("MODE", &mode.to_string())
+    .replace("REPORT", report);
+    let llvm_ir = compile_ashe(&source);
+    assert_ffi_sanitized_execution_with_runtime_prelude(
+        &llvm_ir,
+        ROOT_WAIT_PRELUDE,
+        C_FIXTURE,
+        expected_stdout,
+    );
 }
 
 #[test]
