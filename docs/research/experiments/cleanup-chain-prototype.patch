@@ -1,0 +1,72 @@
+diff -ru crates/ashe-codegen-llvm/src/function_core.rs crates/ashe-codegen-llvm/src/function_core.rs
+--- crates/ashe-codegen-llvm/src/function_core.rs
++++ crates/ashe-codegen-llvm/src/function_core.rs
+@@ -37,6 +37,9 @@
+             error_cleanup_tail: None,
+             active_taskgroups: Vec::new(),
+             owned_flags: HashMap::new(),
++            proto_error_slot: None,
++            proto_ids: HashMap::new(),
++            proto_done: std::collections::HashSet::new(),
+             owned_binding_order: Vec::new(),
+             requires_drop_flags: function_move_tracking::move_sources(&function.body),
+             async_group_children: HashSet::new(),
+diff -ru crates/ashe-codegen-llvm/src/function_errors.rs crates/ashe-codegen-llvm/src/function_errors.rs
+--- crates/ashe-codegen-llvm/src/function_errors.rs
++++ crates/ashe-codegen-llvm/src/function_errors.rs
+@@ -248,6 +248,42 @@
+             return;
+         }
+ 
++        // PROTOTYPE: suffix-shared chain for plain synchronous cleanup.
++        if key.groups.is_empty() && key.pending_temporaries.is_empty() && !self.is_async {
++            let slot = match &self.proto_error_slot { Some(s) => s.clone(), None => { let s = self.stack_slot("ptr"); self.proto_error_slot = Some(s.clone()); s } };
++            let _ = writeln!(self.output, "  store ptr {error}, ptr {slot}");
++            let drops = self.current_error_drops.clone();
++            // Suffix identity: target plus binding states, interned from the oldest drop upwards.
++            let mut ids = vec![0usize; drops.len() + 1];
++            let tkey = format!("T{:?}", target.as_ref().map(|t| (&t.label, &t.error_slot)));
++            let n = self.proto_ids.len() + 1;
++            ids[drops.len()] = *self.proto_ids.entry((0, tkey)).or_insert(n);
++            for i in (0..drops.len()).rev() {
++                let k = &key.error_drops[i].binding;
++                let text = format!("{}|{:?}|{:?}|{:?}|{}|{:?}", k.name, k.span, k.storage, k.ownership_flag, k.async_child, drops[i].path);
++                let n = self.proto_ids.len() + 1;
++                ids[i] = *self.proto_ids.entry((ids[i + 1], text)).or_insert(n);
++            }
++            let first = ids[0];
++            let _ = writeln!(self.output, "  br label %error.cleanup.chain{first}");
++            self.terminated = true;
++            for i in 0..=drops.len() {
++                if !self.proto_done.insert(ids[i]) { return; }
++                self.start_block(&format!("error.cleanup.chain{}", ids[i]));
++                if i < drops.len() {
++                    self.emit_drop_binding(&drops[i]);
++                    let _ = writeln!(self.output, "  br label %error.cleanup.chain{}", ids[i + 1]);
++                    self.terminated = true;
++                } else {
++                    let routed = self.temp();
++                    let _ = writeln!(self.output, "  {routed} = load ptr, ptr {slot}");
++                    self.emit_error_destination(&routed, target, span);
++                    return;
++                }
++            }
++            return;
++        }
++
+         let error_slot = self.stack_slot("ptr");
+         let cleanup_label = self.label("error.cleanup");
+         let _ = writeln!(self.output, "  store ptr {error}, ptr {error_slot}");
+diff -ru crates/ashe-codegen-llvm/src/lib.rs crates/ashe-codegen-llvm/src/lib.rs
+--- crates/ashe-codegen-llvm/src/lib.rs
++++ crates/ashe-codegen-llvm/src/lib.rs
+@@ -772,6 +772,9 @@
+     error_cleanup_tail: Option<(function_errors::ErrorCleanupKey, String, String)>,
+     active_taskgroups: Vec<ActiveTaskGroup>,
+     owned_flags: HashMap<(String, Span), String>,
++    proto_error_slot: Option<String>,
++    proto_ids: HashMap<(usize, String), usize>,
++    proto_done: std::collections::HashSet<usize>,
+     owned_binding_order: Vec<(String, Span)>,
+     requires_drop_flags: HashSet<String>,
+     async_group_children: HashSet<(String, Span)>,

@@ -1,0 +1,37 @@
+# Experiments
+
+Programs and scripts behind [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](../INDEPENDENT_ARCHITECTURE_REVIEW.md). They are research material, not project benchmarks or release evidence. Do not run them in GitHub Actions.
+
+Host, tool versions, compiler commit, and every reported number are in [`results.json`](results.json). All runs were on one macOS arm64 machine.
+
+| File | Question | Expected result |
+|---|---|---|
+| `cleanup_scaling.py ASHE [--int or --returns]` | How does cleanup code grow with live owned locals? | Each executable prints its fixed answer; `drop_calls` grows as n² today |
+| `cleanup-chain-prototype.patch` | Does sharing cleanup suffixes fix it? | Throwaway. Not for merging. Covers synchronous error exits only |
+| `cleanup_equivalence.py BASE CANDIDATE COUNT [DYLIB]` | Do two compilers clean up identically? | `identical COUNT, rejected 0` |
+| `string_cost.c` | Which step makes string building slow? | Every variant prints `777 10888890` |
+| `alloc_count.c` | How many allocations does a program make? | One line on standard error (macOS only) |
+| `enum_scaling.py ASHE` | What do unused enum cases cost? | Ashe and Rust totals match |
+| `trap_report_shim.py` | What does a trap report cost? | Same output on success; a message on a trap |
+| `unary_minus.py` | When does the proposed precedence change results? | No different values, only different traps |
+| `compare.py ROUNDS "CMD" ...` | Interleaved timing | Fails if a command fails or its output changes |
+
+`programs/` holds the timed workloads. `for_in.ashe` uses `sum.rs` as its Rust counterpart, because the result is the same and only the loop form differs.
+
+## Building
+
+```sh
+ashe build programs/fib.ashe -o fib.a --release          # the flag must follow the file
+rustc -C opt-level=2 -C overflow-checks=on programs/fib.rs -o fib.r
+swiftc -O programs/strings.swift -o strings.s
+python3 compare.py 11 ./fib.a ./fib.r
+```
+
+`cleanup_scaling.py` builds its Rust version with `-O -Cpanic=abort`. Apply the prototype from the repository root of a throwaway copy with `patch -p0`, then delete that copy's `target` directory if it was copied too. Otherwise Cargo may reuse the old crate and the comparison measures nothing. This happened once here.
+
+## Limits
+
+- Programs are small and synthetic. They isolate a mechanism and do not rank languages.
+- Rust and Swift use different string and array representations, so only the visible result is equivalent.
+- `string_cost.c` models Ashe's generated code by hand. Its first variant takes about the same time as the real program, which supports the model but does not prove it.
+- Runs marked with a higher load in `results.json` are less precise.

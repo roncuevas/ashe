@@ -1,0 +1,11 @@
+fn main() {
+ const n = 5000000
+ var flags = [true]
+ for i in 0..<n { flags.append(true) }
+ var count = 0
+ for i in 2..<n {
+  if flags[i] { count = count + 1
+   var j = i * 2
+   while j < n { flags[j] = false
+    j = j + i } } }
+ print(count) }
