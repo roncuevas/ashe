@@ -30,7 +30,7 @@ Authoritative sources that this roadmap references and does not duplicate: [`AI_
 ### ADR-004: Concrete tree (CST) and incremental engines are deferred
 
 - **Decision.** Do not adopt Rowan or Salsa now. Re-evaluate at AI-4 (formatter, trivia, source maps) and AI-7 (incremental checks) with measurements.
-- **Why.** The formatter and lossless-tree requirements are not yet specified for Ashe. Adopting either engine before the CORE grammar stabilizes would conflict with the coordination rule in the plan.
+- **Why.** The formatter and lossless-tree requirements are not yet specified for Ashe. Adopting either engine before the CORE grammar stabilizes would lock in losslessness and source-mapping assumptions without a demonstrated consumer.
 
 ## Phases and authorization
 
@@ -40,7 +40,7 @@ Authoritative sources that this roadmap references and does not duplicate: [`AI_
 | AI-1 | Reproducible token baseline, corpus, and latency baseline | Done for the Ashe-only corpus (15 entries verified), `ashe check` latency and RSS, and the savings decomposition. Cross-language corpus extension and the agent campaign are pending. |
 | AI-2 | Read-only semantic index and CLI queries | Phase 0a merged (PR #73) and package collision rules merged (PR #79); slice 1 merged (PR #78, `ashe symbols` over the human frontend); generated-module listing (0b) closed (PR #104); references and types (slice 2) designed; only 2a authorized |
 | AI-3 | Budgeted context selection | After AI-2 gate |
-| AI-4 | Lossless syntax tree, formatter, source maps | After CORE coordination and grammar stabilization; define per-representation losslessness and cross-representation provenance |
+| AI-4 | Lossless syntax tree, formatter, source maps | After the relevant grammar stabilizes in main; define per-representation losslessness and cross-representation provenance |
 | AI-5 | Agent-oriented source representation, measured and reversible | After AI-4 and agent evidence; same canonical AST/semantics, no grammar selected by this document |
 | AI-6 | Structured edits and refactors | After AI-2/AI-4 and a security review |
 | AI-7 | Incremental queries, caches, affected tests | After a measured baseline |
@@ -69,12 +69,11 @@ The single specification is [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT
 
 Phase order: 0a (loader, PR #73), then slice 1 (PR #78, merged), then 0b (generated-module listing, PR #104, closed), then references and types ([design](AI_NATIVE_AI2_SLICE2_DESIGN.md); only phase 2a authorized). Slice 1 is a query service and does not select, parse or define another source syntax. Corrections measured during slice 1 are in `AI_NATIVE_AI2_CONTRACT.md`, section 13.
 
-## Coordination rules
+## Coordination and integrated contracts
 
-1. Do not edit lexer, parser, AST, semantics, IR, formatter, or CLI production code while CORE changes those layers, unless the owner approves.
-2. Do not edit CI workflows, release gates, `STATUS.md`, `ROADMAP.md`, or release checklists from this line.
-3. Check open PRs before each slice. As of 2026-12-27, #71, #73, #78, #79, #85, #92, #93, #94 and #95 are merged. #92 classifies `ashe-query`; #93 leaves source authority open and distinguishes `ashe symbols` as a semantic query.
-4. Rebase only this branch, and only with permission.
+AI-Native, CORE, IO and CI/CD work independently from `origin/main`. Cross-component contracts become shared dependencies only after sequential integration in `main`; agents do not communicate directly, wait on another agent, or depend on an unmerged branch. An independent work unit may continue when another contract is absent, and must state the missing integrated contract as a limit. This roadmap describes AI-Native scope; official roadmap edits are proposed in the dedicated documentation integration PR, not by editing another agent's branch.
+
+Before each slice, inspect current PR state and the integrated tree. AI-2 work integrated through PR #110 is the current baseline; proposals and open PRs do not change AI-4/AI-7 gates or authorize a second syntax, persistent IDs, or production implementation.
 
 ## Risks
 

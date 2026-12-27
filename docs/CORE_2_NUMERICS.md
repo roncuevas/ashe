@@ -8,6 +8,10 @@ Baseline for this revision: `origin/main` at `4e29dbb` (CORE-0 and CORE-1 merged
 
 Constraints (unchanged): every existing operator and equivalence is kept. Ordinary arithmetic traps on overflow in Debug and Release. Checked operations return `Result`. No implicit numeric conversion. Unverified claims are not used as a basis for decisions.
 
+### Cross-cutting unary-minus direction (owner-approved, details open)
+
+The owner approved the design direction that unary `-` bind more tightly than multiplication, following Rust, Swift and Ruby conventions. This direction is separate from CORE-2's numbered D1–D15 list above and does not change the implemented parser or current language behavior. Specify associativity, negative literal parsing, `Int.min`, overflow, division/remainder interactions and compatibility before implementing remainder in CORE-2B-2. Keep the grammar and semantic edge cases open until that specification is reviewed. The existing research prototype and measurements are not implementation evidence.
+
 ---
 
 ## 1. Current state, verified
@@ -129,6 +133,8 @@ Decisions and rules:
 **Critical point:** unsigned comparisons must use unsigned predicates. A signed predicate on `UInt64` values above `2^63` gives wrong results with no diagnostic. CORE-2A-1 needs tests with values above the signed maximum.
 
 **Mixed signedness and width:** `Int + UInt8`, `UInt8 + UInt16`, and cross-type comparisons are compile errors. The diagnostic names both types. Only literals are exempt, through §4.2.
+
+The currently documented low-binding unary behavior is a compatibility consideration for the approved higher-precedence direction. Do not update grammar claims or silently reinterpret existing expressions before the design and migration tests are approved.
 
 ### 4.4 Conversions (D5, D7, D8)
 
@@ -307,18 +313,18 @@ LLVM mapping: `shl`, `lshr` (unsigned `>>`), `ashr` (signed `>>`), and `and`, `o
 - **C boundary (D11):** `@export`, generated C headers, and Rust bindings keep the current mapping (`Int` ↔ `int64_t`, `Float64` ↔ `double`). New widths are **not** exposed until a separate ABI decision (CORE-0 decision 16).
 - Layout: struct and array element layouts use the LLVM width. The runtime's array element stride is verified for 1- and 2-byte elements before `UInt8` storage is accepted.
 
-## 9. Coordination with the IO line
+## 9. Contracts at the IO boundary
 
-The IO line depends on byte buffers. Its readiness document on `origin/docs/io25c-closeout-io3-readiness` says buffers use explicit pointer-plus-length and that a bounded buffer example waits for approved ownership and error rules. `UInt8`, `Bytes`, and one error model are therefore shared dependencies.
+IO depends on byte buffers and typed async errors. `UInt8`, `Bytes`, and error propagation cross component boundaries. `origin/main` and integrated contracts are the only shared dependency; an open branch or direct agent agreement is not a prerequisite.
 
 ### 9.1 Dependencies
 
 | Item | Language line (CORE) | IO line | Dependency |
 | --- | --- | --- | --- |
-| `UInt8` | defines type, layout, operators (CORE-2A-1) | consumes it for buffers | IO3 buffer work waits for CORE-2A-1 |
-| `Bytes` | public language type (CORE-0 decision 6); provisional storage `Array<UInt8>` | runtime buffers and networking | public `Bytes` surface agreed before IO3 uses it (open item 6a) |
-| Typed errors | `ConversionError` in `exactly:` and typed throws; typed catch (CORE-6) | taskgroup, `Future`, async error selection | typed catch must not change async error selection |
-| `Type` enums | `Integer(IntegerKind)` (done in PR #56); `Float32` later | `Future` and async types | sequential changes with rebases |
+| `UInt8` | type, layout, operators (CORE-2A-1) | may be used by IO buffer APIs | Integrated in main; no branch dependency |
+| `Bytes` | independent public type direction; provisional internal `Array<UInt8>` allowed | runtime buffers and networking | Public surface remains open; buffer/provider research may continue without implementing public `Bytes` |
+| Typed errors | `ConversionError`, typed throws/catch and future value-preserving propagation | taskgroup, `Future`, async error selection | Preserve current integrated async error-selection rules; new public representation needs a contract in main |
+| `Type` enums | `Integer(IntegerKind)` integrated; `Float32` later | `Future` and async types | Update integrated contracts in main; no rebase or unmerged-branch dependency |
 | ABI and LLVM | integer and float lowering | async lowering and C runtime boundary | overlap only if IO changes `function_numeric.rs` |
 | Benchmarks | language fixtures | bridge profiling harness | separate harnesses |
 
@@ -326,7 +332,7 @@ The IO line depends on byte buffers. Its readiness document on `origin/docs/io25
 
 - **CORE owns:** numeric types, their lowering and conversions, checked families, `Bytes` as a language type, and the `Integer` variant of `Type`.
 - **IO owns:** runtime buffer ownership, pointer-plus-length protocols, Tokio bridge, admission limits, memory accounting, networking, and async lowering.
-- **Shared, one PR at a time, reviewed by both lines:** the two `Type` enums, `ConversionError`, `ArithmeticError`, and `Bytes`.
+- **Cross-component contracts:** the two `Type` enums, `ConversionError`, `ArithmeticError`, and `Bytes` have one documented contract in integrated `main`. Each line works independently from main and may propose its own changes; integration happens through sequential PRs, not direct agent coordination or dependence on another open branch.
 - **No duplicate implementations** of `Bytes`, `ConversionError`, or `ArithmeticError`.
 
 ## 10. Incremental plan and acceptance criteria
@@ -410,7 +416,7 @@ Open:
 | `Float64` printing change breaks expected outputs | Medium | Separate CORE-2B-0 with its own fixture update |
 | Precedence change surprises users coming from C | Medium | Documented as deliberate; confirm (§11.1 item 2) |
 | `>>` token breaks nested generics | Medium | Parser-side split in type position; parser tests before merge |
-| IO line changes the same `Type` enums concurrently | Medium | One shared PR at a time (§9.2) |
+| Cross-component type contract changes diverge | Medium | Base each PR on integrated `main`; update mirrored semantic/IR types together and validate the integrated boundary (§9) |
 | Claims from unverified sources used by mistake | Low | Verification status shown per claim (§2); not used for decisions |
 
 ## 13. Dependency on CORE-0 and CORE-1
@@ -543,9 +549,9 @@ Repository documents referenced: `docs/CORE_LANGUAGE_II.md`, `docs/ARGUMENT_LABE
 - Verified: `throws`/`catch` and uncaught legacy text match the baseline binary (`conversion error`, `other`); the switch over the three cases is exhaustive; a missing case is rejected.
 - Consequence to review: like `ArithmeticError.overflow()`, `ConversionError.outOfRange()` and the other cases are constructible from user code. This follows from reusing the synthetic-enum infrastructure and is part of the reviewed surface.
 
-**Typed errors in `catch` (CORE-6, coordinated with IO)**
+**Typed errors in `catch` (CORE-6, with an integrated IO contract)**
 
-Binding a caught error as its typed case (rather than legacy text) would require carrying a case tag through `route_error`, promise error slots, and taskgroup primary errors. That changes the error ABI and async propagation, so it is out of this refactor. It belongs to CORE-6 and is coordinated with the IO line, as agreed. Until then, `catch` binds legacy text.
+Binding a caught error as its typed case (rather than legacy text) would require carrying a case tag through `route_error`, promise error slots, and taskgroup primary errors. That changes the error ABI and async propagation, so it is out of this refactor. It belongs to CORE-6 and must preserve the integrated taskgroup join, cancellation, and error-selection contract. Until then, `catch` binds legacy text. The owner-approved direction to preserve typed error values does not approve a new representation, conversion, or syntax.
 
 **Approved decisions**
 
@@ -562,7 +568,7 @@ Binding a caught error as its typed case (rather than legacy text) would require
 - *Runtime value:* the `Int(Float64)` failure is `wrap_error_text("conversion error")` (`ashe_wrap_c_string`) followed by `route_error` (`function_errors.rs`). That error is a descriptor pointer, not an enum value. The refactor must keep this text and descriptor route for the legacy path, or change `throws` and `catch` in the same PR.
 - *Propagation:* `route_error` stores the error into the catch slot or returns it through `emit_error_drops` and `emit_taskgroup_exit_cleanup`. Task error routing (`task_error_types`, `task_error_contexts`) is generic over error types and has no `ConversionError`-specific branch. Async and taskgroup propagation must be re-verified by tests in the refactor PR, not inferred.
 - *Ownership:* the current descriptor is not managed storage in the lowering, and an enum value holding only tags and no payload is also not managed. The refactor must keep the drop and cleanup rewrite decisions consistent (see `docs/ENGINEERING_GUIDELINES.md` on owned-storage predicates) and must not add retains.
-- *Shared-type coordination:* a check of `origin/feat/io3b1-reqwest`, `feat/io2-5-runtime-hardening`, and `perf/io2-5d-provider-hardening` against `origin/main` found no change to the `ConversionError` representation; only test strings differ. The refactor PR must be opened after rebasing on the IO line's current `main` and must list the IO-facing tests it touches.
+- *Historical branch check:* the research-time comparison of `origin/feat/io3b1-reqwest`, `feat/io2-5-runtime-hardening`, and `perf/io2-5d-provider-hardening` found no `ConversionError` representation change. Those branches are not dependencies or current authority. Any future proposal must be based on and validated against current integrated `main` and list the IO-facing contract tests it touches.
 
 **Consequence for the representation change**
 

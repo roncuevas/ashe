@@ -57,7 +57,7 @@ Deferred and out of this line: the Ashe Source, Compact, Semantic, and Context a
 - **`Result` is special-cased by name.** `types.rs:123-132` resolves `Result` with two arguments by name, and `declarations.rs` registers it as a builtin enum.
 - **Protocols are matched by string.** `Equatable` and `Copyable` are compared as strings in several analyzer files. CORE-1 replaces these with a typed `BuiltinProtocol`.
 - **Nominal types take no arguments.** `Type::Struct(String)` and `Type::Enum(String)` have no type arguments. Generic functions are already monomorphized through `Analysis::generic_instances` (`semantics/lib.rs:54`), so the mechanism exists for functions but not for types.
-- **Two `Type` enums must change together.** The semantic and IR `Type` enums mirror each other, and both are shared with the IO line, which added `Future`. Changes to them must be sequenced with that line (§15).
+- **Two `Type` enums must change together.** The semantic and IR `Type` enums mirror each other, including integrated `Future`. Cross-component changes must be proposed against current `main` and integrated sequentially; an unmerged branch is not a dependency (§15).
 - **Expression and statement enums are closed.** `ExpressionKind` and `Statement` have no variants for closures, switch expressions, or `defer`. Adding a variant touches the parser, semantics, IR lowering, and every exhaustive match downstream.
 - **The lexer discards comments** (`lexer.rs:362`, `397`), so a formatter cannot round-trip source without a trivia-preserving token stream.
 - **Places are limited to variables and aggregate members.** `b.items[0] = 9` is rejected (probe `field_index_write`). This is the root of the collection dependency analyzed in §3.4.
@@ -91,7 +91,7 @@ Deferred and out of this line: the Ashe Source, Compact, Semantic, and Context a
 | 21 | `Int`, `Float64` | I | Numeric sections; probes | `Float` alias |
 | 22 | `Int8…Int64`, `UInt8…UInt64`, `UInt` | X | `uint8`: "unknown type `UInt8`"; IR `Type` has none | CORE-2A |
 | 23 | `Float32` | X | `float32`: "unknown type `Float32`" | CORE-2B |
-| 24 | `Bytes` | X | V0.8_A_DATA_BOUNDARY.md:29; V0.9_IO0_PROVIDER_CONTRACT.md:73 | Public type approved in principle; design coordinated with IO (§15) |
+| 24 | `Bytes` | X | V0.8_A_DATA_BOUNDARY.md:29; V0.9_IO0_PROVIDER_CONTRACT.md:73 | Independent public type is a design direction; public surface remains open. Cross-component contracts must be integrated in main (§15) |
 | 25 | Closures | X | `closure`, `map_closure` rejected | SYNTAX §Closures is a proposal |
 | 26 | Closure capture rules | D | MEMORY_MODEL.md "not yet decided" | Task captures are analyzed (`Analysis::task_captures`) |
 | 27 | Iteration | P | `for_in`; ranges (`range_half`) | No `Iterator` protocol |
@@ -206,7 +206,7 @@ Each subsection gives the problem, the reference languages' mechanisms, what Ash
   - A `do` body with more than one distinct failure type is rejected for a typed catch. Union or aggregation types remain out of scope.
   - The exact spelling is a new public syntax decision (§13, item 7a).
 - **Reuse:** each function already declares one enum error type (`SEMANTICS.md`), so the typed form has an exact type to check against.
-- **Interaction with IO:** the taskgroup and `Future` error rules from v0.4 are unchanged. Typed catch must not alter task join, cancellation, or error selection.
+- **Interaction with runtime/IO:** the integrated taskgroup and `Future` error rules from v0.4 are unchanged. Typed error values must preserve task join, cancellation, and error selection. Cross-component changes depend only on contracts integrated in `main`; no direct agent coordination or unmerged branch is required.
 - **Recommendation:** an opt-in typed form implemented as a separate stage (CORE-6), independent of generics, with compatibility tests that compile the existing untyped programs unchanged.
 
 ### 3.6 Fixed-width numerics and `Bytes`
@@ -215,14 +215,14 @@ Each subsection gives the problem, the reference languages' mechanisms, what Ash
 - **Swift and Rust:** fixed-width integer types with checked, wrapping, and saturating operations. Conversions between widths are explicit.
 - **Zig:** arbitrary-width integers. Not recommended for Ashe v1 because it expands the IR surface.
 - **Ashe reuse:** checked arithmetic (`checkedAdd` and related), `ConversionError`, and the division and overflow trap lowering already exist for `Int`. They can be parameterized by width.
-- **Decision 6 (approved, revised):**
-  - `Bytes` is a public, independent type.
-  - It may use `Array<UInt8>` internally as a provisional implementation.
-  - The design is coordinated with the IO line before its public surface is set (§15).
+- **Decision 6 (owner-approved direction; public details open):**
+  - `Bytes` is a public, independent value type.
+  - `Array<UInt8>` may be provisional internal storage, with no public layout or ABI commitment.
+  - The public surface and ownership/conversion details remain open and must be documented in integrated `main` before implementation relies on them.
   - No permanent public `typealias Bytes = Array<UInt8>` is committed.
 - **Requirement:** `UInt8` (CORE-2A) exists before `Bytes`.
 - **Float32:** IEEE binary32 in LLVM. Shortest round-trip printing rules must be specified before printing is enabled (CORE-2B).
-- **Recommendation:** CORE-2A for integers, CORE-2B for floats and operators, `Bytes` after both, in coordination with IO.
+- **Recommendation:** CORE-2A for integers, CORE-2B for floats and operators, then `Bytes` after its public contract is integrated in `main`; IO may continue provider and buffer research independently.
 
 ### 3.7 Closures and captures
 
@@ -248,7 +248,7 @@ Each subsection gives the problem, the reference languages' mechanisms, what Ash
 - **Swift:** `defer` runs at scope exit in reverse order. The Swift compiler's test suite rejects control transfer (`return`, `break`) inside a `defer` body ([defer tests](https://sources.debian.org/src/swiftlang/6.1.3-1/swift/test/stmt/defer.swift)). The official book's wording was not readable in this pass.
 - **Rust:** no `defer`; cleanup uses `Drop`. Ashe's deterministic cleanup on lexical exits, returns, loop exits, and `try` routes is implemented (OWNERSHIP_AUDIT.md), so `defer` can lower to the same exit edges.
 - **Risk:** `defer` combined with `try`, `throw`, and task suspension.
-- **Recommendation:** `defer` as a statement lowered onto existing exit edges. `return`, `break`, `continue`, `throw`, and `await` are rejected inside its body in v1. `deinit` waits for the reference-type decision (OPEN_QUESTIONS #11).
+- **Recommendation:** `defer` as a statement lowered onto cleanup exit edges remains a proposal. The owner approved designing noncopyable resource values with deterministic destruction; this does not settle `deinit`, `defer`, partial initialization, cancellation, or async semantics. `return`, `break`, `continue`, `throw`, and `await` restrictions remain open design questions. Reference-type `deinit` remains separate from value-resource destruction.
 
 ### 3.10 `switch` as an expression and advanced patterns
 
@@ -493,7 +493,7 @@ Traps like division for a zero divisor. `checkedRemainder` returns `Result`.
 
 ## 8. Impact on ABI, IR and LLVM
 
-- **IR and semantic `Type`:** each new type (`UInt8`, `Int32`, `Float32`, function types, generic instances, `Bytes`) is added to both enums. The IO line already added `Future`, so changes are sequenced (§15).
+- **IR and semantic `Type`:** each new type (`UInt8`, `Int32`, `Float32`, function types, generic instances, `Bytes`) is added to both enums. `Future` is already integrated; future cross-component type changes use the contract in `main` (§15).
 - **Layout:** generic instances are concrete structs or enums. Recursive inline layouts stay rejected.
 - **Fixed-width integers:** LLVM `i8`, `i16`, `i32`, `i64`, and `float`. The current C-boundary mapping (`Int`/`Float64` to `int64_t`/`double`) does not change. New widths need explicit mappings and an ABI decision before FFI exposure (decision 16).
 - **Function types:** stage 1 uses a plain function pointer with the existing calling convention. Stage 2 needs an environment layout and a documented calling convention. It is not an approved C ABI.
@@ -560,7 +560,7 @@ Each stage is a finite slice with its own acceptance criteria (§12). Structural
 | **CORE-10b** | Field places through `borrow mutable` parameters. | CORE-10a |
 | **CORE-11** | Associated types and the `Iterator` protocol; `for` generalized over it. | CORE-4, CORE-9 |
 | **CORE-12** | `defer` lowered to existing exit edges. | none |
-| **Public Bytes** | `Bytes` public type, coordinated with IO. | CORE-2A; coordination (§15) |
+| **Public Bytes** | Independent public value type; surface and ownership details stay open until documented in main. | CORE-2A; integrated contract (§15) |
 | **Later** | `deinit`, value generics, full `comptime`, `extension`, formatter. | owner decisions |
 
 The CORE-2 technical design (integers, floats, operators, IO coordination, pending decisions D1–D15) is in [`CORE_2_NUMERICS.md`](CORE_2_NUMERICS.md).
@@ -611,7 +611,7 @@ Approved by the owner on 2026-12-23. Status column: **Approved** (as recommended
 | 3 | `Hashable` conformance | Derived first; explicit conformance required; `Equatable` required | Modified (explicit conformance and `Equatable` requirement made explicit) |
 | 4 | Hash function and seed | Randomized seed for `Dictionary`, with an internal deterministic test mode; iteration order unspecified | Approved |
 | 5 | Collections placement | Implemented in `Std.Collections`; fundamental types exposed through an automatic prelude without mandatory explicit imports. Prelude contents proposed as `Array`, `Set`, `Dictionary`, `Result`, `Bytes`, pending confirmation | Modified |
-| 6 | `Bytes` | Public independent type; may use `Array<UInt8>` internally in a provisional way; coordinate with IO; no permanent public typealias | Modified |
+| 6 | `Bytes` | Public independent type; may use `Array<UInt8>` internally provisionally; no layout/ABI commitment or permanent public typealias | Modified |
 | 7 | Typed catch | Untyped `catch error` unchanged; typed catch opt-in and additive; must match the single failure type; ambiguous bodies rejected | Modified (inference rule replaced for compatibility) |
 | 7a | Typed catch spelling | Not yet decided. Candidate: `catch error: ParseError` | Pending |
 | 8 | Closure syntax | Keep `{ (value: Int) -> Int in … }`; no `$0` in v1 | Approved |
@@ -619,7 +619,7 @@ Approved by the owner on 2026-12-23. Status column: **Approved** (as recommended
 | 10 | `switch` expression | One expression per branch; `default:` required unless patterns are exhaustive | Approved |
 | 11 | `defer` and suspension | No `await` inside `defer` in v1 | Approved |
 | 12 | Receiver model | Swift-style `mutating fn` with implicit receiver; lowered internally to `borrow mutable self`; read methods borrow the receiver | Modified (from explicit `borrow mutable self` to implicit `mutating fn`) |
-| 13 | Remainder `%` | Trap semantics like division; `checkedRemainder` returns `Result` | Approved |
+| 13 | Remainder `%` | Trap semantics like division; `checkedRemainder` returns `Result` | Direction approved; implement after the unary-minus grammar and `Int.min` interaction are specified and tested |
 | 14 | Redundant spellings | All existing operators and their equivalences are kept (`??`/`otherwise`, `||`/`or`). The Ashe Source, Compact, Semantic, and Context architecture is deferred | Closed |
 | 15 | Builtin protocols | `Equatable`, `Copyable`, `Hashable` initially. User-defined protocols remain open for later | Modified (adds `Hashable`; registry entry in CORE-5) |
 | 16 | Fixed-width exposure to C | Not in CORE-2A. A separate ABI stage decides exposure in `@export` signatures | Approved |
@@ -629,7 +629,7 @@ Open items that the owner must still resolve before their stages:
 
 - **7a:** typed catch spelling (CORE-6).
 - **5a:** confirm the prelude contents (CORE-5).
-- **6a:** the public `Bytes` surface, agreed with the IO line (§15).
+- **6a:** the public `Bytes` surface and cross-component ownership contract, documented in integrated `main` (§15).
 
 ---
 
@@ -656,28 +656,40 @@ Open items that the owner must still resolve before their stages:
 
 ---
 
-## 15. Coordination with the IO2.5-D, Tokio, and networking line
+## 15. Component boundaries and integration through main
 
-The following items overlap with the other agent's work. This document does not change them.
+CORE, IO, AI-Native, and CI/CD work independently. `origin/main` is the only shared source of truth. A contract that crosses components must be documented and integrated in main before a later PR relies on it; no agent must communicate directly, rebase another line, or wait for an unmerged branch. An independent line can continue with work that does not depend on the missing integrated contract.
 
-| Item | Overlap | Proposed coordination |
+| Boundary | Owning concern | Integrated contract / current limit |
 | --- | --- | --- |
-| Typed errors | Taskgroup and `Future` use one failure enum under the v0.4 rule. | Typed catch (CORE-6) must not change task join, cancellation, or error selection. |
-| `Bytes` and buffers | Networking needs byte buffers. | Public `Bytes` surface (decision 6, item 6a) is agreed with the IO line before CORE-2A's `UInt8` is used by any buffer API. Internal runtime buffers in C can continue; they are not language types. |
-| Byte buffer ownership | Buffers passed across async boundaries. | The IO line keeps ownership of runtime buffers. Language `Bytes` follows the ownership rules of `Array` and is not shared with runtime structures without an explicit boundary. |
-| Collections | Runtime wake queues and frame indexes are C structures. | No runtime code depends on `Set` or `Dictionary` before CORE-5, and none uses them before CORE-10a. |
-| `Type` enums | Semantic and IR `Type` both gained `Future`. | CORE-1, CORE-2A, and CORE-3 edit both enums. Sequence them after the IO line's type changes, or coordinate a rebase. |
-| `ExpressionKind` / `Statement` | IO adds async expressions and statements. | CORE-7 and CORE-12 add variants to the same enums, one commit each. |
-| ABI and LLVM generation | `@export`, C boundary, and LLVM async lowering. | No change to exported symbols or async lowering in this line. Fixed-width exposure to C is a separate ABI stage (decision 16). |
-| Benchmarks | IO2.5-D uses the bridge profiling harness. | Language benchmarks (§9) use separate fixtures and do not share the I/O harness. |
+| Language types and errors | CORE owns `UInt8`, public `Bytes`, typed errors and source semantics | `Bytes` is not implemented. Current `throws`/taskgroup behavior remains authoritative until a new contract is integrated. |
+| Runtime buffers and provider | IO owns private buffer lifetimes, pointer-plus-length bridge, provider limits, HTTP transport and cancellation handshake | Private providers remain replaceable implementation choices; a public `Bytes` layout or ABI is not established. |
+| Shared semantic/IR types | The shared AST/semantic/IR types must express cross-component contracts | Change only against current main; do not depend on an open PR's type edits. Keep language semantics out of providers/backends. |
+| Async errors and ownership | CORE owns public error semantics; IO/runtime must preserve integrated task join/cancellation/error-selection | Any future error-value representation needs explicit payload ownership, destruction and ABI tests. |
+| CI and measurements | CI/CD owns reproducible checks and platform evidence | Ordinary checks run in PR CI; expensive research benchmarks are local and opt-in, not routine CI. |
 
-**Responsibility proposal (for owner confirmation):**
+### Owner-approved architecture directions (design only)
 
-- The IO line owns: runtime buffers, async lowering, the Tokio bridge, admission limits, memory accounting, and networking.
-- This line owns: the builtin registry, integer and float types, `Bytes` as a language type, generic nominal types, protocols and `Hashable`, collections, typed catch, and language-level semantics for `mutating fn`.
-- Shared components and their rule: the `Type` enums and `Bytes`. The language line makes the change in one commit and the IO line rebases. `Bytes` cannot be published until both lines agree on its public surface.
+The following direction index is separate from the numbered CORE decisions and does not finalize public semantics:
 
-Not touched by this line: `crates/ashe-codegen-llvm` async lowering, the wake sink, the Tokio bridge, networking, Reqwest, Axum, I/O benchmarks, and the Ashe-Lab worktree.
+| Direction | Status in CORE | Required next design/evidence |
+|---|---|---|
+| D1 — unary minus precedence | Approved direction: tighter than multiplication; current behavior remains until specified | Grammar, associativity, `Int.min`, overflow, division/remainder edge cases and compatibility tests before remainder (`%`) implementation |
+| D2 — informative traps | Approved direction for Debug and Release | Reason encoding, optional source location, success-path cost, flush/order, concurrent output, FFI/runtime sources and path privacy |
+| D3 — typed error values | Approved direction to extend CORE-6 | Representation/payload ownership/ABI, propagation/destruction/composition/conversion/exhaustivity; no implicit conversions or unions approved |
+| D4 — noncopyable resources | Design approved | Move/partial initialization, exactly-once destruction, error/early exits, async/cancel/taskgroups, FFI and `defer`; syntax not fixed |
+| D5 — HTTP Client ownership | Open | Compare exclusive owner, shared reusable handle and service/actor models against provider lifecycle and concurrency contracts |
+| D6 — efficient text accumulation | Capability approved as an objective | Internal append/reserve/UTF-8/formatting investigation independent of method syntax; public API not approved |
+| D7 — enum storage | Direction approved to have correct efficient private layout before ABI stability | Compare tagged layout, payload alignment, ownership/drop and nested cases; niche packing may follow measurements |
+| D8 — related diagnostic locations | Direction approved for JSON diagnostics | Optional related ranges, source mapping, path/privacy policy, LSP encoding and version compatibility |
+
+### Cleanup scaling and IR verification
+
+The research recorded 16.8 s for 400 fallible calls versus 0.46 s for a throwaway cleanup prototype, on one macOS ARM64 host. It is preliminary and does not describe current implemented performance. Before selecting an IR representation, reproduce on Linux, record growth of IR and compiler stages, and compare cleanup trees, DAGs and shared CFG blocks. Keep the final representation open.
+
+Add an explicit IR-verification stage before LLVM emission. The source semantic analyzer remains responsible for user-program legality; the IR verifier checks internal invariants and does not duplicate name/type/borrow analysis. Verify that lowering preserves semantic types and ownership transfers; that initialized/moved/partial resources agree at joins; that no value is used after move, destroyed twice, destroyed uninitialized, or left live/pending at terminal exits; and that cleanup order, temporaries, error exits, async frames, cancellation and taskgroups are consistent. Validate transformations before/after, then have LLVM translate the verified contract rather than reconstruct ownership. Extend tests to future destructors and `defer` only when those features enter scope.
+
+The prototype's 200 generated programs are preliminary. Its CLI exact-block-count test fails and is not to be removed or weakened; determine whether block count is contractual and, if not, replace it with stronger resource identity, drop-count, verifier and runtime-equivalence assertions. Require growth tests, differential behavior and ASan/UBSan; add TSan where a supported threaded path exists. The detailed finite work units belong in the existing `ROADMAP.md` cross-cutting section; this section records CORE-owned contracts only.
 
 ---
 

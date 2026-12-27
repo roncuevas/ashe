@@ -110,6 +110,10 @@ The compiler crates listed above are implemented. The v0.5 bundled standard-libr
 - Keep room for ownership and concurrency semantics.
 - Preserve source spans for diagnostics/debug locations; these are source positions, not stable semantic node identities.
 
+#### Ownership and cleanup contract direction (proposed; not implemented)
+
+Research found a cleanup-route scaling concern, but the shared DAG prototype is not the selected representation and its measurements are not current-main performance claims. The IR should explicitly carry the ownership/initialization state and cleanup obligations a backend needs, so LLVM does not infer source semantics. A future IR verifier should check valid moves, initialization, exact-once destruction, transfer, join compatibility, exits and cleanup ordering before LLVM emission. It must validate IR/lowering invariants without duplicating source-level type or borrow analysis. Compare cleanup scopes/trees, shared DAG nodes and CFG blocks using reproducible growth, compile-time, semantic-equivalence, maintainability and sanitizer evidence; include early return, error routes, temporaries, async, cancellation and taskgroups before choosing.
+
 ### `ashe-codegen-llvm`
 - Convert Ashe IR to LLVM IR.
 - Currently emit textual LLVM IR for a tested initial subset.
