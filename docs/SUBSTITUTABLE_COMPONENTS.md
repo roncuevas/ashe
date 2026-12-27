@@ -78,7 +78,7 @@ Each proposal is independent, small, and gated on evidence. None is implemented 
 - **P1. This document** is the central statement of principles and audit. Keep it current when a boundary changes.
 - **P2. Layering invariant in CI.** Implemented in main by #92 (`scripts/check_architecture.py`, run by the existing Fedora validation step) and #94 (nested I/O bridge manifest and lock audit). The workspace check reads `cargo metadata` and checks allowed dependencies per crate and dependency kind, including transitive denied dependencies. The bridge audit checks the isolated bridge graph separately. Neither check establishes frontend equivalence, runtime substitutability, or binary-level archive selection. Owner: CI/CD.
 - **P3. Toolchain contract for the linker.** Move the `clang` invocation behind one module with a documented contract: the tool, its version, its flags, and its failure modes. Keep the name `clang` as the default and add no trait until a second toolchain is actually needed. Owner: CORE with CI/CD.
-- **P4. Allocator and executor contracts before any change.** Documentary proposal in PR #95 (`docs/EXECUTOR_AND_MEMORY_CONTRACTS.md`, not yet on `main`): responsibilities, the candidate executor boundary (the existing `ashe_io_queue_*` and `ashe_io_sink_*` ABI), and an allocator contract with an alignment finding. No code change until CORE and IO review it and a second implementation is planned. Owner: CORE and IO.
+- **P4. Allocator and executor contracts before any change.** Documentary proposal in `docs/EXECUTOR_AND_MEMORY_CONTRACTS.md` (PR #95, merged): responsibilities, the candidate executor boundary (the existing `ashe_io_queue_*` and `ashe_io_sink_*` ABI), and an allocator contract with an alignment finding. No code change until CORE and IO review it and a second implementation is planned. Owner: CORE and IO.
 - **P5. Generator contract for bridges.** Document what a bridge generator must produce and how it is discovered, so that a non-Rust generator would fit the same contract. Owner: CORE and AI-Native for the user-visible rules.
 
 ## 6. Non-goals
@@ -107,5 +107,5 @@ Facts were taken from `Cargo.toml` files (dependency graph of the workspace), fr
 
 - The only implemented frontend is the human `.ashe` frontend. No second frontend, canonical conversion tool, lossless CST/source-map contract, or differential conformance suite is implemented.
 - `Analysis` still uses source `Span` for several facts. This document proposes no identity migration; cross-representation node correspondence and persistent identity remain future work, with persistent IDs deferred until a measured AI-7 need.
-- AI-Native's final review of the updated #93 head and coordination of the shared `AI_NATIVE_ROADMAP.md` changes with #78 remain pending. This PR does not edit the #78 branch.
+- `ashe symbols` (AI-2 slice 1) is merged through PR #78 (`42bfc23`). No separate formal AI-Native review of section 8 is recorded.
 - Token savings, edit precision, malformed-input parity, and semantic/runtime equivalence for an agent representation are unmeasured. AI-5 remains gated on those results.

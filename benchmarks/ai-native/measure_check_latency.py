@@ -102,6 +102,13 @@ def verify_class(binary: Path, target: Path, expected_run: bytes | None) -> None
             raise RuntimeError(f"run output mismatch for {target}")
 
 
+def require_exact(measurement: dict[str, Any], command: list[str], expected_stdout: str) -> None:
+    """A sample counts only with exit 0, the exact expected stdout and an empty stderr."""
+    measure_cli.require_success(measurement, command)
+    if measurement["stdout"] != expected_stdout or measurement["stderr"]:
+        raise RuntimeError(f"unexpected output from {command}: {measurement['stderr'][-300:]!r}")
+
+
 def summarize(samples: list[dict[str, Any]]) -> dict[str, Any]:
     seconds = [sample["elapsed_seconds"] for sample in samples]
     rss = [sample["peak_rss_bytes"] for sample in samples]
@@ -151,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         for round_index in range(args.warmup + args.repeats):
             for name, (target, _) in classes.items():
                 measurement = measure_cli.measure_command([str(binary), "check", str(target)])
-                measure_cli.require_success(measurement, [str(binary), "check", str(target)])
+                require_exact(measurement, [str(binary), "check", str(target)], f"Checked {target}\n")
                 if round_index >= args.warmup:
                     samples[name].append(measurement)
 
