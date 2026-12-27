@@ -1,6 +1,6 @@
 # AI-2 slice 2b-2: members and protocol requirements (design proposal)
 
-**Status:** proposal, 2026-12-27. Nothing here is implemented or authorized. Section 11 lists the decisions needed. It refines [`AI_NATIVE_AI2_SLICE2B_DESIGN.md`](AI_NATIVE_AI2_SLICE2B_DESIGN.md) under the approved F1–F6.
+**Status:** G1, G2, G3 and G5 approved on 2026-12-27 with the conditions recorded below (section 11). **G4, the performance budgets of section 10, awaits approval.** Nothing here is implemented or authorized. It refines [`AI_NATIVE_AI2_SLICE2B_DESIGN.md`](AI_NATIVE_AI2_SLICE2B_DESIGN.md) under the approved F1–F6.
 
 ## 1. Scope
 
@@ -54,7 +54,7 @@ A struct with a matching field that does not declare the conformance has **no** 
 | Case | `{enum id}.{case}` | `enum_case` |
 | Requirement | `{protocol id}.{property}` | `requirement` |
 
-The owner id is the one `symbols` prints, so a member id can be formed from it. The compiler rejects duplicate fields, cases and requirements, so the text is unambiguous; a discriminator stays reserved for overloads and absent. A member id is as stable as its owner's id and its name; unlike local ids it survives unrelated edits.
+The public id derives only from the owner's canonical id and the member name; the declaration span of section 2 is internal and appears in no id or output. The owner id is the one `symbols` prints, so a member id can be formed from it. The compiler rejects duplicate fields, cases and requirements, so the text is unambiguous; a discriminator stays reserved for overloads and absent. A member id is as stable as its owner's id and its name; unlike local ids it survives unrelated edits.
 
 `--symbol` dispatch: an id with `/` is a binding; with a `.` after the `#kind:` part it is a member; otherwise a top-level declaration.
 
@@ -69,11 +69,17 @@ The owner id is the one `symbols` prints, so a member id can be formed from it. 
 ]
 ```
 
-A field lists `satisfies` entries; a requirement lists `satisfiedBy` entries. Only direct links: asking for `A.name` lists the fields that satisfy it, not the other requirements those fields satisfy. Entries are sorted by id, and their files appear in `files`.
+A field lists `satisfies` entries; a requirement lists `satisfiedBy` entries. Only direct conformance links, never a transitive closure: asking for `A.name` lists the fields that satisfy it, not the other requirements those fields satisfy. Entries are sorted by id, and their files appear in `files`.
 
 Neither list, alone or together, is a safe rename set.
 
-**A use with two targets.** A property reached through `T: A & C` belongs to both requirements. A query by id is unaffected: each requirement lists the use. A query by position on that use has two answers; see G2.
+**A use with two targets.** A property reached through `T: A & C` belongs to both requirements. A query by id is unaffected: each requirement lists the use. A query by position with more than one semantic target fails with `query.ambiguous_position`, exit status non-zero. The diagnostic names every candidate in its message and in an added `candidates` array of ids, sorted bytewise ascending; each id can then be queried on its own. Nothing picks one of them.
+
+```json
+{ "code": "query.ambiguous_position", "candidates": ["P.M#protocol:A.name", "P.M#protocol:C.name"] }
+```
+
+**Provenance.** Relations established in dependencies and `Std` are included, each entry marked by `origin`, under the virtual paths the queries already print. They come only from modules the query has already loaded: no additional file is read. `references` keeps its present scope, uses in the root package's own source.
 
 ## 6. Generics
 
@@ -89,33 +95,73 @@ Schema version 1. `relatedTo` is added and is present only for `field` and `requ
 
 ## 9. Correctness tests
 
-1. Hand-annotated fixtures for every row of section 2 and every row of section 3 that is accepted, across two modules, a dependency, `Std` and a generated module.
-2. Fields, cases and requirements with identical names in unrelated owners: each query returns only its own uses.
-3. Relations: one field, two requirements; one requirement, two structs; a matching field without declared conformance; a private protocol.
-4. A text sweep over the repository programs: every token after `.`, every literal label and every case pattern is recorded or belongs to the excluded list of section 1.
-5. Rename of a field with no relation, using exactly its uses, still checks. Rename of a related field alone fails conformance: that proves the relation is real.
-6. Identical `Analysis` and errors with and without recording; determinism; no `__ashe` in output; fail closed.
-7. Ubuntu on the pull request, Fedora manually, three fuzzers, independent review of the final HEAD.
+1. Hand-annotated fixtures for concrete fields, cases and requirements: every row of section 2 and every accepted row of section 3, across two modules, a dependency, `Std` and a generated module.
+2. Protocol requirements: multiple conformances (one field, two requirements; one requirement, several structs), generic constraints, a private protocol, and relations from a dependency and `Std` with their `origin`.
+3. No false relations: a matching field without declared conformance, equal names in unrelated owners, and requirements of the same name in unrelated protocols.
+4. Ambiguity: the position query returns `query.ambiguous_position` with the sorted candidates, and each candidate answers by id.
+5. Visibility: the accepted and rejected rows of section 3 agree with `check`.
+6. A text sweep over the repository programs: every token after `.`, every literal label and every case pattern is recorded or belongs to the excluded list of section 1.
+7. Rename of a field with no relation, using exactly its uses, still checks. Rename of a related field alone fails conformance.
+8. Recording changes nothing: identical `Analysis` and errors, and identical lowered IR and LLVM text for the repository programs with and without it.
+9. Determinism, no writes, no `__ashe` or declaration offsets in ids, fail closed. Schema: every 2b-1 answer is unchanged.
+10. Ubuntu on the pull request, Fedora manually, three fuzzers, independent review of the final HEAD.
 
-## 10. Performance budgets (proposed; not gates until approved)
+## 10. Performance budgets (G4, awaiting approval)
 
-Against `main`, 60 interleaved rounds, exact output, with an A/A control.
+### Limits
 
-| Measure | Budget |
-|---|---|
-| `check`, `build`, `symbols`, recording off, Release | paired median delta at most the larger of 0.2 ms and 1 % |
-| Peak RSS, recording off, Release | at most +0.5 MiB over `main` |
-| Debug latency | reported; below the A/A spread it is unresolvable, not a pass or a failure |
-| `references` of a member against its owner, fixture with 1000 uses, Release | at most +2 ms and +2 MiB |
+Delta is the median of paired differences, candidate minus baseline.
 
-A miss is reported with its measurements and needs a decision; safety checks are never weakened to meet one.
-
-## 11. Decisions needed
-
-| # | Question | Recommendation |
+| Measure (recording off unless stated) | Release limit | Debug limit |
 |---|---|---|
-| G1 | `relatedTo` direct or transitive | Direct only |
-| G2 | Position query on a use with two requirements | Fail with `query.ambiguous_position` naming both ids; do not pick one or change the shape of `target` |
-| G3 | Relations from non-root modules | Include them, marked by `origin`; uses stay root-only |
-| G4 | The budgets of section 10 | Approve as gates for 2b-2 |
-| G5 | Owner by declaration span instead of a resolver table | Yes |
+| `check`, `symbols` latency, small and medium | +0.25 ms | reported, not gated |
+| `check`, `symbols` latency, large | +0.50 ms | reported, not gated |
+| `build` latency, small and medium | +3 ms | reported, not gated |
+| `build` latency, large | +5 ms | reported, not gated |
+| Peak RSS, `check`, `build`, `symbols`, every size | +0.50 MiB | +1.0 MiB |
+| Field query against its struct, 1000-use fixture: latency | +2.0 ms | +15 ms |
+| Field query against its struct, 1000-use fixture: peak RSS | +2.0 MiB | +2.0 MiB |
+| Requirement query against its protocol, 100 conforming structs: latency | +2.0 ms | +15 ms |
+| Requirement query against its protocol, 100 conforming structs: peak RSS | +2.0 MiB | +2.0 MiB |
+
+"Against" compares `references` of the member (recording on) with `references` of its owner (recording off) on the same package and binary. The difference includes recording, identity, relations and rendering together.
+
+### Why these numbers
+
+From the raw data of 2a and 2b-1 (`benchmarks/ai-native/results/ai2-slice2*`):
+
+| Quantity | Observed | Limit |
+|---|---|---|
+| Release `check`/`symbols`, small and medium (p50 4–6 ms), absolute delta | at most 0.15 ms | 0.25 ms, about 5 % |
+| Release `check`/`symbols`, large (p50 16–20 ms), absolute delta | at most 0.11 ms; one loaded run had an interval of ±1 ms | 0.50 ms, about 3 % |
+| Release `build` (p50 170–280 ms), absolute delta | at most 1.1 ms; intervals up to ±4.6 ms | 3 and 5 ms, about 2 % |
+| Release peak RSS delta | at most +0.42 MiB (accepted in 2b-1) | 0.50 MiB |
+| Debug peak RSS delta | at most +0.69 MiB | 1.0 MiB |
+| Local query against its function, 1000 bindings | +1.0 ms and +0.9 MiB; Debug +7 ms | 2.0 ms, 2.0 MiB, 15 ms |
+
+Debug latency is not gated because two copies of one binary differed by 0.5 to 0.7 ms (`check`, about 5 ms), more than any effect a limit would try to catch. The limits are per phase: they do not bound drift accumulated over phases, so results are also reported against `d012895`, before this line of work touched the analyzer.
+
+### Conditions of measurement
+
+- Host: MacBookPro18,3, 8 cores, 16 GiB, macOS 27.3.1; Rust/Cargo 1.100.1; Clang 22.1.8. Linux runs prove correctness, not these limits.
+- Baseline: the `main` commit the branch starts from. Both binaries from clean worktrees with `cargo +1.100.1 build --locked [--release] -p ashe-cli` and `CARGO_INCREMENTAL=0`.
+- 5 warm-up and 60 measured rounds, variants interleaved and order alternated; every sample must print the exact expected output with empty stderr. Expected documents do not come from the binary under test.
+- 95 % bootstrap interval of each median delta, all samples kept.
+- A/A control, a copy of the baseline against itself, for `check` in Release and Debug, in the same session.
+- Load average recorded before and after. A run is **inconclusive**, and repeated, if the one-minute load at its start exceeds 8, or if a Release A/A delta exceeds half the limit it would judge.
+
+### Verdict
+
+A limit is met when the measured delta is at most the limit in a conclusive run. A delta above it is measured once more; above it twice is a miss, reported with both runs, and needs a decision. No safety check is weakened to meet a limit.
+
+## 11. Decisions
+
+| # | Decision | State |
+|---|---|---|
+| G1 | `relatedTo` holds direct conformance links only, apart from `references`; no transitive closure; none inferred from names | approved |
+| G2 | A position with several semantic targets fails with `query.ambiguous_position`, all candidate ids in deterministic order, each queryable by id | approved |
+| G3 | Relations with dependencies and `Std` included and marked; current query scope; no wider filesystem access | approved |
+| G4 | The budgets of section 10 | **awaiting approval** |
+| G5 | Owners identified internally by declaration span; public ids from canonical owner and member names | approved |
+
+One analyzer authority, recording off by default, no second resolver and a compatible version 1 schema are conditions of all of them.
