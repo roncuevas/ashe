@@ -6,12 +6,45 @@
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 
-/* libc alternative: smallest precision whose %.Pg text round-trips via strtod. */
+/* libc alternative: smallest precision whose decimal text reads back exactly.
+ * At each precision p, the correctly rounded candidate is tried first, then
+ * its two neighbours in the last digit: the round-trip interval is asymmetric
+ * at powers of two, so the nearest candidate alone can miss a shorter result.
+ * Mantissa digits are D (p digits) and exponent E: value = D * 10^(E-p+1). */
+static int format_candidate(const char *digits, int p, int exponent, char *out) {
+    if (p > 1) return snprintf(out, 64, "%c.%se%d", digits[0], digits + 1, exponent);
+    return snprintf(out, 64, "%ce%d", digits[0], exponent);
+}
+
 static int libc_shortest(double x, char *out) {
     for (int p = 1; p <= 17; p++) {
-        char buf[64];
-        snprintf(buf, sizeof buf, "%.*g", p, x);
-        if (strtod(buf, NULL) == x) { strcpy(out, buf); return p; }
+        char nearest[64];
+        snprintf(nearest, sizeof nearest, "%.*e", p - 1, x);
+        if (strtod(nearest, NULL) == x) { strcpy(out, nearest); return p; }
+        /* Parse the nearest candidate's p digits and exponent. */
+        char digits[24]; int k = 0; const char *q = nearest; if (*q == '-') q++;
+        for (; *q && *q != 'e'; q++) if (*q >= '0' && *q <= '9') digits[k++] = *q;
+        digits[k] = 0;
+        int exponent = atoi(q + 1);
+        int neg = x < 0;
+        for (int dir = -1; dir <= 1; dir += 2) {
+            char d[24]; memcpy(d, digits, (size_t)p + 1); d[p] = 0;
+            int e = exponent; int carry = dir;
+            for (int i = p - 1; i >= 0 && carry; i--) {
+                int v = (d[i] - '0') + carry;
+                if (v > 9) { d[i] = '0'; carry = 1; }
+                else if (v < 0) { d[i] = '9'; carry = -1; }
+                else { d[i] = (char)('0' + v); carry = 0; }
+            }
+            if (carry == 1) { memmove(d + 1, d, (size_t)p); d[0] = '1'; d[p] = 0; e += 1; }
+            if (carry == -1) {  /* 10^(p-1) minus one: 99...9 one decade lower */
+                memset(d, '9', (size_t)p); d[p] = 0; e -= 1;
+            }
+            char cand[64];
+            format_candidate(d, p, e, cand);
+            if (neg) { memmove(cand + 1, cand, strlen(cand) + 1); cand[0] = '-'; }
+            if (strtod(cand, NULL) == x) { strcpy(out, cand); return p; }
+        }
     }
     snprintf(out, 64, "%.17g", x);
     return 17;
