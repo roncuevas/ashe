@@ -3,8 +3,10 @@
 **Status:** approved by the CORE owner on 2026-12-25 for decisions 1–7 in section 12. This document is the single specification for AI-2 slice 1. It supersedes every earlier version of this file.
 
 - Phase 0a (loader extraction, no behavior change): merged to `main` through PR #73 (merge commit `e78307a87`). Adds `load_project_sources` and `LoadedProject` for queries.
-- Slice 1 (`ashe symbols --format json <package-root>`): implemented in the `ashe-query` crate and the CLI, on branch `feat/ai2-symbols-slice1`, as a draft PR. Corrections found while implementing it are in section 13.
-- Phase 0b (read-only generated-module discovery) and slice 2 (references): not authorized yet.
+- PR #79 (package collision rules, merge commit `56b62c0`): packages now reject `fn` with `foreign fn` and `protocol` with `typealias` of one name, with `module.duplicate_declaration`, as a single file does. Section 4 describes the merged rules.
+- Slice 1 (`ashe symbols --format json <package-root>`): implemented in the `ashe-query` crate and the CLI, on branch `feat/ai2-symbols-slice1`, as draft PR #78, merged with `main` at `84c733e`. Corrections found while implementing it are in section 13.
+- Phase 0b (read-only generated-module discovery): registered as work after slice 1, to be a separate PR from `main`. Not implemented.
+- Slice 2 (references): not authorized yet.
 - No grammar, AST, `Analysis`, or diagnostic code changes in slice 1.
 
 ## 1. Goals and non-goals
@@ -238,7 +240,7 @@ Fail closed, with no `partial` field in v1. Errors reuse existing codes: `semant
 
 - **Positive:** the `modules_basic` package (section 9 as the expected output, hand-written and not copied from program output) . The `v0.5-foundation` package is not tested yet.
 - **Negative:** unknown name and private cross-module access fail with the existing codes; no symbol list on stdout.
-- **Collisions:** every row of section 4 is tested on the package path (section 13); the two divergent pairs are ignored tests pending the decision in section 13. Accepted pairs yield distinct identities; rejected pairs yield the listed code and no symbol list.
+- **Collisions:** every row of section 4 is tested on the package path with the package codes (section 13), including the two pairs that PR #79 made rejected. Standalone-file codes are pinned by `file_rules_keep_their_codes`. Accepted pairs yield distinct identities; rejected pairs yield the listed code and no symbol list.
 - **Unicode:** a non-ASCII string literal before a declaration on the same line: ranges count UTF-8 bytes and columns count scalars (tested). Non-ASCII identifiers are not tested: the lexer rejects them today, so the rule is not exercised.
 - **Determinism:** three consecutive runs and a copy of the tree in another directory give identical bytes.
 - **Read-only:** the lockfile and the whole tree are unchanged after a query (tested); no process is spawned (`cargo tree` assertion in `crates/ashe-query/tests/isolation.rs` checks the dependency closure).
@@ -250,6 +252,7 @@ Fail closed, with no `partial` field in v1. Errors reuse existing codes: `semant
   - Debug peak RSS (paired): small −0.031 MiB [−0.031, −0.016]; medium −0.031 MiB [−0.047, −0.016]; large −0.062 MiB [−0.117, −0.008].
   - Interpretation: the upper bounds above are the largest regression the data allow at 95 %, not measured regressions. The release p50 change in the large class is an improvement whose interval touches zero. No budget is approved in `docs/performance.md`, so these are not gates.
   - Disclosure: an earlier Debug run used a candidate built incrementally and a baseline built fresh. It showed large +0.344 ms [+0.104, +0.808] and RSS +0.312 MiB [+0.203, +0.328]. The same code built from clean, identical directories does not reproduce it (table above), so that run is attributed to build state. Its file was overwritten by the clean run; the numbers are recorded here only.
+  - Scope of these numbers: measured on candidate `9c1f525` against `ae5625f`. `main` has since changed compiler code (PR #79 and the reserved-name and literal-conversion changes), and this branch now includes that code. The gate numbers are therefore not a measurement of the merged head and must be re-measured before any performance claim about it.
   - Host: load averages were 5–23 during the runs (other sessions on the same machine). Release p95 values in an earlier run roughly doubled under load, so p95 is reported but not used as evidence.
 - **`ashe symbols` cost (release, clean build, 5 warm-up and 60 rounds, `benchmarks/ai-native/measure_symbols.py`).** These measure the command's own cost; they are not token savings. Small (4 symbols, 2,041 B output): p50 4.14 ms, p95 4.62 ms, median peak RSS 3.02 MiB. Medium (5 symbols, 2,611 B): p50 4.31 ms, p95 4.48 ms, 3.16 MiB. Large (961 symbols, 497,281 B): p50 16.54 ms, p95 17.12 ms, 20.67 MiB. The large RSS is higher than `check` (15.67–15.98 MiB) because the query keeps a resolved copy for the semantic gate and builds the JSON in memory. Each output was byte-identical across three runs.
 - **Performance (PR #73, measured):** two interleaved A/B runs of `ashe check` with 5 warm-up and 60 measured rounds per class, comparing a candidate from PR #73 with a baseline. Committed evidence: `benchmarks/ai-native/results/ai2-phase0a-ab-clean-debug-2026-12-26.json` (debug) and `…-ab-release-2026-12-26.json` (release). The harness is `benchmarks/ai-native/ab_check_latency.py`, which records binary SHA-256, the repository revision and the host in its output. The two committed files predate that field and contain only `repeats`, `warmup` and per-class samples and summaries. Run-log notes, not recorded in the committed files: the baseline was built from `origin/main` `411995b`; the debug run used clean target directories and the release run used incremental builds; an earlier +0.5 ms debug offset came from a run whose build state was not recorded, and the debug run above does not show it. Treat these results as a run summary, not as a reproducible artifact. Debug paired median deltas (candidate minus baseline, 95 % bootstrap interval): small +0.041 ms [−0.030, +0.080]; medium −0.004 ms [−0.075, +0.045]; large −0.002 ms [−0.437, +0.347]. Every interval includes zero. Release paired median deltas: small +0.040 ms [+0.008, +0.070], an interval that excludes zero in this single run and is not replicated; medium −0.034 ms [−0.084, +0.028]; large +0.021 ms [−0.105, +0.095]. The release p95 moves more than the median: small 6.40 → 7.47 ms, large 28.05 → 31.91 ms, medium 7.98 → 7.06 ms. Scope: `check` only, one host.
@@ -277,15 +280,15 @@ Implementation found that the matrix in section 4 holds for standalone files (`a
 | `fn f` + `fn f` | rejected, `module.duplicate_declaration` | `semantic.duplicate_function` | code differs |
 | `foreign fn f` twice (one or two blocks) | rejected, `semantic.duplicate_foreign_symbol` + `semantic.duplicate_function` | same | matches |
 | `struct`/`enum`/`typealias` duplicates among themselves or with a struct/enum | rejected, `module.duplicate_declaration` | `semantic.duplicate_struct`, `semantic.duplicate_enum`, `semantic.duplicate_type_alias` | code differs |
-| `struct Int` | rejected, `semantic.recursive_struct` | `semantic.duplicate_struct` (per section 4) | code differs |
+| `struct Int` | rejected, `semantic.duplicate_struct` (after the reserved-name change on `main`, commit `992c58e`; before it was `semantic.recursive_struct`) | `semantic.duplicate_struct` | matches |
 | `protocol P` twice | rejected, `module.duplicate_declaration` | `semantic.duplicate_protocol_declaration` | code differs |
-| `fn f` + `foreign fn f` | **accepted** (exit 0) | rejected, `semantic.duplicate_function` | **divergence** |
-| `protocol P` + `typealias P` (either order) | **accepted** (exit 0) | rejected, `semantic.duplicate_type_alias` | **divergence** |
+| `fn f` + `foreign fn f` | rejected, `module.duplicate_declaration` (fixed by PR #79; before it was accepted) | rejected, `semantic.duplicate_function` | code differs |
+| `protocol P` + `typealias P` (either order) | rejected, `module.duplicate_declaration` (fixed by PR #79; before it was accepted) | rejected, `semantic.duplicate_type_alias` | code differs |
 
 Decisions and status:
 
 - **Codes.** The query prints the codes `check` prints. Changing them is a compiler change, which slice 1 does not make. The tests in `crates/ashe-cli/tests/symbols/collisions.rs` assert the package codes above.
-- **Divergences.** The two accepted pairs are a defect of the package pipeline in `check`/`build`, not of the query. Making `symbols` reject them alone would add a rule that `check` does not enforce. Two ignored tests state the matrix expectation and stay ignored until the compiler is fixed, in a separate change, or the matrix is changed by decision. This is open and needs the CORE owner's decision.
+- **Divergences: resolved.** The two accepted pairs were a defect of the package pipeline in `check`/`build`. PR #79 (merge `56b62c0`) fixed it in the compiler. The two tests that had been ignored are now active, with `module.duplicate_declaration` as the expected package code. The query needed no rule of its own.
 - **Entry point.** `ashe_semantics::analyze` requires `fn main()`. Library mode (`analyze_library`) skips only that requirement, but it also skips the signature checks of an existing `main` (async, parameters, generics). The query therefore calls `analyze` and drops only `MissingEntryPoint`. Parity with `check` is tested: an invalid `main` signature and a semantic error in a library fail like `check`; a library without `main` is listed.
 - **Entry module name.** A package's entry point is the module `main` (`Sources/main.ashe`). A file named `Main.ashe` has no entry point; this is how `check` behaves and is not specific to the query.
 

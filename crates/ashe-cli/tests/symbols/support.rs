@@ -36,6 +36,23 @@ pub fn write_package(label: &str, files: &[(&str, &str)]) -> PathBuf {
     root
 }
 
+/// `ashe check <file>` on a standalone source with no package manifest around it.
+pub fn check_standalone(label: &str, source: &str) -> Output {
+    let id = NEXT_PACKAGE.fetch_add(1, Ordering::Relaxed);
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("standalone-{label}-{}-{id}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create directory");
+    let file = dir.join("main.ashe");
+    fs::write(&file, source).expect("write source");
+    Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(&file)
+        .args(["--diagnostics", "json"])
+        .output()
+        .expect("run ashe check")
+}
+
 pub fn symbols(root: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_ashe"))
         .args(["symbols", "--format", "json"])
