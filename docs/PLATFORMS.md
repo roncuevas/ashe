@@ -49,11 +49,27 @@ Verified user environment:
 - The sanitizer fixture also checks heap-backed `for-in` snapshots across early `return`, `break`, `continue`, and caught error exits. The expanded probe passes on macOS ARM64 and Fedora 44 aarch64 Docker with no live allocations left before cleanup.
 - ASan/UBSan also verifies cleanup of a dynamic `String` replacement when an array write raises a caught out-of-bounds error; the allocation registry is empty on macOS ARM64, Fedora 44 aarch64 Docker, and Fedora 44 x86_64 Docker under emulation.
 - Fedora 44 x86_64 also passed hosted GitHub Actions CI at baseline `0d3811e` (run `49228946928`). Run `49571489776` tested commit `4f26874`: Fedora passed; macOS failed only in the sanitizer test because the runner rejects `ASAN_OPTIONS=detect_leaks=1` as unsupported. The macOS-local fix omits leak detection on Apple hosts while retaining the explicit allocation-registry assertion; its targeted sanitizer test passes locally. Later Linux-only run 49594865626 passed the Fedora 44 validation script on commit ab73a45; GitHub Actions no longer runs a macOS job.
-- GitHub Actions installs Rust/Cargo 1.100.1 and Python 3.13 in both jobs, runs tests and Clippy with `--locked`, and runs the standard-library benchmark harness tests. The macOS baseline uses Rust/Cargo 1.99.1. The Fedora full script passes under Rust/Cargo 1.100.1 in aarch64 and x86_64 Docker; the native Fedora 45 closure report also records Rust/Cargo 1.100.1.
+- The CI jobs run tests and Clippy with `--locked` and run the standard-library benchmark harness tests (see [Continuous integration](#continuous-integration)). The macOS baseline uses Rust/Cargo 1.99.1. The Fedora full script passes under Rust/Cargo 1.100.1 in aarch64 and x86_64 Docker; the native Fedora 45 closure report also records Rust/Cargo 1.100.1.
 - Clang/LLVM 22.1.8 is installed from Fedora 44 (`22.1.8-4.fc44`); targets are `x86_64-redhat-linux-gnu` and `aarch64-redhat-linux-gnu`, respectively.
 - Git 2.56.1.
 - The current backend emits textual LLVM IR and invokes `clang`; it does not require `llvm-config` or a Rust LLVM binding.
 - A current struct-mutation sample was passed through `ashe build` with Clang configured for `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`; `file` identified both outputs as ELF relocatable objects. Clang used `-c`, so neither object was linked or executed. This checks target code generation for the current IR sample but does not replace Fedora CI or the separately user-reported native Fedora Linux 45 x86_64 run.
+
+## Continuous integration
+
+The workflows in [`.github/workflows/`](../.github/workflows/) are the source of truth. All jobs use standard GitHub-hosted runners; no macOS runner is configured.
+
+| Job | Pull request to `main` | Push to `main` | Manual dispatch | Required check |
+|---|---|---|---|---|
+| `Ubuntu 24.04 x86_64 checks` | yes | yes | yes | yes |
+| `Fedora 44 Linux checks` (container) | no | yes | yes | no |
+| `lexer`, `parser`, `package_manifest` (libFuzzer) | yes | yes | no | yes |
+
+- Ubuntu 24.04 is the primary platform and Fedora 44 the secondary compatibility platform. Both run the same validations from [`scripts/validate-common.sh`](../scripts/validate-common.sh) with Rust/Cargo 1.100.1 and Clang 22.1.8; `test-ubuntu.sh` and `test-fedora.sh` only check the platform and install dependencies.
+- Because Fedora does not run on pull requests, a Fedora-only failure appears after merge. Check the `main` run, or dispatch CI on the branch beforehand.
+- Only pushes to `main` save caches. Pull requests and manual runs restore them without saving. A pull request that changes `Cargo.lock` rebuilds the changed dependencies on every push.
+- The Ubuntu and Fedora jobs set `CARGO_INCREMENTAL=0`.
+- Open CI follow-ups are tracked in [issue #105](https://github.com/roncuevas/Ashe/issues/105).
 
 ## Cross-platform rules
 - Do not hardcode Homebrew paths in shared project files.

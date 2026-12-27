@@ -673,5 +673,5 @@ Known limits:
 - A trap carries no message, as in the existing division traps.
 - A literal shift count that is out of range is not a compile-time diagnostic; it traps at runtime.
 - The `checkedShl`-style variants and any prefix borrow `&` are not part of this stage.
-- Fedora 44 is validated by CI on the pull request, not on this machine.
+- Fedora 44 was validated by CI on the pull request (PR #97), not on this machine. Fedora now runs only after merge to `main` and on manual dispatch.
 

@@ -574,7 +574,7 @@ Changes from the first draft: the first draft placed typed catch inside CORE-3 a
 Common to every stage:
 
 - Every existing test passes unchanged, including diagnostic text and spans, unless the diagnostic is the subject of the stage.
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace --locked` pass on macOS ARM64. Fedora 44 CI runs before merge.
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace --locked` pass on macOS ARM64. The required Ubuntu 24.04 CI passes before merge. Fedora 44 CI runs after merge, and a stage is accepted only once that run on `main` passes; a manual dispatch can check a branch earlier.
 - Each new behavior has a positive test, a negative test (rejected input with a source-located diagnostic), and an ownership test when values are created or dropped.
 - No `unsafe` code without a safety explanation.
 - Frontend changes run the lexer and parser fuzz targets (`fuzz/README.md`).
