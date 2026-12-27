@@ -512,7 +512,10 @@ fn main() {
         String::from_utf8_lossy(&run.stdout),
         String::from_utf8_lossy(&run.stderr)
     );
-    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n3\n{\"key\":1}\n");
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "42\n3.0\n{\"key\":1}\n"
+    );
     assert!(run.stderr.is_empty());
 
     fs::write(

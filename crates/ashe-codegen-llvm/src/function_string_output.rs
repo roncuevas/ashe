@@ -2,6 +2,19 @@ use super::*;
 use ashe_ir::IntegerKind;
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+    /// Converts a `Float64` to Ashe's textual form through the private Ryu-backed
+    /// runtime function (docs/FLOAT64_TEXT_FORMAT.md). The returned pointer
+    /// refers to a thread-local buffer and is valid until the next conversion.
+    fn float64_text_pointer(&mut self, operand: String) -> String {
+        self.module.uses_float64_text = true;
+        let text = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {text} = call ptr @ashe_float64_text(double {operand})"
+        );
+        text
+    }
+
     pub(super) fn string_data(&mut self, descriptor: &str) -> String {
         let data = self.temp();
         let _ = writeln!(
@@ -58,7 +71,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 let operand = self.widen_integer_for_printf(kind, value.operand);
                 (printf_integer_format(kind, true), "i64", operand)
             }
-            Type::Float64 => ("%.15g\n", "double", value.operand),
+            Type::Float64 => {
+                let text = self.float64_text_pointer(value.operand);
+                ("%s\n", "ptr", text)
+            }
             Type::Bool => {
                 let string = self.boolean_string_pointer(&value.operand);
                 self.write_string(&string, "@stdout");
@@ -128,7 +144,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                                     self.widen_integer_for_printf(*kind, value.operand.clone());
                                 Some((printf_integer_format(*kind, false), "i64", operand))
                             }
-                            Type::Float64 => Some(("%.15g", "double", value.operand.clone())),
+                            Type::Float64 => {
+                                let text = self.float64_text_pointer(value.operand.clone());
+                                Some(("%s", "ptr", text))
+                            }
                             Type::Bool => {
                                 let string = self.boolean_string_pointer(&value.operand);
                                 self.write_string(&string, "@stdout");
@@ -237,10 +256,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     owned: true,
                 })
             }
-            Type::Float64 => Some(StringValue {
-                operand: self.emit_asprintf("%.15g", &[("double".to_owned(), value.operand)]),
-                owned: true,
-            }),
+            Type::Float64 => {
+                let text = self.float64_text_pointer(value.operand);
+                Some(StringValue {
+                    operand: self.emit_asprintf("%s", &[("ptr".to_owned(), text)]),
+                    owned: true,
+                })
+            }
             Type::Bool => Some(StringValue {
                 operand: self.boolean_string_pointer(&value.operand),
                 owned: false,

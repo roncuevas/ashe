@@ -122,7 +122,7 @@ fn main() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "42\n43\n0.5\n42\n-9223372036854775808\nconversion error\nconversion error\n"
+        "42.0\n43.0\n0.5\n42\n-9223372036854775808\nconversion error\nconversion error\n"
     );
     assert!(output.stderr.is_empty());
 }
