@@ -55,6 +55,19 @@ LAYERS: dict[str, frozenset[str]] = {
     "ashe-loader": frozenset({"ashe-modules", "ashe-package", "ashe-parser"}),
     "ashe-ir": frozenset({"ashe-ast", "ashe-semantics", "ashe-parser"}),
     "ashe-codegen-llvm": frozenset({"ashe-ir"}),
+    # Read-only semantic query (AI-2, PR 78). Built on the loader and the analysis;
+    # it must not reach IR lowering or code generation. Its dev dependency on the
+    # parser is listed because the edge kind is not part of the rule.
+    "ashe-query": frozenset(
+        {
+            "ashe-ast",
+            "ashe-loader",
+            "ashe-modules",
+            "ashe-package",
+            "ashe-parser",
+            "ashe-semantics",
+        }
+    ),
     # The top layer: may use anything in the workspace, and nothing may use it.
     "ashe-cli": frozenset(
         {
@@ -66,6 +79,7 @@ LAYERS: dict[str, frozenset[str]] = {
             "ashe-modules",
             "ashe-package",
             "ashe-parser",
+            "ashe-query",
             "ashe-semantics",
         }
     ),

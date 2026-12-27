@@ -220,6 +220,32 @@ def clean_graph_deps() -> dict:
     }
 
 
+class QueryControls(unittest.TestCase):
+    """ashe-query is classified in LAYERS: its allowed edges pass, and reaching
+    IR or code generation fails."""
+
+    def query_graph(self, query_deps):
+        deps = clean_graph_deps()
+        deps["ashe-query"] = query_deps
+        return metadata(FRONTEND + ["ashe-query"], ["tokio", "reqwest"], deps)
+
+    def test_query_with_allowed_dependencies_passes(self):
+        allowed = [dep("ashe-ast"), dep("ashe-loader"), dep("ashe-modules"),
+                   dep("ashe-package"), dep("ashe-semantics"), dep("ashe-parser", "dev")]
+        violations, _ = arch.check(self.query_graph(allowed))
+        self.assertEqual(violations, [])
+
+    def test_query_reaching_codegen_fails(self):
+        graph = self.query_graph([dep("ashe-loader"), dep("ashe-codegen-llvm")])
+        violations, _ = arch.check(graph)
+        self.assertTrue(any("ashe-query -> ashe-codegen-llvm" in v for v in violations), violations)
+
+    def test_query_reaching_ir_fails(self):
+        graph = self.query_graph([dep("ashe-ir")])
+        violations, _ = arch.check(graph)
+        self.assertTrue(any("ashe-query -> ashe-ir" in v for v in violations), violations)
+
+
 class RealGraphInjection(unittest.TestCase):
     """Injects a violation into the real `cargo metadata` output, so the negative
     control runs on the same data the CI check reads."""
