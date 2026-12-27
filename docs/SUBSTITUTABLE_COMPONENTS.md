@@ -78,7 +78,7 @@ Each proposal is independent, small, and gated on evidence. None is implemented 
 - **P1. This document** is the central statement of principles and audit. Keep it current when a boundary changes.
 - **P2. Layering invariant in CI.** Implemented in PR #92 (`scripts/check_architecture.py`, run by the existing Fedora validation step). It reads `cargo metadata` and checks the allowed workspace dependencies per crate in every dependency kind, and that no crate except `ashe-cli` reaches a denied external crate, transitively. It does not see the nested I/O bridge (section 4, C5). Owner: CI/CD.
 - **P3. Toolchain contract for the linker.** Move the `clang` invocation behind one module with a documented contract: the tool, its version, its flags, and its failure modes. Keep the name `clang` as the default and add no trait until a second toolchain is actually needed. Owner: CORE with CI/CD.
-- **P4. Allocator and executor contracts before any change.** Documentary proposal in PR #94 (`docs/EXECUTOR_AND_MEMORY_CONTRACTS.md`, not yet on `main`): responsibilities, the candidate executor boundary (the existing `ashe_io_queue_*` and `ashe_io_sink_*` ABI), and an allocator contract with an alignment finding. No code change until CORE and IO review it and a second implementation is planned. Owner: CORE and IO.
+- **P4. Allocator and executor contracts before any change.** Documentary proposal in PR #95 (`docs/EXECUTOR_AND_MEMORY_CONTRACTS.md`, not yet on `main`): responsibilities, the candidate executor boundary (the existing `ashe_io_queue_*` and `ashe_io_sink_*` ABI), and an allocator contract with an alignment finding. No code change until CORE and IO review it and a second implementation is planned. Owner: CORE and IO.
 - **P5. Generator contract for bridges.** Document what a bridge generator must produce and how it is discovered, so that a non-Rust generator would fit the same contract. Owner: CORE and AI-Native for the user-visible rules.
 
 ## 6. Non-goals
@@ -91,3 +91,18 @@ Each proposal is independent, small, and gated on evidence. None is implemented 
 ## 7. Verification of this audit
 
 Facts were taken from `Cargo.toml` files (dependency graph of the workspace), from `grep` of `tokio`, `reqwest`, `Command::new`, and `ashe_runtime_` across `crates/`, and from the existing documents `C_RUNTIME_BOUNDARY.md`, `V0.9_IO0_PROVIDER_CONTRACT.md`, and `COMPILER_ARCHITECTURE.md`. No test was run, because no code changed.
+
+## 8. Syntactic identity and frontends
+
+**Status:** principle only. No grammar is defined or changed by this section. AI-Native owns it and has not reviewed it.
+
+Ashe has one semantics and may have several syntactic representations of it. The decision recorded in `AI_NATIVE_ROADMAP.md` is that the human-readable `.ashe` source is the only authoritative artifact in Git. Other representations are derived from it.
+
+- **Human representation:** the current `.ashe` syntax. It is authoritative and is the form reviewed and committed.
+- **Agent representation:** read-only views derived from the compiler's own analysis. `ashe symbols` is the first such view. A view is not a second grammar and does not define language rules.
+- **Canonical shared semantics:** one AST and one analysis. Every representation maps onto them. A program's meaning is whatever the canonical semantics says, whatever its surface form.
+- **Substitutable frontends:** a frontend is compatible only if, for each program, it produces the same canonical AST and the same analysis result. Conformance is tested on the existing fixtures, not by inspection.
+- **Reversible conversion:** any compact or alternative encoding must decode back to the same canonical source. This is a requirement for any future encoding, to be tested by round trip before adoption.
+- **No duplication of the type system or ownership:** a representation carries no types, ownership rules, or diagnostics of its own. A view that re-derives types or ownership would be a second implementation of the semantics and is not permitted.
+
+**Not decided here:** any agent-oriented grammar, any new keyword, and any compact encoding. These are later stages in the AI-Native roadmap and need their own evidence and review.
