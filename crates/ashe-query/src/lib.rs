@@ -15,7 +15,7 @@ use std::path::Path;
 use ashe_loader::{GeneratedModules, LoadError, LockPolicy, load_project_sources};
 use ashe_modules::{ModuleSource, SourceFile};
 use ashe_package::resolve_graph;
-use ashe_semantics::{SemanticError, SemanticErrorKind, analyze};
+use ashe_semantics::{SemanticError, analyze, analyze_library};
 
 pub use symbol::{Kind, Location, Namespace, SymbolId, SymbolRecord, visibility_text};
 
@@ -60,20 +60,20 @@ pub fn package_symbols(
         .map_err(QueryError::Load)?;
     let records = collect::package_declarations(project.modules(), project.root_name());
     let resolved = project.clone().resolve().map_err(QueryError::Load)?;
-    if let Err(errors) = analyze(&resolved.source, &resolved.program) {
-        // `check` requires `fn main()` for packages; a library package is listable
-        // without one. Every other error, including invalid `main` signatures,
-        // still fails the query, exactly as `check` reports it.
-        let errors = errors
-            .into_iter()
-            .filter(|error| !matches!(error.kind, SemanticErrorKind::MissingEntryPoint))
-            .collect::<Vec<_>>();
-        if !errors.is_empty() {
-            return Err(QueryError::Semantic {
-                errors,
-                files: resolved.files,
-            });
-        }
+    // A package with `fn main` is checked as `check` checks it. A library package
+    // is listable without one, and must use library mode: with a missing-entry
+    // error in the list, `analyze` skips generic instance expansion.
+    let has_entry_point = resolved.program.functions.iter().any(|f| f.name == "main");
+    let gate = if has_entry_point {
+        analyze
+    } else {
+        analyze_library
+    };
+    if let Err(errors) = gate(&resolved.source, &resolved.program) {
+        return Err(QueryError::Semantic {
+            errors,
+            files: resolved.files,
+        });
     }
     Ok(records)
 }

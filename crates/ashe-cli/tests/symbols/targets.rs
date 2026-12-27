@@ -126,6 +126,24 @@ fn semantic_error_in_a_library_fails_like_check() {
 }
 
 #[test]
+fn library_without_main_still_runs_generic_expansion() {
+    // `check` stops at the missing entry point here, so there is no parity to compare.
+    let root = write_package(
+        "library-recursive-generic",
+        &[(
+            "Lib.ashe",
+            "fn grow<T>(value: T) { advance(value) }\n\
+             fn advance<U>(value: U) { grow((value, 0)) }\n\
+             fn start() { grow(1) }\n",
+        )],
+    );
+    assert_eq!(
+        failure_codes(&symbols(&root)),
+        ["semantic.recursive_generic_instantiation"]
+    );
+}
+
+#[test]
 fn parity_holds_for_the_corpus_packages() {
     assert_parity(&corpus("modules_basic"));
     assert_parity(&corpus("modules_private_access"));
