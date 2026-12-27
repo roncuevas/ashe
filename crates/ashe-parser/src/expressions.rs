@@ -3,6 +3,26 @@ use ashe_lexer::TokenKind;
 
 use super::{ParseError, ParseErrorKind, Parser, ast_span};
 
+/// Binding powers, from loosest to tightest. A left-associative infix operator
+/// at power `p` takes `p` on its left and `p + 1` on its right, so a right side
+/// binds only operators strictly tighter than itself.
+const LOGICAL_OR: u8 = 2;
+const LOGICAL_AND: u8 = 4;
+const EQUALITY: u8 = 6;
+const COMPARISON: u8 = 8;
+const BITWISE_OR: u8 = 10;
+const BITWISE_XOR: u8 = 12;
+const BITWISE_AND: u8 = 14;
+const SHIFT: u8 = 16;
+const ADDITIVE: u8 = 18;
+const MULTIPLICATIVE: u8 = 20;
+/// Operand of prefix `-` and `!`: takes multiplicative operators, not additive.
+const NEGATION_OPERAND: u8 = ADDITIVE + 1;
+/// Operand of prefix `~`: takes no binary operator, so `~a * b` is `(~a) * b`.
+const BITWISE_NOT_OPERAND: u8 = MULTIPLICATIVE + 1;
+/// Postfix call, subscript, and member access apply to a right side of at most this power.
+const POSTFIX: u8 = MULTIPLICATIVE + 2;
+
 impl Parser<'_, '_> {
     pub(super) fn expression(
         &mut self,
@@ -11,12 +31,12 @@ impl Parser<'_, '_> {
         let mut left = self.prefix_expression()?;
 
         loop {
-            if self.check(TokenKind::LeftParen) && minimum_binding_power <= 14 {
+            if self.check(TokenKind::LeftParen) && minimum_binding_power <= POSTFIX {
                 left = self.call(left)?;
                 continue;
             }
 
-            if minimum_binding_power <= 14 && self.take(TokenKind::LeftBracket) {
+            if minimum_binding_power <= POSTFIX && self.take(TokenKind::LeftBracket) {
                 let index = self.expression(0)?;
                 let end = self
                     .expect(TokenKind::RightBracket, "`]` after array index")?
@@ -35,7 +55,7 @@ impl Parser<'_, '_> {
                 continue;
             }
 
-            if minimum_binding_power <= 14 && self.take(TokenKind::Dot) {
+            if minimum_binding_power <= POSTFIX && self.take(TokenKind::Dot) {
                 let (member, end) = if self.check(TokenKind::IntegerLiteral) {
                     let token = self.advance();
                     (self.token_text(token.span).to_owned(), token.span.end)
@@ -130,7 +150,7 @@ impl Parser<'_, '_> {
             }
             TokenKind::Await => {
                 self.advance();
-                let operation = self.expression(14)?;
+                let operation = self.expression(POSTFIX)?;
                 Ok(Expression {
                     span: Span {
                         start: token.span.start,
@@ -201,7 +221,7 @@ impl Parser<'_, '_> {
                 } else {
                     UnaryOperator::Negative
                 };
-                let operand = self.expression(11)?;
+                let operand = self.expression(NEGATION_OPERAND)?;
                 Ok(Expression {
                     span: Span {
                         start: token.span.start,
@@ -213,9 +233,23 @@ impl Parser<'_, '_> {
                     },
                 })
             }
+            TokenKind::Tilde => {
+                self.advance();
+                let operand = self.expression(BITWISE_NOT_OPERAND)?;
+                Ok(Expression {
+                    span: Span {
+                        start: token.span.start,
+                        end: operand.span.end,
+                    },
+                    kind: ExpressionKind::Unary {
+                        operator: UnaryOperator::BitwiseNot,
+                        operand: Box::new(operand),
+                    },
+                })
+            }
             TokenKind::Bang => {
                 self.advance();
-                let operand = self.expression(11)?;
+                let operand = self.expression(NEGATION_OPERAND)?;
                 Ok(Expression {
                     span: Span {
                         start: token.span.start,
@@ -360,18 +394,29 @@ impl Parser<'_, '_> {
 
     fn binary_operator(&self) -> Option<(BinaryOperator, u8, u8)> {
         match self.current_token().kind {
-            TokenKind::OrOr | TokenKind::Or => Some((BinaryOperator::LogicalOr, 2, 3)),
-            TokenKind::AndAnd => Some((BinaryOperator::LogicalAnd, 4, 5)),
-            TokenKind::EqualEqual => Some((BinaryOperator::Equal, 6, 7)),
-            TokenKind::NotEqual => Some((BinaryOperator::NotEqual, 6, 7)),
-            TokenKind::Less => Some((BinaryOperator::Less, 8, 9)),
-            TokenKind::LessEqual => Some((BinaryOperator::LessEqual, 8, 9)),
-            TokenKind::Greater => Some((BinaryOperator::Greater, 8, 9)),
-            TokenKind::GreaterEqual => Some((BinaryOperator::GreaterEqual, 8, 9)),
-            TokenKind::Plus => Some((BinaryOperator::Add, 10, 11)),
-            TokenKind::Minus => Some((BinaryOperator::Subtract, 10, 11)),
-            TokenKind::Star => Some((BinaryOperator::Multiply, 12, 13)),
-            TokenKind::Slash => Some((BinaryOperator::Divide, 12, 13)),
+            TokenKind::OrOr | TokenKind::Or => {
+                Some((BinaryOperator::LogicalOr, LOGICAL_OR, LOGICAL_OR + 1))
+            }
+            TokenKind::AndAnd => Some((BinaryOperator::LogicalAnd, LOGICAL_AND, LOGICAL_AND + 1)),
+            TokenKind::EqualEqual => Some((BinaryOperator::Equal, EQUALITY, EQUALITY + 1)),
+            TokenKind::NotEqual => Some((BinaryOperator::NotEqual, EQUALITY, EQUALITY + 1)),
+            TokenKind::Less => Some((BinaryOperator::Less, COMPARISON, COMPARISON + 1)),
+            TokenKind::LessEqual => Some((BinaryOperator::LessEqual, COMPARISON, COMPARISON + 1)),
+            TokenKind::Greater => Some((BinaryOperator::Greater, COMPARISON, COMPARISON + 1)),
+            TokenKind::GreaterEqual => {
+                Some((BinaryOperator::GreaterEqual, COMPARISON, COMPARISON + 1))
+            }
+            TokenKind::Pipe => Some((BinaryOperator::BitwiseOr, BITWISE_OR, BITWISE_OR + 1)),
+            TokenKind::Caret => Some((BinaryOperator::BitwiseXor, BITWISE_XOR, BITWISE_XOR + 1)),
+            TokenKind::Ampersand => {
+                Some((BinaryOperator::BitwiseAnd, BITWISE_AND, BITWISE_AND + 1))
+            }
+            TokenKind::ShiftLeft => Some((BinaryOperator::ShiftLeft, SHIFT, SHIFT + 1)),
+            TokenKind::ShiftRight => Some((BinaryOperator::ShiftRight, SHIFT, SHIFT + 1)),
+            TokenKind::Plus => Some((BinaryOperator::Add, ADDITIVE, ADDITIVE + 1)),
+            TokenKind::Minus => Some((BinaryOperator::Subtract, ADDITIVE, ADDITIVE + 1)),
+            TokenKind::Star => Some((BinaryOperator::Multiply, MULTIPLICATIVE, MULTIPLICATIVE + 1)),
+            TokenKind::Slash => Some((BinaryOperator::Divide, MULTIPLICATIVE, MULTIPLICATIVE + 1)),
             _ => None,
         }
     }

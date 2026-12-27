@@ -107,6 +107,51 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
     }
 
+    /// Types `left << right` and `left >> right`. The result has the left
+    /// operand's integer kind; the count is always `Int` and never supplies the
+    /// left operand's type, so `x << 1` with `x: UInt8` counts with `Int`.
+    fn shift_type(
+        &mut self,
+        expression: &Expression,
+        left: &Expression,
+        operator: BinaryOperator,
+        right: &Expression,
+        symbols: &HashMap<String, LocalBinding>,
+        expected: Option<&Type>,
+    ) -> Option<Type> {
+        let int = Type::Integer(IntegerKind::INT);
+        let left_type = self.expression_type_expected(left, symbols, expected);
+        let count_type = self.expression_type_expected(right, symbols, Some(&int));
+        match left_type {
+            Some(Type::Integer(kind)) => {
+                if let Some(actual) = count_type
+                    && actual != int
+                {
+                    self.error(
+                        SemanticErrorKind::TypeMismatch {
+                            expected: int,
+                            actual,
+                        },
+                        right.span,
+                    );
+                }
+                Some(Type::Integer(kind))
+            }
+            Some(actual) => {
+                self.error(
+                    SemanticErrorKind::InvalidOperands {
+                        operator: binary_name(operator).to_owned(),
+                        left: actual,
+                        right: count_type,
+                    },
+                    expression.span,
+                );
+                None
+            }
+            None => None,
+        }
+    }
+
     pub(super) fn expression_type(
         &mut self,
         expression: &Expression,
@@ -453,12 +498,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         );
                         None
                     }
-                } else if is_numeric(&operand_type)
-                    && !matches!(
-                        (operator, &operand_type),
-                        (UnaryOperator::Negative, Type::Integer(kind)) if !kind.signed
-                    )
-                {
+                } else if unary_accepts(*operator, &operand_type) {
                     Some(operand_type)
                 } else {
                     self.error(
@@ -472,6 +512,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     None
                 }
             }
+            ExpressionKind::Binary {
+                left,
+                operator: operator @ (BinaryOperator::ShiftLeft | BinaryOperator::ShiftRight),
+                right,
+            } => self.shift_type(expression, left, *operator, right, symbols, expected),
             ExpressionKind::Binary {
                 left,
                 operator,
@@ -516,7 +561,18 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         Some(Type::Bool)
                     }
                     (Some(left_type), Some(right_type))
-                        if left_type == right_type && is_numeric(&left_type) =>
+                        if left_type == right_type
+                            && is_bitwise(*operator)
+                            && matches!(left_type, Type::Integer(_)) =>
+                    {
+                        Some(left_type)
+                    }
+                    // Bitwise operators are integer-only, so they never reach the
+                    // numeric arm, which would accept two `Float64` operands.
+                    (Some(left_type), Some(right_type))
+                        if left_type == right_type
+                            && !is_bitwise(*operator)
+                            && is_numeric(&left_type) =>
                     {
                         Some(left_type)
                     }
@@ -724,18 +780,37 @@ fn is_literal_like(expression: &Expression) -> bool {
     match &expression.kind {
         ExpressionKind::IntegerLiteral(_) => true,
         ExpressionKind::Unary {
-            operator: UnaryOperator::Positive | UnaryOperator::Negative,
+            operator: UnaryOperator::Positive | UnaryOperator::Negative | UnaryOperator::BitwiseNot,
             operand,
         } => is_literal_like(operand),
+        // The count of a shift is always `Int`, so only the shifted value is context-typed.
+        ExpressionKind::Binary {
+            left,
+            operator: BinaryOperator::ShiftLeft | BinaryOperator::ShiftRight,
+            ..
+        } => is_literal_like(left),
         ExpressionKind::Binary {
             left,
             operator:
                 BinaryOperator::Add
                 | BinaryOperator::Subtract
                 | BinaryOperator::Multiply
-                | BinaryOperator::Divide,
+                | BinaryOperator::Divide
+                | BinaryOperator::BitwiseOr
+                | BinaryOperator::BitwiseXor
+                | BinaryOperator::BitwiseAnd,
             right,
         } => is_literal_like(left) && is_literal_like(right),
         _ => false,
+    }
+}
+
+/// Whether a numeric operand accepts a prefix `+`, `-`, or `~`.
+fn unary_accepts(operator: UnaryOperator, type_: &Type) -> bool {
+    match (operator, type_) {
+        (UnaryOperator::BitwiseNot, _) => matches!(type_, Type::Integer(_)),
+        (UnaryOperator::Negative, Type::Integer(kind)) => kind.signed,
+        (UnaryOperator::Positive | UnaryOperator::Negative, _) => is_numeric(type_),
+        (UnaryOperator::Not, _) => false,
     }
 }

@@ -336,7 +336,7 @@ The IO line depends on byte buffers. Its readiness document on `origin/docs/io25
 | **CORE-2A-0** | `IntegerKind`; `Type::Integer(IntegerKind::INT)`; lowering by kind; behavior-preserving | **Merged**, PR #56 (`78f76ec`) |
 | **CORE-2A-1a** | `Int8…Int32`, `UInt8…UInt32`, `Int64`/`UInt64` aliases; literal context and span diagnostics; signed and unsigned comparisons; checked arithmetic and division for every width; negation rules; printing for every width | **Implemented**, branch `feat/core-2a-1a-integer-types` |
 | **CORE-2A-1b** | Explicit conversions; `exactly:` conversions returning `Result`; checked, wrapping, and saturating families for every width | Families **merged** (PR #60). Ordinary conversions **implemented** on `feat/core-2a-1b2-integer-conversions`. `exactly:` **decided** (§14.5: `ConversionError` becomes a synthetic enum); implementation pending |
-| **CORE-2A-2** | Bitwise operators and shifts per §6 | not started; needs owner confirmation of §6.2 and §6.4 |
+| **CORE-2A-2** | Bitwise operators and shifts per §6 | **Implemented**, branch `feat/core-2a-2-bitwise-shifts`; §6.2 and §6.4 approved by the owner. Evidence: section 15 |
 | **CORE-2B-0** | Shortest round-trip `Float64` printing; exact integer printing | not started; reuse evaluation first (§5.1) |
 | **CORE-2B-1** | `Float32`, literals, explicit rounding, `Float32(exactly:)` | not started |
 | **CORE-2B-2** | `%` for integers; `checkedRemainder`; `MIN % -1` per D3 | not started |
@@ -641,3 +641,36 @@ The matrix includes the exact doubles adjacent to `2^63` and `2^64` (`2^63 - 102
 - The range test reuses the constant evaluator (`const_integer_value`) and the representability check (`IntegerKind::contains`). No second evaluator was added.
 - Tests: semantic cases in `tests/integer_kinds.rs`, and a runtime test in Debug and Release in `tests/language_core/integer_kinds.rs`.
 - Not included: contextual typing of literals through `exactly:` in expressions other than a direct conversion argument, and constant folding of conversions.
+
+---
+
+## 15. CORE-2A-2 evidence
+
+Scope: `& | ^ ~ << >>` for every integer kind, per the approved §6.3 precedence and §6.4 shift policy. Shift counts are `Int`. A count that is negative or not less than the bit width traps in Debug and Release. `<<` drops bits shifted out. `>>` is arithmetic for signed values and logical for unsigned values. Operators are not constant folded.
+
+- **Precedence:** named binding-power constants (`refactor(parser)`, then the feature commit). The bitwise levels sit between comparisons and additive operators; prefix `~` binds tighter than `*`. Prefix `-` and `!` keep their existing binding.
+- **Generic closers:** `>>` is one token. A nested generic list that closes on it consumes its first `>`, and the second stays current (`Array<Array<Int>>`).
+- **Codegen:** shifts are emitted as `shl`, `lshr`, or `ashr` after `icmp uge i64 count, width`, which covers negative counts in one comparison. No shift or bitwise instruction carries `nsw` or `nuw`. Bitwise operators emit `and`, `or`, `xor` without a check.
+- **Optimizer:** at `-O2`, the guards for constant counts in the test program are removed; `ashe_main` has no `llvm.trap` left.
+- **Tests:** an exhaustive matrix of all 256 `UInt8` and all 256 `Int8` values, shift counts 0 to 7, and eight mask operands, compared with a Rust reference in Debug and Release. Constant-context and runtime shifts agree at width boundaries, including `Int.min >> 63` and `UInt64.max >> 63`. Invalid counts trap with no output. ASan and UBSan run the shift program with the leak check.
+- **Validation on macOS arm64:** `cargo test --workspace --locked --no-fail-fast`: 877 passed, 0 failed. `cargo clippy --workspace --all-targets --locked -- -D warnings`: clean. `cargo fmt --all -- --check`: clean. No Rust file exceeds 1,000 lines.
+- **Fuzzing:** `lexer` 1,676,174 runs and `parser` 1,448,295 runs in 31 seconds each, with the documented flags. No crashes or timeouts.
+
+Guard placement and flags, checked on the emitted IR:
+- The count is compared as `i64` against the operand width before it is truncated to that width. The truncation and the shift sit in a `shift.count.ok` block whose only predecessor is the guard's branch.
+- No shift or bitwise instruction carries `nsw`, `nuw`, or `exact`, and the emitted shift code contains no `poison`.
+- Negative counts, counts equal to the width, counts above the width, and `Int.max` and `Int.min` counts trap, for narrow operands (`Int8`, `UInt8`) and for `Int` and `UInt`.
+
+Not in this stage, by decision:
+- `checkedShl` and checked right shift, and any borrowing form.
+- Constant folding of bitwise and shift operators. They are deliberately left to the runtime, because folding them in `i128` would disagree with the operand width and sign. Width- and sign-aware folding is **pending optimization** and must reproduce the runtime result exactly before it is added.
+
+Sanitizer scope:
+- AddressSanitizer and UndefinedBehaviorSanitizer instrument the generated LLVM IR, and they report the failures they can observe at run time. They show that the tested programs do not touch invalid memory and do not reach UB in the instrumented paths. They do not prove that the emitted IR is free of poison or of UB in every path. The poison and flag properties above are established by IR inspection and the guard-order test, not by the sanitizers.
+
+Known limits:
+- A trap carries no message, as in the existing division traps.
+- A literal shift count that is out of range is not a compile-time diagnostic; it traps at runtime.
+- The `checkedShl`-style variants and any prefix borrow `&` are not part of this stage.
+- Fedora 44 is validated by CI on the pull request, not on this machine.
+

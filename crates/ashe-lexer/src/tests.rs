@@ -130,7 +130,59 @@ fn recognizes_symbolic_and_word_operator_spellings() {
             TokenKind::Eof,
         ]
     );
-    assert!(lex("left | right").is_err());
+    assert_eq!(
+        kinds("left | right ^ ~value"),
+        [
+            TokenKind::Identifier,
+            TokenKind::Pipe,
+            TokenKind::Identifier,
+            TokenKind::Caret,
+            TokenKind::Tilde,
+            TokenKind::Identifier,
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
+fn lexes_shift_operators_without_splitting_comparisons_or_generics() {
+    assert_eq!(
+        kinds("a << 2 >> b"),
+        [
+            TokenKind::Identifier,
+            TokenKind::ShiftLeft,
+            TokenKind::IntegerLiteral,
+            TokenKind::ShiftRight,
+            TokenKind::Identifier,
+            TokenKind::Eof,
+        ]
+    );
+    assert_eq!(
+        kinds("a <= b || c >= d"),
+        [
+            TokenKind::Identifier,
+            TokenKind::LessEqual,
+            TokenKind::Identifier,
+            TokenKind::OrOr,
+            TokenKind::Identifier,
+            TokenKind::GreaterEqual,
+            TokenKind::Identifier,
+            TokenKind::Eof,
+        ]
+    );
+    // Nested generic closers lex as one `>>`; the parser splits it.
+    assert_eq!(
+        kinds("Array<Array<Int>>"),
+        [
+            TokenKind::Identifier,
+            TokenKind::Less,
+            TokenKind::Identifier,
+            TokenKind::Less,
+            TokenKind::Identifier,
+            TokenKind::ShiftRight,
+            TokenKind::Eof,
+        ]
+    );
 }
 
 #[test]
