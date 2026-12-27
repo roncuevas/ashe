@@ -157,6 +157,9 @@ fn native_consumers_link_the_bundled_bridge_only_when_async_runtime_is_used() {
             .expect("read synchronous consumer output fixture");
     let ashe = Path::new(env!("CARGO_BIN_EXE_ashe"));
     let checkout = root.to_string_lossy();
+    // Match the checkout as a directory prefix. A bare `/work` substring also
+    // matches unrelated paths such as `.../metrics/worker.rs` from crates.io.
+    let checkout_prefix = format!("{checkout}/");
     for release in [false, true] {
         let profile = if release { "release" } else { "debug" };
         let async_binary = directory.0.join(format!("async-{profile}"));
@@ -189,7 +192,7 @@ fn native_consumers_link_the_bundled_bridge_only_when_async_runtime_is_used() {
             "the timer-only consumer unexpectedly links HTTP/TLS code"
         );
         assert!(
-            !async_strings.contains(checkout.as_ref()),
+            !async_strings.contains(checkout_prefix.as_str()),
             "the generated async consumer contains an absolute checkout path"
         );
 
@@ -219,7 +222,7 @@ fn native_consumers_link_the_bundled_bridge_only_when_async_runtime_is_used() {
             "the synchronous consumer unexpectedly depends on the Rust bridge: {sync_dependencies}"
         );
         assert!(
-            !strings(&sync_binary).contains(checkout.as_ref()),
+            !strings(&sync_binary).contains(checkout_prefix.as_str()),
             "the generated synchronous consumer contains an absolute checkout path"
         );
     }
