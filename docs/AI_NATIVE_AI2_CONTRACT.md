@@ -5,8 +5,8 @@
 - Phase 0a (loader extraction, no behavior change): merged to `main` through PR #73 (merge commit `e78307a87`). Adds `load_project_sources` and `LoadedProject` for queries.
 - PR #79 (package collision rules, merge commit `56b62c0`): packages now reject `fn` with `foreign fn` and `protocol` with `typealias` of one name, with `module.duplicate_declaration`, as a single file does. Section 4 describes the merged rules.
 - Slice 1 (`ashe symbols --format json <package-root>`): merged to `main` through PR #78 (squash commit `42bfc23`), in the `ashe-query` crate and the CLI. Corrections found while implementing it are in section 13.
-- Phase 0b (generated-module listing): implemented. Design decisions D1, D2a and D3 (section 12) were approved on 2026-12-27.
-- Slice 2 (references): not authorized yet.
+- Phase 0b (generated-module listing): **closed**. Merged through PR #104 (squash commit `150d52d`); post-merge CI (Ubuntu 24.04, Fedora 44) and the three fuzz targets passed. Decisions D1, D2a and D3 are in section 12; accepted limitations are in section 14.
+- Slice 2 (references and types): design proposed in [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md); not authorized for implementation.
 - No grammar, AST, `Analysis`, or diagnostic code changes in slice 1.
 
 ## 1. Goals and non-goals
@@ -306,3 +306,13 @@ Decisions and status:
 - **Entry point.** `ashe_semantics::analyze` requires `fn main()`. Library mode (`analyze_library`) skips that requirement and also the signature checks of an existing `main` (async, parameters, generics). The query therefore uses `analyze` when the resolved program has a `main` function and `analyze_library` when it has none. Filtering `MissingEntryPoint` out of `analyze`'s errors is not equivalent: with any error in the list, `analyze` skips generic instance expansion, so a library with a recursive generic instantiation was listed. Tests cover an invalid `main` signature, a semantic error in a library, a recursive generic instantiation in a library, and a library without `main`.
 - **Entry module name.** A package's entry point is the module `main` (`Sources/main.ashe`). A file named `Main.ashe` has no entry point; this is how `check` behaves and is not specific to the query.
 
+## 14. Phase 0b: accepted limitations (2026-12-27)
+
+Measurements compare `4207751` with `e09b983` on macOS ARM64, 60 interleaved rounds, exact-output checks (`benchmarks/ai-native/results/ai2-phase0b-*-2026-12-27.json`). Later `main` merges were validated by CI but not measured again.
+
+- `symbols-large` Release peak RSS is repeatably 0.8 MiB (4 %) higher. The cause is unknown.
+- `symbols-medium` Release latency was observed 0.22 ms higher (paired median, interval excluding zero). The other Release intervals include zero, and A/A runs reach +0.45 ms. This does not show that there are no latency regressions.
+- Generation by cross-compilation is not validated.
+- The no-process test does not trace system calls.
+- Some recipe v2 metadata is read more than once during validation. That is outside R2, which covers the bytes that are interpreted.
+- `ashe-query` no longer depends on `ashe-package` (unused after the change; approved).
