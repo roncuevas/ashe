@@ -300,6 +300,28 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                         operand: result,
                     };
                 }
+                if *operator == UnaryOperator::BitwiseNot {
+                    let Type::Integer(kind) = &operand.type_ else {
+                        self.report(
+                            CodegenErrorKind::UnsupportedExpression(
+                                "`~` operand must be an integer",
+                            ),
+                            expression.span,
+                        );
+                        return Value {
+                            type_: expression.type_.clone(),
+                            operand: "undef".to_owned(),
+                        };
+                    };
+                    // XOR with all ones flips every bit at the operand's width.
+                    let ty = llvm_integer(*kind);
+                    let result = self.temp();
+                    let _ = writeln!(self.output, "  {result} = xor {ty} {}, -1", operand.operand);
+                    return Value {
+                        type_: Type::Integer(*kind),
+                        operand: result,
+                    };
+                }
                 let ty = llvm_type(&operand.type_).unwrap_or_else(|| "i64".to_owned());
                 let result = self.temp();
                 let opcode = match (operator, &operand.type_) {

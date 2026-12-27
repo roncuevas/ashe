@@ -1,5 +1,7 @@
 #[path = "language_core/arithmetic_and_conversions.rs"]
 mod arithmetic_and_conversions;
+#[path = "language_core/bitwise_and_shifts.rs"]
+mod bitwise_and_shifts;
 mod common;
 #[path = "language_core/control_flow.rs"]
 mod control_flow;

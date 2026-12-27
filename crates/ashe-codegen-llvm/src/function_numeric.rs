@@ -111,6 +111,73 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
     }
 
+    /// Emits `and`, `or`, or `xor` on two operands of one integer kind. These
+    /// never overflow, so no check is needed.
+    pub(super) fn bitwise_integer(
+        &mut self,
+        kind: IntegerKind,
+        opcode: &str,
+        left: &str,
+        right: &str,
+    ) -> Value {
+        let ty = llvm_integer(kind);
+        let result = self.temp();
+        let _ = writeln!(self.output, "  {result} = {opcode} {ty} {left}, {right}");
+        Value {
+            type_: Type::Integer(kind),
+            operand: result,
+        }
+    }
+
+    /// Emits `left << count` or `left >> count` for an `Int` count. A count that
+    /// is negative or not less than the bit width traps in every profile. The
+    /// guard is one unsigned comparison, because a negative count is a large
+    /// unsigned value. `shl` drops bits shifted out; `lshr` and `ashr` fill with
+    /// zero or with the sign bit. None carries `nsw` or `nuw`, so no result is
+    /// poison, and the guard is removed when the optimizer proves the count valid.
+    pub(super) fn checked_integer_shift(
+        &mut self,
+        kind: IntegerKind,
+        opcode: &str,
+        left: &str,
+        count: &str,
+    ) -> Value {
+        let ty = llvm_integer(kind);
+        let count_ty = llvm_integer(IntegerKind::INT);
+        let out_of_range = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {out_of_range} = icmp uge {count_ty} {count}, {}",
+            kind.bits
+        );
+        let trap_label = self.label("shift.count.trap");
+        let ok_label = self.label("shift.count.ok");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {out_of_range}, label %{trap_label}, label %{ok_label}"
+        );
+        self.terminated = true;
+        self.start_block(&trap_label);
+        self.emit_integer_trap();
+        self.start_block(&ok_label);
+        let amount = if kind.bits == IntegerKind::INT.bits {
+            count.to_owned()
+        } else {
+            let truncated = self.temp();
+            let _ = writeln!(
+                self.output,
+                "  {truncated} = trunc {count_ty} {count} to {ty}"
+            );
+            truncated
+        };
+        let result = self.temp();
+        let _ = writeln!(self.output, "  {result} = {opcode} {ty} {left}, {amount}");
+        Value {
+            type_: Type::Integer(kind),
+            operand: result,
+        }
+    }
+
     pub(super) fn emit_integer_trap(&mut self) {
         self.output
             .push_str("  call void @llvm.trap()\n  unreachable\n");
