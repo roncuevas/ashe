@@ -95,7 +95,6 @@ dependencies = [
  "ashe-ast",
  "ashe-loader",
  "ashe-modules",
- "ashe-package",
  "ashe-parser",
  "ashe-semantics",
 ]

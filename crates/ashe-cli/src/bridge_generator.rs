@@ -15,7 +15,9 @@ use crate::bridge_recipe::{BridgeRecipe, GenerationPlan};
 pub(super) struct GeneratedBridgeModule {
     pub(super) module: String,
     pub(super) source: PathBuf,
-    pub(super) metadata: PathBuf,
+    /// Contents of `source` and of its `.asheffi` file, as hashed.
+    pub(super) source_bytes: Vec<u8>,
+    pub(super) metadata_bytes: Vec<u8>,
     pub(super) root: PathBuf,
     pub(super) identity: String,
 }
@@ -113,6 +115,7 @@ pub(super) fn discover_generated_modules(
     {
         return Err("generated module marker does not describe the expected files".into());
     }
+    let mut verified = BTreeMap::new();
     for (relative, expected_hash) in &hashes {
         require_generated_file(&root, relative)?;
         let path = root.join(relative);
@@ -124,12 +127,17 @@ pub(super) fn discover_generated_modules(
                 path.display()
             ));
         }
+        verified.insert(relative, bytes);
     }
+
+    let source_bytes = verified.remove(&ashe_relative).ok_or_else(missing)?;
+    let metadata_bytes = verified.remove(&metadata_relative).ok_or_else(missing)?;
 
     Ok(vec![GeneratedBridgeModule {
         module: recipe.module,
         source: root.join(ashe_relative),
-        metadata: root.join(metadata_relative),
+        source_bytes,
+        metadata_bytes,
         root,
         identity: plan.identity,
     }])

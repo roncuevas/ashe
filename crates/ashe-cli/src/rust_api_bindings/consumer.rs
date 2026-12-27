@@ -22,7 +22,9 @@ const ACTIVE_FORMAT: &str = "ashe-rust-active-generation";
 pub struct ActiveRustApiModule {
     pub module: String,
     pub source: PathBuf,
-    pub metadata: PathBuf,
+    /// Contents of `source` and of its `.asheffi` file, as hashed.
+    pub source_bytes: Vec<u8>,
+    pub metadata_bytes: Vec<u8>,
     pub root: PathBuf,
     pub target: String,
     pub library: String,
@@ -163,7 +165,9 @@ pub fn discover_active_generation(
     validate_generated_root(&package_root, &generation_root)?;
 
     let record_path = generation_root.join("generation.json");
-    let generation_record = read_json_file(&record_path, "G2 generation record")?;
+    let record_bytes = read_regular_file(&record_path, "G2 generation record")?;
+    let generation_record: Value = serde_json::from_slice(&record_bytes)
+        .map_err(|error| format!("invalid G2 generation record: {error}"))?;
     if required_string(&generation_record, "format")? != "ashe-rust-generated-binding"
         || required_integer(&generation_record, "version")? != 2
         || required_string(&generation_record, "bindings_path")? != bindings_path_string
@@ -181,15 +185,20 @@ pub fn discover_active_generation(
     fingerprint::validate_local_dependency_graph(&package_root, graph)?;
 
     let library = format!("ashe_rust_adapter_{}", &fingerprint[..24]);
-    generation::verify_active_generation_outputs(&generation_root, &recipe, fingerprint, &library)?;
-    let metadata_path = generation_root
-        .join("Sources")
-        .join(format!("{}.asheffi", recipe.module));
+    let verified = generation::verify_active_generation_outputs(
+        &generation_root,
+        &recipe,
+        fingerprint,
+        &library,
+    )?;
+    if verified.record != record_bytes {
+        return Err("G2 generation record changed during verification".into());
+    }
     validate_generated_metadata(
         &package_root,
         &recipe,
         &bindings_recipe,
-        &metadata_path,
+        &verified.metadata,
         &active,
         &library,
     )?;
@@ -199,7 +208,8 @@ pub fn discover_active_generation(
         source: generation_root
             .join("Sources")
             .join(format!("{}.ashe", recipe.module)),
-        metadata: metadata_path,
+        source_bytes: verified.source,
+        metadata_bytes: verified.metadata,
         root: generation_root,
         target: recipe.target,
         library,
@@ -251,11 +261,11 @@ fn validate_generated_metadata(
     package_root: &Path,
     recipe: &RustApiRecipe,
     bindings: &BindingsRecipe,
-    metadata_path: &Path,
+    metadata_bytes: &[u8],
     active: &Value,
     expected_library: &str,
 ) -> Result<(), String> {
-    let metadata = read_toml_file(metadata_path, "G2 adapter metadata")?;
+    let metadata = parse_toml(metadata_bytes, "G2 adapter metadata")?;
     let module = required_toml_string(&metadata, "module")?;
     let library = required_toml_string(&metadata, "library")?;
     let fingerprint = required_toml_string(&metadata, "generation_fingerprint")?;
@@ -454,14 +464,8 @@ fn read_regular_file(path: &Path, name: &str) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|error| format!("cannot read {name}: {error}"))
 }
 
-fn read_json_file(path: &Path, name: &str) -> Result<Value, String> {
-    let bytes = read_regular_file(path, name)?;
-    serde_json::from_slice(&bytes).map_err(|error| format!("invalid {name}: {error}"))
-}
-
-fn read_toml_file(path: &Path, name: &str) -> Result<toml::Table, String> {
-    let bytes = read_regular_file(path, name)?;
-    let text = std::str::from_utf8(&bytes).map_err(|_| format!("{name} must be UTF-8"))?;
+fn parse_toml(bytes: &[u8], name: &str) -> Result<toml::Table, String> {
+    let text = std::str::from_utf8(bytes).map_err(|_| format!("{name} must be UTF-8"))?;
     text.parse::<toml::Table>()
         .map_err(|error| format!("invalid {name}: {error}"))
 }

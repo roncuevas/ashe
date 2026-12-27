@@ -7,34 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 static NEXT_PROJECT: AtomicUsize = AtomicUsize::new(0);
 
-const RECIPE: &str = r#"
-format = "ashe-bridge"
-version = 1
-module = "JSON"
-max_payload_bytes = 16777216
-
-[dependency]
-crate = "serde_json"
-version = "=1.0.157"
-default_features = false
-features = ["std"]
-
-[operation]
-recipe = "serde_json.value_compact.v1"
-function = "normalize"
-argument = "document"
-argument_type = "String"
-ownership = "borrow"
-result_type = "String"
-throws = "JsonError"
-
-[errors]
-invalid_argument = "invalidArgument"
-invalid_utf8 = "invalidUtf8"
-length_out_of_range = "lengthOutOfRange"
-invalid_json = "invalidJson"
-adapter_failure = "adapterFailure"
-"#;
+const RECIPE: &str = include_str!("fixtures/bridge_v1.toml");
 
 struct Project(PathBuf);
 
