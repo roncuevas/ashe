@@ -1,6 +1,6 @@
 # AI-2 slice 2b: references to locals, parameters and members (design proposal)
 
-**Status:** proposal, 2026-12-27. Nothing here is implemented or authorized. The decisions in section 11 need approval. Slice 2a is closed; the overall design and its constraints (E1–E6) stay in [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md).
+**Status:** approved on 2026-12-27 with the conditions recorded below (F1–F6, section 11). Only **2b-1** (locals and parameters) is authorized for implementation, in its own pull request, which is not to be merged without authorization. 2b-2, 2c, partial analysis and AI-3 are not authorized. Slice 2a is closed; the overall design and its constraints (E1–E6) stay in [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md).
 
 ## 1. Scope
 
@@ -28,7 +28,15 @@ The semantic analyzer already decides all of these, and then discards the decisi
 
 The list is where to start reading, not proof of completeness; section 9 is how completeness is tested.
 
-**What the recorder needs.** A `LocalBinding` is a type, mutability and a constant, keyed by name in a map that is cloned per scope. It does not know where it was declared. It gains its definition site, and so does the task-capture entry copied from it. The field exists whether recording is on or off, so its cost to `check` must be measured; if it is not negligible, the site goes in a side table kept only when recording.
+**What the recorder needs.** A `LocalBinding` is a type, mutability and a constant, keyed by name in a map that is cloned per scope. It does not know where it was declared, and the task-capture entry copied from it does not either. The alternatives, with sizes measured on macOS ARM64 at `d012895`:
+
+| Alternative | Size per binding | Cost when recording is off | Assessment |
+|---|---|---|---|
+| A. A `Span` field | 80 → 96 bytes | every clone of every scope copies 20 % more | simple, permanent cost |
+| B. A 4-byte definition index; definitions live in a table that exists only when recording | 80 → 80 bytes (fits existing padding) | a field write, no allocation | **preferred** |
+| C. A side map kept only when recording, parallel to the scopes | 80 bytes | none | must copy and drop with every scope; it would be a second implementation of scoping |
+
+B keeps one authority: the index travels with the binding through the analyzer's own maps. 2b-1 adds a test that fixes the size and measures `check` anyway; if B turns out unclear or wrong, clarity and correctness win over its size.
 
 **Member owners.** The analyzer knows the receiver's type by canonical name. The resolver exports `canonical name -> (module, kind, name)`; the query must not parse `__ashe.` strings.
 
@@ -69,8 +77,9 @@ Ashe has no closures. The only captures are by `task` blocks, inside `taskgroup`
 
 - Field access on a concrete struct: that struct. Through a `typealias`, the underlying struct, which is the type the analyzer computed.
 - Enum case in a value, constructor or `switch` pattern: the enum.
-- Property on a generic receiver: the protocol requirement. Two bounds may declare the same property (`T: A & C` is accepted), so one use then belongs to **both** requirements (F2).
-- A struct field that satisfies a requirement and the requirement itself are two symbols. Renaming one breaks conformance, so **the references of such a member are not a safe rename set** (F3).
+- Property on a generic receiver: the protocol requirement. Two bounds may declare the same property (`T: A & C` is accepted); the use is reported under each requirement that the analyzer's resolution actually establishes (F2).
+- A concrete field and a protocol requirement are always two identities. When a conformance check links them, `relatedTo` states that relation, apart from `references`, which holds direct uses only (F3). No relation is inferred from equal names.
+- `references` is **not** a safe rename mechanism by itself, for any target.
 
 ## 6. Name ranges
 
@@ -87,12 +96,14 @@ Neither is fixed here, and no test pins either behaviour: tests assert agreement
 
 ## 8. Surface and phases
 
-`references` keeps its two selectors. Locals and members are not listed by `symbols`, so a consumer obtains their ids with `--file`/`--offset`. The response needs the target's `kind` and `name`; adding fields to version 1 or issuing version 2 is F4.
+`references` keeps its two selectors. Locals and members are not listed by `symbols`, so a consumer obtains their ids with `--file`/`--offset`.
 
-| Phase | Content | Compiler change |
-|---|---|---|
-| 2b-1 | Parameters and locals, captures included | definition site on bindings; recorder |
-| 2b-2 | Fields, cases, requirements | recorder at member decisions; resolver declaration table |
+**Schema (F4).** Version 1 gains `target.kind` and `target.name`. No existing field changes its name, type or meaning, and ids of top-level declarations are unchanged. Consumers must ignore fields they do not know; this is stated in `CLI.md`. A consumer that compares whole documents byte for byte does see a difference: in this repository that is `measure_references.py`, updated in the same change. 2b-1 tests that every field of a 2a response is still present with the same value.
+
+| Phase | Content | Compiler change | Status |
+|---|---|---|---|
+| 2b-1 | Parameters and locals, captures included | definition index on bindings; recorder | authorized |
+| 2b-2 | Fields, cases, requirements and their relations | recorder at member decisions; resolver declaration table | not authorized |
 
 Each is one pull request with its own gate.
 
@@ -112,13 +123,21 @@ Each is one pull request with its own gate.
 - `references` on a local-dense and a field-dense fixture, expected documents not produced by the binary under test.
 - Report the cost of the binding field separately (off), since it is paid by every compilation.
 
-## 11. Decisions needed
+## 11. Decisions
 
-| # | Question | Recommendation |
-|---|---|---|
-| F1 | Split into 2b-1 and 2b-2 | Yes; start with 2b-1 |
-| F2 | A property declared by two bounds | Report the use under each requirement |
-| F3 | Field and requirement linked by conformance | Keep separate; add `relatedTo` with the linked ids so a consumer knows the set is not rename-safe |
-| F4 | Target `kind`/`name` in the response | Additive fields in version 1, since consumers key on `id`; document that unknown fields are allowed |
-| F5 | Generic type parameters and argument labels | Leave out of 2b |
-| F6 | Id form for locals | The readable form in section 5 |
+Approved on 2026-12-27.
+
+| # | Decision |
+|---|---|
+| F1 | 2b-1 (locals, parameters) then 2b-2 (members, protocol relations); only 2b-1 now |
+| F2 | Report every link that semantic resolution establishes; none by name coincidence |
+| F3 | Separate identities for fields and requirements; `relatedTo` for semantic relations; no claim of rename safety |
+| F4 | Add `kind` and `name` to schema version 1, compatibly |
+| F5 | Generic type parameters and argument labels are excluded |
+| F6 | `{function id}/parameter\|local:{name}@{start}`, valid only for the analyzed version |
+
+## 12. Pending work
+
+- References to generic type parameters.
+- References to argument labels.
+- Name spans from a future AST/CST (section 6).
