@@ -1,0 +1,168 @@
+{
+  "benchmark": "async code generation growth diagnostic",
+  "captured_at_utc": "2026-12-26T07:10:20.877697+00:00",
+  "source_commit": "d565cb037d678fc4ca047b4725b302c5bb692b46",
+  "working_tree_dirty": true,
+  "host": {
+    "platform": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "python": "3.14.7"
+  },
+  "inputs": {
+    "compiler_source_sha256": "3b8f0f377d449a6ee49917b7a2e8d1bcc6e76e5f62013247e44b620b4914477d",
+    "cli_sha256": "4e985960ab0446a31a14fc4f5cfdcde72edac49d4c710c1cc2f4728f61e3338f",
+    "emitter_sha256": "0b7e592d5d4ad37ea4a71dbf1ddf5f7ccf37ac031e71f1693312ef94dae7fd66",
+    "harness_sha256": "2b9d559a0b72a651868ffc12715aa4d1ef9bbb27adb910bca0edd86e5560f489",
+    "harness_test_sha256": "9bd3fd2cf3c36c96e2ae515549273a755b3a8f3ab26c845543058817dfe0f5fc"
+  },
+  "toolchain": {
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "clang": "Homebrew clang version 22.1.8"
+  },
+  "method": {
+    "phase_profile": "existing ashe check profiler for lexer, parser, semantics and IR lowering; instrumented internal emitter example for LLVM emission",
+    "parse_notes": "CLI lexer and parser timings are separate; IR lowering includes specialization; emitter timings exclude subprocess startup except emitter_process_wall_ns",
+    "llvm_counts": "functions, basic blocks and instruction lines are counted from the emitted textual LLVM module",
+    "runtime": "not measured; existing timer and HTTP results remain separate end-to-end evidence",
+    "sample_order": [
+      [
+        "throws_cleanup:64"
+      ],
+      [
+        "throws_cleanup:64"
+      ],
+      [
+        "throws_cleanup:64"
+      ],
+      [
+        "throws_cleanup:64"
+      ],
+      [
+        "throws_cleanup:64"
+      ]
+    ],
+    "clang_profile": null
+  },
+  "records": [
+    {
+      "workload": "throws_cleanup",
+      "size": 64,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "2092768dac999df1f1f3ef2edb6769cccddf9d97fe54bd5b10a4647f32625862",
+        "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "source_bytes": 4548,
+      "source_sha256": "2092768dac999df1f1f3ef2edb6769cccddf9d97fe54bd5b10a4647f32625862",
+      "generated_bindings": 64,
+      "generated_awaits": 64,
+      "llvm_bytes": 1264720,
+      "llvm_sha256": "b5c3923181d646f56fe64ef2d33055bc14093b9f1985d55d3ff2a113a85b74bf",
+      "llvm": {
+        "functions": 20,
+        "blocks": 6248,
+        "instructions": 21348,
+        "suspend_points": 70,
+        "await_cancel_labels": 128,
+        "taskgroup_cancel_labels": 10883,
+        "temporary_assignments": 8678
+      },
+      "emitter_process_wall_ns": 276139125,
+      "emitter_stages_ns": {
+        "emitter_source_read": 623083,
+        "lex": 2971500,
+        "parse": 1002542,
+        "emitter_frontend_total": 4101666,
+        "monomorphization": 1542,
+        "ownership_analysis": 2627833,
+        "type_resolution": 3833,
+        "semantic": 8751375,
+        "ir_lowering": 3410708,
+        "llvm_emission": 56533250
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.04107570898486301,
+          "peak_rss_bytes": 15122432,
+          "compiler_stages_ns": {
+            "lex": 387666,
+            "parse": 301250,
+            "source_read": 827458,
+            "frontend_total": 833583,
+            "monomorphization": 542,
+            "ownership_analysis": 890500,
+            "type_resolution": 3667,
+            "semantic": 2156583,
+            "ir_lowering": 1140542,
+            "llvm_emission": 31031334
+          }
+        },
+        {
+          "elapsed_seconds": 0.040798959002131596,
+          "peak_rss_bytes": 15106048,
+          "compiler_stages_ns": {
+            "lex": 384875,
+            "parse": 290292,
+            "source_read": 779833,
+            "frontend_total": 785917,
+            "monomorphization": 1000,
+            "ownership_analysis": 871917,
+            "type_resolution": 3459,
+            "semantic": 2109084,
+            "ir_lowering": 1126000,
+            "llvm_emission": 31113041
+          }
+        },
+        {
+          "elapsed_seconds": 0.040694833995075896,
+          "peak_rss_bytes": 15122432,
+          "compiler_stages_ns": {
+            "lex": 382708,
+            "parse": 284500,
+            "source_read": 777500,
+            "frontend_total": 783583,
+            "monomorphization": 542,
+            "ownership_analysis": 898584,
+            "type_resolution": 3542,
+            "semantic": 2126584,
+            "ir_lowering": 1127125,
+            "llvm_emission": 30988083
+          }
+        },
+        {
+          "elapsed_seconds": 0.04193054200732149,
+          "peak_rss_bytes": 15073280,
+          "compiler_stages_ns": {
+            "lex": 384916,
+            "parse": 304000,
+            "source_read": 821166,
+            "frontend_total": 827334,
+            "monomorphization": 625,
+            "ownership_analysis": 878666,
+            "type_resolution": 3833,
+            "semantic": 2122833,
+            "ir_lowering": 1131291,
+            "llvm_emission": 31703459
+          }
+        },
+        {
+          "elapsed_seconds": 0.041318042000057176,
+          "peak_rss_bytes": 15106048,
+          "compiler_stages_ns": {
+            "lex": 388500,
+            "parse": 299417,
+            "source_read": 804000,
+            "frontend_total": 810458,
+            "monomorphization": 542,
+            "ownership_analysis": 898334,
+            "type_resolution": 3708,
+            "semantic": 2157250,
+            "ir_lowering": 1136042,
+            "llvm_emission": 31030208
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -769,6 +769,7 @@ struct FunctionEmitter<'function, 'module, 'debug> {
     current_error_drops: Vec<DropBinding>,
     temporary_cleanup_scopes: Vec<TemporaryCleanupScope>,
     await_cleanup: Option<String>,
+    error_cleanup_tail: Option<(function_errors::ErrorCleanupKey, String, String)>,
     active_taskgroups: Vec<ActiveTaskGroup>,
     owned_flags: HashMap<(String, Span), String>,
     owned_binding_order: Vec<(String, Span)>,
