@@ -5,6 +5,10 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+/* The fixture itself uses the real calls; see root_wait_interpose.h. */
+#undef pthread_cond_wait
+#undef pthread_mutex_lock
+
 extern uint64_t ashe_io_register_current(void (*cancel)(void *, uint64_t), void *context);
 extern void ashe_io_wake_complete(void *queue, uint64_t token);
 extern void ashe_io_wake_cancelled(void *queue, uint64_t token);
@@ -33,6 +37,13 @@ static pthread_cond_t fixture_gate_changed = PTHREAD_COND_INITIALIZER;
 static int sibling_woke;
 static int owner_state_before_own_wake = -1;
 static uint64_t root_wait_calls_observed;
+/* Set before the producer thread starts; checks are guarded by the queue mutex. */
+static AsheIoQueue *root_wait_queue;
+static uint32_t root_wait_slot;
+static int hold_root_wait;
+static int root_wait_held;
+static uint64_t root_wait_checks;
+static pthread_cond_t root_wait_checked = PTHREAD_COND_INITIALIZER;
 static AsheIoQueue *previous_queues[8];
 static uint64_t previous_tokens[8];
 static pthread_mutex_t race_gate_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -46,6 +57,33 @@ static int race_prepare_holds_awaited;
 static int duplicate_wakes_arrived;
 static pthread_mutex_t duplicate_wakes_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t duplicate_wakes_changed = PTHREAD_COND_INITIALIZER;
+
+/* Mode 10 is mode 5 with the producer forced to sleep before the root wait. */
+static int observes_root_wait(int mode) { return mode == 5 || mode == 10; }
+
+int fixture_cond_wait(pthread_cond_t *cond, pthread_mutex_t *mutex) {
+    // Signal the uncounted root wait while still holding the mutex: the producer
+    // cannot run until the wait below releases it.
+    if (root_wait_queue != NULL && pthread_equal(owner, pthread_self()) &&
+        cond == &root_wait_queue->changed && pthread_cond_broadcast(cond) != 0) abort();
+    return pthread_cond_wait(cond, mutex);
+}
+
+int fixture_mutex_lock(pthread_mutex_t *mutex) {
+    int status = pthread_mutex_lock(mutex);
+    if (status != 0 || !hold_root_wait || !pthread_equal(owner, pthread_self()) ||
+        mutex != &root_wait_queue->mutex) return status;
+    if (root_wait_queue->slots[root_wait_slot].park_requested &&
+        root_wait_queue->root_wait_calls == 0) {
+        // Wake the producer and wait until it has rechecked and gone back to sleep.
+        uint64_t seen = root_wait_checks;
+        if (pthread_cond_broadcast(&root_wait_queue->changed) != 0) abort();
+        while (root_wait_checks == seen)
+            if (pthread_cond_wait(&root_wait_checked, mutex) != 0) abort();
+        root_wait_held = 1;
+    }
+    return status;
+}
 
 static void race_gate(void *queue, uint32_t slot) {
     if (queue != race_target_queue || slot != race_target_slot) return;
@@ -121,12 +159,16 @@ static void *wake_job(void *opaque) {
     AsheIoQueue *queue = job->queue;
     pthread_mutex_lock(&queue->mutex);
     while (queue->slots[job->slot].state == ASHE_IO_WAITING &&
-           (job->mode == 5
+           (observes_root_wait(job->mode)
                 ? queue->root_wait_calls == 0
                 : job->mode == 4 ? !queue->slots[job->slot].park_requested
                                  : !queue->slots[job->slot].parked)) {
         if (job->mode == 7 && queue->slots[0].parked &&
             queue->slots[0].operation_owned) break;
+        if (observes_root_wait(job->mode)) {
+            root_wait_checks++;
+            if (pthread_cond_signal(&root_wait_checked) != 0) abort();
+        }
         pthread_cond_wait(&queue->changed, &queue->mutex);
     }
     if (job->mode == 3) {
@@ -180,7 +222,7 @@ static void *wake_job(void *opaque) {
         ashe_io_retire(job->queue, job->token);
         return NULL;
     }
-    if (job->mode == 5) {
+    if (observes_root_wait(job->mode)) {
         job->observed_root_wait_calls = queue->root_wait_calls;
         root_wait_calls_observed = queue->root_wait_calls;
     }
@@ -224,6 +266,11 @@ int64_t fixture_begin(int64_t mode) {
     if (pthread_mutex_lock(&queue->mutex) != 0) abort();
     queue->slots[job->slot].cancel_context = job;
     if (pthread_mutex_unlock(&queue->mutex) != 0) abort();
+    if (observes_root_wait(job->mode)) {
+        root_wait_queue = queue;
+        root_wait_slot = job->slot;
+        hold_root_wait = job->mode == 10;
+    }
     if (pthread_create(&job->thread, NULL, wake_job, job) != 0) abort();
     return (int64_t)token;
 }
@@ -232,6 +279,8 @@ int64_t fixture_join(void) {
     for (size_t index = 0; index < job_count; ++index) {
         if (!jobs[index].joined) pthread_join(jobs[index].thread, NULL);
     }
+    hold_root_wait = 0;
+    root_wait_queue = NULL;
     return owner_set && pthread_equal(owner, pthread_self()) &&
                    cancellation_count == 0
                ? 1
@@ -250,6 +299,7 @@ int64_t fixture_cancelled(void) {
     return owner_set && pthread_equal(owner, pthread_self()) && cancellation_count == 1 ? 1 : 0;
 }
 
+int64_t fixture_root_wait_held(void) { return root_wait_held; }
 int64_t fixture_root_wait_calls(void) { return (int64_t)root_wait_calls_observed; }
 int64_t fixture_owner_wait_preserved(void) {
     return owner_state_before_own_wake == ASHE_IO_WAITING ? 1 : 0;
