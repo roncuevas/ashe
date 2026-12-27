@@ -461,7 +461,20 @@ fn import_path(path: &[String]) -> String {
     path.join(".")
 }
 
+/// Canonical symbol name for a declaration. A reserved builtin name keeps its
+/// source spelling: the analyzer must see `struct Int` as written, so a package
+/// reports the same duplicate-name diagnostics as a single file.
 fn canonical_name(id: &ModuleId, kind: DeclarationKind, name: &str) -> String {
+    let reserved = match kind {
+        DeclarationKind::Function | DeclarationKind::Foreign => false,
+        DeclarationKind::Struct | DeclarationKind::Enum | DeclarationKind::TypeAlias => {
+            ashe_ast::reserved::is_builtin_type_name(name)
+        }
+        DeclarationKind::Protocol => ashe_ast::reserved::is_builtin_protocol_name(name),
+    };
+    if reserved {
+        return name.to_owned();
+    }
     format!(
         "__ashe.{}.{}.{}.{}",
         id.package,

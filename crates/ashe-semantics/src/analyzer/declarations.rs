@@ -1,4 +1,6 @@
-use super::builtins::{BuiltinProtocol, is_builtin_type_name};
+use ashe_ast::reserved::is_builtin_type_name;
+
+use super::builtins::BuiltinProtocol;
 use super::*;
 
 impl<'source, 'program> Analyzer<'source, 'program> {

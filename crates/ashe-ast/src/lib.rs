@@ -1,5 +1,7 @@
 //! Backend-independent syntax tree for the initial Ashe language slice.
 
+pub mod reserved;
+
 /// A half-open byte range in a source file.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Span {

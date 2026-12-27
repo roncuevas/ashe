@@ -1,3 +1,5 @@
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -584,7 +586,7 @@ int main(void) {{
         .expect("compile sanitized sidecar consumer");
     assert_success(&sanitized_compile, "compile sanitized sidecar consumer");
     let sanitized_run = Command::new(sanitized_executable)
-        .env("ASAN_OPTIONS", "detect_leaks=1:halt_on_error=1")
+        .env("ASAN_OPTIONS", common::asan_options())
         .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
         .output()
         .expect("run sanitized sidecar consumer");

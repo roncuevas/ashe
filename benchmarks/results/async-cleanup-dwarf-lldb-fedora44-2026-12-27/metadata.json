@@ -1,0 +1,58 @@
+{
+  "date_utc": "2026-12-27",
+  "source_head": "42d11ee636cec274a8cb6cc2db17c9789f824fa4",
+  "host": "macOS 27.3.1 ARM64",
+  "container": {
+    "image": "fedora:44",
+    "image_id": "sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e",
+    "guest_arch": "aarch64",
+    "isolation": "ephemeral Docker container on macOS ARM64; no physical Fedora host"
+  },
+  "toolchain": {
+    "rustc": "1.99.1 (58cf8f9c3 2026-10-13)",
+    "clang": "22.1.8 (Fedora 22.1.8-4.fc44)",
+    "lldb": "22.1.8 (Fedora package 22.1.8-4.fc44)"
+  },
+  "build_test": "cargo test --locked -p ashe-cli --test async_frame_liveness temporary_linux_lldb_dwarf_consumers -- --exact --nocapture",
+  "lldb_launch": "docker run --rm --cap-add=SYS_PTRACE --security-opt seccomp=unconfined; binaries mounted at /out, source tree at /src read-only",
+  "cases": {
+    "normal": {
+      "file": "dwarf-normal",
+      "expected_stdout": "1\n2\nowned resource\n3\n",
+      "validated": "breakpoint at source line 8 before await; step-over stopped at line 9; backtraces showed ashe_work.resume and ashe_main.resume; process exited 0",
+      "bytes": 6927696,
+      "sha256": "6559b90d76850865733cc3d35d788d856a330882dea6e6ed2059fcd0250cca16",
+      "stdout_file": "normal.stdout",
+      "stderr_file": "normal.stderr",
+      "stderr_empty": true
+    },
+    "cancellation": {
+      "file": "dwarf-cancel",
+      "expected_stdout": "checkpoint\n",
+      "validated": "breakpoint in ashe_work.destroy during cancellation; backtrace showed ashe_work.destroy, ashe_drop_1, and ashe_main.resume; process exited 0",
+      "bytes": 6927600,
+      "sha256": "d68e203abfacaec6a724605d52ea5f5ae57e52e404c8f512d61b317606d2fb78",
+      "stdout_file": "cancel.stdout",
+      "stderr_file": "cancel.stderr",
+      "stderr_empty": true,
+      "source_inline": "async fn pause() { print(\"checkpoint\") }\nasync fn work() {\n    const message = \"owned (42)\"\n    const values = [message]\n    await pause()\n    print(values[0])\n}\nfn main() { taskgroup { async const pending = work() return } }\n",
+      "source_sha256": "6886fbeb0fa80ec3f5063c9a99dc1652ecf902f0f5402454845d8c193ec49e4e"
+    },
+    "throws": {
+      "file": "dwarf-throws",
+      "expected_stdout": "0\n",
+      "validated": "breakpoint at catch line 72 after fallible propagation; backtrace showed ashe_main.resume; process exited 0",
+      "bytes": 7005848,
+      "sha256": "efde0040198aef6189c60b29e778447710a0021563e12787dccd844aa9e5e69f",
+      "stdout_file": "throws.stdout",
+      "stderr_file": "throws.stderr",
+      "stderr_empty": true
+    }
+  },
+  "limitations": [
+    "This validates Fedora 44 ARM64 in a Docker guest on Apple Silicon, not native Fedora.",
+    "The cancellation fixture is synthetic suspension injected by the existing test helper.",
+    "LLDB reports shared-library section-address mismatch warnings for libgcc_s and libm; all three targets launched and exited normally.",
+    "The added test and accessor were temporary and were not committed."
+  ]
+}

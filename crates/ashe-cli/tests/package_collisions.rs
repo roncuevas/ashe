@@ -1,7 +1,8 @@
 //! Declaration collisions inside one package module. A package must reject the
 //! same pairs as a single file: `fn` with `foreign fn` of one name, and a
 //! `protocol` with a `typealias` of one name, in either order. Pairs that the
-//! single-file rules accept stay accepted in a package.
+//! single-file rules accept stay accepted in a package. A declaration that uses
+//! a reserved builtin name gets the same diagnostics in a package as in a file.
 
 use std::fs;
 use std::path::PathBuf;
@@ -350,6 +351,120 @@ fn two_modules_declaring_one_foreign_symbol_keep_the_duplicate_diagnostic() {
     assert_eq!(
         codes(&check),
         ["semantic.duplicate_foreign_symbol"],
+        "{}",
+        text(&check)
+    );
+}
+
+/// Runs `ashe check` on one source file outside any package.
+fn check_single_file(source: &str) -> Output {
+    let id = NEXT_PROJECT.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("ashe-single-file-{}-{id}", std::process::id()));
+    fs::create_dir_all(&dir).expect("create single-file directory");
+    let file = dir.join("main.ashe");
+    fs::write(&file, source).expect("write source file");
+    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .args(["check"])
+        .arg(&file)
+        .args(["--diagnostics", "json"])
+        .output()
+        .expect("run Ashe CLI");
+    let _ = fs::remove_dir_all(&dir);
+    output
+}
+
+/// Each reserved builtin type name, declared as a struct, an enum, or a
+/// typealias, is rejected with the same code in a file and in a package.
+#[test]
+fn reserved_type_names_get_the_single_file_codes_in_packages() {
+    let forms = [
+        ("struct {} { value: Bool }", "semantic.duplicate_struct"),
+        ("enum {} { case a }", "semantic.duplicate_enum"),
+        ("typealias {} = Bool", "semantic.duplicate_type_alias"),
+    ];
+    for name in ["Int", "UInt8", "Float64", "Bool", "Result", "Error"] {
+        for (template, expected) in forms {
+            let source = format!("{}\nfn main() {{}}\n", template.replace("{}", name));
+            let file = check_single_file(&source);
+            let package = Package::new(&source).check();
+            assert_eq!(file.status.code(), Some(1), "{source}: {}", text(&file));
+            assert_eq!(
+                codes(&package),
+                codes(&file),
+                "{source}: {}",
+                text(&package)
+            );
+            assert_eq!(codes(&file), [expected], "{source}: {}", text(&file));
+        }
+    }
+}
+
+/// A reserved builtin protocol name keeps the single-file diagnostic in a package.
+#[test]
+fn reserved_protocol_names_get_the_single_file_code_in_packages() {
+    let source = "protocol Copyable {}\nfn main() {}\n";
+    let file = check_single_file(source);
+    let package = Package::new(source).check();
+    assert_eq!(file.status.code(), Some(1), "{}", text(&file));
+    assert_eq!(codes(&package), codes(&file), "{}", text(&package));
+    assert_eq!(
+        codes(&file),
+        ["semantic.unsupported_protocol"],
+        "{}",
+        text(&file)
+    );
+}
+
+/// Pinned behavior: `protocol Int` is accepted in a file and in a package
+/// until a decision says otherwise.
+#[test]
+fn protocol_named_like_a_builtin_type_stays_accepted_in_both_forms() {
+    let source = "protocol Int {}\nfn main() {}\n";
+    assert_eq!(check_single_file(source).status.code(), Some(0));
+    assert_eq!(Package::new(source).check().status.code(), Some(0));
+}
+
+/// A reserved `struct Int` whose field is `Int` is a duplicate, not a
+/// recursive struct: the field names the builtin, which is not the struct.
+#[test]
+fn struct_int_with_an_int_field_is_a_duplicate_in_packages() {
+    let source = "struct Int { value: Int }\nfn main() {}\n";
+    let package = Package::new(source).check();
+    assert_eq!(
+        codes(&package),
+        ["semantic.duplicate_struct"],
+        "{}",
+        text(&package)
+    );
+}
+
+/// A genuinely recursive struct is still reported as recursive in both forms.
+#[test]
+fn a_real_recursive_struct_is_still_recursive_in_packages() {
+    let source = "struct Node { value: Int, next: Node }\nfn main() {}\n";
+    let file = check_single_file(source);
+    let package = Package::new(source).check();
+    assert_eq!(
+        codes(&file),
+        ["semantic.recursive_struct"],
+        "{}",
+        text(&file)
+    );
+    assert_eq!(codes(&package), codes(&file), "{}", text(&package));
+}
+
+/// A reserved name declared in another module of the package is rejected too.
+#[test]
+fn a_reserved_name_declared_in_another_module_is_rejected() {
+    let package = MultiModulePackage::new(&[
+        ("main.ashe", "import A\nfn main() {}\n"),
+        ("A.ashe", "struct Int { value: Bool }\n"),
+    ]);
+    let check = package.check();
+    assert_eq!(check.status.code(), Some(1), "{}", text(&check));
+    assert_eq!(
+        codes(&check),
+        ["semantic.duplicate_struct"],
         "{}",
         text(&check)
     );

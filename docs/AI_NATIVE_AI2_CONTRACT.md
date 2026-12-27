@@ -75,7 +75,9 @@ In v0.5 one source file is one module (`docs/PACKAGES_AND_MODULES.md`). A module
 - Within one file, a package applies the same collision rules as a single file, and reports `module.duplicate_declaration` instead of `semantic.duplicate_*`. The resolver emits this code for every package collision, so one code covers the package path.
 - Two pairs are rejected in packages only since PR #79, which makes the package path match the single-file rules: `fn` with `foreign fn` of one name, and `protocol` with `typealias` of one name, in either order. Packages that declared one of these pairs before PR #79 no longer compile. The single-file behavior is unchanged.
 - A foreign function is private to its module, like a private `fn`. From another module, `g()` after an import reports `module.inaccessible_symbol`, and without an import it reports `semantic.unknown_function`. Two modules that declare one C symbol still report `semantic.duplicate_foreign_symbol`; whether they may share one is an open decision.
-- `struct Int` in a package reports `semantic.recursive_struct`, not the `semantic.duplicate_struct` in the table above. It is an open question and is not decided here.
+- A reserved builtin type name declared as `struct`, `enum`, or `typealias` (`Int`, `UInt8`, `Float64`, `Bool`, `Result`, `Error`, and the other names in `ashe_ast::reserved`) gets the single-file code in a package too: `semantic.duplicate_struct`, `semantic.duplicate_enum`, or `semantic.duplicate_type_alias`. A package does not report `semantic.recursive_struct` for such a declaration; a genuinely recursive struct still does.
+- A reserved builtin protocol name (`Copyable`, `Equatable`) gets `semantic.unsupported_protocol` in a package too.
+- Not decided, and unchanged in both forms: `protocol Int` and `fn Int` (and the other builtin type names used as protocol or function names) are accepted. Changing that policy requires an explicit decision.
 
 ## 5. Identity
 

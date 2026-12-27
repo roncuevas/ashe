@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "purpose": "diagnostic comparison of fallible async cleanup codegen",
+  "host": "macOS ARM64",
+  "toolchain": {
+    "clang": "22.1.8",
+    "llvm_opt": "22.1.8"
+  },
+  "fixture": {
+    "path": "benchmarks/fixtures/async-throws-cleanup-64.ashe",
+    "bytes": 4548,
+    "sha256": "2092768dac999df1f1f3ef2edb6769cccddf9d97fe54bd5b10a4647f32625862",
+    "expected_stdout_path": "benchmarks/fixtures/async-throws-cleanup-64.stdout",
+    "verified_stdout": "0\n",
+    "verified_stderr": "",
+    "verified_exit_code": 0
+  },
+  "paired_order": ["ABC", "BCA", "CAB", "ABC", "BCA"],
+  "emission_ms_samples": {
+    "A_main_411995b": [333.883792, 332.974750, 330.071875, 331.436459, 333.854917],
+    "B_cleanup_2efd2a3": [176.412708, 175.288250, 180.029917, 178.467291, 181.954791],
+    "C_throws_06086a5": [30.161958, 30.619416, 32.382916, 32.145042, 33.107459]
+  },
+  "modules": {
+    "A_main_411995b": {
+      "sha256": "83173a460c577d047279f560cedc335cbc9efd60ca424b04b3c8d5a796d00441",
+      "bytes": 32640056,
+      "functions": 20,
+      "blocks": 159460,
+      "instructions": 521555,
+      "await_cleanup_blocks": 0,
+      "error_cleanup_blocks": 0,
+      "verified_by_opt": true
+    },
+    "B_cleanup_2efd2a3": {
+      "sha256": "9d913e7adad2e8d2b91d4575ac7777f675ce58f33517896115e6f1efd7ab1adc",
+      "bytes": 16753373,
+      "functions": 20,
+      "blocks": 82853,
+      "instructions": 271446,
+      "await_cleanup_blocks": 1,
+      "error_cleanup_blocks": 0,
+      "verified_by_opt": true
+    },
+    "C_throws_06086a5": {
+      "sha256": "b5c3923181d646f56fe64ef2d33055bc14093b9f1985d55d3ff2a113a85b74bf",
+      "bytes": 1264720,
+      "functions": 20,
+      "blocks": 6248,
+      "instructions": 21348,
+      "await_cleanup_blocks": 1,
+      "error_cleanup_blocks": 3,
+      "verified_by_opt": true
+    }
+  },
+  "limitations": [
+    "Generated LLVM modules are identified by hash but are not checked in.",
+    "No runtime-performance or full Clang optimization comparison was recorded for C.",
+    "The source/output check was run on A, B, and C; the exact-output result is recorded above.",
+    "Emission samples predate cleanup-key hardening; after hardening C was re-emitted and the LLVM hash and structural counts were unchanged."
+  ],
+  "post_key_fix_reemit": {
+    "sha256": "b5c3923181d646f56fe64ef2d33055bc14093b9f1985d55d3ff2a113a85b74bf",
+    "bytes": 1264720,
+    "blocks": 6248,
+    "instructions": 21348,
+    "functions": 20,
+    "await_cleanup_blocks": 1,
+    "error_cleanup_blocks": 3,
+    "verified_by_opt": true
+  }
+}

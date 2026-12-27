@@ -1,0 +1,19 @@
+async fn leaf(value: copy Int) -> Int {
+    print(value)
+    return value
+}
+async fn work() -> Int {
+    const resource = "owned resource"
+    const first = leaf(1)
+    const a = await first
+    const second = leaf(2)
+    const b = await second
+    print(resource)
+    return a + b
+}
+fn main() {
+    taskgroup {
+        async const result = work()
+        print(await result)
+    }
+}
