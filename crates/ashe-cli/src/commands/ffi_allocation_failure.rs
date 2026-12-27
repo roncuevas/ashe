@@ -212,7 +212,7 @@ pub unsafe extern "C" fn adapter_echo_release(data: *mut u8, length: u64) {
                 &directory.0,
             )
             .env("ASHE_ADAPTER_RELEASE_LOG", &release_log)
-            .env("ASAN_OPTIONS", "detect_leaks=1:halt_on_error=1")
+            .env("ASAN_OPTIONS", super::asan_options())
             .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
             .output()
             .expect("run failure-injected Ashe program");
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn adapter_echo_release(data: *mut u8, length: u64) {
             &directory.0,
         )
         .env("ASHE_ADAPTER_RELEASE_LOG", &release_log)
-        .env("ASAN_OPTIONS", "detect_leaks=1:halt_on_error=1")
+        .env("ASAN_OPTIONS", super::asan_options())
         .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
         .output()
         .expect("run allocation-counted Ashe program");

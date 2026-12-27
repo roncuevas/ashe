@@ -6,6 +6,7 @@ pub(super) struct DebugMetadata {
     pub(super) nodes: Vec<String>,
     pub(super) function_ids: HashMap<String, usize>,
     pub(super) function_locations: HashMap<String, usize>,
+    pub(super) function_implicit_locations: HashMap<String, usize>,
     pub(super) statement_locations: HashMap<(String, Span), usize>,
 }
 
@@ -33,6 +34,7 @@ impl DebugMetadata {
         ];
         let mut function_ids = HashMap::new();
         let mut function_locations = HashMap::new();
+        let mut function_implicit_locations = HashMap::new();
         let mut statement_locations = HashMap::new();
         let positions = source_positions(program, source);
 
@@ -48,6 +50,11 @@ impl DebugMetadata {
             let function_location = nodes.len();
             function_locations.insert(function.name.clone(), function_location);
             nodes.push(location_node(line, column, function_id));
+            let implicit_location = nodes.len();
+            function_implicit_locations.insert(function.name.clone(), implicit_location);
+            nodes.push(format!(
+                "!DILocation(line: 0, column: 0, scope: !{function_id}, isImplicitCode: true)"
+            ));
             for statement in &function.body {
                 collect_statement_locations(
                     statement,
@@ -64,6 +71,7 @@ impl DebugMetadata {
             nodes,
             function_ids,
             function_locations,
+            function_implicit_locations,
             statement_locations,
         }
     }

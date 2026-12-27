@@ -185,12 +185,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .last()
             .map_or(0, |target| target.taskgroup_depth);
         let target = self.catch_targets.last().cloned();
-        if self.debug_info.is_some() {
-            self.emit_taskgroup_exit_cleanup(taskgroup_depth);
-            self.emit_error_drops();
-            self.emit_error_destination(error, target, span);
-            return;
-        }
         let pending_temporaries = self
             .temporary_cleanup_scopes
             .iter()

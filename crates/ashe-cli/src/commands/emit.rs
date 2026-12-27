@@ -403,7 +403,7 @@ pub unsafe extern "C" fn adapter_echo_release(data: *mut u8, length: u64) {
                 },
                 &root,
             )
-            .env("ASAN_OPTIONS", "detect_leaks=1:halt_on_error=1")
+            .env("ASAN_OPTIONS", super::super::asan_options())
             .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
             .output()
             .expect("run sanitized Ashe adapter program");
