@@ -24,10 +24,10 @@ Host, tool versions, compiler commit, and every reported number are in [`results
 ashe build programs/fib.ashe -o fib.a --release          # the flag must follow the file
 rustc -C opt-level=2 -C overflow-checks=on programs/fib.rs -o fib.r
 swiftc -O programs/strings.swift -o strings.s
-python3 compare.py 11 --expected-output fib.expected ./fib.a ./fib.r
+python3 compare.py 11 --expected-output programs/fib.expected ./fib.a ./fib.r
 ```
 
-`compare.py` requires a committed expected-output fixture and records individual timings only after exact stdout, empty stderr, and exit status pass. `cleanup_scaling.py` builds its Rust version with `-O -Cpanic=abort` and retains each round in `samples_s` alongside the median. Apply the prototype from the repository root of a throwaway copy with `patch -p0`, then delete that copy's `target` directory if it was copied too. Otherwise Cargo may reuse the old crate and the comparison measures nothing. This happened once here.
+`programs/fib.expected` is the exact UTF-8 output (`267914296` followed by a newline). `compare.py` checks it byte-for-byte and rejects stderr or unsuccessful exits before accepting a sample. `cleanup_scaling.py` builds its Rust version with `-O -Cpanic=abort`; each output row contains individual measurements in `samples_s` as well as medians. Save stdout as JSON Lines to a newly named artifact for future runs, for example `python3 cleanup_scaling.py /path/to/ashe --rounds 5 > cleanup-run-2026-12-27.jsonl`. The committed `results.json` predates per-round retention and contains aggregates only; individual historical samples cannot be recovered from it. Apply the prototype from the repository root of a throwaway copy with `patch -p0`, then delete that copy's `target` directory if it was copied too. Otherwise Cargo may reuse the old crate and the comparison measures nothing. This happened once here.
 
 ## Limits
 
