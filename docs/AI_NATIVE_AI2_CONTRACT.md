@@ -5,7 +5,7 @@
 - Phase 0a (loader extraction, no behavior change): merged to `main` through PR #73 (merge commit `e78307a87`). Adds `load_project_sources` and `LoadedProject` for queries.
 - PR #79 (package collision rules, merge commit `56b62c0`): packages now reject `fn` with `foreign fn` and `protocol` with `typealias` of one name, with `module.duplicate_declaration`, as a single file does. Section 4 describes the merged rules.
 - Slice 1 (`ashe symbols --format json <package-root>`): merged to `main` through PR #78 (squash commit `42bfc23`), in the `ashe-query` crate and the CLI. Corrections found while implementing it are in section 13.
-- Phase 0b (read-only generated-module discovery): registered as work after slice 1, to be a separate PR from `main`. Not implemented.
+- Phase 0b (generated-module listing): implemented. Design decisions D1, D2a and D3 (section 12) were approved on 2026-12-27.
 - Slice 2 (references): not authorized yet.
 - No grammar, AST, `Analysis`, or diagnostic code changes in slice 1.
 
@@ -43,9 +43,9 @@ Rules:
 - `LockPolicy { Write, Verify, Ignore }` (approved). The CLI computes the policy from the command exactly as before: `command != "check" || locked` selects a lockfile action, `--locked` selects `Verify`, otherwise `Write`; `check` without `--locked` selects `Ignore`. The loader never compares command names.
 - `LoadError` is structured and prints nothing. The CLI maps each variant to the output it printed before, so the existing diagnostics are byte-identical.
 - Bundled `Std` modules (`Math`, `Text`, `Collections`) move with the loader to `crates/ashe-loader/std/` (approved).
-- Generated-module discovery (Rust-API and bridge recipes) stays in the CLI through a composition hook until phase 0b (approved). Process-running code (`cargo`, `rustup`) is never part of the query.
-- Until phase 0b, the query checks every package in the dependency graph (the root and each dependency) before loading. A package fails closed if it has an `AsheBridge.toml` at its root, or if the CLI's generator returns modules for it. The CLI has two generators, bridge recipes and Rust-API recipes; both are keyed on `AsheBridge.toml` at a package root, so the recipe rule covers them. The generator check is applied to every package as well, so a future trigger that is not keyed on that file is still refused. Before this change the CLI hook ran for the root only; dependencies were never checked by the generator, which this closes for the query. The compiler still ignores dependency generators, so `check` on the same graph is not yet a complete reference for those packages; that is part of phase 0b.
-- Until phase 0b, a package containing `AsheBridge.toml` fails closed. The interim error code is `bridge.discovery_unavailable` (approved), reported with the existing envelope.
+- Generated-module discovery (Rust-API and bridge recipes) stays in the CLI behind the composition hook that `check` uses (D1). Move it only when a second consumer exists. Process-running code (`cargo`, `rustup`) is never part of the query.
+- The loader calls the hook for the root package only, as for `check`. Recipes in direct or transitive dependencies are ignored by both commands (D2a); importing a module they would generate fails with `module.unknown_import`.
+- Discovery verifies the generated files against their recorded hashes and hands consumers the hashed bytes; the `.ashe`, `.asheffi` and generation record are not interpreted from a second read. The hashes detect accidental or partial modification. They do **not** prove authenticity: whoever can write a generated file can rewrite its recorded hash.
 
 ## 4. Declarations and collision rules
 
@@ -121,6 +121,20 @@ Uniqueness: identifiers cannot contain `.`, `#`, `:`, or `(`, package names are 
 `typealias` has namespace `type` in the output. Section 4 says the alias "occupies type and protocol", but schema version 1 gives each record exactly one namespace. The namespace field records the type role; the conflict with a protocol of the same name is enforced by the compiler and is part of the collision matrix (section 13).
 
 Not listed in v1: imports (they define no name), enum cases, struct fields, protocol requirements, and any declaration nested in a function body.
+
+### Generated declarations
+
+The root package's generated modules are listed like any other module. A symbol is generated when its `file` starts with `Generated/`; schema version 1 has no other marker.
+
+**Their bodies are placeholders, not behaviour.** A generated `.ashe` function declares a signature for an adapter. Its body only satisfies the type checker (`throw <Error>.<case>` in recipe v1, a `return` of a default value, or an empty body, in recipe v2); `build` replaces the call with the foreign adapter described by the `.asheffi` metadata. A consumer, including a future Ashe Semantic or Ashe Context view, must treat a `Generated/` declaration as a signature only: it must not summarize, execute or reason from its body, call graph or thrown values. `abi` and `library` are `null` for these records, so they do not identify the adapter.
+
+Across regeneration `id`, `package`, `module`, `name`, `kind` and `namespace` are stable while module and names are unchanged, and `signature` and `visibility` while the bound signatures are unchanged. `file` is **not** stable, because it contains the recipe identity (v1) or the recipe identity and generation fingerprint (v2); `range` and `location` follow the generated text. Consumers key on `id`.
+
+### What read-only and parity mean
+
+The query writes nothing and starts no process. This is **not** a filesystem isolation guarantee: the package chooses which dependency paths are read, and a linked `Sources/` is followed (issues #100 and #102).
+
+Parity with `check` covers discovery, loading, module resolution and semantic analysis. It does not cover IR lowering, adapter injection, LLVM or linking, so `check` can reject a package that `symbols` lists.
 
 ## 7. Signature rendering
 
@@ -234,7 +248,7 @@ Source: `benchmarks/ai-native/corpus/project/modules_basic/Sources/Geometry/Poin
 
 ## 10. Failure policy
 
-Fail closed, with no `partial` field in v1. Errors reuse existing codes: `semantic.unknown_name`, `module.inaccessible_symbol`, and the parse, package, and collision codes in section 4. A package with `AsheBridge.toml` fails with `bridge.discovery_unavailable` until phase 0b (section 3). The refusal applies to every package in the graph the query reads, including dependencies, and its message names the package. The query never returns a partial list.
+Fail closed, with no `partial` field in v1. Errors reuse existing codes: `semantic.unknown_name`, `module.inaccessible_symbol`, and the parse, package, and collision codes in section 4. A recipe whose generation is missing, stale, modified or invalid fails with `bridge.generated_module_invalid`, as in `check`. A recipe v2 package with no active generation is listed without the module, and importing it fails. The query never returns a partial list.
 
 ## 11. Tests and gates
 
@@ -265,7 +279,9 @@ Approved by the CORE owner on 2026-12-25:
 4. Fail closed, and no `partial` field in schema version 1.
 5. `foreign_function` is listed in schema version 1.
 6. The `ashe-loader` crate, `LockPolicy`, `LoadError`, and the move of `Std` sources.
-7. The interim `bridge.discovery_unavailable` error for packages with bridges until phase 0b.
+7. The interim `bridge.discovery_unavailable` error for packages with bridges until phase 0b. Phase 0b removed it.
+
+Phase 0b (approved 2026-12-27): D1, discovery stays in the CLI hook; D2a, bridges in dependencies follow `check`; D3, schema version 1 is unchanged.
 
 Still open, and to be proposed separately: references and expression types (slice 2), which need an extension of `Analysis`.
 

@@ -182,12 +182,19 @@ pub(super) fn verify_generated_directory(
     Ok(())
 }
 
+/// Contents of the generated files consumers interpret, as hashed.
+pub(crate) struct VerifiedGeneration {
+    pub(crate) source: Vec<u8>,
+    pub(crate) metadata: Vec<u8>,
+    pub(crate) record: Vec<u8>,
+}
+
 pub(super) fn verify_active_generation_outputs(
     root: &Path,
     recipe: &RustApiRecipe,
     fingerprint: &str,
     library_name: &str,
-) -> Result<(), String> {
+) -> Result<VerifiedGeneration, String> {
     let marker_path = root.join(".ashe-generated");
     require_regular_file(&marker_path, "generated ownership marker")?;
     let marker = fs::read_to_string(&marker_path)
@@ -205,6 +212,7 @@ pub(super) fn verify_active_generation_outputs(
     if hashes.keys().cloned().collect::<BTreeSet<_>>() != expected {
         return Err("generated marker does not describe the exact G2 output set".into());
     }
+    let mut verified = BTreeMap::new();
     for (relative, expected_hash) in &hashes {
         require_generated_file(root, relative)?;
         let bytes = fs::read(root.join(relative)).map_err(|error| {
@@ -216,6 +224,7 @@ pub(super) fn verify_active_generation_outputs(
                 relative.display()
             ));
         }
+        verified.insert(relative.clone(), bytes);
     }
     validate_exact_file_set(root, "src", [std::ffi::OsStr::new("lib.rs")].into_iter())?;
     let generated_sources = [
@@ -229,7 +238,17 @@ pub(super) fn verify_active_generation_outputs(
     )?;
     validate_root_entries(root)?;
     crate::bridge_generator::reject_symlinks_recursively(&root.join("target"))?;
-    Ok(())
+    let mut take = |relative: PathBuf| {
+        verified
+            .remove(&relative)
+            .ok_or_else(|| format!("unverified generated file {}", relative.display()))
+    };
+    let sources = PathBuf::from("Sources");
+    Ok(VerifiedGeneration {
+        source: take(sources.join(format!("{}.ashe", recipe.module)))?,
+        metadata: take(sources.join(format!("{}.asheffi", recipe.module)))?,
+        record: take(PathBuf::from("generation.json"))?,
+    })
 }
 
 pub(super) fn generated_hashes(

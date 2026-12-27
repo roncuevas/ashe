@@ -1,5 +1,5 @@
 //! Contract tests for `ashe symbols` (AI-2 slice 1): worked example, determinism,
-//! read-only behavior, negative cases, bridge refusal, and argument handling.
+//! read-only behavior, negative cases, and argument handling.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -114,16 +114,6 @@ fn unknown_name_fails_closed_without_a_symbol_list() {
         &[("Main.ashe", "fn f() -> Int {\n    return missing\n}\n")],
     );
     assert_eq!(failure_codes(&symbols(&root)), ["semantic.unknown_name"]);
-}
-
-#[test]
-fn bridge_recipe_fails_closed_until_phase_zero_b() {
-    let root = write_package("bridge", &[("Main.ashe", "fn f() -> Int { return 1 }\n")]);
-    fs::write(root.join("AsheBridge.toml"), "version = 1\n").expect("write recipe");
-    assert_eq!(
-        failure_codes(&symbols(&root)),
-        ["bridge.discovery_unavailable"]
-    );
 }
 
 #[test]
