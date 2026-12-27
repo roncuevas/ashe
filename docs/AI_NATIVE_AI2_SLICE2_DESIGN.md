@@ -1,6 +1,6 @@
 # AI-2 slice 2: references and expression types (design proposal)
 
-**Status:** proposal, 2026-12-27. Nothing here is implemented or authorized. Public names, schemas and every decision in section 11 need approval. The slice 1 contract stays in [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md).
+**Status:** approved on 2026-12-27 with the conditions recorded below (decisions E1–E6, section 11). Only phase 2a is authorized for implementation, in its own pull request, which is not to be merged without authorization. Phases 2b and 2c, partial analysis and AI-3 are not authorized. The slice 1 contract stays in [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md).
 
 ## 1. Goal and non-goals
 
@@ -36,6 +36,13 @@ One rule: **the query never decides what a name means.** It only reads decisions
 2. **Analyzer (everything else).** An opt-in recorder, off by default, appends `span -> target` at the points that already choose: identifier lookup, capture lookup, enum case, member access, call dispatch. `analyze` and `analyze_library` keep their signatures and behaviour; a new entry point turns recording on.
 3. **Query.** `ashe-query` joins both records with the slice 1 `SymbolId` table and maps spans to files.
 
+Constraints on the implementation:
+
+- There is one resolver and one semantic analyzer. No second AST, parser, lexer or resolution engine.
+- A query reports decisions the compiler took. It does not reconstruct them with heuristics.
+- `symbols`, `references`, `types` and a future Ashe Context share one query engine in `ashe-query`: one load, one resolution, one analysis gate, one identity and location type.
+- A new dependency needs a written justification.
+
 Rejected alternative: an AST walk in `ashe-query` with its own scopes. It would be a second resolver, and the precedence rules below show it would disagree with the compiler.
 
 ### Precedence the record must follow
@@ -45,13 +52,15 @@ Measured with `ashe check`:
 - `Color.red`, with `enum Color { case red }` and a local `const Color`, is the enum case. The local field is not reachable.
 - With `fn f` and `const f = 2`, `f()` is rejected in a single file ("this value cannot be called as a function") and **accepted in a package, where it calls the function**, because the resolver rewrites callees without looking at locals.
 
-The second row is a pre-existing difference between the two compiler paths. Slice 2 reports what the package compiler does and must not fix it. It should be filed and decided by CORE before slice 2 tests pin it.
+The second row is a pre-existing difference between the two compiler paths, filed for CORE as issue #111. It also happens with a parameter named like the function. This line does not fix it.
+
+**It does not affect the correctness of references.** In a package the resolver replaces the callee with the function's canonical name, which no local can have, so the analyzer can only resolve it to that function; `run` confirms that the function is what executes. A reference to the function is therefore the compiler's real decision. A fix that moves the decision must move the record with it. Tests assert agreement with `check` (accepted: the reference points to the function; rejected: no records) instead of pinning either behaviour.
 
 ## 4. Identity
 
 - Top-level declarations: the slice 1 `SymbolId`, unchanged.
-- Members: `{owner id}.{member}` with kinds `field`, `case`, `requirement`. Proposed (E3).
-- Locals, parameters and generic parameters: **snapshot-local**, `{enclosing declaration id}@{file}:{start}` of the defining name. They are not stable across edits and the schema must say so. No shadowing exists within a scope chain, but sibling blocks reuse names, so the offset is required.
+- Members (phase 2b): the owner's full `SymbolId` canonical text, which already includes its kind and any discriminator, then `.{member}`, with a member kind of `field`, `case` or `requirement` and a discriminator reserved for future overloads and always absent today. Overloads are not implemented.
+- Locals, parameters and generic parameters: **snapshot-local**, `{enclosing declaration id}@{file}:{start}` of the defining name. They are valid only for the analyzed version, and the schema must say so. No shadowing exists within a scope chain, but sibling blocks reuse names, so the offset is required.
 - Built-ins (`print`, `Int`, conversions): `builtin:{name}`, with no definition location.
 - Targets in dependencies or bundled `Std` get the same `SymbolId` form although `ashe symbols` lists the root package only.
 
@@ -86,9 +95,7 @@ Adding name spans to the AST is the alternative. It changes a layer CORE owns, s
 - Inside generic functions the types mention type parameters.
 - A position query returns the smallest expression containing the offset.
 
-## 8. Proposed surface and phases
-
-Names are placeholders until E1.
+## 8. Surface and phases
 
 ```text
 ashe references --format json <root> --symbol <id>
@@ -97,6 +104,8 @@ ashe types      --format json <root> --file <path> [--offset <byte>]
 ```
 
 Same rules as `symbols`: schema version 1 per command, root package, fail closed, relative paths, UTF-8 byte offsets, deterministic order, no writes, no processes. `symbols` output does not change.
+
+Each response lists the `sha256` of every file it mentions, computed over the bytes the compiler consumed, not over a second read. It detects a changed snapshot. It does **not** prove authenticity. `sha2`, already pinned in the workspace for `ashe-cli`, becomes a dependency of `ashe-query` for this.
 
 | Phase | Content | Compiler change |
 |---|---|---|
@@ -108,11 +117,12 @@ Each phase is one pull request with its own gate.
 
 ## 9. Acceptance criteria and tests
 
-1. **Rename oracle.** For every declaration in the corpus, renaming its name and exactly the reported references yields a program that passes `check`; omitting any one reference makes it fail. This tests precision and completeness together.
+1. **Metamorphic rename.** Rename a declaration to a fresh name and apply it to exactly the reported references: the result passes `check` and reports the same references under the new id. Omitting a reference is **not** assumed to fail, since another binding of the old name can make the program compile; so this is not proof of completeness on its own.
+   Direct checks complement it: hand-written expected target and range for every construct in the matrix, and the same targets the compiler resolves (canonical names in the resolved program).
 2. Each reference target exists; no record points outside its file; ranges slice to the expected name.
-3. Matrix: same names across modules and namespaces; imports, `package` and private visibility; dependencies and `Std`; recipe v1 and v2; generics and constraints; protocols and conformances; enum cases and shadowing; `taskgroup` captures; optional binding, `for`, `catch`, tuple patterns; string interpolation; labeled calls turned into struct literals; non-ASCII strings before a reference.
+3. Matrix, as far as Ashe supports each today: shadowing; imports; type aliases; `package` and private visibility; dependencies and `Std`; recipe v1 and v2 declarations; generics and constraints; foreign functions; name collisions across modules and namespaces; protocols and conformances; enum cases; labeled calls turned into struct literals; string interpolation; non-ASCII strings before a reference. Phase 2b adds `taskgroup` captures, optional binding, `for`, `catch` and tuple patterns.
 4. Recording off: `Analysis` and diagnostics are identical to today's. Recording on: the same errors, in the same order.
-5. No span is recorded twice with different targets or types; a debug assertion covers it in tests.
+5. A record key is unique across files, modules, generated code and generics: resolver records are `(module, module-local span)`, analyzer records use the global span of the bundled program. Tests assert that no key is recorded twice with a different target or type, over multi-module, dependency, generated and generic fixtures.
 6. No output contains `__ashe` or `__Ashe`.
 7. Programs with any load, resolution or analysis error produce the existing diagnostic and no records.
 8. Determinism across runs, root spellings and host (macOS and Ubuntu; Fedora on `main`); no writes; no `ashe-ir` or `ashe-codegen-llvm` in the dependency closure.
@@ -120,21 +130,24 @@ Each phase is one pull request with its own gate.
 
 ## 10. Performance
 
-- `ashe check` must not pay for recording: interleaved A/B against `main`, Debug and Release, exact output, p50/p95, peak RSS and intervals, with an A/A control.
+- `ashe check` and `ashe build` must not pay for recording: interleaved A/B against `main`, Debug and Release, exact output, p50/p95, peak RSS and intervals, with an A/A control. No repeatable regression is acceptable without an explanation and approval.
+- Latency and memory are reported with recording off and on.
 - New commands: latency and RSS on the small, medium and large fixtures plus a reference-dense one, with output compared to an expected document not produced by the binary under test.
 - Output size in bytes per fixture, because AI-3 budgets depend on it. No token saving is claimed without an agent campaign.
 - No budget is approved in `docs/performance.md`; numbers are reported, and a repeatable `check` regression blocks the phase until explained or accepted.
 
-## 11. Decisions needed
+## 11. Decisions
 
-| # | Question | Recommendation |
-|---|---|---|
-| E1 | Commands: two new ones, or subcommands/options of `symbols` | Two new commands; `symbols` v1 stays frozen |
-| E2 | First phase | 2a alone: smallest compiler change, already useful |
-| E3 | Member identity form | `{owner}.{member}` |
-| E4 | Snapshot-local ids for locals | Accept and document; persistent ids wait for AI-7 |
-| E5 | A content hash per file in the response, so a consumer can detect a stale snapshot | Yes, `sha256` per listed file (`sha2` is already in the workspace, but would be new for `ashe-query`); it is change detection, not authenticity |
-| E6 | The package/file shadowing difference in section 3 | File for CORE; do not fix it in this line |
+Approved on 2026-12-27.
+
+| # | Decision |
+|---|---|
+| E1 | Two new commands, `references` and `types`; `symbols` version 1 is unchanged |
+| E2 | Phase 2a alone first: references to top-level declarations |
+| E3 | Member identity is owner identity plus member name, with room for overloads and none implemented |
+| E4 | Local identifiers are valid only for the analyzed version |
+| E5 | A `sha256` per file over the bytes the compiler consumed; change detection, not authenticity |
+| E6 | The shadowing difference is issue #111 for CORE; not fixed here |
 
 ## 12. Compatibility with Ashe Context (AI-3)
 
