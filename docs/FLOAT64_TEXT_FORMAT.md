@@ -74,8 +74,8 @@ This is a visible output change. The owner approved it explicitly on 2026-12-27,
 
 ## 7. Evidence still required before implementation
 
-- Bit-exact round-trip on the two-million-value set: **done**, 0 failures (see reuse record).
-- Minimal digit count and nearest correct rounding for the same set: **done**, 0 failures.
+- Bit-exact round-trip on the two-million-value set: **done on macOS ARM64**, 0 failures. Harness: `benchmarks/float-printing/`.
+- Minimal digit count and nearest correct rounding for the same set: **done on macOS ARM64**, 0 failures. Harness: `benchmarks/float-printing/`.
 - Fedora 44 x86_64 and aarch64 containers: **not done**. Ryu must be built and compared there with the same vectors.
 - Performance and object size on those hosts: macOS ARM64 is measured; Fedora is not.
 - Unit tests for the layout function, one per rule above, including zero, `-0.0`, the scientific thresholds, `inf`/`-inf`/`nan`, and the `e`-notation exponent width.
