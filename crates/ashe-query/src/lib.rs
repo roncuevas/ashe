@@ -5,6 +5,7 @@
 //! resolution, or analysis error is returned and no symbol list is produced.
 
 mod collect;
+mod locals;
 mod references;
 mod signature;
 mod symbol;
@@ -13,9 +14,9 @@ use std::path::Path;
 
 use ashe_loader::{GeneratedModules, LoadError, LoadedProject, LockPolicy, load_project_sources};
 use ashe_modules::{Reference, ResolvedModules, SourceFile};
-use ashe_semantics::{SemanticError, analyze, analyze_library};
+use ashe_semantics::{LocalReferences, SemanticError, analyze, analyze_library, analyze_recording};
 
-pub use references::{Origin, Place, ReferenceQuery, References, package_references};
+pub use references::{Origin, Place, ReferenceQuery, References, Target, package_references};
 pub use symbol::{Kind, Location, Namespace, SymbolId, SymbolRecord, visibility_text};
 
 /// Why a query could not answer. Errors carry the data the CLI needs to
@@ -31,7 +32,7 @@ pub enum QueryError {
     },
     /// The package is fine, but no listed declaration has this identity.
     UnknownSymbol(String),
-    /// The package is fine, but this file and offset name no top-level symbol.
+    /// The package is fine, but this file and offset name no symbol.
     NoSymbolAtPosition { file: String, offset: usize },
 }
 
@@ -56,24 +57,53 @@ fn load(root: &Path, generated: GeneratedModules<'_>) -> Result<LoadedProject, Q
     load_project_sources(root, LockPolicy::Ignore, generated).map_err(QueryError::Load)
 }
 
-/// Resolves and records. The same gate as [`package_symbols`], plus what the
-/// resolver decided.
-fn load_references(project: &LoadedProject) -> Result<Vec<Reference>, QueryError> {
+/// What the resolver and, if asked, the analyzer decided.
+struct Recorded {
+    references: Vec<Reference>,
+    locals: LocalReferences,
+    /// Maps the analyzer's spans back to modules.
+    files: Vec<SourceFile>,
+}
+
+/// Resolves and records. The same gate as [`package_symbols`]; locals are
+/// recorded only when the query can name one.
+fn load_references(project: &LoadedProject, locals: bool) -> Result<Recorded, QueryError> {
     let (resolved, references) = project
         .clone()
         .resolve_recording()
         .map_err(QueryError::Load)?;
-    check(resolved)?;
-    Ok(references)
+    let (locals, files) = if locals {
+        let library = !has_entry_point(&resolved);
+        match analyze_recording(&resolved.source, &resolved.program, library) {
+            Ok((_, locals)) => (locals, resolved.files),
+            Err(errors) => {
+                return Err(QueryError::Semantic {
+                    errors,
+                    files: resolved.files,
+                });
+            }
+        }
+    } else {
+        check(resolved)?;
+        Default::default()
+    };
+    Ok(Recorded {
+        references,
+        locals,
+        files,
+    })
+}
+
+/// A package with `fn main` is checked as `check` checks it. A library package
+/// is queryable without one, and must use library mode: with a missing-entry
+/// error in the list, `analyze` skips generic instance expansion.
+fn has_entry_point(resolved: &ResolvedModules) -> bool {
+    resolved.program.functions.iter().any(|f| f.name == "main")
 }
 
 /// The semantic gate every query shares.
 fn check(resolved: ResolvedModules) -> Result<(), QueryError> {
-    // A package with `fn main` is checked as `check` checks it. A library package
-    // is queryable without one, and must use library mode: with a missing-entry
-    // error in the list, `analyze` skips generic instance expansion.
-    let has_entry_point = resolved.program.functions.iter().any(|f| f.name == "main");
-    let gate = if has_entry_point {
+    let gate = if has_entry_point(&resolved) {
         analyze
     } else {
         analyze_library

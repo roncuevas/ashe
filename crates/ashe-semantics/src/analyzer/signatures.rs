@@ -254,6 +254,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         (
                             parameter.name.clone(),
                             LocalBinding {
+                                definition: 0,
                                 type_: type_.clone(),
                                 mutable: matches!(
                                     parameter.ownership,

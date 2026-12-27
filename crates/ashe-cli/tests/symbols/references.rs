@@ -389,6 +389,19 @@ fn dependencies_std_and_visibility() {
         uses(&root, &twice),
         ["Sources/main.ashe: print(«twice»(minInt(1, 2)))"]
     );
+    // Bindings of the dependency are not targets.
+    let source = fs::read_to_string(workspace.join("Lib/Sources/Api.ashe")).expect("read");
+    let offset = (source.find("n * 2").expect("a use of the parameter")).to_string();
+    let dependency = references(
+        &root,
+        &[
+            "--file",
+            "Dependencies/Lib/Sources/Api.ashe",
+            "--offset",
+            &offset,
+        ],
+    );
+    assert_eq!(failure_codes(&dependency), ["query.no_symbol_at_position"]);
     let min = of(&root, "Std.Math#function:minInt");
     assert_eq!(min["target"]["origin"], "std");
     assert_eq!(
@@ -429,6 +442,14 @@ fn generated_declarations_are_targets_only() {
     let found = of(&root, "Demo.GeneratedRust#function:add");
     assert_eq!(found["target"]["origin"], "generated");
     assert!(found["references"].as_array().expect("uses").is_empty());
+
+    // Parameters of generated placeholders are not targets.
+    let file = found["target"]["file"].as_str().expect("file").to_owned();
+    let source = fs::read_to_string(root.join(&file)).expect("read generated module");
+    let parameter = source.find("arg0").expect("a parameter");
+    let offset = parameter.to_string();
+    let output = references(&root, &["--file", &file, "--offset", &offset]);
+    assert_eq!(failure_codes(&output), ["query.no_symbol_at_position"]);
 }
 
 #[test]
