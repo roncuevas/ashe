@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ashe_modules::{ModuleId, ModuleSource, ResolvedModules, resolve_package};
+use ashe_modules::{
+    ModuleId, ModuleSource, Reference, ResolvedModules, resolve_package, resolve_package_recording,
+};
 use ashe_package::{PackageGraph, resolve_graph, update_lockfile};
 use ashe_parser::parse;
 
@@ -96,6 +98,17 @@ impl LoadedProject {
     /// Modules with their original, pre-resolution programs.
     pub fn modules(&self) -> &[ModuleSource] {
         &self.modules
+    }
+
+    /// [`Self::resolve`] that also returns the top-level references.
+    pub fn resolve_recording(self) -> Result<(ResolvedModules, Vec<Reference>), LoadError> {
+        let diagnostic_sources = self.modules.clone();
+        resolve_package_recording(self.modules, &self.direct_dependencies, &self.root_name).map_err(
+            |errors| LoadError::Resolve {
+                errors,
+                sources: diagnostic_sources,
+            },
+        )
     }
 
     /// Resolves the modules, consuming the loaded project. The diagnostic

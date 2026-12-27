@@ -6,7 +6,7 @@ use std::fmt;
 
 use ashe_ast::{Program, Span, Visibility};
 
-pub use resolver::{resolve, resolve_package};
+pub use resolver::{DeclarationKind, resolve, resolve_package, resolve_package_recording};
 
 /// A stable source identity. `logical_path` is relative to the package's
 /// `Sources` root; filesystem paths are deliberately not part of identity.
@@ -51,6 +51,21 @@ impl SourceFile {
             .contains(&global_offset)
             .then_some(global_offset - self.global_start)
     }
+}
+
+/// One use of a top-level declaration, as the resolver decided it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Reference {
+    /// The module containing the use.
+    pub module: ModuleId,
+    /// The syntax node the name belongs to, relative to that module's source.
+    /// It starts with the name, except for conformances, where it is the whole
+    /// declaration, and constraints, where it is the constrained type parameter.
+    pub span: Span,
+    /// The declaring module.
+    pub target: ModuleId,
+    pub kind: DeclarationKind,
+    pub name: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -359,3 +359,43 @@ fn module_identity_and_source_ranges_do_not_use_absolute_paths() {
     assert_eq!(resolved.files[0].global_end, "fn main() {}".len());
     assert_eq!(resolved.files[0].local_offset(3), Some(3));
 }
+
+#[test]
+fn recording_changes_nothing_and_keys_each_use_once() {
+    let sources = || {
+        vec![
+            module(
+                "Demo",
+                &["main"],
+                "Sources/main.ashe",
+                "import Shapes\nstruct Tag: Named, Sized {\n name: String,\n size: Int }\nfn show<T: Named & Sized, U: Named>(_ a: borrow T, _ b: borrow U) {}\nfn main() { show(Tag(name: \"a\", size: 1), Tag(name: \"b\", size: 2)) }",
+            ),
+            module(
+                "Demo",
+                &["Shapes"],
+                "Sources/Shapes.ashe",
+                "public protocol Named { var name: String { get } }\npublic protocol Sized { var size: Int { get } }",
+            ),
+        ]
+    };
+    let dependencies = BTreeMap::new();
+    let plain = crate::resolve_package(sources(), &dependencies, "Demo").expect("resolves");
+    let (recorded, references) =
+        crate::resolve_package_recording(sources(), &dependencies, "Demo").expect("resolves");
+    assert_eq!(recorded, plain);
+
+    // Conformances share their declaration's span, so the name is in the key.
+    let keys = references
+        .iter()
+        .map(|use_| {
+            (
+                &use_.module,
+                use_.span.start,
+                use_.span.end,
+                use_.name.as_str(),
+            )
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(keys.len(), references.len());
+    assert!(references.iter().any(|use_| use_.name == "Sized"));
+}
