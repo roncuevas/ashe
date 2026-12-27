@@ -1,6 +1,6 @@
 # Async cleanup sharing with DWARF: validation report
 
-Status: PR #81 is integrated in `main` at merge commit `84c733e331b66294ac88057f0cb96cceffb1ab92`, with limited technical GO for the currently covered cleanup paths. This does not grant global v0.9 GO. Fedora physical validation and dynamic stepping in Release remain open.
+Status: PR #81 is integrated in `main` at merge commit `84c733e331b66294ac88057f0cb96cceffb1ab92` from reviewed head `42d11ee636cec274a8cb6cc2db17c9789f824fa4`, with limited technical GO for the currently covered cleanup paths. This report documents bounded evidence and does not grant global v0.9 GO or a release tag/publication. Fedora physical validation and dynamic stepping in Release remain open.
 
 ## Question and approach
 
@@ -39,7 +39,7 @@ After these corrections, the canonical 64-child fallible fixture rebuilt in both
 
 ## Result and next gate
 
-The build-time result was favorable across 8–64 operations and kept the DWARF bundle size stable; the one-operation control was neutral. PR #81 integrated the compatible DWARF path after regression, ownership, LLVM-verifier, and debugger-metadata checks. The cited timings remain tied to their recorded candidate SHAs and do not claim a universal speedup. Cleanup ownership, generations, and error ordering remain required invariants.
+The build-time result was favorable across 8–64 operations and kept the DWARF bundle size stable; the one-operation control was neutral. PR #81 integrated the compatible DWARF path at merge commit `84c733e331b66294ac88057f0cb96cceffb1ab92` after regression, ownership, LLVM-verifier, and debugger-metadata checks, with limited technical GO for the currently covered cleanup paths. The cited timings remain tied to their recorded candidate SHAs and do not claim a universal speedup. Cleanup ownership, generations, and error ordering remain required invariants. This report does not declare a release tag, publication, or global v0.9 GO.
 
 ## Combined DWARF and fallible cleanup
 
@@ -80,7 +80,7 @@ The macOS LLDB attempts on the Debug executable and `/bin/echo` returned `proces
 
 ## Cancellation helper comparison with PR #86 (2026-12-27)
 
-PR #86 is now part of `main` (merge `08ecb43`); #81 was synchronized to the resulting main at `42d11ee`. The comparison below was captured before that synchronization and is an isolated local experiment, not a measurement of the current #81 HEAD. It compares the #81-era candidate `cd7ae9b` against local integration `40fa7fe` that adds the #86 cancellation helper. Both use the same fallible, unrolled 64-child fixture (SHA-256 `2092768dac999df1f1f3ef2edb6769cccddf9d97fe54bd5b10a4647f32625862`) and expected stdout hash recorded in the raw JSON artifact.
+PR #86 is integrated in `main` (merge `08ecb431e9eca5012f2a6dcd1ab52ddd1b17fef2`), and #81 was synchronized to the resulting main at `42d11ee636cec274a8cb6cc2db17c9789f824fa4` before integration. The comparison below was captured before that synchronization and is an isolated local experiment, not a measurement of the current #81 HEAD. It compares the #81-era candidate `cd7ae9b` against local integration `40fa7fe` that adds the #86 cancellation helper. Both use the same fallible, unrolled 64-child fixture (SHA-256 `2092768dac999df1f1f3ef2edb6769cccddf9d97fe54bd5b10a4647f32625862`) and expected stdout hash recorded in the raw JSON artifact.
 
 | Measurement | #81-era candidate | Local #81 + #86 | Change |
 |---|---:|---:|---:|
@@ -97,9 +97,9 @@ PR #86 is now part of `main` (merge `08ecb43`); #81 was synchronized to the resu
 
 The six build pairs per profile were interleaved in alternating order; each build's program then ran outside the measured build interval and matched stdout `0\n`, exit status 0, and empty stderr. Raw samples, hashes, exact command metadata, and RSS scope are in [`async-cleanup-dwarf-cancel-helper-paired-2026-12-27.json`](../benchmarks/results/async-cleanup-dwarf-cancel-helper-paired-2026-12-27.json). The RSS field measures the direct CLI child via `RUSAGE_CHILDREN`; it does not add Clang descendant RSS. Samples show wide cold-build outliers, so these medians describe this fixture and host only. They are not a measurement of the current #81 HEAD after its main synchronization and do not isolate a standalone production delta for #86.
 
-Both DWARF modules passed `opt -passes=verify`; their objects passed `llvm-dwarfdump --verify`. A 100-operation cancellation test passed for 10%, 50%, and 100% cancellation on both the #81-era candidate and local combined candidate. Observed combined runtimes were 277.9, 270.5, and 274.3 ms; these are single test-run observations, not a paired runtime benchmark. The corresponding earlier #81 observations were 284.7, 280.5, and 291.4 ms. A previous 1,000-operation run did not finish within ten minutes and was interrupted; that is a runtime/resource limitation, not a functional failure finding. Focused codegen and async suites passed on the local combined candidate. The CI/fuzz runs now active on #81's synchronized `42d11ee` are the applicable hosted checks for that HEAD.
+Both DWARF modules passed `opt -passes=verify`; their objects passed `llvm-dwarfdump --verify`. A 100-operation cancellation test passed for 10%, 50%, and 100% cancellation on both the #81-era candidate and local combined candidate. Observed combined runtimes were 277.9, 270.5, and 274.3 ms; these are single test-run observations, not a paired runtime benchmark. The corresponding earlier #81 observations were 284.7, 280.5, and 291.4 ms. A previous 1,000-operation run did not finish within ten minutes and was interrupted; that is a runtime/resource limitation, not a functional failure finding. Focused codegen and async suites passed on the local combined candidate. Hosted checks on #81's synchronized `42d11ee` passed before merge (CI `52054096647`, fuzz `52054096624`), and post-merge CI `52059607522` and fuzz `52059607435` passed on `84c733e`.
 
-The macOS LLDB launch remains blocked even for `/bin/echo`; a separate Fedora 44 ARM64 Docker run later validated dynamic stepping, source breakpoints, cancellation destruction, and fallible catch paths. The environment and exact coverage are recorded below. Static `llvm-dwarfdump` verification is not being used as a substitute for those runtime checks. The private experiment supports further review of structural codegen reduction; it does not authorize merge of #81 or #86 and does not establish universal compiler or runtime gains.
+The macOS LLDB launch remains blocked even for `/bin/echo`; a separate Fedora 44 ARM64 Docker run later validated dynamic stepping, source breakpoints, cancellation destruction, and fallible catch paths. The environment and exact coverage are recorded below. Static `llvm-dwarfdump` verification is not being used as a substitute for those runtime checks. The private experiment documents structural codegen reduction; #81 and #86 were integrated separately after their own checks and reviews. It does not establish universal compiler or runtime gains.
 
 
 ### Dynamic LLDB validation in Fedora 44 ARM64 Docker (2026-12-27)
@@ -111,3 +111,35 @@ A lightweight existing `fedora:44` ARM64 image (280 MB; image ID `sha256:15da97e
 - Error propagation: LLDB stopped at the catch body on line 72 after the child failure propagated. The backtrace included `ashe_main.resume`; continuing printed exact `0\n`, exited 0, and wrote no stderr.
 
 Command transcripts and stdout/stderr sidecars are in [`async-cleanup-dwarf-lldb-fedora44-2026-12-27`](../benchmarks/results/async-cleanup-dwarf-lldb-fedora44-2026-12-27/); metadata includes binary hashes and sizes. LLDB printed two shared-library section-address mismatch warnings for `libgcc_s` and `libm`; the three consumers still launched, stopped at the requested points, and exited normally. This closes the dynamic validation gap for these three Fedora ARM64 container workloads, including normal stepping, error catch, and coroutine destruction. It does not establish native Fedora behavior or validate all source constructs and optimized Release stepping.
+
+## Incremental structural comparison for PR #81 (2026-12-27)
+
+This deterministic comparison isolates #81 from the already-integrated #74, #86, and #83 changes. Baseline `main@bf8cbdf2dc51cac26582726575def6566e8d1ca3` already contains #74's fallible cleanup, #86's private cancellation helper, and #83's CI-only changes; candidate `42d11ee636cec274a8cb6cc2db17c9789f824fa4` is #81's reviewed head and has the same git tree as merge commit `84c733e331b66294ac88057f0cb96cceffb1ab92`. Both emit the canonical 64-child fallible fixture (`benchmarks/fixtures/async-throws-cleanup-64.ashe`, SHA-256 `2092768dac999df1f1f3ef2edb6769cccddf9d97fe54bd5b10a4647f32625862`). Counts, hashes, CLI/emitter hashes, and `opt -passes=verify` results are recorded in [`async-cleanup-dwarf-incremental-structure-2026-12-27.json`](../benchmarks/results/async-cleanup-dwarf-incremental-structure-2026-12-27.json).
+
+| Structural metric | Baseline (`main@bf8cbdf`) | Candidate (`#81@42d11ee`) | Change |
+|---|---:|---:|---:|
+| LLVM bytes with DWARF | 7,721,984 | 513,304 | -93.35% |
+| Basic blocks with DWARF | 34,410 | 2,094 | -93.91% |
+| Instructions with DWARF | 146,276 | 8,885 | -93.93% |
+| Shared `await.cleanup` labels | 64 | 1 | -63 labels |
+| Implicit cleanup `DILocation` nodes | 0 | 2 | +2 |
+| LLVM bytes without DWARF | 425,666 | 425,666 | 0% |
+| Basic blocks without DWARF | 2,094 | 2,094 | 0% |
+| Instructions without DWARF | 8,885 | 8,885 | 0% |
+
+All four LLVM modules passed `opt -passes=verify` with exit 0 and empty stderr. The nodebug modules are byte-identical (SHA-256 `6221481fb447a3759ed3261fe4f5967f213a6fce9ea5bdacc57bbbb57ad1e9e1`). The Debug candidate keeps one shared `await.cleanup`, retains the incoming source locations, and attaches implicit `DILocation(line: 0, column: 0, isImplicitCode: true)` nodes to shared cleanup blocks; the baseline disables sharing and emits 64 distinct cleanup blocks with 145,304 `!dbg` references versus 7,910 in the candidate. This is a structural module measurement, not a build-time or runtime benchmark. Timing samples collected during this run were not used because unrelated host load (load average roughly 130–150 with many external Clang processes) produced wide outliers, and the nodebug structure already matches previous historical comparisons.
+
+## Integration and hosted CI record (2026-12-27)
+
+The related PRs were integrated into `main` in this order; every hosted CI and fuzz run listed passed on the exact merge commit or reviewed PR head unless noted:
+
+| PR | Merge commit / reviewed head | Evidence |
+|---|---|---|
+| #74 | merge `93da3a7bc61dbae47e13a647fdb7874756cc95a4` | Post-merge CI `52046525150` success (~17m56s) and fuzz `52046525093` success (~2m19s). |
+| #86 | merge `08ecb431e9eca5012f2a6dcd1ab52ddd1b17fef2` | Post-merge CI `52050622609` success (~16m45s) and fuzz `52050622627` success (~2m39s). Extracts future-cancellation loop into private deduplicated LLVM helper; shared with #81's merged tree. |
+| #83 | merge `bf8cbdf2dc51cac26582726575def6566e8d1ca3` | Post-merge CI `52054066812` success (~16m07s) and fuzz `52054066701` success (~2m35s). CI/fuzz workflow only. |
+| #81 | reviewed head `42d11ee636cec274a8cb6cc2db17c9789f824fa4`; merge `84c733e331b66294ac88057f0cb96cceffb1ab92` | Pre-merge CI `52054096647` success (~16m51s), fuzz `52054096624` success (~2m34s), and fresh Codex review with no findings. Post-merge CI `52059607522` success (~14m24s) and fuzz `52059607435` success (~2m02s). Integrated with limited technical GO for the currently covered cleanup paths; Fedora physical validation and dynamic Release stepping remain open. |
+
+PR #82 documents this experiment and debug validation; it changes documentation and benchmark artifacts only. No functional code is added by #82.
+
+PR #83's workflow changes add PR-only `concurrency` cancellation and cache Cargo registry/index data plus the `cargo-fuzz` binary; they do not change compiler output or runtime behavior. Cached/restored Cargo archives observed in workflow logs were about 22.36 MB, and cached/restored fuzz Cargo archives were about 8.88 MB with `cargo-fuzz 0.13.2` about 0.92 MB. These are observed cache sizes and hits, not proof of a fixed runtime saving. No cancelled runs were observed in the inspected run history during this validation window; any projected CI savings from PR concurrency remain an estimate pending observed cancelled runs, not a measured speedup.
