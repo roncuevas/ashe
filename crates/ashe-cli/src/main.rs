@@ -17,6 +17,7 @@ mod rust_api_bindings;
 mod rust_api_discovery;
 mod rust_api_normalizer;
 mod rust_api_recipe;
+mod symbols_command;
 
 use ashe_loader::SourceReadError;
 use ashe_parser::FrontendError;
@@ -49,6 +50,9 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
     let raw_arguments = arguments.collect::<Vec<_>>();
     if command == OsStr::new("bridge") {
         return bridge_recipe::run(&raw_arguments);
+    }
+    if command == OsStr::new("symbols") {
+        return symbols_command::run(&raw_arguments);
     }
     if command == OsStr::new("init") {
         if raw_arguments.is_empty() {
@@ -463,6 +467,7 @@ fn temporary_backup_path(output: &Path) -> PathBuf {
 fn usage() {
     println!("Usage: ashe check <source-file> [--diagnostics json]");
     println!("       ashe check [<package-root>] [--locked] [--diagnostics json]");
+    println!("       ashe symbols --format json <package-root>");
     println!("       ashe build <source-file> [-o <output-file>] [--release] [--diagnostics json]");
     println!("       ashe build <source-file> --library [-o <output-file>] [--release]");
     println!(

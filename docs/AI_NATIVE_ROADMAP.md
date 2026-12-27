@@ -1,26 +1,26 @@
 # AI-Native roadmap (proposal)
 
-**Status:** AI-0 and AI-1 closed on this branch. AI-2 slice 1 contract approved by CORE on 2026-12-25 (decisions in `AI_NATIVE_AI2_CONTRACT.md`, section 12). Phase 0a is implemented in PR #73. Phase 0b, `ashe symbols`, and slice 2 (references) are not authorized.
+**Status:** AI-0 and AI-1 are closed. AI-2 slice 1 contract was approved by CORE on 2026-12-25 (decisions in `AI_NATIVE_AI2_CONTRACT.md`, section 12); phase 0a is integrated through PR #73 (`e78307a87`) and the package collision rules through PR #79 (`56b62c0`). Slice 1 (`ashe-query`/`ashe symbols`) is merged through PR #78 (`42bfc23`); it is not a cross-syntax identity layer. Phase 0b and slice 2 (references) are not authorized.
 **Evidence:** [`AI_NATIVE_AI0_AI1_REPORT.md`](AI_NATIVE_AI0_AI1_REPORT.md).
-**Base:** the evidence was measured on `origin/main` `411995b`. The branch merges `origin/main` `0004d63`, whose only change is PR #69, which touches tests only, so that evidence still holds.
+**Evidence scope:** the tokenizer and latency results are historical measurements pinned to the commits and tool versions recorded in the report. They characterize the current human syntax; they do not measure an agent-oriented grammar.
 
 Authoritative sources that this roadmap references and does not duplicate: [`AI_NATIVE_DESIGN.md`](AI_NATIVE_DESIGN.md), [`AGENT_OPTIMIZATION.md`](AGENT_OPTIMIZATION.md), [`reuse-decisions.md`](reuse-decisions.md), [`DIAGNOSTICS.md`](DIAGNOSTICS.md), [`CLI.md`](CLI.md), [`ROADMAP.md`](ROADMAP.md), [`STATUS.md`](STATUS.md), and [`CORE_LANGUAGE_II.md`](CORE_LANGUAGE_II.md). Where this proposal and a confirmed decision disagree, the confirmed decision wins.
 
 ## Architecture decision record
 
-### ADR-001: Source is authoritative; Semantic and Context come before a compact representation
+### ADR-001: One semantic language; Semantic and Context come before another syntax
 
-- **Decision.** Human-readable `.ashe` source stays the only authoritative artifact in Git. Agent-facing value is delivered first by read-only views derived from the compiler's own analysis (Semantic, then Context). A compact textual form (Compact) is evaluated only after those exist and only as a deterministic, versioned, reversible-by-equivalence view.
+- **Decision.** Ashe has one semantic language and may have more than one first-class source representation. Human-readable `.ashe` is the only implemented representation and remains the current repository serialization. Agent-facing value is delivered first by read-only views derived from the compiler's own analysis (Semantic, then Context). A second, agent-oriented representation is evaluated only after those shared contracts exist; it must parse to the same language model and remain deterministic and semantically reversible. Whether both representations may be stored as primary source in Git remains open.
 - **Why.** The existing tokenizer baseline measures syntax, not agent cost. Fixture counts show Ashe is not uniformly cheaper than the other languages; for example, canonical `invoice` is 173 tokens in Ashe versus 83 in Ruby under `cl100k_base`. Shorter source also does not reduce the agent's need to discover signatures, callers, ownership and diagnostics, which the compiler already knows. A compact form that is not authoritative would also create a second artifact to keep in sync.
-- **Consequences.** No new syntax, keywords, or abbreviations are proposed by AI-0/AI-1. No `let`, `=>`, or new reserved words. Operator aliases (`?? / otherwise`, `|| / or`) and ownership forms stay unchanged.
-- **Revisit when.** The AI-5 gate in this roadmap is met with agent measurements, not token counts alone.
+- **Consequences.** No new syntax, keywords, or abbreviations are proposed by AI-0/AI-1 or this architecture update. No `let`, `=>`, or new reserved words. Operator aliases (`?? / otherwise`, `|| / or`) and ownership forms stay unchanged. Token savings alone do not approve a representation. This document does not select or unlock Caveman or any agent grammar.
+- **Revisit when.** AI-4 has specified lossless trees and source maps, and the AI-5 gate has agent-task measurements, not token counts alone.
 
-### ADR-002: One semantics and one frontend; no parallel analyzer
+### ADR-002: One semantic pipeline, multiple frontend implementations
 
-- **Decision.** Any AI-native query reuses `ashe-lexer`, `ashe-parser`, `ashe-modules`/`ashe-package` resolution, and `ashe-semantics::analyze` / `analyze_library`. It must not add a second parser, second name resolver, or a dialect with different semantics.
+- **Decision.** AI-native queries and future source representations reuse `ashe-modules`/`ashe-package` resolution and `ashe-semantics::analyze` / `analyze_library`. A representation may need an independent lexer/parser, but it must produce the shared canonical language model and must not add a second name resolver, type system, ownership checker or semantic analyzer. The human `ashe-lexer`/`ashe-parser` remain the only implemented frontend.
 - **Why.** `crates/ashe-cli/src/commands/emit.rs` already runs `parse`, then `analyze`, then lowering. The earliest reusable point for a read-only query is the value returned by `analyze`, before `ashe_ir::lower` and LLVM emission.
-- **Gap for references only.** `Analysis` keys expression types by byte `Span` and records generic instances, ownership transfers, and task captures. It has no symbol table and no reference list. Slice 1 (declaration listing) does not need either: it reads the AST, the module identities from `ashe-modules`, and the existing `analyze` gate. References (slice 2) will need an explicit, reviewed extension of `ashe-semantics`, proposed separately.
-- **Loader dependency.** The module loader that the query must reuse is in `ashe-cli` (`module_loader.rs`, `pub(super)`). Slice 1 needs it extracted into a library function first, as a separate behavior-preserving change. See [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md).
+- **Gap for references and alternate source maps.** `Analysis` keys expression types by byte `Span` and records generic instances, ownership transfers, and task captures. It has no general symbol table, reference list or representation-independent node identity. Slice 1 (declaration listing) does not need reference identity: it reads the AST, module identities from `ashe-modules` and the existing `analyze` gate. The top-level `SymbolId` from PR #78 is package/module/kind/name identity; it is not an identity for locals, expressions or corresponding nodes in another syntax. References and cross-representation locations need explicit, reviewed semantic identities/provenance rather than comparing source offsets.
+- **Loader dependency.** `ashe-loader` is now integrated through PR #73 at merge commit `e78307a87119728b0499a04ed7f625b551e4d2e4`. It is reusable for source loading; it currently feeds the one human-syntax frontend. See [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md).
 
 ### ADR-003: No new production dependency during AI-0/AI-1
 
@@ -38,14 +38,24 @@ Authoritative sources that this roadmap references and does not duplicate: [`AI_
 |---|---|---|
 | AI-0 | Audit, reuse comparison, coordination, ADRs | Done in this line; proposal only |
 | AI-1 | Reproducible token baseline, corpus, and latency baseline | Done for the Ashe-only corpus (15 entries verified), `ashe check` latency and RSS, and the savings decomposition. Cross-language corpus extension and the agent campaign are pending. |
-| AI-2 | Read-only semantic index and CLI queries | Slice 1 contract approved; phase 0a in PR #73; `ashe symbols` not authorized |
+| AI-2 | Read-only semantic index and CLI queries | Phase 0a merged (PR #73) and package collision rules merged (PR #79); slice 1 merged (PR #78, `ashe symbols` over the human frontend); generated-module discovery (0b) and references (slice 2) are not implemented or authorized |
 | AI-3 | Budgeted context selection | After AI-2 gate |
-| AI-4 | Lossless syntax tree, formatter, source maps | After CORE coordination and grammar stabilization |
-| AI-5 | Compact representation, measured and reversible | After AI-4 and agent evidence |
+| AI-4 | Lossless syntax tree, formatter, source maps | After CORE coordination and grammar stabilization; define per-representation losslessness and cross-representation provenance |
+| AI-5 | Agent-oriented source representation, measured and reversible | After AI-4 and agent evidence; same canonical AST/semantics, no grammar selected by this document |
 | AI-6 | Structured edits and refactors | After AI-2/AI-4 and a security review |
 | AI-7 | Incremental queries, caches, affected tests | After a measured baseline |
 | AI-8 | MCP, LSP and agent skills over one engine | After a stable CLI |
 | AI-9 | Integrated evaluation and maintenance | Final gate |
+
+### Future phase gates
+
+| Phase | Dependency | Acceptance condition before advancing |
+|---|---|---|
+| AI-4 — lossless syntax and provenance | CORE confirms the supported human grammar and shared AST boundary; AI-2 query identities remain explicitly top-level only. | Specify a CST/token-trivia contract per representation, source snapshots and source maps. Demonstrate same-representation exact round trips for comments, documentation and trivia where losslessness is claimed; verify source-local diagnostics and formatter idempotence. Do not invent persistent IDs. |
+| AI-5 — agent representation evaluation | AI-4 contract and AI-Native task corpus/model/tool protocol. | A reversible prototype parses to the shared language model and uses the same resolver, types, ownership analysis and lowering. Held-out paired tasks show measured benefit in tokenizer-specific token cost, successful edits/first-pass precision and correction effort without semantic, safety or runtime divergence. Fuzz malformed inputs and preserve all samples/hashes. Passing this gate does not by itself authorize production implementation or choose a grammar. |
+| AI-6 — structured editing | Shared source maps/CST plus AI-5 evidence and security review. | Edits identify intended semantic nodes, reject stale or ambiguous mappings, preserve comments/docs/trivia, and reparse/reanalyze to the expected shared semantics. Demonstrate no change to ownership or diagnostics outside the edited nodes. |
+| AI-7 — incremental queries and identity | A measured query/edit workload and explicit invalidation model. | Reused results match clean full analysis after edits and module changes; benchmark cache hit/miss cost, memory and invalidation. Select persistent IDs only if they beat snapshot-local correspondence on demonstrated workloads and handle moves, clones and shadowing correctly. |
+| AI-8 — MCP/LSP exposure | Stable shared query and source-map contracts plus security review. | MCP/LSP and CLI return equivalent semantic identities, diagnostics and source ranges for the same snapshot; protocol adapters do not duplicate parsing, name resolution, type checking or ownership rules. |
 
 ## AI-2 slice 1: read-only semantic index
 
@@ -55,15 +65,15 @@ The single specification is [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT
 - Scope: `function`, `foreign_function`, `struct`, `enum`, `typealias`, `protocol`. Imports, enum cases, fields, and requirements are not listed.
 - Identity: `{package}.{module}#{kind}:{name}`, with namespace separating value, type, and protocol names. Discriminator reserved and empty in v1.
 - Fail closed: any load, resolution, or analysis error prints the existing diagnostic envelope and no symbol list. No `partial` field in schema version 1.
-- Dependencies: `ashe-loader` (phase 0a, PR #73), `ashe-semantics` for the gate, `ashe-modules`, `ashe-package`, `ashe-parser`. No `ashe-ir` or `ashe-codegen-llvm`.
+- Dependencies: `ashe-loader` (phase 0a, merged), `ashe-semantics` for the gate, `ashe-modules`, `ashe-package`, `ashe-ast`. No `ashe-ir` or `ashe-codegen-llvm`.
 
-Phase order: 0a (loader, PR #73), then 0b (generated-module discovery, not authorized), then slice 1, then references (proposal to follow).
+Phase order: 0a (loader, PR #73), then slice 1 (PR #78, merged), then 0b (generated-module discovery: an independent PR from `main`, not authorized), then references (proposal to follow). Slice 1 is a query service and does not select, parse or define another source syntax. Corrections measured during slice 1 are in `AI_NATIVE_AI2_CONTRACT.md`, section 13.
 
 ## Coordination rules
 
 1. Do not edit lexer, parser, AST, semantics, IR, formatter, or CLI production code while CORE changes those layers, unless the owner approves.
 2. Do not edit CI workflows, release gates, `STATUS.md`, `ROADMAP.md`, or release checklists from this line.
-3. Check open PRs before each slice. As of 2026-12-26, #71 (async cleanup) and #73 (phase 0a loader) are open; neither touches the AI-native paths listed here.
+3. Check open PRs before each slice. As of 2026-12-27, #71, #73, #78, #79, #85, #92, #93, #94 and #95 are merged. #92 classifies `ashe-query`; #93 leaves source authority open and distinguishes `ashe symbols` as a semantic query.
 4. Rebase only this branch, and only with permission.
 
 ## Risks
