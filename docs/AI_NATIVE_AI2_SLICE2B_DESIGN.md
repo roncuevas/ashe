@@ -162,4 +162,3 @@ Limits:
 - An A/A control (two copies of the Debug baseline) showed +0.65 to +0.73 ms for `check`. Debug differences below about 1 ms cannot be resolved on this host, including the +0.21 ms of large `check`.
 - With recording off, peak RSS of Release `symbols` on the large package was +0.42 MiB (about 2 %). Cause not determined; Debug did not show it.
 - The local-query cost covers recording, identity and rendering together, not recording alone.
-
