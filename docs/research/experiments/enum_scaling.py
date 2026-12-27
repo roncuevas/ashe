@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
 """Memory and time of one million enum values as the number of cases grows.
 
-Usage: enum_scaling.py ASHE [CASES ...]. Compares with the same Rust program.
-Each program appends 999,999 values, then sums the array ten times.
+Usage: enum_scaling.py ASHE [CASES ...]. Supported case counts and exact
+expected output are in programs/enum_scaling.expected.json.
 """
-import os, re, subprocess, sys, tempfile
+import json, os, re, subprocess, sys, tempfile
 
 ashe = os.path.abspath(sys.argv[1])
+time_command = os.environ.get("ASHE_TIME", "/usr/bin/time")
+with open(os.path.join(os.path.dirname(__file__), "programs", "enum_scaling.expected.json")) as f:
+    expected_by_cases = json.load(f)
 os.chdir(tempfile.mkdtemp())
 for k in map(int, sys.argv[2:] or ("1", "4", "16", "64")):
+    expected = expected_by_cases.get(str(k))
+    if expected is None:
+        sys.exit(f"no expected-output fixture for {k} cases")
+    expected = expected.encode("utf-8")
     with open("e.ashe", "w") as f:
         f.write("enum E {" + "".join(f" case c{i}(Int)" for i in range(k)) + " }\nfn val(e: E) -> Int { switch e {\n"
                 + "\n".join(f"case .c{i}(x): return x + {i}" for i in range(k)) + " } }\nfn main() { var a = [E.c0(1)]\n"
@@ -21,15 +28,22 @@ for k in map(int, sys.argv[2:] or ("1", "4", "16", "64")):
                 'let mut t=0;for _ in 0..10{for e in &a{t+=val(e)}}println!("{}",t)}\n')
     subprocess.run([ashe, "build", "e.ashe", "-o", "e.a", "--release"], check=True, capture_output=True)
     subprocess.run(["rustc", "-O", "-Coverflow-checks=on", "e.rs", "-o", "e.r"], check=True)
-    row, seen = [], set()
+    row = []
     for name in ("e.a", "e.r"):
-        subprocess.run([f"./{name}"], check=True, capture_output=True)  # discard the first, cold run
+        cold = subprocess.run([f"./{name}"], capture_output=True)
+        if cold.returncode or cold.stdout != expected or cold.stderr:
+            sys.exit(f"{name}: cold run rejected (exit={cold.returncode}, stdout_matches={cold.stdout == expected}, stderr_bytes={len(cold.stderr)})")
         best = []
         for _ in range(5):
-            done = subprocess.run(["/usr/bin/time", "-l", f"./{name}"], capture_output=True, text=True, check=True)
-            seen.add(done.stdout)
-            best.append((float(re.search(r"([\d.]+) real", done.stderr)[1]), int(re.search(r"(\d+)  maximum resident", done.stderr)[1])))
+            done = subprocess.run([time_command, "-l", "-o", "time.txt", f"./{name}"], capture_output=True)
+            if done.returncode or done.stdout != expected or done.stderr:
+                sys.exit(f"{name}: timed run rejected (exit={done.returncode}, stdout_matches={done.stdout == expected}, stderr_bytes={len(done.stderr)})")
+            report = open("time.txt", "r").read()
+            real = re.search(r"([\d.]+) real", report)
+            peak = re.search(r"(\d+)  maximum resident", report)
+            if real is None or peak is None:
+                sys.exit(f"{name}: incomplete /usr/bin/time report: {report!r}")
+            best.append((float(real[1]), int(peak[1])))
         seconds, peak = min(best)
         row.append(f"{seconds:.2f} s {peak / 1e6:.0f} MB")
-    assert len(seen) == 1, seen
     print(f"{k} cases: Ashe {row[0]}, Rust {row[1]}")
