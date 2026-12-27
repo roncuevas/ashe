@@ -268,7 +268,7 @@ PR #65 integrated the hardening at `d7ea34a34592263418c4680192ad491df49e25c8`; i
 
 ## v0.9 IO3-B2 design proposal
 
-The proposed next step is a joint CORE/IO design review for the public `Bytes` value contract and a provider-neutral HTTP surface. CORE owns the language type and shared `Type` representations; IO owns transport, provider budgets and buffer lifetime at the boundary. The design and integrated-main async/distribution measurements are in [`IO3_B2_BYTES_HTTP_API_DESIGN.md`](IO3_B2_BYTES_HTTP_API_DESIGN.md). CORE's working design files are not present in the audited `main` SHA, so their decisions must be reconciled in a shared review before implementation. This documentation proposal grants no functional GO and does not change the private HTTP/1 GET scope.
+PR #87 is the draft IO3-B2 joint CORE/IO design gate. The API proposal and current-main async/distribution characterization are in [`IO3_B2_BYTES_HTTP_API_DESIGN.md`](IO3_B2_BYTES_HTTP_API_DESIGN.md); the ownership split, minimum `Bytes` requirements, explicit provider-versus-consumer memory budgets, bridge audit and invariant matrix are in [`IO3_B2_CORE_IO_HANDOFF.md`](IO3_B2_CORE_IO_HANDOFF.md). The integrated-main matrix characterizes current behavior and does not quantify the cumulative performance gain of #70/#71/#74/#81/#86. CORE material inspected for this proposal is from an unmerged worktree and is not a decision integrated in `main`. No functional GO is granted, the private HTTP/1 GET scope is unchanged, and PR #87 remains unmerged pending joint approval of the contract.
 
 ## Async compiler cleanup investigation (integrated 2026-12-27)
 

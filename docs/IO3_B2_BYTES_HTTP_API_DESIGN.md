@@ -4,13 +4,13 @@
 
 **Base auditada:** `main` en `fa2cb96b8ece89ad3f5fc66377aa83a917481f30`, con #70, #71, #74, #81, #82 y #86 integrados. Los workflows post-merge de #81 y #82 y los de #74/#86 están verdes. La matriz actual conserva SHA de fuente, CLI, emisor, harness, fixtures y LLVM.
 
-**Coordinación CORE:** la documentación de trabajo de CORE (`CORE_LANGUAGE_II.md` y `CORE_2_NUMERICS.md`) marca aprobada la decisión de que `Bytes` sea un tipo público independiente y permite `Array<UInt8>` como almacenamiento provisional. Esos documentos no están en el `main` auditado de este PR; por tanto, esta propuesta no trata la decisión ni una representación como integradas en Ashe. CORE conserva la propiedad de la API y sus enums compartidos. El contrato de transporte y cualquier cambio en `Type` requieren acuerdo conjunto y un PR compartido revisado por ambas líneas.
+**Coordinación CORE:** la documentación de trabajo de CORE (`CORE_LANGUAGE_II.md` y `CORE_2_NUMERICS.md`, consultada en el worktree `5c84989`) aprueba que `Bytes` sea un tipo público independiente y permite considerar `Array<UInt8>` como almacenamiento provisional. La superficie pública (decisión 6a), el prelude y la elección de representación siguen abiertas en ese material. Esos archivos no están en el `main` auditado de este PR; ninguna decisión CORE se presenta como integrada. CORE conserva la propiedad de la API y sus enums compartidos. El contrato de transporte y cualquier cambio en `Type` requieren acuerdo conjunto y un PR compartido revisado por ambas líneas. Véase el [handoff CORE/IO](IO3_B2_CORE_IO_HANDOFF.md).
 
 ## 1. Dictamen de estado
 
 IO3-B1 implementa y endurece un GET privado HTTP/1 con Reqwest 0.13.5, rustls y servidor loopback determinista. Reutiliza el executor C/LLVM, la ready queue, el wake sink y el runtime Tokio `current_thread`. El `Client` es lazy y reutilizado por runtime. El proveedor conserva admisión acotada, cancelación estructurada y verificación TLS normal. No hay API HTTP pública, POST, tipos públicos de headers/body, streaming público ni JSON automático.
 
-`UInt8` ya está representado y probado en el código integrado. `Bytes` aún no aparece como tipo público en los enums de semántica/IR ni en el registro de builtins. CORE-0 aprobó que `Bytes` sea independiente de `Array<UInt8>` y permite que este sea su almacenamiento provisional; la superficie pública debe acordarse con CORE antes de implementarla. IO no añadirá otra representación pública.
+`UInt8` ya está representado y probado en el código integrado. `Bytes` aún no aparece como tipo público en los enums de semántica/IR ni en el registro de builtins. El material CORE no integrado solo fija la independencia como dirección aprobada; no fija `Copyable`, mutabilidad, prelude, layout ni API. IO no añadirá otra representación pública.
 
 La siguiente entrega propuesta es un gate documental conjunto CORE/IO para `Bytes` y la superficie HTTP. Solo después de aprobar ese contrato y comprobar los puntos de aceptación de §8 se propondría un PR funcional acotado.
 
@@ -21,6 +21,7 @@ La siguiente entrega propuesta es un gate documental conjunto CORE/IO para `Byte
 - Valor público independiente, una secuencia ordenada de valores `UInt8` sin supuesto de UTF-8.
 - Asignación y paso por valor conservan semántica de valor. El almacenamiento puede compartirse internamente hasta una mutación, que aplica CoW y preserva la independencia observable. La decisión sigue los valores `Array` actuales.
 - `count` es la cantidad de bytes. La capacidad y la dirección son privadas, pueden cambiar al mutar y no se prometen estables entre llamadas.
+- La secuencia se materializa contiguamente cuando el bridge privado necesita pointer+length; el contrato público no expone ni promete ese layout o un puntero persistente.
 - Las operaciones de lectura y escritura se rigen por las reglas de índices de Ashe. Un acceso ordinario fuera de rango conserva la semántica trap existente; una forma checked devuelve `Result`/error sin exponer el almacenamiento.
 - Una vista prestada no puede sobrevivir a la vida del dueño. Para el primer API, un subrango que no pueda expresar un borrow seguro se devuelve como un `Bytes` propietario, copiando. No introducir ahora un tipo público `ByteSlice` ni asumir que el sistema actual prueba un borrow a través de `await`.
 - Conversión `String`→`Bytes` usa UTF-8 explícitamente. `Bytes`→`String` valida UTF-8 y falla con un error de conversión distinto; nunca reemplaza ni descarta bytes inválidos silenciosamente.
@@ -90,7 +91,7 @@ El camino actual tiene propiedades que debe conservar el siguiente slice:
 5. Mantener URL/request body y respuesta dentro de presupuestos hasta que el task termine o `JoinSet` confirme cancelación/cleanup.
 6. Reanudar y consumir el resultado solo en el owner thread; soltar recursos exactamente una vez.
 
-Límites ya codificados en IO3-B1: 32 requests HTTP/runtime, 128/proceso, hasta 4 runtimes/clientes HTTP; body de respuesta máximo 1 MiB; payload lógico de 16 MiB/runtime y 64 MiB/proceso; URL hasta 8 KiB. Las operaciones también consumen cupos comunes del provider. No son límites de sockets, memoria del allocator, RSS ni bytes que el programa conserva tras recibirlos.
+Límites ya codificados en IO3-B1: 32 requests HTTP/runtime, 128/proceso, hasta 4 leases de Client HTTP; body de respuesta máximo 1 MiB; payload lógico de 16 MiB/runtime y 64 MiB/proceso; URL hasta 8 KiB. Las operaciones también consumen cupos comunes del provider. No son límites de sockets, memoria del allocator, RSS ni bytes que el programa conserva tras recibirlos. El límite de cuatro Clients no limita todos los drivers/runtimes Tokio: `start_http` crea/inserta un driver antes de que la admisión del Client pueda rechazar la request. El handoff registra este caso y el límite faltante.
 
 El primer POST necesitaría un límite explícito de request body. El candidato sencillo para medir es 1 MiB/request, con response de hasta 1 MiB, y admisión por bytes para ambos lados. Si ambos coexisten, el presupuesto lógico por operación llega hasta 2 MiB antes de overhead. No se debe asumir ese valor final sin medir las cargas y la presión con 32/128 operaciones.
 
@@ -110,10 +111,17 @@ La configuración B1 usa no redirects, `retry::never()`, HTTP/1, 5 s de conexió
 
 Los límites 32/runtime y 128/proceso acotan requests activos, no son un máximo general de sockets. `pool_max_idle_per_host(2)` se aplica por host y no crea una cota global cuando el programa toca una cantidad arbitraria de hosts. Para una afirmación de sockets se requiere un contrato separado y un mecanismo soportado por Reqwest; no construir un pool propio ahora. El diseño debe documentar que el pool tiene un límite por host y que la cardinalidad global de hosts no está acotada, o posponer una cota más fuerte hasta encontrar una opción madura.
 
+La respuesta acumulada respeta el body limit, pero `response.chunk()` entrega un chunk antes de verificarlo contra el espacio restante. El tamaño temporal de chunks, buffers del parser/TLS y allocator queda fuera del presupuesto lógico exacto actual. El adapter FFI de prueba también exige que sus punteros de salida sean válidos y disjuntos y solo escribe length/status al tomar un resultado exitoso; una API pública debe envolverlo con salidas definidas en todos los errores.
+
+El contrato propuesto para el primer API público separa límites verificables de memoria total: máximo cuatro runtimes/drivers HTTP vivos por proceso, con lease tomado antes de crear el driver; 32 requests por runtime y 128 por proceso; URL ≤8 KiB, request body ≤1 MiB y response body ≤1 MiB por operación, reservados juntos antes de copiar; payload lógico agregado ≤16 MiB/runtime y ≤64 MiB/proceso mientras el provider conserva la operación o un resultado aún no consumido. El cupo común del provider y sus colas siguen aplicándose además de esos sublímites. La capacidad agotada se informa antes de iniciar I/O; rollback libera toda reserva provisional. Cancelación retiene buffers y permisos hasta el acknowledgement del provider.
+
+El límite de headers debe incluir cantidad y bytes y validarse antes de retener request headers; el response debe quedar por debajo de un techo de parser de la versión fijada de Hyper y del límite público acordado. Las conexiones/sockets, DNS, buffers internos de TLS/parser, allocator, stacks y RSS no tienen una cota absoluta demostrada. Los `Bytes` ya transferidos al programa Ashe quedan fuera del presupuesto del provider y requieren un contrato de memoria propio de CORE; no se afirma que 16/64 MiB limiten la memoria que un programa conserva. El detalle por categoría, el agotamiento y las reservas por fase están en el [handoff CORE/IO](IO3_B2_CORE_IO_HANDOFF.md).
+
 ## 5. Reuso, enlace y distribución
 
 - Reusar `tokio_provider` y el driver `current_thread`; no crear runtime por request, `Client` por request ni scheduler paralelo.
 - Reusar un Reqwest `Client` por runtime HTTP, lazy y con pooling. Mantener rustls y validación normal. La configuración común desactiva retries y redirects automáticos.
+- El código actual sí limita leases de Client a cuatro, pero no tiene un cap global explícito de drivers/runtimes por proceso; un intento HTTP rechazado después de `build_driver` puede dejar el thread/runtime hasta `sink_close`. Esto impide afirmar un presupuesto global de threads/runtimes basado solo en esos cuatro leases.
 - Mantener archive base Tokio y archive HTTP opcional. Los tests de enlace demuestran que sync no enlaza bridge, timer/async no HTTP enlaza solo base, y HTTP usa el archive HTTP. El CLI compila/empaqueta ambos archives; esa huella se mide separada de los consumers.
 - No introducir feature/profile público de Cargo ni pedir Cargo/rustc al consumidor final. LLVM y Clang siguen siendo backend y linker de consumidores.
 
@@ -163,6 +171,8 @@ La cancelación masiva de 1,000 timers no se repitió: la evidencia anterior reg
 ## 7. Límites de evidencia
 
 La matriz actual es evidencia de compilación y validación funcional con el CLI Debug; sus tiempos no son comparación baseline/candidato. Los pares de #74/#81/#86 mantienen SHAs históricos y alcances separados. IO3-B1 sigue como runtime/provider baseline: a 32 GET admitidos reporta 3.254 ms wall interno, 3.370 ms CPU, RSS 10,288 KiB y wake-to-resume p50/p95 11.125/23.583 μs entre 1,280 observaciones. No hay p99 ni comparación semánticamente equivalente de otro proveedor. La distribución tiene una sola muestra de build y run por consumer/profile y no aporta p50/p95 ni una comparación contrafactual del CLI sin el archive HTTP.
+
+La matriz integrada de `main` es una caracterización del estado actual. No es una comparación cuantitativa pareada de la mejora acumulada de #70/#71/#74/#81/#86; las cifras históricas de cada PR conservan su propio SHA y alcance.
 
 #86 no tiene benchmark de latencia cancel/shutdown; sus seis pares miden build/RSS/tamaño. La cancellation helper cambia una ruta de ejecución y requiere medición emparejada antes de afirmar que no cambian sus costes. Tests y sanitizers demuestran corrección de casos cubiertos, no velocidad. La campaña de 1,000 timers queda pendiente de coordinación.
 
