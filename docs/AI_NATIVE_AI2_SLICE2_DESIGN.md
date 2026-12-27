@@ -1,0 +1,154 @@
+# AI-2 slice 2: references and expression types (design proposal)
+
+**Status:** proposal, 2026-12-27. Nothing here is implemented or authorized. Public names, schemas and every decision in section 11 need approval. The slice 1 contract stays in [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md).
+
+## 1. Goal and non-goals
+
+Answer, for the root package of a program that passes analysis:
+
+- where a declaration is used;
+- what a name at a source position refers to;
+- the type the compiler gave an expression.
+
+Non-goals: a second lexer, parser, resolver, type checker or ownership analysis; partial results for programs with errors; persistent identities across edits; call graphs, context selection (AI-3), MCP/LSP (AI-8), refactoring (AI-6); any change to diagnostics, lowering or generated code.
+
+## 2. What the compiler has today
+
+Read at `150d52d`.
+
+| Fact | Where | Consequence |
+|---|---|---|
+| Top-level names are resolved by one function, `resolve_symbol`, before module spans are shifted | `ashe-modules/src/resolver/rewrite.rs` | A record taken there is exact and module-local |
+| The bundled program carries canonical names; `SourceFile` maps global offsets back to files | `ashe-modules/src/resolver.rs` | Analyzer facts can be returned to files |
+| `Analysis.expression_types: HashMap<Span, Type>` | `ashe-semantics/src/lib.rs` | Types exist already, keyed by global span |
+| Locals, parameters, captures, enum cases, members and built-in calls are decided inside the analyzer and then discarded | `analyzer/expressions.rs`, `calls.rs`, `statements.rs` | These need recording; they cannot be re-derived without copying the rules |
+| `analyze` returns either `Analysis` or errors | `ashe-semantics/src/lib.rs` | No partial facts exist |
+| Binding patterns carry name spans; most other declarations and type names do not | `ashe-ast/src/lib.rs` | Name ranges need section 6 |
+| Generic bodies are analyzed once; specializations only add call targets | `analyzer/generics.rs` | Report the generic declaration, never a specialization |
+
+A probe over the workspace tests recorded 1,597,968 expression types with no span inserted twice. That supports span keys; it does not prove uniqueness, so section 9 asserts it.
+
+## 3. Reusing the analysis
+
+One rule: **the query never decides what a name means.** It only reads decisions recorded where the compiler already makes them.
+
+1. **Resolver (top-level names).** `resolve_symbol` optionally appends `(module, span, namespace, target)`, and declarations export `canonical name -> (module, kind, name)`. The query must not parse `__ashe.` strings.
+2. **Analyzer (everything else).** An opt-in recorder, off by default, appends `span -> target` at the points that already choose: identifier lookup, capture lookup, enum case, member access, call dispatch. `analyze` and `analyze_library` keep their signatures and behaviour; a new entry point turns recording on.
+3. **Query.** `ashe-query` joins both records with the slice 1 `SymbolId` table and maps spans to files.
+
+Rejected alternative: an AST walk in `ashe-query` with its own scopes. It would be a second resolver, and the precedence rules below show it would disagree with the compiler.
+
+### Precedence the record must follow
+
+Measured with `ashe check`:
+
+- `Color.red`, with `enum Color { case red }` and a local `const Color`, is the enum case. The local field is not reachable.
+- With `fn f` and `const f = 2`, `f()` is rejected in a single file ("this value cannot be called as a function") and **accepted in a package, where it calls the function**, because the resolver rewrites callees without looking at locals.
+
+The second row is a pre-existing difference between the two compiler paths. Slice 2 reports what the package compiler does and must not fix it. It should be filed and decided by CORE before slice 2 tests pin it.
+
+## 4. Identity
+
+- Top-level declarations: the slice 1 `SymbolId`, unchanged.
+- Members: `{owner id}.{member}` with kinds `field`, `case`, `requirement`. Proposed (E3).
+- Locals, parameters and generic parameters: **snapshot-local**, `{enclosing declaration id}@{file}:{start}` of the defining name. They are not stable across edits and the schema must say so. No shadowing exists within a scope chain, but sibling blocks reuse names, so the offset is required.
+- Built-ins (`print`, `Int`, conversions): `builtin:{name}`, with no definition location.
+- Targets in dependencies or bundled `Std` get the same `SymbolId` form although `ashe symbols` lists the root package only.
+
+## 5. Provenance
+
+Each definition and reference carries `file`, `range`, and an origin:
+
+| Origin | Meaning |
+|---|---|
+| `source` | written in the root package |
+| `generated` | under `Generated/`; a signature with a placeholder body |
+| `dependency` | another package of the graph |
+| `std` | bundled `Std` module |
+| `builtin` | defined by the compiler |
+
+References inside generated bodies are omitted: the bodies are placeholders, not behaviour. References **to** generated declarations are reported.
+
+## 6. Name ranges
+
+A reference range covers the name only.
+
+- Identifiers, callees and enum targets: the expression span is the name.
+- Members: the last token of the expression span.
+- Type names, struct literals, conformances and declarations: the matching identifier token inside the span, found with the **existing** `ashe-lexer` over the pristine source.
+
+Adding name spans to the AST is the alternative. It changes a layer CORE owns, so it is not proposed unless the token lookup proves ambiguous.
+
+## 7. Expression types
+
+- Source: `Analysis.expression_types`, filtered to one root file.
+- Rendering must map canonical names to source spellings and synthetic `__AsheResultN` enums to `Result<T, E>`, reusing the slice 1 signature renderer where possible. No internal name may reach output; a test enforces it.
+- Inside generic functions the types mention type parameters.
+- A position query returns the smallest expression containing the offset.
+
+## 8. Proposed surface and phases
+
+Names are placeholders until E1.
+
+```text
+ashe references --format json <root> --symbol <id>
+ashe references --format json <root> --file <path> --offset <byte>
+ashe types      --format json <root> --file <path> [--offset <byte>]
+```
+
+Same rules as `symbols`: schema version 1 per command, root package, fail closed, relative paths, UTF-8 byte offsets, deterministic order, no writes, no processes. `symbols` output does not change.
+
+| Phase | Content | Compiler change |
+|---|---|---|
+| 2a | Top-level declaration references | resolver record only |
+| 2b | Locals, parameters, members, cases, built-ins | analyzer recorder |
+| 2c | Expression types | none beyond rendering |
+
+Each phase is one pull request with its own gate.
+
+## 9. Acceptance criteria and tests
+
+1. **Rename oracle.** For every declaration in the corpus, renaming its name and exactly the reported references yields a program that passes `check`; omitting any one reference makes it fail. This tests precision and completeness together.
+2. Each reference target exists; no record points outside its file; ranges slice to the expected name.
+3. Matrix: same names across modules and namespaces; imports, `package` and private visibility; dependencies and `Std`; recipe v1 and v2; generics and constraints; protocols and conformances; enum cases and shadowing; `taskgroup` captures; optional binding, `for`, `catch`, tuple patterns; string interpolation; labeled calls turned into struct literals; non-ASCII strings before a reference.
+4. Recording off: `Analysis` and diagnostics are identical to today's. Recording on: the same errors, in the same order.
+5. No span is recorded twice with different targets or types; a debug assertion covers it in tests.
+6. No output contains `__ashe` or `__Ashe`.
+7. Programs with any load, resolution or analysis error produce the existing diagnostic and no records.
+8. Determinism across runs, root spellings and host (macOS and Ubuntu; Fedora on `main`); no writes; no `ashe-ir` or `ashe-codegen-llvm` in the dependency closure.
+9. Fuzz targets run if lexer or parser are touched. They are not expected to be.
+
+## 10. Performance
+
+- `ashe check` must not pay for recording: interleaved A/B against `main`, Debug and Release, exact output, p50/p95, peak RSS and intervals, with an A/A control.
+- New commands: latency and RSS on the small, medium and large fixtures plus a reference-dense one, with output compared to an expected document not produced by the binary under test.
+- Output size in bytes per fixture, because AI-3 budgets depend on it. No token saving is claimed without an agent campaign.
+- No budget is approved in `docs/performance.md`; numbers are reported, and a repeatable `check` regression blocks the phase until explained or accepted.
+
+## 11. Decisions needed
+
+| # | Question | Recommendation |
+|---|---|---|
+| E1 | Commands: two new ones, or subcommands/options of `symbols` | Two new commands; `symbols` v1 stays frozen |
+| E2 | First phase | 2a alone: smallest compiler change, already useful |
+| E3 | Member identity form | `{owner}.{member}` |
+| E4 | Snapshot-local ids for locals | Accept and document; persistent ids wait for AI-7 |
+| E5 | A content hash per file in the response, so a consumer can detect a stale snapshot | Yes, `sha256` per listed file (`sha2` is already in the workspace, but would be new for `ashe-query`); it is change detection, not authenticity |
+| E6 | The package/file shadowing difference in section 3 | File for CORE; do not fix it in this line |
+
+## 12. Compatibility with Ashe Context (AI-3)
+
+Context selection needs stable declaration ids, reference edges, types at positions, name ranges, origins and a way to detect staleness (E5). This design provides them as data and selects nothing. A consumer must:
+
+- key declarations on `id`, never on `file`, which is unstable for generated modules;
+- treat local ids as valid only for the snapshot that produced them;
+- treat `generated` definitions as signatures only;
+- expect no answer for a program that does not compile. Answering during a broken edit needs partial analysis, which is a separate design.
+
+CLI, MCP and LSP must call the same `ashe-query` functions.
+
+## 13. Risks
+
+- Recording points are spread over the analyzer, which CORE changes often (bit operators landed on 2026-12-27). A new expression form without a record would silently lose references; criterion 1 must run over every fixture so this fails in CI.
+- Rendering types from internal names is the likeliest source of leaks; criterion 6.
+- Whether the resolver rewrites generic constraint names has not been verified; 2a must check it first.
