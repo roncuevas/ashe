@@ -24,6 +24,7 @@ ashe-lexer = { path = "../ashe-lexer", version = "0.1.0" }
 ashe-loader = { path = "../ashe-loader", version = "0.1.0" }
 ashe-modules = { path = "../ashe-modules", version = "0.1.0" }
 ashe-package = { path = "../ashe-package", version = "0.1.0" }
+ashe-query = { path = "../ashe-query", version = "0.1.0" }
 ashe-parser = { path = "../ashe-parser", version = "0.1.0" }
 ashe-semantics = { path = "../ashe-semantics", version = "0.1.0" }
 # Resolved for vendoring the nested embedded bridge; the CLI does not link it.

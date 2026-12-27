@@ -2,8 +2,11 @@
 
 **Status:** approved by the CORE owner on 2026-12-25 for decisions 1–7 in section 12. This document is the single specification for AI-2 slice 1. It supersedes every earlier version of this file.
 
-- Phase 0a (loader extraction, no behavior change): implemented in PR #73 (branch `refactor/ashe-loader-phase0a`), single implementing agent. Adds `load_project_sources` and `LoadedProject` for queries.
-- Phase 0b (read-only generated-module discovery) and slice 2 (references): not authorized yet.
+- Phase 0a (loader extraction, no behavior change): merged to `main` through PR #73 (merge commit `e78307a87`). Adds `load_project_sources` and `LoadedProject` for queries.
+- PR #79 (package collision rules, merge commit `56b62c0`): packages now reject `fn` with `foreign fn` and `protocol` with `typealias` of one name, with `module.duplicate_declaration`, as a single file does. Section 4 describes the merged rules.
+- Slice 1 (`ashe symbols --format json <package-root>`): merged to `main` through PR #78 (squash commit `42bfc23`), in the `ashe-query` crate and the CLI. Corrections found while implementing it are in section 13.
+- Phase 0b (read-only generated-module discovery): registered as work after slice 1, to be a separate PR from `main`. Not implemented.
+- Slice 2 (references): not authorized yet.
 - No grammar, AST, `Analysis`, or diagnostic code changes in slice 1.
 
 ## 1. Goals and non-goals
@@ -31,6 +34,7 @@ Rules:
 - The query never calls `ashe_ir::lower`, `ashe_codegen_llvm`, `clang`, `dsymutil`, or any process. A test asserts that `cargo tree -p ashe-query -e normal` contains neither `ashe-ir` nor `ashe-codegen-llvm`.
 - The query writes nothing. `LockPolicy::Ignore` neither reads nor writes `Package.lock`. A test compares the lockfile and the whole tree before and after the query.
 - Fail closed: if loading, resolution, or analysis reports any error, the query prints the existing diagnostic envelope on stderr and exits 1. It prints no symbol list.
+- The semantic gate is `ashe_semantics::analyze`, the same call `ashe check` makes for a package, with one exception: the missing `fn main()` error is dropped, so a library package can be listed (section 13). `ashe check` also runs IR lowering after analysis; `symbols` does not. A package that passes analysis but fails lowering is therefore listed by `symbols` and rejected by `check`. This is a deliberate limit of the gate, not a parity guarantee.
 
 ## 3. Loader and dependency decisions
 
@@ -40,6 +44,7 @@ Rules:
 - `LoadError` is structured and prints nothing. The CLI maps each variant to the output it printed before, so the existing diagnostics are byte-identical.
 - Bundled `Std` modules (`Math`, `Text`, `Collections`) move with the loader to `crates/ashe-loader/std/` (approved).
 - Generated-module discovery (Rust-API and bridge recipes) stays in the CLI through a composition hook until phase 0b (approved). Process-running code (`cargo`, `rustup`) is never part of the query.
+- Until phase 0b, the query checks every package in the dependency graph (the root and each dependency) before loading. A package fails closed if it has an `AsheBridge.toml` at its root, or if the CLI's generator returns modules for it. The CLI has two generators, bridge recipes and Rust-API recipes; both are keyed on `AsheBridge.toml` at a package root, so the recipe rule covers them. The generator check is applied to every package as well, so a future trigger that is not keyed on that file is still refused. Before this change the CLI hook ran for the root only; dependencies were never checked by the generator, which this closes for the query. The compiler still ignores dependency generators, so `check` on the same graph is not yet a complete reference for those packages; that is part of phase 0b.
 - Until phase 0b, a package containing `AsheBridge.toml` fails closed. The interim error code is `bridge.discovery_unavailable` (approved), reported with the existing envelope.
 
 ## 4. Declarations and collision rules
@@ -98,6 +103,8 @@ Canonical text: `{package}.{module joined by '.'}#{kind}:{name}`, with the discr
 
 Examples: `ModulesBasic.Geometry.Point#struct:Point` and `ModulesBasic.Geometry.Point#function:Point` are different symbols.
 
+Canonical text appends `(discriminator)` only when `discriminator` is present. The field is part of `SymbolId`, is always `None` in schema version 1, and is never printed in v1 output.
+
 Uniqueness: identifiers cannot contain `.`, `#`, `:`, or `(`, package names are normalized to `[A-Za-z0-9_]`, and `(kind, name)` is unique within a module by section 4. The canonical text is therefore unambiguous. Tests must assert uniqueness across the matrix.
 
 ## 6. Listed declarations and visibility
@@ -110,6 +117,8 @@ Uniqueness: identifiers cannot contain `.`, `#`, `:`, or `(`, package names are 
 | `enum` | `Program.enums` | AST `Visibility` |
 | `typealias` | `Program.type_aliases` | AST `Visibility` |
 | `protocol` | `Program.protocols` | AST `Visibility` |
+
+`typealias` has namespace `type` in the output. Section 4 says the alias "occupies type and protocol", but schema version 1 gives each record exactly one namespace. The namespace field records the type role; the conflict with a protocol of the same name is enforced by the compiler and is part of the collision matrix (section 13).
 
 Not listed in v1: imports (they define no name), enum cases, struct fields, protocol requirements, and any declaration nested in a function body.
 
@@ -157,6 +166,8 @@ Example renderings from the fixture (section 9): `fn manhattan(_ point: borrow P
 | `file` | string | path relative to the package root, `/` separators |
 | `range` | `{ "start", "end" }` | half-open UTF-8 byte offsets in `file` |
 | `location` | `{ "line", "column" }` | one-based; column counts Unicode scalar values; the location of `range.start` |
+
+JSON object keys are emitted in alphabetical order, as the serializer sorts them. Section 8 specifies the fields and their types, not an order, so the output is valid, deterministic, and matches the schema. The worked example in section 9 shows a different key order, which is not normative.
 
 Rules: relative paths only; byte-identical output for the same source across runs and hosts; sort order `(package, module, file, range.start)`; `range` is the AST `span` of the declaration, unmodified.
 
@@ -223,17 +234,25 @@ Source: `benchmarks/ai-native/corpus/project/modules_basic/Sources/Geometry/Poin
 
 ## 10. Failure policy
 
-Fail closed, with no `partial` field in v1. Errors reuse existing codes: `semantic.unknown_name`, `module.inaccessible_symbol`, and the parse, package, and collision codes in section 4. A package with `AsheBridge.toml` fails with `bridge.discovery_unavailable` until phase 0b (section 3).
+Fail closed, with no `partial` field in v1. Errors reuse existing codes: `semantic.unknown_name`, `module.inaccessible_symbol`, and the parse, package, and collision codes in section 4. A package with `AsheBridge.toml` fails with `bridge.discovery_unavailable` until phase 0b (section 3). The refusal applies to every package in the graph the query reads, including dependencies, and its message names the package. The query never returns a partial list.
 
 ## 11. Tests and gates
 
-- **Positive:** the `modules_basic` package (section 9 as the expected output, hand-written and not copied from program output) and the `v0.5-foundation` package.
+- **Positive:** the `modules_basic` package (section 9 as the expected output, hand-written and not copied from program output) . The `v0.5-foundation` package is not tested yet.
 - **Negative:** unknown name and private cross-module access fail with the existing codes; no symbol list on stdout.
-- **Collisions:** every row of section 4 must be tested (none is yet). Accepted pairs yield distinct identities; rejected pairs yield the listed code and no symbol list.
-- **Unicode:** identifiers accepted by the lexer keep their scalar values; ranges count UTF-8 bytes; columns count scalars.
+- **Collisions:** every row of section 4 is tested on the package path with the package codes (section 13), including the two pairs that PR #79 made rejected. Standalone-file codes are pinned by `file_rules_keep_their_codes`. Accepted pairs yield distinct identities; rejected pairs yield the listed code and no symbol list.
+- **Unicode:** a non-ASCII string literal before a declaration on the same line: ranges count UTF-8 bytes and columns count scalars (tested). Non-ASCII identifiers are not tested: the lexer rejects them today, so the rule is not exercised.
 - **Determinism:** three consecutive runs and a copy of the tree in another directory give identical bytes.
-- **Read-only:** the lockfile and the whole tree are unchanged after a query; no process is spawned (review plus the `cargo tree` assertion).
+- **Read-only:** the lockfile and the whole tree are unchanged after a query (tested); no process is spawned (`cargo tree` assertion in `crates/ashe-query/tests/isolation.rs` checks the dependency closure).
 - **Isolation:** the `cargo tree` assertion in section 2.
+- **Slice 1 gate.** Interleaved `ashe check` A/B of `68c327f` (this branch merged with `main`) against `main` `f7c5e48`, 5 warm-up and 60 measured rounds per class, both sides built from clean directories (`benchmarks/ai-native/ab_check_latency.py`). Every sample must print exactly `Checked <target>` with empty stderr. Results and host load are in `benchmarks/ai-native/results/ai2-slice1-ab-{release,debug}-2026-12-27.json`. Paired median deltas, candidate minus baseline, 95 % bootstrap intervals:
+  - Release latency: small −0.237 ms [−0.268, −0.166]; medium −0.296 [−0.339, −0.208]; large −0.322 [−0.597, −0.226]. No class regresses; the cause of the negative deltas was not investigated, so no speedup is claimed. Load 6–11.
+  - Release peak RSS: small +0.000 MiB [−0.016, +0.000]; medium −0.031 [−0.031, −0.016]; large −0.055 [−0.109, −0.031].
+  - Debug latency: small +0.445 ms [−0.178, +1.016] (upper bound about 15 % of the 6.94 ms baseline p50); medium +0.209 [−0.458, +0.300] (about 4 %); large −0.757 [−2.732, +0.496] (about 0.8 %). Every interval includes zero, but the run was noisy (load 9–13), so it does not bound small debug regressions tightly.
+  - Debug peak RSS: small +0.031 MiB [+0.031, +0.047]; medium +0.047 [+0.031, +0.047]; large +0.180 [+0.094, +0.250]. All three intervals exclude zero.
+  - A later fix changed the semantic gate only for packages without `fn main`. Every measured workload has one, so none was measured again.
+  - No budget is approved in `docs/performance.md`, so these are not gates. The 2026-12-26 files in the same directory measured an older head (`9c1f525` against `ae5625f`) and do not describe this one.
+- **`ashe symbols` cost (release, `68c327f`, 5 warm-up and 60 rounds, `benchmarks/ai-native/measure_symbols.py`).** These measure the command's own cost; they are not token savings. Every sample must match an expected document that does not come from the binary under test (`benchmarks/ai-native/expected/` for small and medium, the generator's definition for large). Small (4 symbols, 2,041 B): p50 5.56 ms, p95 11.56 ms, median peak RSS 3.09 MiB. Medium (5 symbols, 2,611 B): p50 9.10 ms, p95 21.46 ms, 3.19 MiB. Large (961 symbols, 497,281 B): p50 17.63 ms, p95 26.03 ms, 21.00 MiB. Host load was 12–14, so compare these latencies with no other run. The large RSS is higher than `check` (about 15.9 MiB) because the query keeps a resolved copy for the semantic gate and builds the JSON in memory.
 - **Performance (PR #73, measured):** two interleaved A/B runs of `ashe check` with 5 warm-up and 60 measured rounds per class, comparing a candidate from PR #73 with a baseline. Committed evidence: `benchmarks/ai-native/results/ai2-phase0a-ab-clean-debug-2026-12-26.json` (debug) and `…-ab-release-2026-12-26.json` (release). The harness is `benchmarks/ai-native/ab_check_latency.py`, which records binary SHA-256, the repository revision and the host in its output. The two committed files predate that field and contain only `repeats`, `warmup` and per-class samples and summaries. Run-log notes, not recorded in the committed files: the baseline was built from `origin/main` `411995b`; the debug run used clean target directories and the release run used incremental builds; an earlier +0.5 ms debug offset came from a run whose build state was not recorded, and the debug run above does not show it. Treat these results as a run summary, not as a reproducible artifact. Debug paired median deltas (candidate minus baseline, 95 % bootstrap interval): small +0.041 ms [−0.030, +0.080]; medium −0.004 ms [−0.075, +0.045]; large −0.002 ms [−0.437, +0.347]. Every interval includes zero. Release paired median deltas: small +0.040 ms [+0.008, +0.070], an interval that excludes zero in this single run and is not replicated; medium −0.034 ms [−0.084, +0.028]; large +0.021 ms [−0.105, +0.095]. The release p95 moves more than the median: small 6.40 → 7.47 ms, large 28.05 → 31.91 ms, medium 7.98 → 7.06 ms. Scope: `check` only, one host.
 
 ## 12. Decisions
@@ -249,3 +268,25 @@ Approved by the CORE owner on 2026-12-25:
 7. The interim `bridge.discovery_unavailable` error for packages with bridges until phase 0b.
 
 Still open, and to be proposed separately: references and expression types (slice 2), which need an extension of `Analysis`.
+
+## 13. Corrections measured during implementation (2026-12-26)
+
+Implementation found that the matrix in section 4 holds for standalone files (`ashe check <file>`), but a package goes through the resolver first. The query mirrors `ashe check <package>`, so for packages the matrix changes as follows. Package results were measured with `ashe check <package> --diagnostics json`, one `Sources/main.ashe` per case. Standalone-file results come from section 4; only the `fn`/`foreign fn`, `protocol`/`typealias`, and `fn`/`fn` rows were re-measured on standalone files in this work.
+
+| Pair | Package result (`check`, `symbols`) | Standalone file result | Status |
+|---|---|---|---|
+| `fn f` + `fn f` | rejected, `module.duplicate_declaration` | `semantic.duplicate_function` | code differs |
+| `foreign fn f` twice (one or two blocks) | rejected, `semantic.duplicate_foreign_symbol` + `semantic.duplicate_function` | same | matches |
+| `struct`/`enum`/`typealias` duplicates among themselves or with a struct/enum | rejected, `module.duplicate_declaration` | `semantic.duplicate_struct`, `semantic.duplicate_enum`, `semantic.duplicate_type_alias` | code differs |
+| `struct Int` | rejected, `semantic.duplicate_struct` (after the reserved-name change on `main`, commit `992c58e`; before it was `semantic.recursive_struct`) | `semantic.duplicate_struct` | matches |
+| `protocol P` twice | rejected, `module.duplicate_declaration` | `semantic.duplicate_protocol_declaration` | code differs |
+| `fn f` + `foreign fn f` | rejected, `module.duplicate_declaration` (fixed by PR #79; before it was accepted) | rejected, `semantic.duplicate_function` | code differs |
+| `protocol P` + `typealias P` (either order) | rejected, `module.duplicate_declaration` (fixed by PR #79; before it was accepted) | rejected, `semantic.duplicate_type_alias` | code differs |
+
+Decisions and status:
+
+- **Codes.** The query prints the codes `check` prints. Changing them is a compiler change, which slice 1 does not make. The tests in `crates/ashe-cli/tests/symbols/collisions.rs` assert the package codes above.
+- **Divergences: resolved.** The two accepted pairs were a defect of the package pipeline in `check`/`build`. PR #79 (merge `56b62c0`) fixed it in the compiler. The two tests that had been ignored are now active, with `module.duplicate_declaration` as the expected package code. The query needed no rule of its own.
+- **Entry point.** `ashe_semantics::analyze` requires `fn main()`. Library mode (`analyze_library`) skips that requirement and also the signature checks of an existing `main` (async, parameters, generics). The query therefore uses `analyze` when the resolved program has a `main` function and `analyze_library` when it has none. Filtering `MissingEntryPoint` out of `analyze`'s errors is not equivalent: with any error in the list, `analyze` skips generic instance expansion, so a library with a recursive generic instantiation was listed. Tests cover an invalid `main` signature, a semantic error in a library, a recursive generic instantiation in a library, and a library without `main`.
+- **Entry module name.** A package's entry point is the module `main` (`Sources/main.ashe`). A file named `Main.ashe` has no entry point; this is how `check` behaves and is not specific to the query.
+

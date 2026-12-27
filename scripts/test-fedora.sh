@@ -84,6 +84,10 @@ python3 scripts/verify-crate-archives.py
 printf '\n==> Benchmark harness tests\n'
 python3 -m unittest discover -s benchmarks -p 'test_*.py'
 
+printf '\n==> Architecture layering (controls, then the workspace graph)\n'
+ASHE_ARCH_TOOLCHAIN=1.100.1 python3 -m unittest discover -s scripts -p 'test_check_architecture.py'
+python3 scripts/check_architecture.py --toolchain 1.100.1
+
 printf '\n==> AddressSanitizer and UndefinedBehaviorSanitizer ownership test\n'
 cargo +1.100.1 test -p ashe-cli --test sanitizers executes_heap_and_c_runtime_paths_under_sanitizers -- --exact
 
