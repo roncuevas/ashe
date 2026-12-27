@@ -1,6 +1,6 @@
 # Core Language II, CORE-2: numerics design
 
-Status: **decisions D1–D15 approved by the owner (2026-12-23)**. CORE-2A-0 is merged (PR #56, `78f76ec`). CORE-2A-1a is merged (PR #58, `86cad10`: types, aliases, literals, comparisons, checked arithmetic, negation, printing). CORE-2A-1b is merged in two parts: the checked, wrapping, and saturating families for every width (PR #60, `d9b443f`), and ordinary integer conversions `T(value)` (branch `feat/core-2a-1b2-integer-conversions`, pending review). `T(exactly: value)` is **not implemented**: the `ConversionError` representation is decided (option A, §14.5) and implemented in its refactor PR, not yet merged. CORE-2A-2, CORE-2B, and CORE-3 are **not** started.
+Status: **decisions D1–D15 approved by the owner (2026-12-23)**. CORE-2A-0 is merged (PR #56, `78f76ec`). CORE-2A-1a is merged (PR #58, `86cad10`: types, aliases, literals, comparisons, checked arithmetic, negation, printing). CORE-2A-1b is merged in two parts: the checked, wrapping, and saturating families for every width (PR #60, `d9b443f`), and ordinary integer conversions `T(value)` (branch `feat/core-2a-1b2-integer-conversions`, pending review). `T(exactly: value)` is **not implemented**: the `ConversionError` representation is decided (option A, §14.5) and implemented in its refactor PR, not yet merged. CORE-2A-2 is merged (PR #97). CORE-2B and CORE-3 are **not** started beyond the documented evaluation in `docs/reuse-decisions.md`.
 
 Parent document: [`CORE_LANGUAGE_II.md`](CORE_LANGUAGE_II.md). This document refines CORE-2 into CORE-2A (integers) and CORE-2B (floats and operators).
 
@@ -336,7 +336,7 @@ The IO line depends on byte buffers. Its readiness document on `origin/docs/io25
 | **CORE-2A-0** | `IntegerKind`; `Type::Integer(IntegerKind::INT)`; lowering by kind; behavior-preserving | **Merged**, PR #56 (`78f76ec`) |
 | **CORE-2A-1a** | `Int8…Int32`, `UInt8…UInt32`, `Int64`/`UInt64` aliases; literal context and span diagnostics; signed and unsigned comparisons; checked arithmetic and division for every width; negation rules; printing for every width | **Implemented**, branch `feat/core-2a-1a-integer-types` |
 | **CORE-2A-1b** | Explicit conversions; `exactly:` conversions returning `Result`; checked, wrapping, and saturating families for every width | Families **merged** (PR #60). Ordinary conversions **implemented** on `feat/core-2a-1b2-integer-conversions`. `exactly:` **decided** (§14.5: `ConversionError` becomes a synthetic enum); implementation pending |
-| **CORE-2A-2** | Bitwise operators and shifts per §6 | **Implemented**, branch `feat/core-2a-2-bitwise-shifts`; §6.2 and §6.4 approved by the owner. Evidence: section 15 |
+| **CORE-2A-2** | Bitwise operators and shifts per §6 | **Merged** via PR #97 (`1b88ca44`, merge commit on main); §6.2 and §6.4 approved by the owner. Post-merge CI and fuzzing on `1b88ca44` passed; Fedora 44 runs on main only per #103. Evidence: section 15 |
 | **CORE-2B-0** | Shortest round-trip `Float64` printing; exact integer printing | not started; reuse evaluation first (§5.1) |
 | **CORE-2B-1** | `Float32`, literals, explicit rounding, `Float32(exactly:)` | not started |
 | **CORE-2B-2** | `%` for integers; `checkedRemainder`; `MIN % -1` per D3 | not started |
