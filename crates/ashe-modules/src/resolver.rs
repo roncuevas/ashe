@@ -4,12 +4,12 @@ use ashe_ast::{ImportDecl, Program, TypeName, TypeNameKind, Visibility};
 use ashe_lexer::{TokenKind, lex};
 
 use crate::{
-    ModuleError, ModuleErrorKind, ModuleId, ModuleLocation, ModuleSource, ResolvedModules,
-    SourceFile,
+    ModuleError, ModuleErrorKind, ModuleId, ModuleLocation, ModuleSource, Reference,
+    ResolvedModules, SourceFile,
 };
 
 mod rewrite;
-use rewrite::rewrite_program;
+use rewrite::{Sink, rewrite_program};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum Namespace {
@@ -39,8 +39,9 @@ struct Symbol {
     span: ashe_ast::Span,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum DeclarationKind {
+/// The kind of a top-level declaration a name can refer to.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum DeclarationKind {
     Function,
     Foreign,
     Struct,
@@ -72,7 +73,7 @@ pub fn resolve(
     sources: Vec<ModuleSource>,
     direct_dependencies: &BTreeMap<String, Vec<String>>,
 ) -> Result<ResolvedModules, Vec<ModuleError>> {
-    resolve_impl(sources, direct_dependencies, None)
+    resolve_impl(sources, direct_dependencies, None, None)
 }
 
 /// Resolves a complete package graph with one native entry-point package.
@@ -81,13 +82,36 @@ pub fn resolve_package(
     direct_dependencies: &BTreeMap<String, Vec<String>>,
     entry_point_package: &str,
 ) -> Result<ResolvedModules, Vec<ModuleError>> {
-    resolve_impl(sources, direct_dependencies, Some(entry_point_package))
+    resolve_impl(
+        sources,
+        direct_dependencies,
+        Some(entry_point_package),
+        None,
+    )
+}
+
+/// [`resolve_package`] that also returns every top-level reference it resolved,
+/// with module-local spans.
+pub fn resolve_package_recording(
+    sources: Vec<ModuleSource>,
+    direct_dependencies: &BTreeMap<String, Vec<String>>,
+    entry_point_package: &str,
+) -> Result<(ResolvedModules, Vec<Reference>), Vec<ModuleError>> {
+    let mut references = Vec::new();
+    let resolved = resolve_impl(
+        sources,
+        direct_dependencies,
+        Some(entry_point_package),
+        Some(&mut references),
+    )?;
+    Ok((resolved, references))
 }
 
 fn resolve_impl(
     mut sources: Vec<ModuleSource>,
     direct_dependencies: &BTreeMap<String, Vec<String>>,
     entry_point_package: Option<&str>,
+    mut references: Option<&mut Vec<Reference>>,
 ) -> Result<ResolvedModules, Vec<ModuleError>> {
     sources.sort_by(|left, right| left.id.cmp(&right.id));
     let mut errors = Vec::new();
@@ -234,7 +258,10 @@ fn resolve_impl(
             &source.id,
             &scopes[index],
             entry_point_package,
-            &mut errors,
+            &mut Sink {
+                errors: &mut errors,
+                references: references.as_deref_mut(),
+            },
         );
         let start = combined_source.len();
         source.program.shift_spans(start);

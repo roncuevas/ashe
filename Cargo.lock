@@ -93,10 +93,12 @@ name = "ashe-query"
 version = "0.1.0"
 dependencies = [
  "ashe-ast",
+ "ashe-lexer",
  "ashe-loader",
  "ashe-modules",
  "ashe-parser",
  "ashe-semantics",
+ "sha2",
 ]
 
 [[package]]

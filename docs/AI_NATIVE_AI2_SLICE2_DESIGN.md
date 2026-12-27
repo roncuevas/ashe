@@ -82,9 +82,9 @@ References inside generated bodies are omitted: the bodies are placeholders, not
 
 A reference range covers the name only.
 
-- Identifiers, callees and enum targets: the expression span is the name.
+- Identifiers, callees, enum targets, type names and struct literals: the expression or type span can open with parentheses and comments (`(f)()`, `(P)`), so the name is the first such token when the **existing** `ashe-lexer` reads the span.
 - Members: the last token of the expression span.
-- Type names, struct literals, conformances and declarations: the matching identifier token inside the span, found with the **existing** `ashe-lexer` over the pristine source.
+- Conformances, constraints and declarations: the matching identifier token, found with the same lexer over the pristine source.
 
 Adding name spans to the AST is the alternative. It changes a layer CORE owns, so it is not proposed unless the token lookup proves ambiguous.
 
@@ -115,7 +115,33 @@ Each response lists the `sha256` of every file it mentions, computed over the by
 
 Each phase is one pull request with its own gate.
 
-## 9. Acceptance criteria and tests
+### Phase 2a response (implemented)
+
+```text
+{ "schemaVersion": 1, "command": "references", "success": true,
+  "target":     { "id", "file", "range": {"start","end"}, "location": {"line","column"}, "origin" },
+  "references": [ { "file", "range", "location", "origin" } ],
+  "files":      [ { "file", "sha256" } ] }
+```
+
+- Every `range` covers the name only. `references` excludes the declaration and is sorted by file and offset.
+- `origin` is `source`, `generated`, `dependency` or `std`. A dependency file is `Dependencies/{package}/...`, a bundled one `Std/...`.
+- Uses are those in the root package. Uses inside generated bodies and inside dependencies are omitted.
+- Errors add `query.unknown_symbol` and `query.no_symbol_at_position`.
+- The record is `ashe_modules::resolve_package_recording`, taken in `resolve_symbol`; `resolve_package`, which `check` and `build` call, records nothing.
+
+A limit found while implementing: in a package, a binding's type annotation is not resolved, so `const p: P = ...` with a declared `P` fails with `semantic.unknown_type` although the same text passes as a single file. Such programs fail analysis, so the query answers nothing for them; it never omits a use silently. It is not fixed here.
+
+### Phase 2a measurements
+
+Implementation `c0c0541`..`5988ece` against `main` `8117365`; the `references` rows were measured again after the parenthesized-name fix,, macOS ARM64, 60 interleaved rounds, exact output, load 6–19 (`benchmarks/ai-native/results/ai2-slice2a-*-2026-12-27.json`). Deltas are paired medians, candidate minus baseline.
+
+- Release `check`, `build` and `symbols` latency: every 95 % interval includes zero.
+- Debug `build` and `symbols` latency: every interval includes zero. Debug `check` came out 0.7–0.8 ms lower, but an A/A run with an identical binary at another path showed +0.5 to +0.6 ms, so neither a speedup nor a sub-millisecond regression can be claimed or excluded there.
+- Peak RSS with recording off is higher in some cases: Release `check` large +0.26 MiB (1.6 %), Release `symbols` +0.13 to +0.14 MiB, Debug `symbols` large +0.69 MiB (3 %). Debug `check` is slightly lower. The cause was not determined; the Release binary grew by 88 KB.
+- Recording on (`references`) against off (`symbols`) on the same package: medium 4.82 against 4.80 ms p50 (Release). The documents differ, so larger fixtures are not comparable that way. Reference-dense fixture (2,000 uses, 430 KB): p50 26.8 ms and 16.4 MiB in Release, 121.8 ms and 18.0 MiB in Debug.
+
+
 
 1. **Metamorphic rename.** Rename a declaration to a fresh name and apply it to exactly the reported references: the result passes `check` and reports the same references under the new id. Omitting a reference is **not** assumed to fail, since another binding of the old name can make the program compile; so this is not proof of completeness on its own.
    Direct checks complement it: hand-written expected target and range for every construct in the matrix, and the same targets the compiler resolves (canonical names in the resolved program).
