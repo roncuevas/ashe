@@ -259,6 +259,6 @@ The AI-Native sequence remains staged: AI-2 reuses the current human frontend an
 - Cross-compilation requires target-specific Clang, linker, and sysroot support and must be validated separately from host compilation.
 
 ## LLVM integration
-- LLVM/Clang 22.1.8 is used on macOS ARM64 and Fedora 44 CI. Native Fedora 45 provides Clang 23.1.6; its full functional validation passes. Performance reports record the exact Clang version, and comparisons require matching toolchains.
+- LLVM/Clang 22.1.8 is used on macOS ARM64 and in Ubuntu 24.04 and Fedora 44 CI. Native Fedora 45 provides Clang 23.1.6; its full functional validation passes. Performance reports record the exact Clang version, and comparisons require matching toolchains.
 - LLVM integration is through textual IR and the Clang executable; Inkwell is not selected or required.
 - Keep Clang/LLVM versions consistent within a comparison and record the exact version in every benchmark report. Fedora's native release toolchain may differ from the CI toolchain.
