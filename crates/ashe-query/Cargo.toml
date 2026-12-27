@@ -1,0 +1,21 @@
+[package]
+name = "ashe-query"
+version = "0.1.0"
+description = "Read-only symbol queries over Ashe packages"
+repository.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ashe-ast = { path = "../ashe-ast", version = "0.1.0" }
+ashe-loader = { path = "../ashe-loader", version = "0.1.0" }
+ashe-modules = { path = "../ashe-modules", version = "0.1.0" }
+ashe-package = { path = "../ashe-package", version = "0.1.0" }
+ashe-semantics = { path = "../ashe-semantics", version = "0.1.0" }
+
+[lib]
+name = "ashe_query"
+path = "src/lib.rs"
+
+[dev-dependencies]
+ashe-parser = { path = "../ashe-parser", version = "0.1.0" }

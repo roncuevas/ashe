@@ -9,6 +9,7 @@ members = [
     "crates/ashe-modules",
     "crates/ashe-package",
     "crates/ashe-parser",
+    "crates/ashe-query",
     "crates/ashe-semantics",
 ]
 resolver = "3"
