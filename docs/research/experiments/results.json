@@ -1,0 +1,415 @@
+{
+ "compiler_commit": "1b88ca44c62417b3aee0ef969d46e9658fd84526",
+ "note": "Lexer, parser, AST, semantics, IR and LLVM crates are identical at origin/main 1bd8b21393bde5621a15779b0ab7352fcee4a2fd.",
+ "ashe_binary_sha256": "738d9d65925b23b17b3cd40133381d2ff484632721f7852aa14604d3fa90bb49",
+ "date": "2026-12-27",
+ "host": {
+  "cpu": "Apple M1 Pro, 8 cores",
+  "memory_gb": 16,
+  "os": "macOS 27.3.1 (26C91)",
+  "load_average_1m": "2.4-3.4 unless stated"
+ },
+ "tools": {
+  "clang": "Homebrew 22.1.8",
+  "rustc": "1.99.1 (58cf8f9c3), LLVM 23.1.1",
+  "swift": "6.4.4",
+  "zig": "0.17.1",
+  "ruby": "2.6.10"
+ },
+ "cleanup_errors_current": [
+  {
+   "n": 100,
+   "ll_lines": 7487,
+   "ll_bytes": 343305,
+   "drop_calls": 5051,
+   "debug_exe_bytes": 100632,
+   "median_s": {
+    "check": 0.011,
+    "debug total": 0.357,
+    "debug clang -c": 0.09,
+    "debug link": 0.101,
+    "debug dsymutil": 0.026,
+    "debug ashe+overhead": 0.123,
+    "release total": 0.682,
+    "release clang -c": 0.441,
+    "release link": 0.094,
+    "release dsymutil": 0.025,
+    "release ashe+overhead": 0.121,
+    "rust -O": 0.218
+   }
+  },
+  {
+   "n": 200,
+   "ll_lines": 24537,
+   "ll_bytes": 1138955,
+   "drop_calls": 20101,
+   "debug_exe_bytes": 298776,
+   "median_s": {
+    "check": 0.026,
+    "debug total": 0.486,
+    "debug clang -c": 0.237,
+    "debug link": 0.097,
+    "debug dsymutil": 0.026,
+    "debug ashe+overhead": 0.125,
+    "release total": 2.45,
+    "release clang -c": 2.179,
+    "release link": 0.093,
+    "release dsymutil": 0.027,
+    "release ashe+overhead": 0.136,
+    "rust -O": 0.341
+   }
+  },
+  {
+   "n": 400,
+   "ll_lines": 88637,
+   "ll_bytes": 4140655,
+   "drop_calls": 80201,
+   "debug_exe_bytes": 1041816,
+   "median_s": {
+    "check": 0.068,
+    "debug total": 1.625,
+    "debug clang -c": 1.33,
+    "debug link": 0.096,
+    "debug dsymutil": 0.027,
+    "debug ashe+overhead": 0.172,
+    "release total": 16.806,
+    "release clang -c": 16.497,
+    "release link": 0.095,
+    "release dsymutil": 0.026,
+    "release ashe+overhead": 0.188,
+    "rust -O": 0.66
+   }
+  }
+ ],
+ "cleanup_errors_prototype": [
+  {
+   "n": 100,
+   "ll_lines": 2141,
+   "ll_bytes": 95222,
+   "drop_calls": 200,
+   "debug_exe_bytes": 34584,
+   "median_s": {
+    "check": 0.008,
+    "debug total": 0.294,
+    "debug clang -c": 0.052,
+    "debug link": 0.095,
+    "debug dsymutil": 0.028,
+    "debug ashe+overhead": 0.118,
+    "release total": 0.322,
+    "release clang -c": 0.079,
+    "release link": 0.099,
+    "release dsymutil": 0.026,
+    "release ashe+overhead": 0.117,
+    "rust -O": 0.215
+   }
+  },
+  {
+   "n": 200,
+   "ll_lines": 3841,
+   "ll_bytes": 175641,
+   "drop_calls": 400,
+   "debug_exe_bytes": 51096,
+   "median_s": {
+    "check": 0.024,
+    "debug total": 0.298,
+    "debug clang -c": 0.056,
+    "debug link": 0.094,
+    "debug dsymutil": 0.026,
+    "debug ashe+overhead": 0.121,
+    "release total": 0.359,
+    "release clang -c": 0.107,
+    "release link": 0.096,
+    "release dsymutil": 0.026,
+    "release ashe+overhead": 0.129,
+    "rust -O": 0.346
+   }
+  },
+  {
+   "n": 400,
+   "ll_lines": 7241,
+   "ll_bytes": 339241,
+   "drop_calls": 800,
+   "debug_exe_bytes": 67608,
+   "median_s": {
+    "check": 0.064,
+    "debug total": 0.347,
+    "debug clang -c": 0.067,
+    "debug link": 0.096,
+    "debug dsymutil": 0.026,
+    "debug ashe+overhead": 0.158,
+    "release total": 0.456,
+    "release clang -c": 0.163,
+    "release link": 0.095,
+    "release dsymutil": 0.027,
+    "release ashe+overhead": 0.173,
+    "rust -O": 0.629
+   }
+  },
+  {
+   "n": 800,
+   "ll_lines": 14041,
+   "ll_bytes": 673824,
+   "drop_calls": 1600,
+   "debug_exe_bytes": 100632,
+   "median_s": {
+    "check": 0.228,
+    "debug total": 0.533,
+    "debug clang -c": 0.091,
+    "debug link": 0.094,
+    "debug dsymutil": 0.026,
+    "debug ashe+overhead": 0.323,
+    "release total": 0.742,
+    "release clang -c": 0.288,
+    "release link": 0.094,
+    "release dsymutil": 0.026,
+    "release ashe+overhead": 0.334,
+    "rust -O": 1.471
+   }
+  }
+ ],
+ "cleanup_early_returns_current": [
+  {
+   "n": 100,
+   "ll_lines": 7220,
+   "ll_bytes": 321423,
+   "drop_calls": 5150,
+   "debug_exe_bytes": 84088,
+   "median_s": {
+    "check": 0.014,
+    "debug total": 0.324,
+    "debug clang -c": 0.084,
+    "debug link": 0.095,
+    "debug dsymutil": 0.028,
+    "debug ashe+overhead": 0.119,
+    "release total": 0.706,
+    "release clang -c": 0.452,
+    "release link": 0.1,
+    "release dsymutil": 0.027,
+    "release ashe+overhead": 0.126
+   }
+  },
+  {
+   "n": 200,
+   "ll_lines": 24070,
+   "ll_bytes": 1102703,
+   "drop_calls": 20300,
+   "debug_exe_bytes": 232696,
+   "median_s": {
+    "check": 0.034,
+    "debug total": 0.49,
+    "debug clang -c": 0.24,
+    "debug link": 0.095,
+    "debug dsymutil": 0.026,
+    "debug ashe+overhead": 0.129,
+    "release total": 3.77,
+    "release clang -c": 3.519,
+    "release link": 0.095,
+    "release dsymutil": 0.026,
+    "release ashe+overhead": 0.138
+   }
+  },
+  {
+   "n": 400,
+   "ll_lines": 87770,
+   "ll_bytes": 4131341,
+   "drop_calls": 80600,
+   "debug_exe_bytes": 1025272,
+   "median_s": {
+    "check": 0.092,
+    "debug total": 1.72,
+    "debug clang -c": 1.409,
+    "debug link": 0.096,
+    "debug dsymutil": 0.028,
+    "debug ashe+overhead": 0.187,
+    "release total": 21.988,
+    "release clang -c": 21.649,
+    "release link": 0.099,
+    "release dsymutil": 0.029,
+    "release ashe+overhead": 0.209
+   }
+  }
+ ],
+ "cleanup_swift_total_s": {
+  "100": [
+   0.5,
+   0.5,
+   0.49
+  ],
+  "200": [
+   1.66,
+   1.61,
+   1.62
+  ],
+  "400": [
+   12.09,
+   11.38,
+   11.27
+  ],
+  "silgen_destroy_value": {
+   "100": 5059,
+   "200": 20109,
+   "400": 80209
+  }
+ },
+ "clang_200_calls_s": {
+  "load": "about 9",
+  "default": [
+   2.44,
+   2.5
+  ],
+  "tail_merge_off": [
+   0.7,
+   0.63
+  ],
+  "object_bytes": {
+   "default": 17832,
+   "tail_merge_off": 334928
+  }
+ },
+ "runtime_p50_ms": {
+  "rounds": 11,
+  "fib": {
+   "ashe": 1020.3,
+   "rust": 1025.4
+  },
+  "sieve": {
+   "ashe": 21.1,
+   "rust": 20.2
+  },
+  "sum": {
+   "ashe": 326.5,
+   "rust": 323.6
+  },
+  "for_in": {
+   "ashe": 328.2,
+   "rust": 329.0
+  },
+  "wide_struct": {
+   "ashe": 66.4,
+   "rust": 66.9
+  },
+  "strings": {
+   "ashe": 330.3,
+   "rust": 82.3
+  }
+ },
+ "strings_p50_ms": {
+  "rounds": 11,
+  "ashe": 331.8,
+  "rust": 82.6,
+  "swift_inline": 47.8,
+  "swift_long": 120.3,
+  "c0_current": 329.0,
+  "c1_no_number_allocations": 291.5,
+  "c2_no_stream": 98.0,
+  "c3_direct_digits": 51.2,
+  "c4_one_allocation": 34.9,
+  "ashe_static_strings": 9.6
+ },
+ "string_allocations": {
+  "ashe": {
+   "allocs": 6000078,
+   "reallocs": 1000000,
+   "bytes": 1261356922
+  },
+  "rust": {
+   "allocs": 1000064,
+   "reallocs": 900019,
+   "bytes": 95118555
+  },
+  "swift_inline": {
+   "allocs": 190,
+   "bytes": 67125763
+  },
+  "swift_long": {
+   "allocs": 2000190,
+   "bytes": 195125771
+  }
+ },
+ "string_accumulation_min_ms": {
+  "load": "about 9",
+  "50000": 78,
+  "100000": 362,
+  "200000": 1656
+ },
+ "output_1M_lines_min_ms": {
+  "load": "about 11",
+  "ashe_print": 1162,
+  "c_putchar_per_byte": 1167,
+  "c_fwrite": 114
+ },
+ "enum_1M_values": {
+  "1": {
+   "ashe": "0.00 s 34 MB",
+   "rust": "0.00 s 12 MB"
+  },
+  "4": {
+   "ashe": "0.02 s 84 MB",
+   "rust": "0.01 s 20 MB"
+  },
+  "16": {
+   "ashe": "0.06 s 280 MB",
+   "rust": "0.01 s 20 MB"
+  },
+  "64": {
+   "ashe": "0.31 s 1067 MB",
+   "rust": "0.01 s 20 MB"
+  }
+ },
+ "trap_report_p50_ms": {
+  "load": "about 10",
+  "rounds": 15,
+  "fib": [
+   1061.0,
+   1064.7
+  ],
+  "sieve": [
+   21.1,
+   21.2
+  ],
+  "sum": [
+   341.4,
+   339.4
+  ],
+  "for_in": [
+   341.3,
+   340.8
+  ],
+  "wide_struct": [
+   68.9,
+   68.9
+  ],
+  "text_bytes": {
+   "fib": [
+    204,
+    248
+   ],
+   "sieve": [
+    768,
+    820
+   ],
+   "sum": [
+    652,
+    732
+   ],
+   "for_in": [
+    760,
+    832
+   ],
+   "wide_struct": [
+    672,
+    760
+   ]
+  },
+  "order": "[current, with report]"
+ },
+ "cleanup_equivalence": {
+  "seeds": "0-199",
+  "identical": 200,
+  "live_allocations_at_exit": 43
+ },
+ "cli_tests": {
+  "current": "all passed, 4+1 ignored",
+  "prototype": "one failure: async_frame_liveness::fallible_switch_bindings_with_same_name_keep_distinct_cleanup_storage expects 3 cleanup blocks and finds 4"
+ }
+}
