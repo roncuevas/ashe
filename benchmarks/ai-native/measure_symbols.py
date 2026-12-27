@@ -6,9 +6,10 @@ Workload classes are packages (the command accepts only packages):
   medium the committed `modules_basic` package
   large  the generated 80-module package used by the `ashe check` harness
 
-Each class is verified before timing: the command must exit 0 with empty
-stderr, print a JSON document whose `success` is true, and print identical
-bytes on repeated runs. Latency and peak RSS are per process (RUSAGE_CHILDREN
+Every run, including each timed sample, must exit 0 with empty stderr and print
+exactly the expected document. The expected output is not taken from the binary
+under test: `expected/symbols-*.json` for small and medium, and a document built
+from the generator's definition for large. Latency and peak RSS are per process (RUSAGE_CHILDREN
 per sample, as in `ashe check`). Output bytes and symbol counts are recorded.
 This measures the command's own cost; it is not a token-savings measurement.
 
@@ -43,20 +44,57 @@ def symbols_command(binary: Path, target: Path) -> list[str]:
     return [str(binary), "symbols", "--format", "json", str(target)]
 
 
-def verify(binary: Path, target: Path) -> bytes:
-    """Runs the command three times; returns the output after checking it is stable."""
-    outputs = []
-    for _ in range(3):
-        run = subprocess.run(symbols_command(binary, target), capture_output=True, check=False)
-        if run.returncode != 0 or run.stderr:
-            raise RuntimeError(f"symbols failed on {target}: {run.stderr.decode(errors='replace')}")
-        document = json.loads(run.stdout)
-        if document.get("success") is not True:
-            raise RuntimeError(f"symbols did not report success on {target}")
-        outputs.append(run.stdout)
-    if len(set(outputs)) != 1:
-        raise RuntimeError(f"symbols output differs between runs on {target}")
-    return outputs[0]
+def _function(module: str, name: str, start: int, end: int, line: int, *, public: bool) -> dict:
+    signature = f"fn {name}(_ value: borrow Int) -> Int" if public else f"fn {name}()"
+    return {
+        "abi": None,
+        "file": "Sources/" + module.replace(".", "/") + ".ashe",
+        "id": f"LargeGenerated.{module}#function:{name}",
+        "kind": "function",
+        "library": None,
+        "location": {"column": 8 if public else 1, "line": line},
+        "module": module,
+        "name": name,
+        "namespace": "value",
+        "package": "LargeGenerated",
+        "range": {"end": end, "start": start},
+        "signature": signature,
+        "visibility": "public" if public else "private",
+    }
+
+
+def expected_large_symbols() -> bytes:
+    """The `symbols` document for the generated package, built from its source text."""
+    files = mcl.generated_large_project()
+    symbols = []
+    for index in range(mcl.LARGE_MODULES):
+        module = f"Gen.M{index:03d}"
+        text = files[f"Sources/Gen/M{index:03d}.ashe"]
+        for function in range(mcl.LARGE_FUNCTIONS):
+            name = f"f{index:03d}_{function:02d}"
+            start = text.index(f"fn {name}(")
+            end = text.index("}", start) + 1
+            symbols.append(_function(module, name, start, end, text.count("\n", 0, start) + 1, public=True))
+    main_text = files["Sources/main.ashe"]
+    start = main_text.index("fn main()")
+    end = main_text.rindex("}") + 1
+    symbols.append(_function("main", "main", start, end, main_text.count("\n", 0, start) + 1, public=False))
+    document = {"command": "symbols", "schemaVersion": 1, "success": True, "symbols": symbols}
+    return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode()
+
+
+def expected_outputs() -> dict[str, bytes]:
+    return {
+        "small": (HERE / "expected" / "symbols-small.json").read_bytes(),
+        "medium": (HERE / "expected" / "symbols-medium.json").read_bytes(),
+        "large": expected_large_symbols(),
+    }
+
+
+def verify(binary: Path, target: Path, expected: bytes) -> None:
+    run = subprocess.run(symbols_command(binary, target), capture_output=True, check=False)
+    if run.returncode != 0 or run.stderr or run.stdout != expected:
+        raise RuntimeError(f"symbols output mismatch on {target}: {run.stderr.decode(errors='replace')}")
 
 
 def percentile(values: list[float], fraction: float) -> float:
@@ -100,16 +138,18 @@ def main(argv: list[str] | None = None) -> int:
             },
             "classes": {},
         }
+        expected = expected_outputs()
         for name, target in classes.items():
-            output = verify(binary, target)
+            output = expected[name]
+            verify(binary, target, output)
             document = json.loads(output)
             cmd = symbols_command(binary, target)
             for _ in range(a.warmup):
-                measure_cli.require_success(measure_cli.measure_command(cmd), cmd)
+                mcl.require_exact(measure_cli.measure_command(cmd), cmd, output.decode())
             latency, rss = [], []
             for _ in range(a.repeats):
                 m = measure_cli.measure_command(cmd)
-                measure_cli.require_success(m, cmd)
+                mcl.require_exact(m, cmd, output.decode())
                 latency.append(m["elapsed_seconds"] * 1000)
                 rss.append(m["peak_rss_bytes"] / (1024 * 1024))
             report["classes"][name] = {

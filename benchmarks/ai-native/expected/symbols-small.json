@@ -1,0 +1,91 @@
+{
+  "command": "symbols",
+  "schemaVersion": 1,
+  "success": true,
+  "symbols": [
+    {
+      "abi": null,
+      "file": "Sources/main.ashe",
+      "id": "SmallSymbols.main#struct:Counter",
+      "kind": "struct",
+      "library": null,
+      "location": {
+        "column": 1,
+        "line": 1
+      },
+      "module": "main",
+      "name": "Counter",
+      "namespace": "type",
+      "package": "SmallSymbols",
+      "range": {
+        "end": 34,
+        "start": 0
+      },
+      "signature": null,
+      "visibility": "private"
+    },
+    {
+      "abi": null,
+      "file": "Sources/main.ashe",
+      "id": "SmallSymbols.main#function:increment",
+      "kind": "function",
+      "library": null,
+      "location": {
+        "column": 1,
+        "line": 5
+      },
+      "module": "main",
+      "name": "increment",
+      "namespace": "value",
+      "package": "SmallSymbols",
+      "range": {
+        "end": 123,
+        "start": 36
+      },
+      "signature": "fn increment(_ counter: borrow mutable Counter)",
+      "visibility": "private"
+    },
+    {
+      "abi": null,
+      "file": "Sources/main.ashe",
+      "id": "SmallSymbols.main#function:readValue",
+      "kind": "function",
+      "library": null,
+      "location": {
+        "column": 1,
+        "line": 9
+      },
+      "module": "main",
+      "name": "readValue",
+      "namespace": "value",
+      "package": "SmallSymbols",
+      "range": {
+        "end": 198,
+        "start": 125
+      },
+      "signature": "fn readValue(_ counter: borrow Counter) -> Int",
+      "visibility": "private"
+    },
+    {
+      "abi": null,
+      "file": "Sources/main.ashe",
+      "id": "SmallSymbols.main#function:main",
+      "kind": "function",
+      "library": null,
+      "location": {
+        "column": 1,
+        "line": 13
+      },
+      "module": "main",
+      "name": "main",
+      "namespace": "value",
+      "package": "SmallSymbols",
+      "range": {
+        "end": 325,
+        "start": 200
+      },
+      "signature": "fn main()",
+      "visibility": "private"
+    }
+  ]
+}

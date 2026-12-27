@@ -92,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
                 for label in order:
                     cmd = [str(binaries[label]), "check", str(target)]
                     m = measure_cli.measure_command(cmd)
-                    measure_cli.require_success(m, cmd)
+                    mcl.require_exact(m, cmd, f"Checked {target}\n")
                     times[label] = m
                 if r >= a.warmup:
                     samples[name]["baseline"].append(times["baseline"])
