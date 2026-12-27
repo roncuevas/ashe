@@ -178,16 +178,15 @@ No responsibility is demonstrated to be substitutable. The candidates above beco
 
 ## 8. Conformance tests required before any substitution
 
-Existing tests that a replacement must pass unchanged: `async_child_errors.rs`, `async_external_wakeup.rs`, `async_frame_liveness.rs`, `async_capture_ownership.rs`, `tokio_cancellation_scale.rs`, and `async_io1_benchmark.rs` for wakeup and idle behavior.
+Existing tests that a replacement must pass unchanged: `async_child_errors.rs`, `async_external_wakeup.rs`, `async_frame_liveness.rs`, `async_capture_ownership.rs`, `tokio_cancellation_scale.rs`, `async_io1_benchmark.rs` for wakeup and idle behavior, and `tokio_provider_tests.rs::owner_close_waits_for_cancel_ack_and_operation_retirement` for pending-timer shutdown ordering. That existing test verifies close refusal while the operation is pending, retention of the driver, cancellation acknowledgement and retirement before a successful close. Do not duplicate it.
 
 Tests missing today, which a contract would require:
 
 1. Duplicate and late notifications under concurrency (section 4.3), as a stress test against the sink.
 2. Cancellation idempotence for each terminal state (section 4.4), as a direct test of `operation_cancel`.
-3. Shutdown with pending operations (section 4.8): the refusal and its status, and the correct retirement order.
-4. Zero-size and overflow boundaries for every allocation site (section 5.3 and 5.4), not only the two sites audited here.
-5. Alignment of allocated values (finding M1).
-6. Out-of-memory abort behavior, tested with an injected allocator failure.
+3. Zero-size and overflow boundaries for every allocation site (section 5.3 and 5.4), not only the two sites audited here.
+4. Alignment of allocated values (finding M1).
+5. Out-of-memory abort behavior, tested with an injected allocator failure.
 
 ## 9. Decisions and owners
 
