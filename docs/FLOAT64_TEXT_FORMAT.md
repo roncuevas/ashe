@@ -1,6 +1,6 @@
 # Float64 and Float32 text format (CORE-2B-0 policy)
 
-Status: **approved by the owner, 2026-12-27**, including the visible output changes listed in §4. Implementation is CORE-2B-0 and is not part of this document. Behavior listed here as "current" is observed from the runtime's `%.15g` path and is not a guarantee. Nothing in this document is implemented yet.
+Status: **approved by the owner, 2026-12-27**, including the visible output changes listed in §4. **Implemented in CORE-2B-0** (see §7 for evidence). Behavior listed here as "current" is observed from the runtime's `%.15g` path and is not a guarantee. The implementation is described in §6.
 
 Scope: the text produced when a `Float64` (and later a `Float32`) is printed or interpolated. This document does not change literal syntax, conversions, or `Float(Int)` precision (those are in `docs/CORE_2_NUMERICS.md` §4 and §5).
 
@@ -69,14 +69,27 @@ This is a visible output change. The owner approved it explicitly on 2026-12-27,
 ## 6. Implementation constraints (CORE-2B-0)
 
 - Digits come from Ryu's `d2s_buffered_n` text (`<digits>[.<digits>]E<sign?><exponent>`, with no trailing zeros; zero prints `0E0` or `-0E0`). Ryu's internal `d2d` is `static`, so the runtime reformats this text instead of modifying the vendored source. The reformatting is a small pure function that is tested directly.
-- The layout function is written once in the runtime and is used for both `print` and interpolation (`function_string_output.rs` currently has three `%.15g` sites that would all be replaced).
+- The layout function is written once in the runtime and is used for both `print` and interpolation. The three `%.15g` sites in `function_string_output.rs` now call `ashe_float64_text`.
 - Ryu's `d2s()` (heap) and `d2fixed` are not used.
 
-## 7. Evidence still required before implementation
+## 7. Evidence
 
-- Bit-exact round-trip on the two-million-value set: **done on macOS ARM64**, 0 failures. Harness: `benchmarks/float-printing/`.
-- Minimal digit count and nearest correct rounding for the same set: **done on macOS ARM64**, 0 failures. Harness: `benchmarks/float-printing/`.
-- Fedora 44 x86_64 and aarch64 containers: **not done**. Ryu must be built and compared there with the same vectors.
-- Performance and object size on those hosts: macOS ARM64 is measured; Fedora is not.
-- Unit tests for the layout function, one per rule above, including zero, `-0.0`, the scientific thresholds, `inf`/`-inf`/`nan`, and the `e`-notation exponent width.
-- The pinned probe tests named in §4, written as real tests.
+- Bit-exact round-trip, minimal digit count, and nearest-among-round-tripping-candidates on the 2,000,000-value set: **done on macOS ARM64**, 0 failures. Harness: `benchmarks/float-printing/`.
+- Layout compared with an independent Python implementation of this policy on the same 2,000,000 values: **done**, 0 mismatches.
+- Runtime tests (`crates/ashe-cli/tests/float_text_runtime.rs`): 200,000 generated and edge vectors (signed zeros, infinities, NaN, subnormal minimum, maximum, every power of two, every power of ten), with round-trip, minimal digits against Rust's shortest formatting, and layout rules; a sanitized run under ASan and UBSan; locale independence under `de_DE.UTF-8`; the equal-candidate tie.
+- Language tests (`crates/ashe-cli/tests/language_core/float_text.rs`): the `float_special` and `int_to_float_precision` probes, notation thresholds, shortest round-trip, tie, interpolation, subnormal and maximum.
+- Sanitized program run (`crates/ashe-cli/tests/sanitizers_float_text.rs`) at debug and release.
+- Expected outputs changed by the approved policy: `arithmetic_and_conversions` (`Float64(42)` and `Float(43)` print `42.0` and `43.0`) and `rust_api_binding_generation` (`scale(1.5, 2.0)` prints `3.0`). The inventory criterion: a test changes only if it prints a value that differs between `%.15g` and this layout (an integer-valued float, `-0.0`, NaN, more than 15 significant digits, or an exponent outside `[-4, 16)`). Two tests met it; the full workspace run shows no other change.
+- Platform validation on the final tree:
+  - macOS ARM64 (Darwin 27.3.0, Homebrew clang 22.1.8): clippy with `-D warnings` clean; full workspace `cargo test --workspace --locked --no-fail-fast`: 943 passed, 0 failed.
+  - Fedora 44 aarch64, native (clang 22.1.8, rustc 1.101.0): full workspace run: 941 passed, 1 failed. The failure is `native_io_bridge` in the run from `/work` and `query_dependency_closure_excludes_ir_and_llvm` in the run from `/ashe-checkout`; each depends on the checkout path or a stale test build, not on float text. Before the rebase, `native_io_bridge` passed on both the branch and `origin/main`, each built from a clean `ashe-cli` in its own path. The float tests (runtime, sanitized, language) pass in each run. A fresh-cache full rerun is pending: Docker Desktop stopped starting after the host disk filled, and a rerun needs it.
+  - Fedora 44 x86_64, emulated under QEMU (same toolchain, not native hardware): focused float tests 14 of 14 passed on the final tree. The full workspace has not been run on x86_64.
+- Measurements (macOS ARM64, debug profile, `ashe build` of one program per row, 5 samples per variant, median and minimum): baseline is `origin/main` built from its own worktree.
+
+| Program | Output | Binary (bytes) | Build median (min) | Run median (min) |
+| --- | --- | --- | --- | --- |
+| 200,000 `Int` prints | identical (SHA-256 prefix match) | 34,392 → 34,384 | 0.17 s (0.16) → 0.17 s (0.17) | 0.016 s (0.015) → 0.015 s (0.015) |
+| 200,000 `Float64` prints (accumulated `+ 0.1`) | changed, as approved | 34,392 → 70,272 | 0.18 s (0.17) → 0.26 s (0.25) | 0.057 s (0.055) → 0.057 s (0.053) |
+| Two `Float64` prints | changed, as approved | 34,392 → 70,280 | 0.18 s (0.18) → 0.25 s (0.25) | 0.003 s → 0.003 s |
+
+  Limits: five sequential samples per variant, not interleaved by round; the debug profile only; the release profile and the Linux link time are not measured. The added cost is the Ryu tables and the layout, present only in programs that print `Float64`. Programs without `Float64` printing are unchanged in output and in measured size and time.

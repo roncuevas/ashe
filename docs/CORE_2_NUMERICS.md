@@ -26,7 +26,7 @@ Each row was checked against source or probes at `4e29dbb`.
 | Mixed operands | `Int + Float64` is rejected | probe `mixed_add` |
 | `Int(Float64)` | Requires `try`. Rejects NaN, out-of-range, and fractional values. Error is text `"conversion error"`, not the `ConversionError` enum | probe `float_to_int_frac` |
 | `Float(Int)` | Explicit; rounds beyond 2^53 | probe `int_to_float_precision` |
-| `Float64` printing | 15 significant digits, not round-trip exact. `-0.0` prints `-0`, NaN prints `nan` | probes `float_special`, `int_to_float_precision` |
+| `Float64` printing | Shortest round-trip digits with the layout in `docs/FLOAT64_TEXT_FORMAT.md` (CORE-2B-0): `-0.0` prints `-0.0`, NaN prints `nan`, `42.0` keeps `.0` | tests `float_special`, `int_to_float_precision`, `float_text_*` (`language_core/float_text.rs`), `float_text_runtime.rs` |
 | Bitwise operators | Absent. Lexer has `&` (`Ampersand`) and `||`, but no `\|`, `^`, `~`, `<<`, `>>` tokens | `ashe-lexer` token set |
 | Float remainder | Absent | `function_operators.rs` has `fadd`, `fsub`, `fmul`, `fdiv` only |
 | `UInt`, `Float32` | Absent | probes |
@@ -337,7 +337,7 @@ The IO line depends on byte buffers. Its readiness document on `origin/docs/io25
 | **CORE-2A-1a** | `Int8…Int32`, `UInt8…UInt32`, `Int64`/`UInt64` aliases; literal context and span diagnostics; signed and unsigned comparisons; checked arithmetic and division for every width; negation rules; printing for every width | **Implemented**, branch `feat/core-2a-1a-integer-types` |
 | **CORE-2A-1b** | Explicit conversions; `exactly:` conversions returning `Result`; checked, wrapping, and saturating families for every width | Families **merged** (PR #60). Ordinary conversions **implemented** on `feat/core-2a-1b2-integer-conversions`. `exactly:` **decided** (§14.5: `ConversionError` becomes a synthetic enum); implementation pending |
 | **CORE-2A-2** | Bitwise operators and shifts per §6 | **Merged** via PR #97 (`1b88ca44`, merge commit on main); §6.2 and §6.4 approved by the owner. Post-merge CI and fuzzing on `1b88ca44` passed; Fedora 44 runs on main only per #103. Evidence: section 15 |
-| **CORE-2B-0** | Shortest round-trip `Float64` printing; exact integer printing | not started; reuse evaluation first (§5.1) |
+| **CORE-2B-0** | Shortest round-trip `Float64` printing; exact integer printing | **Implemented** (branch `impl/core-2b-0-float-print`): vendored Ryu digit core, Ashe layout, tests. Review pending; Fedora validation pending. Reuse record: `docs/reuse-decisions.md` |
 | **CORE-2B-1** | `Float32`, literals, explicit rounding, `Float32(exactly:)` | not started |
 | **CORE-2B-2** | `%` for integers; `checkedRemainder`; `MIN % -1` per D3 | not started |
 | **CORE-2B-3** | NaN, infinity, negative zero; float not `Hashable`; `truncatingRemainder` only if needed | not started |
@@ -357,7 +357,7 @@ Common to every stage: `cargo test --workspace --locked`, `cargo clippy --worksp
   - Checked, wrapping, and saturating families match a reference model on edge values.
   - Printing is exact for all widths. Subscript with non-`Int` index is a compile error.
 - **CORE-2A-2:** operators on each width match a reference model; shifts with negative or ≥-width counts trap; `>>` is arithmetic for signed and logical for unsigned; parser test for `Array<Array<Int>>` after `>>` is introduced; precedence test `a & b == 0`.
-- **CORE-2B-0:** `Float64` printing round-trips for a fixed sample set; `-0.0` prints `-0.0`.
+- **CORE-2B-0:** `Float64` printing: 200,000-value runtime sample plus edge vectors round-trip bit for bit, have minimal digit counts, and follow the layout rules; `-0.0` prints `-0.0`; the tie rule and notation thresholds are tested; the layout runs clean under ASan and UBSan.
 - **CORE-2B-1:** `Float32` values round-trip with `Float32` printing; out-of-range literal is an error; mixing widths is an error.
 - **CORE-2B-2:** identity `x == (x / y) * y + x % y` over a fixed sample set; `MIN % -1` traps and `checkedRemainder` returns overflow; division by zero is distinct.
 - **CORE-2B-3:** NaN comparisons are IEEE; `-0.0 == 0.0`; floats are not `Hashable`.
@@ -398,7 +398,7 @@ Resolved on 2026-12-24:
 
 Open:
 
-4. **Float shortest-printing reuse (§5.1).** Still open. Compare Ryu, Dragonbox, `std::to_chars`, and the C and Rust alternatives, and record the choice in `docs/reuse-decisions.md` before CORE-2B-0. No runtime C++ dependency for float printing unless no simpler adequate option exists.
+4. **Float shortest-printing reuse (§5.1).** Closed for CORE-2B-0: the evaluation is in `docs/reuse-decisions.md`, Ryu (C, Apache-2.0 OR BSL-1.0) is vendored as a private runtime dependency, and no C++ runtime is added.
 
 ## 12. Risks
 
@@ -462,6 +462,9 @@ Narrow types (`Int8`–`Int32`, `UInt8`–`UInt32`, `UInt`, `UInt64`) are reject
 Built from `origin/main` at `4e29dbb`, and from the PR #56 candidate for the comparison runs.
 
 | Probe | Program | Result |
+
+Results below are historical, recorded at `origin/main` `4e29dbb`. CORE-2B-0 changes the `Float64` rows (`float_special`, `int_to_float_precision`); the current expected text is in `crates/ashe-cli/tests/language_core/float_text.rs`.
+
 | --- | --- | --- |
 | `mixed_add` | `1 + 2.0` | `operator + cannot be applied to Int and Float64` |
 | `float_special` | `print(-0.0)`, `0.0 / 0.0`, `1.0 / 0.0` | `-0`, `nan`, `inf` |
