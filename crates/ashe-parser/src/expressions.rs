@@ -10,10 +10,16 @@ const LOGICAL_OR: u8 = 2;
 const LOGICAL_AND: u8 = 4;
 const EQUALITY: u8 = 6;
 const COMPARISON: u8 = 8;
+const BITWISE_OR: u8 = 10;
+const BITWISE_XOR: u8 = 12;
+const BITWISE_AND: u8 = 14;
+const SHIFT: u8 = 16;
 const ADDITIVE: u8 = 18;
 const MULTIPLICATIVE: u8 = 20;
 /// Operand of prefix `-` and `!`: takes multiplicative operators, not additive.
 const NEGATION_OPERAND: u8 = ADDITIVE + 1;
+/// Operand of prefix `~`: takes no binary operator, so `~a * b` is `(~a) * b`.
+const BITWISE_NOT_OPERAND: u8 = MULTIPLICATIVE + 1;
 /// Postfix call, subscript, and member access apply to a right side of at most this power.
 const POSTFIX: u8 = MULTIPLICATIVE + 2;
 
@@ -227,6 +233,20 @@ impl Parser<'_, '_> {
                     },
                 })
             }
+            TokenKind::Tilde => {
+                self.advance();
+                let operand = self.expression(BITWISE_NOT_OPERAND)?;
+                Ok(Expression {
+                    span: Span {
+                        start: token.span.start,
+                        end: operand.span.end,
+                    },
+                    kind: ExpressionKind::Unary {
+                        operator: UnaryOperator::BitwiseNot,
+                        operand: Box::new(operand),
+                    },
+                })
+            }
             TokenKind::Bang => {
                 self.advance();
                 let operand = self.expression(NEGATION_OPERAND)?;
@@ -386,6 +406,13 @@ impl Parser<'_, '_> {
             TokenKind::GreaterEqual => {
                 Some((BinaryOperator::GreaterEqual, COMPARISON, COMPARISON + 1))
             }
+            TokenKind::Pipe => Some((BinaryOperator::BitwiseOr, BITWISE_OR, BITWISE_OR + 1)),
+            TokenKind::Caret => Some((BinaryOperator::BitwiseXor, BITWISE_XOR, BITWISE_XOR + 1)),
+            TokenKind::Ampersand => {
+                Some((BinaryOperator::BitwiseAnd, BITWISE_AND, BITWISE_AND + 1))
+            }
+            TokenKind::ShiftLeft => Some((BinaryOperator::ShiftLeft, SHIFT, SHIFT + 1)),
+            TokenKind::ShiftRight => Some((BinaryOperator::ShiftRight, SHIFT, SHIFT + 1)),
             TokenKind::Plus => Some((BinaryOperator::Add, ADDITIVE, ADDITIVE + 1)),
             TokenKind::Minus => Some((BinaryOperator::Subtract, ADDITIVE, ADDITIVE + 1)),
             TokenKind::Star => Some((BinaryOperator::Multiply, MULTIPLICATIVE, MULTIPLICATIVE + 1)),

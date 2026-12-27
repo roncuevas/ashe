@@ -315,7 +315,9 @@ fn const_integer_value<S>(
                 UnaryOperator::Negative => value
                     .checked_neg()
                     .ok_or(ConstIntError::Overflow(expression.span))?,
-                UnaryOperator::Not => return Ok(None),
+                // Bitwise not and shifts depend on the operand's width, which
+                // this i128 evaluation does not model, so they are never folded.
+                UnaryOperator::Not | UnaryOperator::BitwiseNot => return Ok(None),
             };
             Ok(Some(value))
         }
@@ -338,6 +340,14 @@ fn const_integer_value<S>(
                 | BinaryOperator::LessEqual
                 | BinaryOperator::Greater
                 | BinaryOperator::GreaterEqual => return Ok(None),
+                // Bitwise results and shifts discard or reinterpret bits at the
+                // operand's width. Folding them in i128 would disagree with runtime,
+                // so they are left to the runtime check (see the `IntegerKind` contract).
+                BinaryOperator::BitwiseOr
+                | BinaryOperator::BitwiseXor
+                | BinaryOperator::BitwiseAnd
+                | BinaryOperator::ShiftLeft
+                | BinaryOperator::ShiftRight => return Ok(None),
                 BinaryOperator::Add => left.checked_add(right),
                 BinaryOperator::Subtract => left.checked_sub(right),
                 BinaryOperator::Multiply => left.checked_mul(right),
@@ -440,6 +450,13 @@ fn is_comparison(operator: BinaryOperator) -> bool {
     matches!(operator, BinaryOperator::Equal | BinaryOperator::NotEqual)
 }
 
+fn is_bitwise(operator: BinaryOperator) -> bool {
+    matches!(
+        operator,
+        BinaryOperator::BitwiseOr | BinaryOperator::BitwiseXor | BinaryOperator::BitwiseAnd
+    )
+}
+
 fn is_ordering(operator: BinaryOperator) -> bool {
     matches!(
         operator,
@@ -522,6 +539,7 @@ fn unary_name(operator: UnaryOperator) -> &'static str {
         UnaryOperator::Positive => "+",
         UnaryOperator::Negative => "-",
         UnaryOperator::Not => "!",
+        UnaryOperator::BitwiseNot => "~",
     }
 }
 
@@ -535,6 +553,11 @@ fn binary_name(operator: BinaryOperator) -> &'static str {
         BinaryOperator::LessEqual => "<=",
         BinaryOperator::Greater => ">",
         BinaryOperator::GreaterEqual => ">=",
+        BinaryOperator::BitwiseOr => "|",
+        BinaryOperator::BitwiseXor => "^",
+        BinaryOperator::BitwiseAnd => "&",
+        BinaryOperator::ShiftLeft => "<<",
+        BinaryOperator::ShiftRight => ">>",
         BinaryOperator::Add => "+",
         BinaryOperator::Subtract => "-",
         BinaryOperator::Multiply => "*",

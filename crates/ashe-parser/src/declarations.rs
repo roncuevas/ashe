@@ -397,7 +397,7 @@ impl Parser<'_, '_> {
                     break;
                 }
             }
-            self.expect(TokenKind::Greater, "`>` after generic type parameters")?;
+            self.expect_generic_close("`>` after generic type parameters")?;
         }
         self.expect(TokenKind::LeftParen, "`(`")?;
 
@@ -492,7 +492,7 @@ impl Parser<'_, '_> {
                 }
             }
             end = self
-                .expect(TokenKind::Greater, "`>` after generic arguments")?
+                .expect_generic_close("`>` after generic arguments")?
                 .span
                 .end;
         }
