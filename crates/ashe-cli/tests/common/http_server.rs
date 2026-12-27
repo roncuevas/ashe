@@ -288,10 +288,10 @@ mod negative_controls {
             .expect_err("the budget expires before any client connects");
         assert!(started.elapsed() < Duration::from_secs(5));
         assert_eq!(Arc::strong_count(&probe), 1);
-        assert!(
-            TcpStream::connect(address).is_err(),
-            "the cancelled server must not accept later connections"
-        );
+        match observe_late_client(address, IO_TIMEOUT) {
+            LateClient::Refused | LateClient::ResetOrClosed => {}
+            other => panic!("the cancelled server must not accept later connections: {other:?}"),
+        }
     }
 
     /// A late client is refused after cancellation, not served.
@@ -302,13 +302,148 @@ mod negative_controls {
         let join_error = server
             .join_within(Duration::from_millis(50))
             .expect_err("the budget expires before the client starts");
-        match TcpStream::connect(address) {
-            Err(_) => {}
-            Ok(stream) => {
-                drop(stream);
-                panic!("{}", late_connection_report(address, &join_error));
+        match observe_late_client(address, IO_TIMEOUT) {
+            LateClient::Refused | LateClient::ResetOrClosed => {}
+            other => panic!(
+                "late client was {other:?}, not refused; {}",
+                late_connection_report(address, &join_error)
+            ),
+        }
+    }
+
+    /// What a client that connects after cancellation observes.
+    #[derive(Debug, PartialEq, Eq)]
+    enum LateClient {
+        /// The kernel refused the connection: nothing listens on the port.
+        Refused,
+        /// The connection was reset or closed before any response.
+        ResetOrClosed,
+        /// The connection stayed open without a response until the timeout, so
+        /// a listener is still accepting it.
+        StillAccepting,
+        /// The server answered, so its handler ran.
+        Served,
+    }
+
+    /// Connects, sends a request, and classifies the reply. A reset or EOF means
+    /// nothing answers the port. A descriptor copied into a child between `fork`
+    /// and `exec` keeps the socket alive only until that child executes, so it
+    /// shows up as a reset, not an answer. Only an open listener or a response
+    /// is a failure.
+    fn observe_late_client(address: SocketAddr, timeout: Duration) -> LateClient {
+        let Ok(stream) = TcpStream::connect(address) else {
+            return LateClient::Refused;
+        };
+        classify_connected_client(stream, timeout)
+    }
+
+    /// Classifies a client that already connected, as `observe_late_client` does.
+    fn classify_connected_client(mut stream: TcpStream, timeout: Duration) -> LateClient {
+        // The peer may reset the connection before the timeout is set; macOS then
+        // rejects the option with EINVAL. That is the same reset as a read error.
+        if stream.set_read_timeout(Some(timeout)).is_err() {
+            return LateClient::ResetOrClosed;
+        }
+        // A failed write means the peer already reset the connection; the read
+        // below reports that reset.
+        let _ = std::io::Write::write_all(&mut stream, b"GET / HTTP/1.1\r\n\r\n");
+        let mut byte = [0u8; 1];
+        match std::io::Read::read(&mut stream, &mut byte) {
+            Ok(0) => LateClient::ResetOrClosed,
+            Ok(_) => LateClient::Served,
+            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                LateClient::StillAccepting
+            }
+            Err(_) => LateClient::ResetOrClosed,
+        }
+    }
+
+    /// Positive control: a listener that stays open accepts the connection and
+    /// never answers, so the classification must report a live listener.
+    #[test]
+    fn positive_control_open_listener_is_still_accepting() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind control listener");
+        let address = listener.local_addr().expect("control address");
+        let observed = observe_late_client(address, Duration::from_millis(200));
+        drop(listener);
+        assert_eq!(observed, LateClient::StillAccepting);
+    }
+
+    /// Writes the release byte to a control child, once, on release or unwind,
+    /// so a failing test cannot leave the child blocked before exec.
+    struct ControlGate(Option<std::io::PipeWriter>);
+
+    impl ControlGate {
+        fn release(&mut self) {
+            if let Some(mut writer) = self.0.take() {
+                let _ = std::io::Write::write_all(&mut writer, b"g");
             }
         }
+    }
+
+    impl Drop for ControlGate {
+        fn drop(&mut self) {
+            self.release();
+        }
+    }
+
+    /// Positive control for the observed race: a child copies the listener
+    /// between `fork` and `exec` and waits there. The parent closes its listener,
+    /// connects, and only then releases the child. The child executes, its copy
+    /// closes, and the connected client sees a reset. No timed sleep orders these
+    /// steps: each one waits for the previous step's notice.
+    #[test]
+    fn positive_control_copied_descriptor_is_a_reset_not_an_answer() {
+        use std::os::unix::process::CommandExt;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind control listener");
+        let address = listener.local_addr().expect("control address");
+        // The child runs in its own process, so both notices travel by pipe.
+        let (mut notice_reader, notice_writer) = std::io::pipe().expect("control notice pipe");
+        let (mut gate_reader, gate_writer) = std::io::pipe().expect("control gate pipe");
+        let mut gate = ControlGate(Some(gate_writer));
+        let spawner = thread::spawn(move || {
+            let mut command = std::process::Command::new("sleep");
+            command
+                .arg("1")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            // SAFETY: the hook runs in the forked child before exec. It performs
+            // one write, one blocking read, and allocates nothing and takes no lock.
+            unsafe {
+                command.pre_exec(move || {
+                    let _ = std::io::Write::write_all(&mut &notice_writer, b"f");
+                    // Blocks until the parent writes the release byte.
+                    let mut release = [0u8; 1];
+                    let _ = std::io::Read::read(&mut gate_reader, &mut release);
+                    Ok(())
+                });
+            }
+            let mut child = command.spawn().expect("spawn control child");
+            let _ = child.wait();
+        });
+        // A reader thread delivers the fork notice, so the wait can time out.
+        let (notice, forked) = mpsc::channel();
+        thread::spawn(move || {
+            let mut byte = [0u8; 1];
+            let read = std::io::Read::read(&mut notice_reader, &mut byte);
+            let _ = notice.send(read.is_ok_and(|count| count == 1));
+        });
+        let forked = forked
+            .recv_timeout(IO_TIMEOUT)
+            .expect("control child reported its fork within the budget");
+        assert!(forked, "control child must write its fork notice");
+        drop(listener);
+        let connected = TcpStream::connect(address)
+            .expect("the copied descriptor still accepts while the child waits");
+        // Release the child: it now executes and closes its copy of the listener.
+        // The child also holds a copy of the gate's write end, so release is an
+        // explicit byte, not end-of-file. The guard releases on unwind too.
+        gate.release();
+        let observed = classify_connected_client(connected, IO_TIMEOUT);
+        spawner.join().expect("control spawner");
+        assert_eq!(observed, LateClient::ResetOrClosed);
     }
 
     /// Describes a late connection that succeeded after cancellation. It runs
