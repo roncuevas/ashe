@@ -2,9 +2,9 @@
 
 **Estado:** propuesta de diseño, sin implementación ni autorización funcional. El nombre IO3-B2 es provisional; el roadmap actual solo nombra IO3 como slice y IO3-B1 como prueba privada de GET. Este documento no concede GO de HTTP público ni GO global de v0.9.
 
-**Base auditada:** `main` en `fa2cb96b8ece89ad3f5fc66377aa83a917481f30`, con #70, #71, #74, #81, #82 y #86 integrados. Los workflows post-merge de #81 y #82 y los de #74/#86 están verdes. La matriz actual conserva SHA de fuente, CLI, emisor, harness, fixtures y LLVM.
+**Base de la evidencia de profiling:** `main` en `fa2cb96b8ece89ad3f5fc66377aa83a917481f30`, con #70, #71, #74, #81, #82 y #86 integrados. La matriz conserva SHA de fuente, CLI, emisor, harness, fixtures y LLVM; es un snapshot histórico, no una medición del `main` actual.
 
-**Coordinación CORE:** la documentación de trabajo de CORE (`CORE_LANGUAGE_II.md` y `CORE_2_NUMERICS.md`, consultada en el worktree `5c84989`) aprueba que `Bytes` sea un tipo público independiente y permite considerar `Array<UInt8>` como almacenamiento provisional. La superficie pública (decisión 6a), el prelude y la elección de representación siguen abiertas en ese material. Esos archivos no están en el `main` auditado de este PR; ninguna decisión CORE se presenta como integrada. CORE conserva la propiedad de la API y sus enums compartidos. El contrato de transporte y cualquier cambio en `Type` requieren acuerdo conjunto y un PR compartido revisado por ambas líneas. Véase el [handoff CORE/IO](IO3_B2_CORE_IO_HANDOFF.md).
+**Base documental actualizada:** este diseño se reconcilió con `main@b4269d6`, que ya integra #78, #93, #95 y #98. `CORE_LANGUAGE_II.md` y `CORE_2_NUMERICS.md` están en `main`: CORE define `Bytes` como tipo público independiente, permite `Array<UInt8>` como representación interna provisional y descarta un alias público permanente. Siguen abiertas la superficie pública (decisión 6a), la ubicación en el prelude y las reglas concretas de representación, ownership y mutación. Esas decisiones de diseño no implementan `Bytes` ni autorizan su API. CORE conserva la propiedad del tipo y sus enums compartidos; el contrato de transporte y los cambios compartidos a `Type` requieren acuerdo CORE/IO. Véase el [handoff CORE/IO](IO3_B2_CORE_IO_HANDOFF.md).
 
 ## 1. Dictamen de estado
 
@@ -141,7 +141,7 @@ Se construyeron con el CLI Debug de 75,068,792 B y salida de consumer selecciona
 
 ## 6. Benchmark async integrado
 
-`benchmarks/results/async-final-main-matrix-20261227.json` se capturó en macOS 27.3.1 ARM64 con Rust 1.99.1 y Clang 22.1.8, commit fuente `fa2cb96b8ece89ad3f5fc66377aa83a917481f30`. Ejecutó 45 combinaciones (nueve formas × 1/8/16/32/64) y tres rondas alternadas. Antes del intervalo medido, cada combinación ejecutó `ashe run` con salida exacta, stderr vacío, status 0 y hash de fuente; el harness volvió a comprobar la identidad de fuente al perfilar. El registro marca `working_tree_dirty=true`; el hash del código del compilador y los hashes por fuente/LLVM identifican las entradas medidas, pero el resultado no se describe como un checkout limpio. El reporte Clang guarda el archivo crudo comprimido y su hash. `await_loop` mantiene el binario/IR constante mientras cambia su bound, separando concurrencia dinámica de fuente desenrollada.
+`benchmarks/results/async-final-main-matrix-20261227.json` se capturó en macOS 27.3.1 ARM64 con Rust 1.99.1 y Clang 22.1.8, commit fuente `fa2cb96b8ece89ad3f5fc66377aa83a917481f30`, antes de que #78, #93, #95 y #98 se integraran. Ejecutó 45 combinaciones (nueve formas × 1/8/16/32/64) y tres rondas alternadas. Antes del intervalo medido, cada combinación ejecutó `ashe run` con salida exacta, stderr vacío, status 0 y hash de fuente; el harness volvió a comprobar la identidad de fuente al perfilar. El registro marca `working_tree_dirty=true`; el hash del código del compilador y los hashes por fuente/LLVM identifican las entradas medidas, pero el resultado no se describe como un checkout limpio. El reporte Clang guarda el archivo crudo comprimido y su hash. `await_loop` mantiene el binario/IR constante mientras cambia su bound, separando concurrencia dinámica de fuente desenrollada. Esta evidencia caracteriza ese snapshot y no se atribuye a `main@b4269d6`.
 
 Resumen de casos (tiempo de emisión es del emisor; check y RSS p50 se calculan de 3 muestras). El JSON tiene todos los p50/p95 y hashes:
 
@@ -166,7 +166,7 @@ Evidencia emparejada incremental complementaria:
 
 #70 elimina el `children.iter().position(...)` repetido y conserva el índice disponible en el recorrido. Se mantiene como corrección estructural dentro del baseline integrado; no hay en los resultados revisados una comparación de tiempo aislada que permita atribuirle una mejora porcentual. Las cifras de cada PR usan fixtures y pares que aíslan el cambio correspondiente; no se multiplican ni suman para fabricar una delta causal total de #70+#71+#74+#81+#86.
 
-La cancelación masiva de 1,000 timers no se repitió: la evidencia anterior registra un intento de más de diez minutos interrumpido y una campaña determinista de cancelación 10/50/100% para 100 operaciones. No hubo agente CI activo disponible en esta sesión con quien evitar duplicar la investigación; el workflow post-merge valida CI, no latencia. El intento largo no es evidencia de fallo funcional ni se extrapola.
+La cancelación masiva de 1,000 timers no se repitió para este snapshot. El test funcional existente cubre 1,000 timers con cancelación 10/50/100%, pero no constituye un benchmark cronometrado. PR #91 documenta el origen causal anterior a #86 y recupera un método reproducible para emitir LLVM; no aporta una medición temporal post-#86. No se atribuye al workflow de CI evidencia de latencia. El intento histórico de más de diez minutos no es evidencia de fallo funcional ni se extrapola.
 
 ## 7. Límites de evidencia
 

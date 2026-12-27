@@ -2,14 +2,14 @@
 
 **Estado:** propuesta para revisión conjunta. No aprueba ni implementa `Bytes` o HTTP público. No cambia gramática, ABI pública, runtime ni dependencias. CORE es propietario de `Bytes` y sus garantías de lenguaje; IO es propietario del transporte y de su integración con operaciones externas.
 
-**Base integrada auditada:** `main` `fa2cb96b8ece89ad3f5fc66377aa83a917481f30`. La documentación CORE consultada estaba en un worktree aparte en `5c84989ad92db27313550779c92f9868f6a4b7ae`, rama `fix/http-late-client-observation`, localmente 1 commit adelante y 25 detrás de `origin/main`. Es evidencia de trabajo no integrada y debe reconciliarse con la rama CORE vigente antes de aprobar decisiones.
+**Base documental reconciliada:** `main@b4269d69951db5603899a058f9e55060d6246909`. `CORE_LANGUAGE_II.md` y `CORE_2_NUMERICS.md` ya están integrados en `main` y establecen que `Bytes` es un tipo público independiente, con `Array<UInt8>` permitido solo como representación interna provisional y sin alias público permanente. No fijan todavía la superficie pública de `Bytes` ni autorizan implementación. Las propuestas de este handoff se contrastan con esas decisiones integradas; cualquier decisión semántica nueva sigue requiriendo acuerdo CORE/IO.
 
 ## 1. Propiedad y decisiones conjuntas
 
 - **CORE decide e implementa** el tipo público `Bytes`, sus operaciones, `Copyable`, reglas de mutación/CoW, errores, lowering, drop glue y entradas en los enums `Type` compartidos.
 - **IO decide e implementa** cómo un `Request` lleva un body `Bytes` al provider, cómo una respuesta se convierte en un `Bytes` Ashe, límites del provider, cancelación, timeout y errores de transporte.
 - `Bytes` será la única secuencia pública de bytes. No crear `IoBytes`, `ByteBuffer`, `ByteSlice` ni alias público desde IO. `Vec<u8>` y `bytes::Bytes` quedan privados al sidecar Rust.
-- Cambios a `Type`/IR compartidos se hacen una vez, en un PR coordinado y revisado por CORE e IO. La decisión CORE-0 disponible en su worktree aprueba que `Bytes` sea independiente de `Array<UInt8>` y permite considerar `Array<UInt8>` como almacenamiento provisional; deja la superficie pública abierta. No se trata como decisión integrada.
+- Cambios a `Type`/IR compartidos se hacen una vez, en un PR coordinado y revisado por CORE e IO. La decisión integrada CORE-0 define `Bytes` como independiente de `Array<UInt8>` y permite considerar `Array<UInt8>` como almacenamiento provisional; deja la superficie pública abierta. No equivale a un tipo implementado ni a una decisión de API.
 
 ## 2. Requisitos propuestos para `Bytes`
 
