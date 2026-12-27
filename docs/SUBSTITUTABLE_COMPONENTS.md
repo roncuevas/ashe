@@ -32,11 +32,11 @@ Ownership of each area: CORE owns types, memory, ownership, and the semantic ide
 | Module loading | `ashe-loader` (phase 0a), `ashe-modules`, `ashe-package` | Loader is a library; the CLI and the query both use it. | Not demonstrated |
 | Generated modules (bridges) | `ashe-cli` `bridge_generator`, `rust_api_bindings`; invoke `cargo` and rustdoc | Rust-specific code sits in the CLI layer. | No |
 | Async executor | Generated LLVM code (`ashe-codegen-llvm/src/async_runtime.rs`, `function_async_taskgroup.rs`) | The round-robin loop, join, and cleanup are emitted code, not a separable component. | No |
-| I/O provider | `ashe-cli/src/tokio_provider.rs` (Tokio, reqwest behind the `http` feature) | The only file in the workspace that uses Tokio or reqwest. It declares no `pub` items at all, so no Tokio type reaches another crate through it. | Not demonstrated |
+| I/O provider | `ashe-cli/src/tokio_provider.rs` (Tokio; reqwest) | The only source file that uses Tokio or reqwest. It declares no `pub` items. Tokio enters the CLI only through the private I/O bridge built by `build.rs`, and reqwest is an optional normal dependency behind the `http` feature. | Not demonstrated |
 | Allocator / memory | Generated code calls `malloc`, `free`, `memcpy`, `strlen`, `memcmp` directly (`docs/C_RUNTIME_BOUNDARY.md`) | No allocator contract. | No |
 | C runtime | Generated C runtime calls, documented as an implementation boundary, not an Ashe ABI | Documented; not an interface others can implement. | No |
 
-Two positive results: the frontend crates (lexer, parser, AST, semantics) depend on no LLVM, Tokio, or reqwest, and the backend depends only on the typed IR. These match the layering rule in `AGENTS.md`. They are structural facts, not yet tested as an invariant (see proposal P2).
+Two positive results: the frontend crates (lexer, parser, AST, semantics) depend on no LLVM, Tokio, or reqwest, and the backend depends only on the typed IR. These match the layering rule in `AGENTS.md`. The graph check in PR #92 (proposal P2) tests them as an invariant.
 
 ## 3. Conformance contract
 
@@ -67,7 +67,7 @@ Each coupling below is a fact from the code. Severity reflects the cost of repla
 
 **C4. Memory is tied to libc.** Generated code calls `malloc` and `free` directly, and the C runtime boundary doc lists those calls. An allocator change touches generated code, and no allocator contract exists. *High for allocator work.* Proposal P4.
 
-**C5. Tokio and reqwest are confined to one file.** `tokio_provider.rs` is the only user of both crates in the workspace, and no Tokio type appears in its public surface. This is the cleanest boundary in the audit: the only Tokio and reqwest use is in one file that exports nothing. The risk is the crate-level dependency declaration in `ashe-cli/Cargo.toml`, which makes every CLI build depend on Tokio. *Low.* Proposal P2 checks it.
+**C5. Tokio and reqwest are confined to one file.** `tokio_provider.rs` is the only source file that uses either crate, and it exports nothing. In `ashe-cli/Cargo.toml`, Tokio is declared only as a build dependency and a dev dependency, not as a normal dependency. The production path reaches Tokio through the private I/O bridge that `build.rs` builds from `io-bridge/Cargo.toml.in`. That bridge has its own manifest and lock, so Cargo's graph does not show it. reqwest is an optional normal dependency of `ashe-cli` behind the `http` feature. *Low for the frontend; the nested bridge is a blind spot for any graph check.* Proposal P2 checks the frontend invariant and records the blind spot.
 
 **C6. Rust technology appears in the CLI's public-facing behavior.** Diagnostics, exit codes, and the JSON envelope are CLI-level; they do not expose Rust types. No Rust type leaks into the language, so this is a containment question, not a leak. *Low.*
 
@@ -76,9 +76,9 @@ Each coupling below is a fact from the code. Severity reflects the cost of repla
 Each proposal is independent, small, and gated on evidence. None is implemented by this document.
 
 - **P1. This document** is the central statement of principles and audit. Keep it current when a boundary changes.
-- **P2. Layering invariant in CI.** A test asserts with `cargo tree` that the frontend crates (`ashe-lexer`, `ashe-parser`, `ashe-ast`, `ashe-semantics`) and the query crate depend on no LLVM, Tokio, or reqwest crate. The isolation test in PR #78 (`crates/ashe-query/tests/isolation.rs`, not yet on `main`) is the model. Owner: CI/CD.
+- **P2. Layering invariant in CI.** Implemented in PR #92 (`scripts/check_architecture.py`, run by the existing Fedora validation step). It reads `cargo metadata` and checks the allowed workspace dependencies per crate in every dependency kind, and that no crate except `ashe-cli` reaches a denied external crate, transitively. It does not see the nested I/O bridge (section 4, C5). Owner: CI/CD.
 - **P3. Toolchain contract for the linker.** Move the `clang` invocation behind one module with a documented contract: the tool, its version, its flags, and its failure modes. Keep the name `clang` as the default and add no trait until a second toolchain is actually needed. Owner: CORE with CI/CD.
-- **P4. Allocator and executor contracts before any change.** Write the conformance contract (section 3) for the allocator used by generated code and for the executor loop, based on the existing C runtime boundary and the IO0 provider contract. No code change until the contract is reviewed and a second implementation is planned. Owner: CORE and IO.
+- **P4. Allocator and executor contracts before any change.** Documentary proposal in `EXECUTOR_AND_MEMORY_CONTRACTS.md`: responsibilities, the candidate executor boundary (the existing `ashe_io_queue_*` and `ashe_io_sink_*` ABI), and an allocator contract with an alignment finding. No code change until CORE and IO review it and a second implementation is planned. Owner: CORE and IO.
 - **P5. Generator contract for bridges.** Document what a bridge generator must produce and how it is discovered, so that a non-Rust generator would fit the same contract. Owner: CORE and AI-Native for the user-visible rules.
 
 ## 6. Non-goals
