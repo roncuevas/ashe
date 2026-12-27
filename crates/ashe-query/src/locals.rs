@@ -3,14 +3,14 @@
 //! Which use belongs to which binding is the analyzer's record. This module
 //! only attaches identities and name ranges, for the root package's own source.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ashe_ast::Span;
 use ashe_modules::SourceFile;
 use ashe_semantics::LocalReferences;
 
 use crate::references::{Index, is_generated};
-use crate::symbol::Kind;
+use crate::symbol::{Kind, SymbolRecord};
 
 /// One parameter or binding, with everything in file-local offsets.
 pub(crate) struct Local<'a> {
@@ -29,10 +29,12 @@ pub(crate) fn locals<'a>(
 ) -> Vec<Local<'a>> {
     // Global spans to the module they came from. Std, dependency and generated
     // modules are not described.
+    // `files` are in the order they were concatenated.
     let locate = |span: Span| {
-        let file = files
-            .iter()
-            .find(|file| file.global_start <= span.start && span.end <= file.global_end)?;
+        let after = files.partition_point(|file| file.global_start <= span.start);
+        let file = files[..after]
+            .last()
+            .filter(|file| span.end <= file.global_end)?;
         let module = *index
             .modules
             .get(&file.id)
@@ -43,6 +45,17 @@ pub(crate) fn locals<'a>(
         };
         Some((module, local))
     };
+
+    // Each file's functions by start; they do not nest.
+    let mut functions = HashMap::<&str, Vec<&SymbolRecord>>::new();
+    for record in index.records.values() {
+        if record.id.kind == Kind::Function {
+            functions.entry(&record.file).or_default().push(record);
+        }
+    }
+    for records in functions.values_mut() {
+        records.sort_by_key(|record| record.range.start);
+    }
 
     let mut found = BTreeMap::new();
     for (position, definition) in recorded.definitions.iter().enumerate() {
@@ -55,14 +68,11 @@ pub(crate) fn locals<'a>(
         } else {
             index.spelled_name(module, span, &definition.name)
         };
-        let owner = index
-            .records
-            .values()
-            .find(|record| {
-                record.id.kind == Kind::Function
-                    && record.file == module.display_path
-                    && (record.range.start..record.range.end).contains(&name.start)
-            })
+        let records = &functions[module.display_path.as_str()];
+        let after = records.partition_point(|record| record.range.start <= name.start);
+        let owner = records[..after]
+            .last()
+            .filter(|record| name.start < record.range.end)
             .expect("a binding lies inside a function of its module");
         let kind = if definition.parameter {
             "parameter"
