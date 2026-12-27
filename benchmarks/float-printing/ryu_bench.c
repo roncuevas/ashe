@@ -20,8 +20,14 @@ static int libc_shortest(double x, char *out) {
 int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "dump";
     FILE *in = fopen("doubles.bin", "rb");
-    size_t cap = 4000000; double *v = malloc(cap * sizeof *v); size_t n = 0;
-    while (fread(&v[n], sizeof(double), 1, in) == 1) n++;
+    /* Read the whole vector file; capacity grows with the input, never fixed. */
+    size_t cap = 1 << 20, n = 0;
+    double *v = malloc(cap * sizeof *v);
+    double x;
+    while (fread(&x, sizeof x, 1, in) == 1) {
+        if (n == cap) { cap *= 2; v = realloc(v, cap * sizeof *v); if (!v) return 2; }
+        v[n++] = x;
+    }
     fclose(in);
     char buf[64];
     if (strcmp(mode, "libc") == 0) {
@@ -38,15 +44,36 @@ int main(int argc, char **argv) {
         printf("dumped %zu\n", n);
         return 0;
     }
+    /* Timed mode: ROUNDS interleaved rounds. Each round runs every candidate
+     * over the same vectors; the candidate order rotates by round so no
+     * candidate always runs first. Each loop converts into a reused buffer and
+     * sums lengths; output files are not written here. */
+    enum { CANDIDATES = 3, ROUNDS = 5 };
+    static const char *names[CANDIDATES] = {"ryu_d2s", "printf_15g", "libc_shortest_loop"};
+    double times[CANDIDATES][ROUNDS];
     volatile size_t sink = 0;
-    double t0 = now();
-    for (size_t i = 0; i < n; i++) { d2s_buffered(v[i], buf); sink += strlen(buf); }
-    double t1 = now();
-    for (size_t i = 0; i < n; i++) { snprintf(buf, sizeof buf, "%.15g", v[i]); sink += strlen(buf); }
-    double t2 = now();
-    for (size_t i = 0; i < n; i++) { libc_shortest(v[i], buf); sink += strlen(buf); }
-    double t3 = now();
-    printf("n=%zu ryu_d2s=%.3fs printf_15g=%.3fs libc_shortest_loop=%.3fs (sink=%zu)\n",
-           n, t1 - t0, t2 - t1, t3 - t2, (size_t)sink);
+    for (int r = 0; r < ROUNDS; r++) {
+        for (int k = 0; k < CANDIDATES; k++) {
+            int c = (k + r) % CANDIDATES;
+            double t0 = now();
+            if (c == 0) {
+                for (size_t i = 0; i < n; i++) { d2s_buffered(v[i], buf); sink += strlen(buf); }
+            } else if (c == 1) {
+                for (size_t i = 0; i < n; i++) { snprintf(buf, sizeof buf, "%.15g", v[i]); sink += strlen(buf); }
+            } else {
+                for (size_t i = 0; i < n; i++) { libc_shortest(v[i], buf); sink += strlen(buf); }
+            }
+            times[c][r] = now() - t0;
+        }
+    }
+    printf("n=%zu rounds=%d (interleaved, rotating order) sink=%zu\n", n, ROUNDS, (size_t)sink);
+    for (int c = 0; c < CANDIDATES; c++) {
+        double sorted[ROUNDS];
+        memcpy(sorted, times[c], sizeof sorted);
+        for (int i = 1; i < ROUNDS; i++) for (int j = i; j > 0 && sorted[j - 1] > sorted[j]; j--) {
+            double t = sorted[j]; sorted[j] = sorted[j - 1]; sorted[j - 1] = t;
+        }
+        printf("%-20s min=%.3fs median=%.3fs max=%.3fs\n", names[c], sorted[0], sorted[ROUNDS / 2], sorted[ROUNDS - 1]);
+    }
     return 0;
 }

@@ -8,7 +8,7 @@ Scope: the text produced when a `Float64` (and later a `Float32`) is printed or 
 
 The textual layout is a public Ashe semantic. The digit algorithm is a private implementation detail. The layout must not depend on which provider produces the digits, so that the provider can be replaced later without changing the public behavior described here.
 
-1. **Digit generation (shortest round-trip).** For a finite value, choose the fewest significant decimal digits whose parsed value rounds back to the same bit pattern of its width. When several digit strings have that minimal length, choose the one closest to the exact binary value. This is the rule Ryu implements. It is a digit rule only.
+1. **Digit generation (shortest round-trip).** For a finite value, choose the fewest significant decimal digits whose parsed value rounds back to the same bit pattern of its width. When several digit strings have that minimal length, choose the one closest to the exact binary value. If two candidates are equally close, choose the one whose last digit is even (round-half-even). This matches correctly rounded decimal conversion and is the choice Ryu makes; on the 473 exact ties in the evaluation set, Ryu's last digit was even in all cases. It is a digit rule only.
 2. **Textual layout.** Where the decimal point goes, when to use scientific notation, how zero, infinities and NaN are written, and whether the output depends on locale. This is the rule defined in this document.
 
 Shortest round-trip alone does not define the output. The two decisions are kept apart so that a change in one does not silently change the other.
