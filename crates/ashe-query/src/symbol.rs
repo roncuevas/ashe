@@ -21,7 +21,7 @@ impl Namespace {
 }
 
 /// The declaration kinds listed in schema version 1.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Kind {
     Function,
     ForeignFunction,

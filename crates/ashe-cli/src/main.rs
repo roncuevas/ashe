@@ -13,6 +13,7 @@ mod module_loader;
 mod package_cli;
 mod profile;
 mod project_commands;
+mod references_command;
 mod rust_api_bindings;
 mod rust_api_discovery;
 mod rust_api_normalizer;
@@ -50,6 +51,9 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
     let raw_arguments = arguments.collect::<Vec<_>>();
     if command == OsStr::new("bridge") {
         return bridge_recipe::run(&raw_arguments);
+    }
+    if command == OsStr::new("references") {
+        return references_command::run(&raw_arguments);
     }
     if command == OsStr::new("symbols") {
         return symbols_command::run(&raw_arguments);
@@ -468,6 +472,9 @@ fn usage() {
     println!("Usage: ashe check <source-file> [--diagnostics json]");
     println!("       ashe check [<package-root>] [--locked] [--diagnostics json]");
     println!("       ashe symbols --format json <package-root>");
+    println!(
+        "       ashe references --format json <package-root> (--symbol <id> | --file <path> --offset <byte>)"
+    );
     println!("       ashe build <source-file> [-o <output-file>] [--release] [--diagnostics json]");
     println!("       ashe build <source-file> --library [-o <output-file>] [--release]");
     println!(
