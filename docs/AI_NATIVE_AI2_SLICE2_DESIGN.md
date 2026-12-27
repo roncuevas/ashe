@@ -1,6 +1,6 @@
 # AI-2 slice 2: references and expression types (design proposal)
 
-**Status:** approved on 2026-12-27 with the conditions recorded below (decisions E1–E6, section 11). Only phase 2a is authorized for implementation, in its own pull request, which is not to be merged without authorization. Phases 2b and 2c, partial analysis and AI-3 are not authorized. The slice 1 contract stays in [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md).
+**Status:** approved on 2026-12-27 with the conditions below (decisions E1–E6, section 11). Phase 2a is **closed** (PR #114, squash commit `d012895`; section 14). Phase 2b is designed in [`AI_NATIVE_AI2_SLICE2B_DESIGN.md`](AI_NATIVE_AI2_SLICE2B_DESIGN.md), authorized for 2b-1 only. Phase 2c, partial analysis and AI-3 are not authorized.
 
 ## 1. Goal and non-goals
 
@@ -191,3 +191,16 @@ CLI, MCP and LSP must call the same `ashe-query` functions.
 - Recording points are spread over the analyzer, which CORE changes often (bit operators landed on 2026-12-27). A new expression form without a record would silently lose references; criterion 1 must run over every fixture so this fails in CI.
 - Rendering types from internal names is the likeliest source of leaks; criterion 6.
 - Whether the resolver rewrites generic constraint names has not been verified; 2a must check it first.
+
+## 14. Phase 2a closure (2026-12-27)
+
+Merged through PR #114. Post-merge CI (Ubuntu 24.04, Fedora 44) and the three fuzz targets on `d012895` passed. `ashe-lexer` and `sha2` were approved as dependencies of `ashe-query`, on the condition that the lexer only supplies ranges and never reconstructs a semantic decision.
+
+Accepted limitations:
+
+- **Memory.** With recording off, peak RSS was higher in some cases (Release `check` large +0.26 MiB, 1.6 %; Debug `symbols` large +0.69 MiB, 3 %). Cause not determined.
+- **Latency.** Debug `check` could not be resolved below 1 ms on the measurement host (A/A +0.5 to +0.6 ms). This neither claims nor excludes a sub-millisecond change.
+- **Completeness.** The metamorphic rename and the hand-written matrix cover the tested constructs; they do not prove that no use can be missing.
+- **Defects followed, not fixed.** #111 (shadowed calls) does not affect correctness. #116 (binding annotations) makes affected packages fail analysis, so they get no answer.
+
+Technical debt: name ranges are found by lexing each reference span. A future AST/CST (AI-4) should carry name spans and remove that repeated work.
