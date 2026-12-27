@@ -704,6 +704,7 @@ pub enum UnaryOperator {
     Positive,
     Negative,
     Not,
+    BitwiseNot,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -716,6 +717,11 @@ pub enum BinaryOperator {
     LessEqual,
     Greater,
     GreaterEqual,
+    BitwiseOr,
+    BitwiseXor,
+    BitwiseAnd,
+    ShiftLeft,
+    ShiftRight,
     Add,
     Subtract,
     Multiply,

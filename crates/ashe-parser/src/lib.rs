@@ -146,6 +146,9 @@ struct Parser<'source, 'tokens> {
     tokens: &'tokens [Token],
     known_struct_names: Vec<String>,
     current: usize,
+    /// The second `>` of a `>>` token that a nested generic list has partly
+    /// consumed. It stands in for the token at `current` until it is advanced past.
+    split_closer: Option<Token>,
     interpolation_depth: usize,
 }
 
@@ -163,6 +166,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             tokens,
             known_struct_names,
             current: 0,
+            split_closer: None,
             interpolation_depth: 0,
         }
     }
@@ -339,6 +343,10 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
     }
 
     fn advance(&mut self) -> Token {
+        if let Some(closer) = self.split_closer.take() {
+            self.current += 1;
+            return closer;
+        }
         let token = self.current_token();
         if token.kind != TokenKind::Eof {
             self.current += 1;
@@ -347,7 +355,32 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
     }
 
     fn current_token(&self) -> Token {
-        self.tokens[self.current]
+        self.split_closer.unwrap_or(self.tokens[self.current])
+    }
+
+    /// Consumes the `>` that closes a generic list. The lexer reads `>>` as one
+    /// token, so when a nested list closes on it, the first `>` closes the inner
+    /// list and the second is left as the current token.
+    fn expect_generic_close(&mut self, expected: &'static str) -> Result<Token, ParseError> {
+        let token = self.current_token();
+        if token.kind != TokenKind::ShiftRight {
+            return self.expect(TokenKind::Greater, expected);
+        }
+        let start = token.span.start;
+        self.split_closer = Some(Token {
+            kind: TokenKind::Greater,
+            span: ashe_lexer::Span {
+                start: start + 1,
+                end: token.span.end,
+            },
+        });
+        Ok(Token {
+            kind: TokenKind::Greater,
+            span: ashe_lexer::Span {
+                start,
+                end: start + 1,
+            },
+        })
     }
 
     fn previous_token(&self) -> Token {

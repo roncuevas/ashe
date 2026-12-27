@@ -20,6 +20,18 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.track_owned_temporary(left, &left_value);
         let right_value = self.expression(right);
         self.track_owned_temporary(right, &right_value);
+        // A shift count is always `Int`, so it is checked before the operands'
+        // widths are compared: `UInt8 << Int` is legal.
+        if matches!(
+            operator,
+            BinaryOperator::ShiftLeft | BinaryOperator::ShiftRight
+        ) {
+            let result = self.shift(expression, operator, &left_value, &right_value);
+            self.drop_owned_expression_value(right, &right_value);
+            self.drop_owned_expression_value(left, &left_value);
+            self.finish_temporary_cleanup_scope();
+            return result;
+        }
         if left_value.type_ != right_value.type_ {
             self.report(
                 CodegenErrorKind::UnsupportedExpression("mixed-type arithmetic"),
@@ -64,6 +76,34 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 | BinaryOperator::GreaterEqual => unreachable!("comparisons returned above"),
                 BinaryOperator::LogicalAnd | BinaryOperator::LogicalOr => {
                     unreachable!("logical operators use short-circuit lowering")
+                }
+                // Bitwise operators cannot overflow, so they need no trap.
+                BinaryOperator::BitwiseAnd => {
+                    return self.bitwise_integer(
+                        kind,
+                        "and",
+                        &left_value.operand,
+                        &right_value.operand,
+                    );
+                }
+                BinaryOperator::BitwiseOr => {
+                    return self.bitwise_integer(
+                        kind,
+                        "or",
+                        &left_value.operand,
+                        &right_value.operand,
+                    );
+                }
+                BinaryOperator::BitwiseXor => {
+                    return self.bitwise_integer(
+                        kind,
+                        "xor",
+                        &left_value.operand,
+                        &right_value.operand,
+                    );
+                }
+                BinaryOperator::ShiftLeft | BinaryOperator::ShiftRight => {
+                    unreachable!("shifts are lowered before the mixed-type check")
                 }
                 BinaryOperator::Add => "add",
                 BinaryOperator::Subtract => "sub",
@@ -111,6 +151,35 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             type_: expression.type_.clone(),
             operand: result,
         }
+    }
+
+    /// Lowers a shift. The left operand has an integer kind; the count is `Int`.
+    pub(super) fn shift(
+        &mut self,
+        expression: &Expression,
+        operator: BinaryOperator,
+        left: &Value,
+        count: &Value,
+    ) -> Value {
+        let (Type::Integer(kind), Type::Integer(count_kind)) = (&left.type_, &count.type_) else {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression("shift operands must be integers"),
+                expression.span,
+            );
+            return Value {
+                type_: expression.type_.clone(),
+                operand: "undef".to_owned(),
+            };
+        };
+        debug_assert_eq!(*count_kind, IntegerKind::INT, "shift counts are Int");
+        let opcode = match operator {
+            BinaryOperator::ShiftLeft => "shl",
+            // Signed values shift arithmetically, unsigned values logically.
+            BinaryOperator::ShiftRight if kind.signed => "ashr",
+            BinaryOperator::ShiftRight => "lshr",
+            _ => unreachable!("shift lowering received a non-shift operator"),
+        };
+        self.checked_integer_shift(*kind, opcode, &left.operand, &count.operand)
     }
 
     pub(super) fn logical(

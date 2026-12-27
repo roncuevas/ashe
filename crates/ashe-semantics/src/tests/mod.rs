@@ -409,6 +409,7 @@ fn catch_paths_observe_moves_before_a_later_throwing_expression() {
 mod aggregates;
 #[path = "basics.rs"]
 mod basics;
+mod bitwise_and_shifts;
 #[path = "expressions_and_control_flow.rs"]
 mod expressions_and_control_flow;
 #[path = "ffi.rs"]
