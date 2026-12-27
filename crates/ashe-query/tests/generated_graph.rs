@@ -1,14 +1,15 @@
-//! Generated modules are refused for every package in the graph, not only the
-//! root, even when the generator is not keyed on `AsheBridge.toml`.
+//! The injected generator supplies the root package's modules, as in `check`;
+//! it is not asked about dependencies.
 
+use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use ashe_loader::LoadError;
 use ashe_modules::{ModuleId, ModuleSource};
-use ashe_query::{QueryError, package_symbols};
+use ashe_query::package_symbols;
 
-fn write_graph(label: &str) -> (PathBuf, PathBuf) {
+fn write_graph(label: &str) -> PathBuf {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("query-graph-{label}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -31,7 +32,7 @@ fn write_graph(label: &str) -> (PathBuf, PathBuf) {
         "public fn lib() -> Int { return 1 }\n",
     )
     .expect("dependency source");
-    (root, dependency)
+    root
 }
 
 /// A generated module for `package`, as a generator would supply it.
@@ -48,51 +49,36 @@ fn generated_module(package: &str) -> ModuleSource {
     }
 }
 
-fn refused_path(error: QueryError) -> (PathBuf, &'static str) {
-    match error {
-        QueryError::Load(LoadError::External { path, code, .. }) => (path, code),
-        _ => panic!("expected an external refusal"),
-    }
+#[test]
+fn generator_modules_are_listed_for_the_root_only() {
+    let root = write_graph("generated");
+    let asked = RefCell::new(Vec::new());
+    let generator = |candidate: &Path, package: &str| -> Result<Vec<ModuleSource>, LoadError> {
+        asked
+            .borrow_mut()
+            .push((candidate.to_path_buf(), package.to_owned()));
+        Ok(vec![generated_module(package)])
+    };
+    let Ok(records) = package_symbols(&root, &generator) else {
+        panic!("generated modules must be listed")
+    };
+    let ids: Vec<String> = records
+        .iter()
+        .map(|record| format!("{}.{}", record.id.module_text(), record.id.name))
+        .collect();
+    assert_eq!(ids, ["Generated.generated", "main.main"]);
+    assert_eq!(asked.into_inner(), [(root, "Root".to_owned())]);
 }
 
 #[test]
-fn generator_output_for_a_dependency_is_refused_naming_that_root() {
-    let (root, dependency) = write_graph("dependency");
-    let generator = |candidate: &Path, package: &str| -> Result<Vec<ModuleSource>, LoadError> {
-        Ok(if candidate == dependency.as_path() {
-            vec![generated_module(package)]
-        } else {
-            Vec::new()
+fn a_generator_error_produces_no_listing() {
+    let root = write_graph("failing");
+    let generator = |path: &Path, _: &str| -> Result<Vec<ModuleSource>, LoadError> {
+        Err(LoadError::External {
+            path: path.to_path_buf(),
+            code: "bridge.generated_module_invalid",
+            message: "stale".to_owned(),
         })
     };
-    let (path, code) = refused_path(package_symbols(&root, &generator).expect_err("refused"));
-    assert_eq!(code, "bridge.discovery_unavailable");
-    assert_eq!(path, dependency);
-}
-
-#[test]
-fn generator_output_for_the_root_is_refused() {
-    let (root, _dependency) = write_graph("root");
-    let expected_root = root.clone();
-    let generator =
-        move |candidate: &Path, package: &str| -> Result<Vec<ModuleSource>, LoadError> {
-            Ok(if candidate == expected_root.as_path() {
-                vec![generated_module(package)]
-            } else {
-                Vec::new()
-            })
-        };
-    let (path, code) = refused_path(package_symbols(&root, &generator).expect_err("refused"));
-    assert_eq!(code, "bridge.discovery_unavailable");
-    assert_eq!(path, root);
-}
-
-#[test]
-fn a_graph_without_generated_modules_is_listed() {
-    let (root, _dependency) = write_graph("clean");
-    let generator = |_: &Path, _: &str| -> Result<Vec<ModuleSource>, LoadError> { Ok(Vec::new()) };
-    let Ok(records) = package_symbols(&root, &generator) else {
-        panic!("graph without generated modules must be listed")
-    };
-    assert!(records.iter().any(|record| record.id.name == "main"));
+    assert!(package_symbols(&root, &generator).is_err());
 }
