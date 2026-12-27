@@ -114,18 +114,8 @@ pub(super) fn discover_generated_modules(
         return Err("generated module marker does not describe the expected files".into());
     }
     for (relative, expected_hash) in &hashes {
-        if relative
-            .components()
-            .any(|component| !matches!(component, Component::Normal(_)))
-        {
-            return Err("generated module marker contains an invalid path".into());
-        }
+        require_generated_file(&root, relative)?;
         let path = root.join(relative);
-        let file_metadata = fs::symlink_metadata(&path)
-            .map_err(|error| format!("generated file {} is missing: {error}", path.display()))?;
-        if file_metadata.file_type().is_symlink() || !file_metadata.is_file() {
-            return Err(format!("generated file {} is not regular", path.display()));
-        }
         let bytes = fs::read(&path)
             .map_err(|error| format!("cannot read generated file {}: {error}", path.display()))?;
         if sha256(&bytes) != *expected_hash {
@@ -143,6 +133,39 @@ pub(super) fn discover_generated_modules(
         root,
         identity: plan.identity,
     }])
+}
+
+/// Requires `relative` to name a regular file below `root` that is reached only
+/// through regular directories: no component may be a symlink. Callers check
+/// `root` and its ancestors themselves.
+pub(super) fn require_generated_file(root: &Path, relative: &Path) -> Result<(), String> {
+    let mut current = root.to_path_buf();
+    let components = relative.components().collect::<Vec<_>>();
+    for (index, component) in components.iter().enumerate() {
+        let Component::Normal(component) = component else {
+            return Err("generated file path is not normalized".into());
+        };
+        current.push(component);
+        let metadata = fs::symlink_metadata(&current).map_err(|error| {
+            format!(
+                "cannot inspect generated path {}: {error}",
+                current.display()
+            )
+        })?;
+        if metadata.file_type().is_symlink()
+            || if index + 1 == components.len() {
+                !metadata.is_file()
+            } else {
+                !metadata.is_dir()
+            }
+        {
+            return Err(format!(
+                "generated path {} must contain only regular directories and files; symlinks are forbidden",
+                current.display()
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn parse_generation_marker(marker: &str) -> Result<(String, BTreeMap<PathBuf, String>), String> {
