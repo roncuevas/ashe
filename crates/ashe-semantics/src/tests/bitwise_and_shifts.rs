@@ -51,6 +51,9 @@ fn shift_counts_must_be_int() {
 fn bitwise_operators_reject_floats_bools_and_mixed_kinds() {
     for source in [
         "fn main() { var f: Float64 = 1.5 const x = f & 1 }",
+        "fn main() { const x = 1.5 & 2.5 }",
+        "fn main() { const x = 1.5 | 2.5 }",
+        "fn main() { const x = 1.5 ^ 2.5 }",
         "fn main() { var f: Float64 = 1.5 const x = f << 1 }",
         "fn main() { var f: Float64 = 1.5 const x = ~f }",
         "fn main() { var b: Bool = true const x = ~b }",

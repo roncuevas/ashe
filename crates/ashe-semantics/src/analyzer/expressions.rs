@@ -567,8 +567,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     {
                         Some(left_type)
                     }
+                    // Bitwise operators are integer-only, so they never reach the
+                    // numeric arm, which would accept two `Float64` operands.
                     (Some(left_type), Some(right_type))
-                        if left_type == right_type && is_numeric(&left_type) =>
+                        if left_type == right_type
+                            && !is_bitwise(*operator)
+                            && is_numeric(&left_type) =>
                     {
                         Some(left_type)
                     }
