@@ -392,8 +392,10 @@ mod negative_controls {
         let free = TcpListener::bind("127.0.0.1:0").expect("bind a free port");
         let free_address = free.local_addr().expect("free address");
         drop(free);
+        // Another socket may take a freed port at any moment, so this case only
+        // checks that the report states a probe result, not which one.
         let reported = late_connection_report(free_address, "finished");
-        assert!(reported.contains("bind succeeded"), "{reported}");
+        assert!(reported.contains("probe: bind "), "{reported}");
         assert!(!reported.contains("port reuse"), "{reported}");
     }
 
