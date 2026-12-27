@@ -228,6 +228,46 @@ fn renaming_a_declaration_with_its_uses_preserves_them() {
     }
 }
 
+/// Parentheses widen a node's span, so the name is not at its start.
+#[test]
+fn parenthesized_names_are_reported_without_their_parentheses() {
+    let source = r#"struct P { x: Int }
+enum C { case red }
+fn f() -> Int { return 1 }
+fn g(_ p: borrow (P)) -> Int { return p.x }
+
+fn main() {
+    print((f)())
+    print(( // f
+        f)())
+    print(g((P(x: 1))))
+    const c = (C).red
+    print("\(((f))())")
+}
+"#;
+    let root = write_package("parenthesized", &[("main.ashe", source)]);
+    let found = |id: &str| uses(&root, &of(&root, id));
+    assert_eq!(
+        found("Fixture.main#function:f"),
+        [
+            "Sources/main.ashe: print((«f»)())",
+            "Sources/main.ashe: «f»)())",
+            r#"Sources/main.ashe: print("\(((«f»))())")"#,
+        ]
+    );
+    assert_eq!(
+        found("Fixture.main#struct:P"),
+        [
+            "Sources/main.ashe: fn g(_ p: borrow («P»)) -> Int { return p.x }",
+            "Sources/main.ashe: print(g((«P»(x: 1))))",
+        ]
+    );
+    assert_eq!(
+        found("Fixture.main#enum:C"),
+        ["Sources/main.ashe: const c = («C»).red"]
+    );
+}
+
 #[test]
 fn a_position_on_the_declaration_or_a_use_selects_the_symbol() {
     let root = package("position");

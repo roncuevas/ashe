@@ -188,9 +188,10 @@ impl<'a> Index<'a> {
         }
     }
 
-    /// The name a reference's span points at. Every syntax node the resolver
-    /// reports starts with its name, except conformances (the declaration) and
-    /// constraints (the type parameter), where it follows the next `:`.
+    /// The name a reference's span points at. A span may open with parentheses
+    /// and comments, as in `(f)()`, so the name is the first such token in it.
+    /// Conformances report the declaration and constraints the type parameter;
+    /// there the name follows the next `:`.
     fn name_range(
         &self,
         module: &ModuleSource,
@@ -201,12 +202,18 @@ impl<'a> Index<'a> {
         if kind == DeclarationKind::Protocol {
             return self.token_named(module, span, name, true);
         }
-        let range = Span {
-            start: span.start,
-            end: span.start + name.len(),
-        };
-        debug_assert_eq!(module.source.get(range.start..range.end), Some(name));
-        range
+        // The span alone is lexed: inside a string interpolation the file's
+        // tokens stop at the whole literal.
+        let text = &module.source[span.start..span.end];
+        let token = lex(text)
+            .expect("a resolved syntax node lexes")
+            .into_iter()
+            .find(|token| &text[token.span.start..token.span.end] == name)
+            .expect("a reference spells its name");
+        Span {
+            start: span.start + token.span.start,
+            end: span.start + token.span.end,
+        }
     }
 
     fn definition_range(&self, record: &SymbolRecord) -> Span {

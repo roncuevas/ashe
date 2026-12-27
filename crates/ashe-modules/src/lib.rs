@@ -59,8 +59,9 @@ pub struct Reference {
     /// The module containing the use.
     pub module: ModuleId,
     /// The syntax node the name belongs to, relative to that module's source.
-    /// It starts with the name, except for conformances, where it is the whole
-    /// declaration, and constraints, where it is the constrained type parameter.
+    /// The name is the first such token in it, possibly after parentheses, except
+    /// for conformances, where it is the whole declaration, and constraints,
+    /// where it is the constrained type parameter.
     pub span: Span,
     /// The declaring module.
     pub target: ModuleId,

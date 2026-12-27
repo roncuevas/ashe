@@ -82,9 +82,9 @@ References inside generated bodies are omitted: the bodies are placeholders, not
 
 A reference range covers the name only.
 
-- Identifiers, callees and enum targets: the expression span is the name.
+- Identifiers, callees, enum targets, type names and struct literals: the expression or type span can open with parentheses and comments (`(f)()`, `(P)`), so the name is the first such token when the **existing** `ashe-lexer` reads the span.
 - Members: the last token of the expression span.
-- Type names, struct literals, conformances and declarations: the matching identifier token inside the span, found with the **existing** `ashe-lexer` over the pristine source.
+- Conformances, constraints and declarations: the matching identifier token, found with the same lexer over the pristine source.
 
 Adding name spans to the AST is the alternative. It changes a layer CORE owns, so it is not proposed unless the token lookup proves ambiguous.
 
