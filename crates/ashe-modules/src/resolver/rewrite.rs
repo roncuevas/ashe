@@ -70,6 +70,17 @@ pub(super) fn rewrite_program(
             errors,
         );
     }
+    for block in &mut program.foreign_blocks {
+        for function in &mut block.functions {
+            // The C symbol is kept in `symbol`; only the referenced name changes.
+            function.name = local_symbol(
+                scope,
+                Namespace::Function,
+                &function.name,
+                DeclarationKind::Foreign,
+            );
+        }
+    }
     for function in &mut program.functions {
         if function.name == "main"
             && module.logical_path == ["main"]

@@ -64,9 +64,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     );
                     valid = false;
                 }
-                if !symbols.insert(function.name.clone()) {
+                if !symbols.insert(function.symbol.clone()) {
                     self.error(
-                        SemanticErrorKind::DuplicateForeignSymbol(function.name.clone()),
+                        SemanticErrorKind::DuplicateForeignSymbol(function.symbol.clone()),
                         function.span,
                     );
                     valid = false;
@@ -152,7 +152,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 self.foreign_functions.insert(
                     function.name.clone(),
                     super::super::ForeignFunctionInfo {
-                        symbol: function.name,
+                        symbol: function.symbol,
                         library: block.library.clone(),
                     },
                 );
