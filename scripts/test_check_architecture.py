@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,8 @@ sys.path.insert(0, str(SCRIPTS))
 import check_architecture as arch  # noqa: E402
 
 REPO_ROOT = SCRIPTS.parent
+# CI sets ASHE_ARCH_TOOLCHAIN to the pinned toolchain; local runs use the default cargo.
+TOOLCHAIN = os.environ.get("ASHE_ARCH_TOOLCHAIN") or None
 
 
 def package(name: str) -> dict:
@@ -68,15 +71,11 @@ class PositiveControls(unittest.TestCase):
         self.assertEqual(violations, [])
         self.assertEqual(counts["dev"], 4)
 
-    def test_cli_may_use_provider_crates_in_any_kind(self):
-        violations, _ = arch.check(clean_graph())
-        self.assertFalse(any("ashe-cli" in v and "denied" in v for v in violations))
-
     def test_live_repository_graph_passes(self):
-        completed = subprocess.run(
-            [sys.executable, str(SCRIPTS / "check_architecture.py")],
-            cwd=REPO_ROOT, capture_output=True, text=True,
-        )
+        command = [sys.executable, str(SCRIPTS / "check_architecture.py")]
+        if TOOLCHAIN:
+            command += ["--toolchain", TOOLCHAIN]
+        completed = subprocess.run(command, cwd=REPO_ROOT, capture_output=True, text=True)
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
         self.assertIn("Architecture layering holds.", completed.stdout)
 
@@ -91,7 +90,8 @@ class NegativeControls(unittest.TestCase):
 
     def test_direct_normal_dependency_on_denied_crate(self):
         graph = clean_graph()
-        graph["resolve"]["nodes"][0]["deps"].append(dep("tokio"))  # ashe-lexer -> tokio
+        lexer = next(n for n in graph["resolve"]["nodes"] if n["id"] == "ashe-lexer 0.1.0 (path)")
+        lexer["deps"].append(dep("tokio"))  # ashe-lexer -> tokio
         self.assertViolation(graph, "ashe-lexer reaches denied crate tokio")
 
     def test_transitive_path_through_external_crate(self):
@@ -132,11 +132,38 @@ class NegativeControls(unittest.TestCase):
         graph = metadata(FRONTEND, [], deps)
         self.assertViolation(graph, "ashe-codegen-llvm -> ashe-cli")
 
+    def test_workspace_crate_reached_through_external_node_is_caught(self):
+        # ashe-lexer -> helper (a non-member path crate, here an external node) -> ashe-codegen-llvm
+        deps = clean_graph_deps()
+        deps["ashe-lexer"] = [dep("helper")]
+        deps["helper"] = [dep("ashe-codegen-llvm")]
+        graph = metadata(FRONTEND, ["helper"], deps)
+        self.assertViolation(
+            graph,
+            "ashe-lexer reaches workspace crate ashe-codegen-llvm: ashe-lexer -> helper; helper -> ashe-codegen-llvm",
+        )
+
+    def test_empty_workspace_fails_closed(self):
+        graph = metadata(FRONTEND, [], clean_graph_deps())
+        graph["workspace_members"] = []
+        self.assertViolation(graph, "workspace has no members")
+
+    def test_allowed_transitive_chain_passes(self):
+        # ashe-loader reaches ashe-lexer only through ashe-parser, which is inside its closure.
+        violations, _ = arch.check(clean_graph())
+        self.assertEqual(violations, [])
+
+    def test_ureq_is_denied(self):
+        deps = clean_graph_deps()
+        deps["ashe-package"] = [dep("ureq")]
+        graph = metadata(FRONTEND, ["ureq"], deps)
+        self.assertViolation(graph, "ashe-package reaches denied crate ureq")
+
     def test_unclassified_workspace_crate_fails_closed(self):
         graph = metadata(FRONTEND + ["ashe-new"], [], clean_graph_deps())
         self.assertViolation(graph, "ashe-new: no layer rule")
 
-    def test_llvm_binding_is_denied_by_prefix(self):
+    def test_llvm_binding_inkwell_is_denied(self):
         deps = clean_graph_deps()
         deps["ashe-ir"] = deps["ashe-ir"] + [dep("inkwell")]
         graph = metadata(FRONTEND, ["inkwell"], deps)
@@ -172,8 +199,9 @@ class RealGraphInjection(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        cargo = ["cargo"] if TOOLCHAIN is None else ["cargo", f"+{TOOLCHAIN}"]
         completed = subprocess.run(
-            ["cargo", "metadata", "--format-version", "1", "--all-features", "--locked"],
+            cargo + ["metadata", "--format-version", "1", "--all-features", "--locked"],
             cwd=REPO_ROOT, capture_output=True, text=True, check=True,
         )
         cls.real = json.loads(completed.stdout)

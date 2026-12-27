@@ -4,17 +4,20 @@
 Reads `cargo metadata` (resolved graph, all features, all target platforms) and
 reports:
 
-* a workspace crate depending on a workspace crate outside its allowed set,
-  in any dependency kind (normal, build, dev);
+* a workspace crate that reaches another workspace crate outside its allowed
+  closure, directly or through any chain of packages (external crates and
+  non-member path crates included), in any dependency kind (normal, build, dev);
 * a denied external crate (LLVM bindings, async runtimes, TLS, HTTP) reachable
-  from any crate except `ashe-cli`, transitively, through any dependency kind.
+  from any crate except `ashe-cli`, through any chain and dependency kind.
 
 `ashe-cli` is the only crate allowed to reach providers and platform code. A
-crate missing from LAYERS is an error, so new crates must be classified.
+crate missing from LAYERS is an error, so new crates must be classified. An
+empty workspace is an error, so a bad metadata file cannot pass silently.
 
 Known limit: the private I/O bridge that `ashe-cli/build.rs` builds from
-`io-bridge/Cargo.toml.in` has its own manifest and lock, generated in OUT_DIR.
-Its dependencies are not in this graph and are not checked here.
+`crates/ashe-cli/io-bridge/Cargo.toml.in` has its own manifest and lock,
+generated in OUT_DIR. Its dependencies are not in this graph and are not
+checked here.
 
 Usage:
     python3 scripts/check_architecture.py [--toolchain 1.100.1] [--metadata-file PATH]
@@ -35,7 +38,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Allowed workspace dependencies per crate, across all dependency kinds. A dev
-# dependency that is listed here is a test-only edge toward a lower layer.
+# dependency that is listed here is a test-only edge toward a lower layer. A
+# crate may reach, transitively, only the closure of its own entry here.
 LAYERS: dict[str, frozenset[str]] = {
     "ashe-lexer": frozenset(),
     "ashe-ast": frozenset(),
@@ -64,16 +68,41 @@ LAYERS: dict[str, frozenset[str]] = {
 
 TOP_LAYER = "ashe-cli"
 
-# External crates that the frontend, IR, and backend must never reach. A name
+# External crates that every crate except the top layer must never reach. A name
 # matches exactly or as a prefix followed by "-" (for example tokio-util).
-DENIED_EXTERNAL = ("tokio", "reqwest", "rustls", "hyper", "h2", "mio", "llvm-sys", "inkwell")
+DENIED_EXTERNAL = (
+    "tokio",
+    "reqwest",
+    "rustls",
+    "hyper",
+    "h2",
+    "mio",
+    "async-std",
+    "ureq",
+    "llvm-sys",
+    "inkwell",
+)
 
 
 def _denied(name: str) -> bool:
     return any(name == root or name.startswith(root + "-") for root in DENIED_EXTERNAL)
 
 
+def _allowed_closure(name: str) -> frozenset[str]:
+    """Every workspace crate that `name` may reach, directly or through allowed crates."""
+    seen: set[str] = set()
+    stack = list(LAYERS.get(name, frozenset()))
+    while stack:
+        current = stack.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        stack.extend(LAYERS.get(current, frozenset()))
+    return frozenset(seen)
+
+
 def load_metadata(path: Path | None, toolchain: str | None = None) -> dict:
+    """Read metadata from a file, or run `cargo metadata`. Raises RuntimeError on failure."""
     if path is not None:
         return json.loads(path.read_text(encoding="utf-8"))
     cargo = ["cargo"] if toolchain is None else ["cargo", f"+{toolchain}"]
@@ -83,56 +112,8 @@ def load_metadata(path: Path | None, toolchain: str | None = None) -> dict:
             command, cwd=REPO_ROOT, check=True, capture_output=True, text=True
         )
     except (OSError, subprocess.CalledProcessError) as error:
-        raise SystemExit(f"cargo metadata failed: {error}") from error
+        raise RuntimeError(f"cargo metadata failed: {error}") from error
     return json.loads(completed.stdout)
-
-
-def build_graph(metadata: dict) -> tuple[dict[str, str], set[str], list[tuple[str, str, str, str]]]:
-    """Return (id->name, workspace names, edges (src, dst, kind, target))."""
-    names = {package["id"]: package["name"] for package in metadata["packages"]}
-    workspace = {names[member] for member in metadata["workspace_members"]}
-    edges: list[tuple[str, str, str, str]] = []
-    for node in metadata["resolve"]["nodes"]:
-        source = names[node["id"]]
-        for dependency in node["deps"]:
-            target = names[dependency["pkg"]]
-            for dep_kind in dependency["dep_kinds"]:
-                kind = dep_kind["kind"] or "normal"
-                platform = dep_kind["target"] or "all platforms"
-                edges.append((source, target, kind, platform))
-    return names, workspace, edges
-
-
-def check(metadata: dict) -> tuple[list[str], dict[str, int]]:
-    """Return (violation messages, edge counts by kind) for one metadata graph."""
-    _, workspace, edges = build_graph(metadata)
-    violations: list[str] = []
-    counts = {"normal": 0, "build": 0, "dev": 0}
-
-    for crate in sorted(workspace):
-        if crate not in LAYERS:
-            violations.append(f"{crate}: no layer rule; classify it in LAYERS")
-
-    outgoing: dict[str, list[tuple[str, str, str]]] = {}
-    for source, target, kind, platform in edges:
-        counts[kind] = counts.get(kind, 0) + 1
-        outgoing.setdefault(source, []).append((target, kind, platform))
-        if source in workspace and target in workspace:
-            allowed = LAYERS.get(source)
-            if allowed is None:
-                continue
-            if target not in allowed:
-                violations.append(
-                    f"{source} -> {target} [{kind}, {platform}]: not an allowed workspace dependency"
-                )
-
-    for crate in sorted(workspace):
-        if crate == TOP_LAYER:
-            continue
-        for steps in _reach_denied(crate, outgoing):
-            denied = steps[-1].split(" -> ")[1].split(" (")[0]
-            violations.append(f"{crate} reaches denied crate {denied}: " + "; ".join(steps))
-    return violations, counts
 
 
 def _step(source: str, target: str, kind: str, platform: str) -> str:
@@ -141,21 +122,66 @@ def _step(source: str, target: str, kind: str, platform: str) -> str:
     return f"{source} -> {target} ({kind}, {platform})"
 
 
-def _reach_denied(start: str, outgoing: dict[str, list[tuple[str, str, str]]]):
-    """Yield the path (as readable steps) to each denied crate reachable from start."""
-    seen = {start}
-    queue: deque[tuple[str, list[str]]] = deque([(start, [])])
-    while queue:
-        current, steps = queue.popleft()
-        for target, kind, platform in outgoing.get(current, []):
-            if target in seen:
-                continue
-            seen.add(target)
-            next_steps = steps + [_step(current, target, kind, platform)]
-            if _denied(target):
-                yield next_steps
-            else:
+def check(metadata: dict) -> tuple[list[str], dict[str, int]]:
+    """Return (violation messages, edge counts by kind) for one metadata graph.
+
+    Nodes are keyed by package id, so two versions of one crate stay distinct;
+    names are used only for messages and for the layer rules.
+    """
+    names = {package["id"]: package["name"] for package in metadata["packages"]}
+    members = metadata["workspace_members"]
+    violations: list[str] = []
+    counts = {"normal": 0, "build": 0, "dev": 0}
+
+    if not members:
+        return ["workspace has no members; the metadata is not a workspace"], counts
+
+    member_names = {member: names[member] for member in members}
+    for member, name in sorted(member_names.items(), key=lambda item: item[1]):
+        if name not in LAYERS:
+            violations.append(f"{name}: no layer rule; classify it in LAYERS")
+
+    outgoing: dict[str, list[tuple[str, str, str]]] = {}
+    for node in metadata["resolve"]["nodes"]:
+        for dependency in node["deps"]:
+            for dep_kind in dependency["dep_kinds"]:
+                kind = dep_kind["kind"] or "normal"
+                platform = dep_kind["target"] or "all platforms"
+                counts[kind] = counts.get(kind, 0) + 1
+                outgoing.setdefault(node["id"], []).append((dependency["pkg"], kind, platform))
+
+    for member, source_name in sorted(member_names.items(), key=lambda item: item[1]):
+        if source_name == TOP_LAYER or source_name not in LAYERS:
+            continue
+        allowed = _allowed_closure(source_name)
+        seen = {member}
+        queue: deque[tuple[str, list[str]]] = deque([(member, [])])
+        while queue:
+            current, steps = queue.popleft()
+            for target, kind, platform in outgoing.get(current, []):
+                if target in seen:
+                    continue
+                seen.add(target)
+                next_steps = steps + [_step(names[current], names[target], kind, platform)]
+                target_name = names[target]
+                if target in member_names and member_names[target] not in allowed:
+                    if len(next_steps) == 1:
+                        violations.append(
+                            f"{source_name} -> {target_name} [{kind}, {platform}]: "
+                            "not an allowed workspace dependency"
+                        )
+                    else:
+                        violations.append(
+                            f"{source_name} reaches workspace crate {target_name}: "
+                            + "; ".join(next_steps)
+                        )
+                if _denied(target_name):
+                    violations.append(
+                        f"{source_name} reaches denied crate {target_name}: "
+                        + "; ".join(next_steps)
+                    )
                 queue.append((target, next_steps))
+    return violations, counts
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -165,11 +191,11 @@ def main(argv: list[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     try:
         metadata = load_metadata(arguments.metadata_file, arguments.toolchain)
-    except (OSError, json.JSONDecodeError) as error:
-        print(f"cannot read metadata: {error}", file=sys.stderr)
+        violations, counts = check(metadata)
+    except (OSError, RuntimeError, json.JSONDecodeError, KeyError, TypeError) as error:
+        print(f"cannot check metadata: {error!r}", file=sys.stderr)
         return 2
 
-    violations, counts = check(metadata)
     print(
         "Edges checked: "
         + ", ".join(f"{kind}={counts.get(kind, 0)}" for kind in ("normal", "build", "dev"))
