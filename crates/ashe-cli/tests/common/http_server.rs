@@ -129,7 +129,7 @@ impl LocalServer {
             }
         };
         let stopped = self.shutdown();
-        outcome.and(stopped)
+        combine_outcomes(outcome, stopped)
     }
 
     /// Cancels the server, shuts down its active connection, and joins the
@@ -221,6 +221,19 @@ where
         *lock(active) = None;
     }
     Ok(())
+}
+
+/// Combines the wait outcome with the shutdown result. When both fail, both
+/// messages are kept, so a shutdown failure cannot hide the original error.
+fn combine_outcomes(
+    outcome: Result<(), String>,
+    stopped: Result<(), String>,
+) -> Result<(), String> {
+    match (outcome, stopped) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
+        (Err(error), Err(shutdown)) => Err(format!("{error}; shutdown also failed: {shutdown}")),
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -492,5 +505,31 @@ mod negative_controls {
         let note = listening_sockets("sleep", &["5"], Duration::from_millis(100));
         assert!(note.contains("timed out"), "{note}");
         assert!(started.elapsed() < Duration::from_secs(10), "bounded wait");
+    }
+
+    /// Both failures are kept: a shutdown error cannot hide the wait error.
+    #[test]
+    fn a_shutdown_error_does_not_hide_the_wait_error() {
+        let combined = combine_outcomes(
+            Err("expected 1 connections".to_owned()),
+            Err("did not finish".to_owned()),
+        )
+        .expect_err("two failures stay a failure");
+        assert!(combined.contains("expected 1 connections"), "{combined}");
+        assert!(combined.contains("did not finish"), "{combined}");
+    }
+
+    /// A single failure keeps its own message, and success stays success.
+    #[test]
+    fn single_outcomes_are_reported_unchanged() {
+        assert_eq!(
+            combine_outcomes(Err("wait".to_owned()), Ok(())),
+            Err("wait".to_owned())
+        );
+        assert_eq!(
+            combine_outcomes(Ok(()), Err("shutdown".to_owned())),
+            Err("shutdown".to_owned())
+        );
+        assert_eq!(combine_outcomes(Ok(()), Ok(())), Ok(()));
     }
 }
