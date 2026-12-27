@@ -57,7 +57,7 @@ So a name does not identify a binding, and neither does name plus function. In `
 
 ## 4. Captures
 
-Ashe has no closures. The only captures are by `task` blocks, inside `taskgroup`/`concurrent`, of bindings from the surrounding scopes. A captured name is a **use of the outer definition**, not a new symbol; nested tasks chain to the same definition. A rejected capture (mutable, not `Copyable`) fails analysis, so no records exist. `async const` introduces an ordinary binding.
+Ashe has no closures. The only captures are by `task` blocks, inside `taskgroup`/`concurrent`, of immutable bindings from the surrounding scopes. A captured name is a **use of the outer definition**, not a new symbol; nested tasks chain to the same definition. Two kinds are accepted and both are recorded: a `Copyable` value is copied, and a non-`Copyable` value such as a `Future` is moved into the task on its last use (`task_block_moves_a_non_copyable_future_capture_once`). A rejected capture, such as a mutable binding or a use after that move, fails analysis, so no records exist. `async const` introduces an ordinary binding.
 
 ## 5. Identity
 
@@ -109,7 +109,7 @@ Each is one pull request with its own gate.
 
 ## 9. Acceptance criteria and tests
 
-1. Hand-written expected definition and uses for every introduction form and every member form in section 2, including each row of section 3, captures, nested tasks, `unsafe` blocks, string interpolation, parentheses and comments, generic functions, and root packages that use dependency types.
+1. Hand-written expected definition and uses for every introduction form and every member form in section 2, including each row of section 3, copied and moved captures, nested tasks, `unsafe` blocks, string interpolation, parentheses and comments, generic functions, and root packages that use dependency types.
 2. Metamorphic rename of each local and parameter with exactly its uses: `check` still passes and the renamed symbol has the same uses. Not a completeness proof; with shadowing an omitted use can still compile.
 3. Completeness check: over every fixture, each identifier expression and member access the analyzer accepts has a record or is in an explicit list of excluded kinds (built-ins, tuple indices, top-level names recorded by 2a). A new expression form without a record fails this.
 4. A record key (module, name range) has one target, except the requirement case of F2; a debug assertion checks repeat visits.
