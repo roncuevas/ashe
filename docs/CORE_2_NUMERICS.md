@@ -185,7 +185,7 @@ Each integer type prints its exact decimal value, including unsigned values abov
 - Mixing `Float32` and `Float64` is a compile error.
 - `Float64(x)` from `Float32` is exact and allowed without `exactly:`.
 - `Float32(x)` from `Float64` rounds to nearest and does not fail. Loss is explicit by the call. `Float32(exactly:)` returns `Result` and fails when rounding changes the value.
-- **D9: shortest round-trip decimal representation per width**, implemented in CORE-2B-0 before `Float32` printing. The textual layout (decimal point, zero, special values, notation threshold, locale) is proposed in `docs/FLOAT64_TEXT_FORMAT.md` and needs approval before implementation. The current 15-digit printing is a defect to fix first.
+- **D9: shortest round-trip decimal representation per width**, implemented in CORE-2B-0 before `Float32` printing. The textual layout (decimal point, zero, special values, notation threshold, locale) is approved in `docs/FLOAT64_TEXT_FORMAT.md` (2026-12-27) and is kept separate from the digit provider. The current 15-digit printing is a defect to fix first.
 - **Reuse (required before CORE-2B-0):** candidates to evaluate, with license and maintenance, before choosing:
   - C++17 `std::to_chars` (floating-point overload without format argument produces the shortest round-trip representation, locale-independent, verified in summary). Requires a C++ dependency in the runtime path, which the current runtime does not have.
   - Rust's standard float formatting (shortest; not re-read here).
