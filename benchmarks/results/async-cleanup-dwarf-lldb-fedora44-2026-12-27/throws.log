@@ -1,0 +1,28 @@
+(lldb) target create /out/dwarf-throws
+Current executable set to '/out/dwarf-throws' (aarch64).
+(lldb) breakpoint set --file async-throws-cleanup-64.ashe --line 72
+Breakpoint 1: where = dwarf-throws`ashe_main.resume + 101020 at async-throws-cleanup-64.ashe:72:19, address = 0x000000000042758c
+(lldb) run
+warning: (aarch64) /lib64/libgcc_s.so.1 Mismatch addresses for section container when merging with /lib64/libgcc_s.so.1, expected: 0x1e908, actual: 0x1e8f4
+warning: (aarch64) /lib64/libm.so.6 Mismatch addresses for section container when merging with /lib64/libm.so.6, expected: 0xafbb8, actual: 0xafb9c
+Process 97 launched: '/out/dwarf-throws' (aarch64)
+Process 97 stopped
+* thread #1, name = 'dwarf-throws', stop reason = breakpoint 1.1
+    frame #0: 0x000000000042758c dwarf-throws`ashe_main.resume at async-throws-cleanup-64.ashe:72:19
+   69  	        async const child_63 = fallible(false)
+   70  	        async const child_64 = fallible(true)
+   71  	        print(try await child_1 + try await child_2 + try await child_3 + try await child_4 + try await child_5 + try await child_6 + try await child_7 + try await child_8 + try await child_9 + try await child_10 + try await child_11 + try await child_12 + try await child_13 + try await child_14 + try await child_15 + try await child_16 + try await child_17 + try await child_18 + try await child_19 + try await child_20 + try await child_21 + try await child_22 + try await child_23 + try await child_24 + try await child_25 + try await child_26 + try await child_27 + try await child_28 + try await child_29 + try await child_30 + try await child_31 + try await child_32 + try await child_33 + try await child_34 + try await child_35 + try await child_36 + try await child_37 + try await child_38 + try await child_39 + try await child_40 + try await child_41 + try await child_42 + try await child_43 + try await child_44 + try await child_45 + try await child_46 + try await child_47 + try await child_48 + try await child_49 + try await child_50 + try await child_51 + try await child_52 + try await child_53 + try await child_54 + try await child_55 + try await child_56 + try await child_57 + try await child_58 + try await child_59 + try await child_60 + try await child_61 + try await child_62 + try await child_63 + try await child_64)
+-> 72  	} } catch error { print(0) } }
+    	                  ^
+(lldb) bt
+* thread #1, name = 'dwarf-throws', stop reason = breakpoint 1.1
+  * frame #0: 0x000000000042758c dwarf-throws`ashe_main.resume at async-throws-cleanup-64.ashe:72:19
+    frame #1: 0x000000000040e7b0 dwarf-throws`main + 68
+    frame #2: 0x0000fffff7d06f1c libc.so.6`__libc_start_call_main + 124
+    frame #3: 0x0000fffff7d0705c libc.so.6`__libc_start_main@@GLIBC_2.34 + 156
+    frame #4: 0x000000000040d930 dwarf-throws`_start + 48
+(lldb) continue
+0
+Process 97 resuming
+Process 97 exited with status = 0 (0x00000000)
+(lldb) quit

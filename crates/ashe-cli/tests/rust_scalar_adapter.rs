@@ -442,7 +442,7 @@ int main(void) {
         .expect("build sanitized scalar C consumer");
     assert_success(&build, "sanitized C consumer build");
     let run = Command::new(executable)
-        .env("ASAN_OPTIONS", "detect_leaks=1:halt_on_error=1")
+        .env("ASAN_OPTIONS", common::asan_options())
         .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
         .env(runtime_library_path_variable(), target)
         .output()

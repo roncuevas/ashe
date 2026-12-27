@@ -1,0 +1,32 @@
+(lldb) target create /out/dwarf-cancel
+Current executable set to '/out/dwarf-cancel' (aarch64).
+(lldb) breakpoint set --name ashe_work.destroy
+Breakpoint 1: where = dwarf-cancel`ashe_work.destroy + 8 at async-cleanup-cancel-debug.ashe:3, address = 0x000000000040e8dc
+(lldb) run
+warning: (aarch64) /lib64/libgcc_s.so.1 Mismatch addresses for section container when merging with /lib64/libgcc_s.so.1, expected: 0x1e908, actual: 0x1e8f4
+warning: (aarch64) /lib64/libm.so.6 Mismatch addresses for section container when merging with /lib64/libm.so.6, expected: 0xafbb8, actual: 0xafb9c
+checkpoint
+Process 77 launched: '/out/dwarf-cancel' (aarch64)
+Process 77 stopped
+* thread #1, name = 'dwarf-cancel', stop reason = breakpoint 1.1
+    frame #0: 0x000000000040e8dc dwarf-cancel`ashe_work.destroy at async-cleanup-cancel-debug.ashe:3
+   1   	async fn pause() { print("checkpoint") }
+   2   	async fn work() {
+-> 3   	    const message = "owned (42)"
+   4   	    const values = [message]
+   5   	    await pause()
+   6   	    print(values[0])
+   7   	}
+(lldb) bt
+* thread #1, name = 'dwarf-cancel', stop reason = breakpoint 1.1
+  * frame #0: 0x000000000040e8dc dwarf-cancel`ashe_work.destroy at async-cleanup-cancel-debug.ashe:3
+    frame #1: 0x000000000040dd20 dwarf-cancel`ashe_drop_1 + 32
+    frame #2: 0x000000000040eafc dwarf-cancel`ashe_main.resume at async-cleanup-cancel-debug.ashe:9:54
+    frame #3: 0x000000000040e128 dwarf-cancel`main + 68
+    frame #4: 0x0000fffff7d06f1c libc.so.6`__libc_start_call_main + 124
+    frame #5: 0x0000fffff7d0705c libc.so.6`__libc_start_main@@GLIBC_2.34 + 156
+    frame #6: 0x000000000040d930 dwarf-cancel`_start + 48
+(lldb) continue
+Process 77 resuming
+Process 77 exited with status = 0 (0x00000000)
+(lldb) quit

@@ -43,7 +43,16 @@ fn emits_function_and_statement_source_locations() {
     assert!(llvm.contains("!DIFile(filename: \"main.ashe\", directory: \"/project\")"));
     assert!(llvm.contains("distinct !DISubprogram(name: \"main\""));
     assert!(llvm.contains("!DILocation(line: 2, column: 3, scope: !6)"));
-    assert!(llvm.contains("store i64 1, ptr %v0, !dbg !8"));
+    let statement_location = llvm
+        .lines()
+        .find_map(|line| {
+            let (id, metadata) = line.strip_prefix('!')?.split_once(" = ")?;
+            metadata
+                .contains("!DILocation(line: 2, column: 3, scope: !6)")
+                .then_some(id)
+        })
+        .expect("statement source location is present");
+    assert!(llvm.contains(&format!("store i64 1, ptr %v0, !dbg !{statement_location}")));
 
     let optimized_llvm = emit_with_debug_info(&program, "main.ashe", "/project", source, true)
         .expect("optimized debug module should emit");
