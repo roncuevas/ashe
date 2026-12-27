@@ -54,7 +54,7 @@ The change is observable. Programs that print `Float64` values change text in th
 
 Values that print in `e`-notation with the same digits and exponent are unchanged (`1e+16`, `1e-05`, `1.25e-07`).
 
-Existing tests that pin float text must be updated in the same change. The checked-in tests I found pin only values that do not change (`2.5`, `1.25`-derived `2.5`). The probes `float_special` and `int_to_float_precision`, named in `docs/CORE_2_NUMERICS.md` §4 and §5 with the expected text `-0`, `nan`, `inf`, have **no test file in the repository**. They are documentation only and need a test before they can be cited as evidence.
+Existing tests that pin float text must be updated in the same change. I have not yet inventoried every checked-in test that pins float text; that inventory is the first step of the implementation change. The probes `float_special` and `int_to_float_precision`, named in `docs/CORE_2_NUMERICS.md` §4 and §5 with the expected text `-0`, `nan`, `inf`, have **no test file in the repository**. They are documentation only and need a test before they can be cited as evidence.
 
 This is a visible output change. It needs explicit owner approval before implementation, because it changes what programs print.
 
