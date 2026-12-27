@@ -174,7 +174,7 @@ pub(super) fn verify_active_generation_outputs(
     recipe: &RustApiRecipe,
     fingerprint: &str,
     library_name: &str,
-) -> Result<(), String> {
+) -> Result<files::VerifiedGeneration, String> {
     files::verify_active_generation_outputs(root, recipe, fingerprint, library_name)
 }
 

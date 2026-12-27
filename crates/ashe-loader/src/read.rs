@@ -14,7 +14,12 @@ pub enum SourceReadError {
 
 /// Reads a source file and validates it as UTF-8.
 pub fn read_source(path: &Path) -> Result<String, SourceReadError> {
-    let bytes = fs::read(path).map_err(SourceReadError::Io)?;
+    decode_source(fs::read(path).map_err(SourceReadError::Io)?)
+}
+
+/// Decodes source bytes a caller has already read, such as verified generated
+/// output, with the same UTF-8 error as `read_source`.
+pub fn decode_source(bytes: Vec<u8>) -> Result<String, SourceReadError> {
     String::from_utf8(bytes).map_err(|error| {
         let valid_up_to = error.utf8_error().valid_up_to();
         let error_len = error.utf8_error().error_len();

@@ -1,0 +1,44 @@
+[
+  {
+    "id": "Demo.JSON#enum:JsonError",
+    "package": "Demo",
+    "module": "JSON",
+    "namespace": "type",
+    "kind": "enum",
+    "name": "JsonError",
+    "visibility": "public",
+    "signature": null,
+    "abi": null,
+    "library": null,
+    "file": "Generated/AsheRust/JSON/40b3bd7989640ab1face469266ea455b738882a55a26dd852d9050ce4d3acbf8/Sources/JSON.ashe",
+    "range": {
+      "start": 7,
+      "end": 142
+    },
+    "location": {
+      "line": 1,
+      "column": 8
+    }
+  },
+  {
+    "id": "Demo.JSON#function:normalize",
+    "package": "Demo",
+    "module": "JSON",
+    "namespace": "value",
+    "kind": "function",
+    "name": "normalize",
+    "visibility": "public",
+    "signature": "fn normalize(_ document: borrow String) throws JsonError -> String",
+    "abi": null,
+    "library": null,
+    "file": "Generated/AsheRust/JSON/40b3bd7989640ab1face469266ea455b738882a55a26dd852d9050ce4d3acbf8/Sources/JSON.ashe",
+    "range": {
+      "start": 151,
+      "end": 254
+    },
+    "location": {
+      "line": 9,
+      "column": 8
+    }
+  }
+]

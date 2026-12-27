@@ -48,7 +48,7 @@ pub(super) fn inject_for_source(
             Ok(generated) => manifests.extend(
                 generated
                     .into_iter()
-                    .map(|bridge| (bridge.metadata.clone(), Some(bridge))),
+                    .map(|bridge| (bridge.source.with_extension("asheffi"), Some(bridge))),
             ),
             Err(error) => {
                 crate::report_external_error(
@@ -81,7 +81,13 @@ pub(super) fn inject_for_source(
         }
     }
     for (manifest_path, generated) in manifests {
-        let manifest_text = match fs::read_to_string(&manifest_path) {
+        // Generated metadata was already read and hashed by discovery.
+        let read = match &generated {
+            Some(bridge) => String::from_utf8(bridge.metadata_bytes.clone())
+                .map_err(|_| "stream did not contain valid UTF-8".to_owned()),
+            None => fs::read_to_string(&manifest_path).map_err(|error| error.to_string()),
+        };
+        let manifest_text = match read {
             Ok(text) => text,
             Err(error) => {
                 crate::report_external_error(
@@ -238,9 +244,8 @@ fn inject_rust_api_generation(
     _profile: BuildProfile,
     generated: &crate::rust_api_bindings::ActiveRustApiModule,
 ) -> Result<(), String> {
-    let bytes = fs::read(&generated.metadata)
-        .map_err(|error| format!("cannot read G2 adapter metadata: {error}"))?;
-    let text = std::str::from_utf8(&bytes).map_err(|_| "G2 adapter metadata must be UTF-8")?;
+    let text = std::str::from_utf8(&generated.metadata_bytes)
+        .map_err(|_| "G2 adapter metadata must be UTF-8")?;
     let document = text
         .parse::<toml::Table>()
         .map_err(|error| format!("invalid G2 adapter metadata: {error}"))?;

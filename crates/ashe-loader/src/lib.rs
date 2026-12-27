@@ -16,5 +16,5 @@ pub use project::{
     GeneratedModules, LoadedProject, LockPolicy, load_project, load_project_sources, package_name,
     project_root,
 };
-pub use read::{SourceReadError, read_source};
+pub use read::{SourceReadError, decode_source, read_source};
 pub use sources::load_for_source;
