@@ -32,7 +32,8 @@ pub(crate) fn package_declarations(modules: &[ModuleSource], package: &str) -> V
     records
 }
 
-fn push_module(module: &ModuleSource, records: &mut Vec<SymbolRecord>) {
+/// Every top-level declaration of one module.
+pub(crate) fn push_module(module: &ModuleSource, records: &mut Vec<SymbolRecord>) {
     let program = &module.program;
     for function in &program.functions {
         let signature = callable(&Callable {
@@ -172,7 +173,7 @@ fn record(module: &ModuleSource, declaration: Declaration<'_>) -> SymbolRecord {
 }
 
 /// Converts a byte offset to a one-based line and scalar-value column.
-fn location(source: &str, offset: usize) -> Location {
+pub(crate) fn location(source: &str, offset: usize) -> Location {
     let before = source
         .get(..offset)
         .expect("declaration span lies on a char boundary of its source");
