@@ -1,0 +1,411 @@
+{
+  "benchmark": "post-fix paired build and RSS, combined 64-child fallible fixture",
+  "captured_at_utc": "2026-12-26T22:25:36Z",
+  "host": {
+    "platform": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64"
+  },
+  "fixture": "/private/tmp/ashe-dwarf-pr/benchmarks/fixtures/async-throws-cleanup-64.ashe",
+  "fixture_sha256": "2092768dac999df1f1f3ef2edb6769cccddf9d97fe54bd5b10a4647f32625862",
+  "expected_stdout": "0\n",
+  "expected_stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+  "baseline": {
+    "commit": "c5e8c07f1ddfac7f54d7f7e116e39f07d72214d6",
+    "cli_sha256": "625a34490205e5a1b4a9cdea3cf9fc6e121e7c6c77ec31a258a6f319fe5c2670"
+  },
+  "candidate": {
+    "commit": "77777d17d5e5dd69b5799e49f61871fd8091b630",
+    "cli_sha256": "2a3878229d33548b33eea6c4b5a742be734e21bd95553714f571080483156794"
+  },
+  "toolchain": {
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "clang": "Homebrew clang version 22.1.8",
+    "llvm_dwarfdump": "Homebrew LLVM version 22.1.8"
+  },
+  "timing_scope": "wall time for ashe build, including native Clang compile/link; output validation is separate",
+  "rss_scope": "per-sample RUSAGE_CHILDREN.ru_maxrss for the direct ashe CLI child; macOS reports bytes and descendant Clang RSS is not summed",
+  "profiles": {
+    "debug": {
+      "release_flag": false,
+      "validation": {
+        "baseline_main_c5e8c07": {
+          "expected_stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "observed_stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "exit_status": 0,
+          "stderr_empty": true
+        },
+        "candidate_pr81_77777d1": {
+          "expected_stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "observed_stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "exit_status": 0,
+          "stderr_empty": true
+        }
+      },
+      "pairs": [
+        {
+          "pair": 1,
+          "order": [
+            "baseline_main_c5e8c07",
+            "candidate_pr81_77777d1"
+          ],
+          "samples": {
+            "baseline_main_c5e8c07": {
+              "build_seconds": 41.63768812498893,
+              "peak_rss_bytes": 2802696192,
+              "build_exit_status": 0,
+              "build_stderr_empty": true,
+              "run_exit_status": 0,
+              "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+              "run_stderr_empty": true,
+              "binary_bytes": 10400016,
+              "binary_sha256": "49902062e915f552ad1d5aaaca8279b16789b37be22f547909fb353ae9fb84a1",
+              "binary_path": "/private/tmp/ashe-dwarf-measured-debug-baseline_main_c5e8c07-1"
+            },
+            "candidate_pr81_77777d1": {
+              "build_seconds": 1.2134621250152122,
+              "peak_rss_bytes": 135413760,
+              "build_exit_status": 0,
+              "build_stderr_empty": true,
+              "run_exit_status": 0,
+              "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+              "run_stderr_empty": true,
+              "binary_bytes": 2917264,
+              "binary_sha256": "29c0486efec4aee8f21ac0507cc22f39a8a388b3dcecbb5ca740e2e5048f8bbf",
+              "binary_path": "/private/tmp/ashe-dwarf-measured-debug-candidate_pr81_77777d1-1"
+            }
+          }
+        },
+        {
+          "pair": 2,
+          "order": [
+            "candidate_pr81_77777d1",
+            "baseline_main_c5e8c07"
+          ],
+          "samples": {
+            "candidate_pr81_77777d1": {
+              "build_seconds": 1.168556249991525,
+              "peak_rss_bytes": 137396224,
+              "build_exit_status": 0,
+              "build_stderr_empty": true,
+              "run_exit_status": 0,
+              "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+              "run_stderr_empty": true,
+              "binary_bytes": 2917264,
+              "binary_sha256": "debc277ae9287ea6ccea0394599b24accd40f941090faadc8576248c0f0add04",
+              "binary_path": "/private/tmp/ashe-dwarf-measured-debug-candidate_pr81_77777d1-2"
+            },
+            "baseline_main_c5e8c07": {
+              "build_seconds": 40.92714995902497,
+              "peak_rss_bytes": 2711339008,
+              "build_exit_status": 0,
+              "build_stderr_empty": true,
+              "run_exit_status": 0,
+              "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+              "run_stderr_empty": true,
+              "binary_bytes": 10400016,
+              "binary_sha256": "18d1f87f281fd94b2c2955481142b5bdd248db7d647ec9e0f234dd577f41152f",
+              "binary_path": "/private/tmp/ashe-dwarf-measured-debug-baseline_main_c5e8c07-2"
+            }
+          }
+        },
+        {
+          "pair": 3,
+          "order": [
+            "baseline_main_c5e8c07",
+            "candidate_pr81_77777d1"
+          ],
+          "samples": {
+            "baseline_main_c5e8c07": {
+              "build_seconds": 44.5667141659942,
+              "peak_rss_bytes": 2469265408,
+              "build_exit_status": 0,
+              "build_stderr_empty": true,
+              "run_exit_status": 0,
+              "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+              "run_stderr_empty": true,
+              "binary_bytes": 10400016,
+              "binary_sha256": "4e59b05f7e0652f8d943b4ca942ebd2198ddbf76d974f4d78589bd1c9eec5e0c",
+              "binary_path": "/private/tmp/ashe-dwarf-measured-debug-baseline_main_c5e8c07-3"
+            },
+            "candidate_pr81_77777d1": {
+              "build_seconds": 1.341601250023814,
+              "peak_rss_bytes": 134971392,
+              "build_exit_status": 0,
+              "build_stderr_empty": true,
+              "run_exit_status": 0,
+              "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+              "run_stderr_empty": true,
+              "binary_bytes": 2917264,
+              "binary_sha256": "fdf904a918f7fe6b41b9d4f762acf3fac41ffb8ae3b9338a0f18a2064e56a66d",
+              "binary_path": "/private/tmp/ashe-dwarf-measured-debug-candidate_pr81_77777d1-3"
+            }
+          }
+        }
+      ],
+      "summary": {
+        "baseline_main_c5e8c07": {
+          "sample_count": 3,
+          "p50_build_seconds": 41.63768812498893,
+          "p50_peak_rss_bytes": 2711339008
+        },
+        "candidate_pr81_77777d1": {
+          "sample_count": 3,
+          "p50_build_seconds": 1.2134621250152122,
+          "p50_peak_rss_bytes": 135413760
+        }
+      }
+    },
+    "release": {
+      "release_flag": true,
+      "validation": {
+        "baseline_main_c5e8c07": {
+          "expected_stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "observed_stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "exit_status": 0,
+          "stderr_empty": true
+        },
+        "candidate_pr81_77777d1": {
+          "expected_stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "observed_stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "exit_status": 0,
+          "stderr_empty": true
+        }
+      },
+      "pairs": [
+        {
+          "pair": 1,
+          "order": [
+            "baseline_main_c5e8c07",
+            "candidate_pr81_77777d1"
+          ],
+          "samples": {
+            "baseline_main_c5e8c07": {
+              "build_seconds": 286.4477251670032,
+              "peak_rss_bytes": 2609922048,
+              "build_exit_status": 0,
+              "build_stderr_empty": true,
+              "run_exit_status": 0,
+              "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+              "run_stderr_empty": true,
+              "binary_bytes": 5889600,
+              "binary_sha256": "ee49d638c200acfd2a2b658b95ff6e532ede9023acc74242c25a020ad963778e",
+              "binary_path": "/private/tmp/ashe-dwarf-measured-release-baseline_main_c5e8c07-1"
+            },
+            "candidate_pr81_77777d1": {
+              "build_seconds": 3.0871930420107674,
+              "peak_rss_bytes": 210190336,
+              "build_exit_status": 0,
+              "build_stderr_empty": true,
+              "run_exit_status": 0,
+              "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+              "run_stderr_empty": true,
+              "binary_bytes": 2832104,
+              "binary_sha256": "6e737fe10407a992d8519a875147e718016a0ce3f7c53036ab392e97a71aa8d7",
+              "binary_path": "/private/tmp/ashe-dwarf-measured-release-candidate_pr81_77777d1-1"
+            }
+          }
+        },
+        {
+          "pair": 2,
+          "order": [
+            "candidate_pr81_77777d1",
+            "baseline_main_c5e8c07"
+          ],
+          "samples": {
+            "candidate_pr81_77777d1": {
+              "build_seconds": 3.0274822500068694,
+              "peak_rss_bytes": 210632704,
+              "build_exit_status": 0,
+              "build_stderr_empty": true,
+              "run_exit_status": 0,
+              "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+              "run_stderr_empty": true,
+              "binary_bytes": 2832104,
+              "binary_sha256": "1004a6d2a45725f350955a446250eef7dba803cfa5f0bea59f83fd8f7478d847",
+              "binary_path": "/private/tmp/ashe-dwarf-measured-release-candidate_pr81_77777d1-2"
+            },
+            "baseline_main_c5e8c07": {
+              "build_seconds": 251.46215258300072,
+              "peak_rss_bytes": 2772975616,
+              "build_exit_status": 0,
+              "build_stderr_empty": true,
+              "run_exit_status": 0,
+              "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+              "run_stderr_empty": true,
+              "binary_bytes": 5889600,
+              "binary_sha256": "1b8f21df92e2a6de49dbe478e953678b3920ed2bcd1b75dd0fc55d441c461c58",
+              "binary_path": "/private/tmp/ashe-dwarf-measured-release-baseline_main_c5e8c07-2"
+            }
+          }
+        },
+        {
+          "pair": 3,
+          "order": [
+            "baseline_main_c5e8c07",
+            "candidate_pr81_77777d1"
+          ],
+          "samples": {
+            "baseline_main_c5e8c07": {
+              "build_seconds": 253.43499383397284,
+              "peak_rss_bytes": 2858860544,
+              "build_exit_status": 0,
+              "build_stderr_empty": true,
+              "run_exit_status": 0,
+              "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+              "run_stderr_empty": true,
+              "binary_bytes": 5889600,
+              "binary_sha256": "724568a379ea98e3702bcd62aba1e8a40f3c7a4091c6049a8ef13751a85864d1",
+              "binary_path": "/private/tmp/ashe-dwarf-measured-release-baseline_main_c5e8c07-3"
+            },
+            "candidate_pr81_77777d1": {
+              "build_seconds": 3.0856781250040513,
+              "peak_rss_bytes": 211173376,
+              "build_exit_status": 0,
+              "build_stderr_empty": true,
+              "run_exit_status": 0,
+              "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+              "run_stderr_empty": true,
+              "binary_bytes": 2832104,
+              "binary_sha256": "05cce375701aefb3aec2ab6d33464e6c219311a185cd06b6e622a43012ecdbf2",
+              "binary_path": "/private/tmp/ashe-dwarf-measured-release-candidate_pr81_77777d1-3"
+            }
+          }
+        }
+      ],
+      "summary": {
+        "baseline_main_c5e8c07": {
+          "sample_count": 3,
+          "p50_build_seconds": 253.43499383397284,
+          "p50_peak_rss_bytes": 2772975616
+        },
+        "candidate_pr81_77777d1": {
+          "sample_count": 3,
+          "p50_build_seconds": 3.0856781250040513,
+          "p50_peak_rss_bytes": 210632704
+        }
+      }
+    }
+  },
+  "summary": {
+    "percentile_method": "nearest-rank; with three samples p95 equals the maximum sample",
+    "bootstrap_method": "round-paired candidate-minus-baseline deltas resampled with replacement; 20,000 replicates; 95% percentile interval at sorted indexes 499 and 19499",
+    "profiles": {
+      "debug": {
+        "build_seconds": {
+          "sample_count": 3,
+          "baseline_samples": [
+            41.63768812498893,
+            40.92714995902497,
+            44.5667141659942
+          ],
+          "candidate_samples": [
+            1.2134621250152122,
+            1.168556249991525,
+            1.341601250023814
+          ],
+          "baseline_p50": 41.63768812498893,
+          "baseline_p95_nearest_rank": 44.5667141659942,
+          "candidate_p50": 1.2134621250152122,
+          "candidate_p95_nearest_rank": 1.341601250023814,
+          "paired_deltas_candidate_minus_baseline": [
+            -40.424225999973714,
+            -39.75859370903345,
+            -43.225112915970385
+          ],
+          "paired_median_delta": -40.424225999973714,
+          "paired_median_delta_bootstrap_95_percentile_interval": [
+            -43.225112915970385,
+            -39.75859370903345
+          ],
+          "bootstrap_seed": 20261226
+        },
+        "peak_rss_bytes": {
+          "sample_count": 3,
+          "baseline_samples": [
+            2802696192,
+            2711339008,
+            2469265408
+          ],
+          "candidate_samples": [
+            135413760,
+            137396224,
+            134971392
+          ],
+          "baseline_p50": 2711339008,
+          "baseline_p95_nearest_rank": 2802696192,
+          "candidate_p50": 135413760,
+          "candidate_p95_nearest_rank": 137396224,
+          "paired_deltas_candidate_minus_baseline": [
+            -2667282432,
+            -2573942784,
+            -2334294016
+          ],
+          "paired_median_delta": -2573942784,
+          "paired_median_delta_bootstrap_95_percentile_interval": [
+            -2667282432,
+            -2334294016
+          ],
+          "bootstrap_seed": 20261226
+        }
+      },
+      "release": {
+        "build_seconds": {
+          "sample_count": 3,
+          "baseline_samples": [
+            286.4477251670032,
+            251.46215258300072,
+            253.43499383397284
+          ],
+          "candidate_samples": [
+            3.0871930420107674,
+            3.0274822500068694,
+            3.0856781250040513
+          ],
+          "baseline_p50": 253.43499383397284,
+          "baseline_p95_nearest_rank": 286.4477251670032,
+          "candidate_p50": 3.0856781250040513,
+          "candidate_p95_nearest_rank": 3.0871930420107674,
+          "paired_deltas_candidate_minus_baseline": [
+            -283.36053212499246,
+            -248.43467033299385,
+            -250.3493157089688
+          ],
+          "paired_median_delta": -250.3493157089688,
+          "paired_median_delta_bootstrap_95_percentile_interval": [
+            -283.36053212499246,
+            -248.43467033299385
+          ],
+          "bootstrap_seed": 20261227
+        },
+        "peak_rss_bytes": {
+          "sample_count": 3,
+          "baseline_samples": [
+            2609922048,
+            2772975616,
+            2858860544
+          ],
+          "candidate_samples": [
+            210190336,
+            210632704,
+            211173376
+          ],
+          "baseline_p50": 2772975616,
+          "baseline_p95_nearest_rank": 2858860544,
+          "candidate_p50": 210632704,
+          "candidate_p95_nearest_rank": 211173376,
+          "paired_deltas_candidate_minus_baseline": [
+            -2399731712,
+            -2562342912,
+            -2647687168
+          ],
+          "paired_median_delta": -2562342912,
+          "paired_median_delta_bootstrap_95_percentile_interval": [
+            -2647687168,
+            -2399731712
+          ],
+          "bootstrap_seed": 20261227
+        }
+      }
+    }
+  }
+}
