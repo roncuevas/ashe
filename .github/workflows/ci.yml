@@ -53,9 +53,9 @@ jobs:
 
   fedora:
     name: Fedora 44 Linux checks
-    # Transitional: Fedora still gates pull requests until the Ubuntu check is
-    # the required check on main. Then this job is limited to pushes and
-    # manual dispatch.
+    # Fedora 44 is the secondary compatibility platform. It runs after merges
+    # to main and on manual dispatch, not on pull requests.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     container: fedora:44
     timeout-minutes: 30
