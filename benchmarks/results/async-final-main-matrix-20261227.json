@@ -1,0 +1,4133 @@
+{
+  "benchmark": "async code generation growth diagnostic",
+  "captured_at_utc": "2026-12-27T06:02:16.069656+00:00",
+  "source_commit": "fa2cb96b8ece89ad3f5fc66377aa83a917481f30",
+  "working_tree_dirty": true,
+  "host": {
+    "platform": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "python": "3.14.7"
+  },
+  "inputs": {
+    "compiler_source_sha256": "c460748e604b42e233bcd2d87a62510fa2ef1605384c2fb8231b979d35fff8c4",
+    "cli_sha256": "0d3f136f097ef94da7deeff41c05f5426eafc3233c9e808f4c8ea698ef1086da",
+    "emitter_sha256": "5ff99159784c14d9e7203add87654c3c2242ce7cf9ce927b09c150a7cbeed163",
+    "harness_sha256": "2b9d559a0b72a651868ffc12715aa4d1ef9bbb27adb910bca0edd86e5560f489",
+    "harness_test_sha256": "9bd3fd2cf3c36c96e2ae515549273a755b3a8f3ab26c845543058817dfe0f5fc"
+  },
+  "toolchain": {
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "clang": "Homebrew clang version 22.1.8"
+  },
+  "method": {
+    "phase_profile": "existing ashe check profiler for lexer, parser, semantics and IR lowering; instrumented internal emitter example for LLVM emission",
+    "parse_notes": "CLI lexer and parser timings are separate; IR lowering includes specialization; emitter timings exclude subprocess startup except emitter_process_wall_ns",
+    "llvm_counts": "functions, basic blocks and instruction lines are counted from the emitted textual LLVM module",
+    "runtime": "not measured; existing timer and HTTP results remain separate end-to-end evidence",
+    "sample_order": [
+      [
+        "sync_unrolled:1",
+        "sync_unrolled:8",
+        "sync_unrolled:16",
+        "sync_unrolled:32",
+        "sync_unrolled:64",
+        "async_no_await:1",
+        "async_no_await:8",
+        "async_no_await:16",
+        "async_no_await:32",
+        "async_no_await:64",
+        "await_sequential:1",
+        "await_sequential:8",
+        "await_sequential:16",
+        "await_sequential:32",
+        "await_sequential:64",
+        "await_loop:1",
+        "await_loop:8",
+        "await_loop:16",
+        "await_loop:32",
+        "await_loop:64",
+        "taskgroup_await_all:1",
+        "taskgroup_await_all:8",
+        "taskgroup_await_all:16",
+        "taskgroup_await_all:32",
+        "taskgroup_await_all:64",
+        "taskgroup_async_child_await_all:1",
+        "taskgroup_async_child_await_all:8",
+        "taskgroup_async_child_await_all:16",
+        "taskgroup_async_child_await_all:32",
+        "taskgroup_async_child_await_all:64",
+        "taskgroup_nested:1",
+        "taskgroup_nested:8",
+        "taskgroup_nested:16",
+        "taskgroup_nested:32",
+        "taskgroup_nested:64",
+        "owned_cleanup:1",
+        "owned_cleanup:8",
+        "owned_cleanup:16",
+        "owned_cleanup:32",
+        "owned_cleanup:64",
+        "throws_cleanup:1",
+        "throws_cleanup:8",
+        "throws_cleanup:16",
+        "throws_cleanup:32",
+        "throws_cleanup:64"
+      ],
+      [
+        "throws_cleanup:64",
+        "throws_cleanup:32",
+        "throws_cleanup:16",
+        "throws_cleanup:8",
+        "throws_cleanup:1",
+        "owned_cleanup:64",
+        "owned_cleanup:32",
+        "owned_cleanup:16",
+        "owned_cleanup:8",
+        "owned_cleanup:1",
+        "taskgroup_nested:64",
+        "taskgroup_nested:32",
+        "taskgroup_nested:16",
+        "taskgroup_nested:8",
+        "taskgroup_nested:1",
+        "taskgroup_async_child_await_all:64",
+        "taskgroup_async_child_await_all:32",
+        "taskgroup_async_child_await_all:16",
+        "taskgroup_async_child_await_all:8",
+        "taskgroup_async_child_await_all:1",
+        "taskgroup_await_all:64",
+        "taskgroup_await_all:32",
+        "taskgroup_await_all:16",
+        "taskgroup_await_all:8",
+        "taskgroup_await_all:1",
+        "await_loop:64",
+        "await_loop:32",
+        "await_loop:16",
+        "await_loop:8",
+        "await_loop:1",
+        "await_sequential:64",
+        "await_sequential:32",
+        "await_sequential:16",
+        "await_sequential:8",
+        "await_sequential:1",
+        "async_no_await:64",
+        "async_no_await:32",
+        "async_no_await:16",
+        "async_no_await:8",
+        "async_no_await:1",
+        "sync_unrolled:64",
+        "sync_unrolled:32",
+        "sync_unrolled:16",
+        "sync_unrolled:8",
+        "sync_unrolled:1"
+      ],
+      [
+        "sync_unrolled:1",
+        "sync_unrolled:8",
+        "sync_unrolled:16",
+        "sync_unrolled:32",
+        "sync_unrolled:64",
+        "async_no_await:1",
+        "async_no_await:8",
+        "async_no_await:16",
+        "async_no_await:32",
+        "async_no_await:64",
+        "await_sequential:1",
+        "await_sequential:8",
+        "await_sequential:16",
+        "await_sequential:32",
+        "await_sequential:64",
+        "await_loop:1",
+        "await_loop:8",
+        "await_loop:16",
+        "await_loop:32",
+        "await_loop:64",
+        "taskgroup_await_all:1",
+        "taskgroup_await_all:8",
+        "taskgroup_await_all:16",
+        "taskgroup_await_all:32",
+        "taskgroup_await_all:64",
+        "taskgroup_async_child_await_all:1",
+        "taskgroup_async_child_await_all:8",
+        "taskgroup_async_child_await_all:16",
+        "taskgroup_async_child_await_all:32",
+        "taskgroup_async_child_await_all:64",
+        "taskgroup_nested:1",
+        "taskgroup_nested:8",
+        "taskgroup_nested:16",
+        "taskgroup_nested:32",
+        "taskgroup_nested:64",
+        "owned_cleanup:1",
+        "owned_cleanup:8",
+        "owned_cleanup:16",
+        "owned_cleanup:32",
+        "owned_cleanup:64",
+        "throws_cleanup:1",
+        "throws_cleanup:8",
+        "throws_cleanup:16",
+        "throws_cleanup:32",
+        "throws_cleanup:64"
+      ]
+    ],
+    "clang_profile": {
+      "workload": "taskgroup_async_child_await_all",
+      "size": 64,
+      "llvm_bytes": 299088,
+      "llvm_sha256": "7145454e63bd0b8a6b44040c0afd2b2216ebd8300eefabf48e8c7e8b259700b1",
+      "optimized_llvm_bytes": 650565,
+      "optimized_llvm_sha256": "6be7983c1d11bf7a7f1fb2510e980ef685794d472352b4ebe5c1c95bd70993c9",
+      "optimized_llvm": {
+        "functions": 11,
+        "blocks": 1245,
+        "instructions": 8218,
+        "suspend_points": 0,
+        "await_cancel_labels": 4,
+        "taskgroup_cancel_labels": 4,
+        "temporary_assignments": 4042
+      },
+      "raw_report": "async-final-main-matrix-20261227.clang-time-report.txt.gz",
+      "raw_report_sha256": "689d5c748a284cad0bc236c10ee0b552c2d000336c9837ae958b1cc932539452",
+      "clang": "Homebrew clang version 22.1.8"
+    }
+  },
+  "records": [
+    {
+      "workload": "sync_unrolled",
+      "size": 1,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "b10c37b57a11e76b97a8bfc056e1ca3fb14614eac77f58b8c112fc8c69f23ce8",
+        "stdout_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "source_bytes": 99,
+      "source_sha256": "b10c37b57a11e76b97a8bfc056e1ca3fb14614eac77f58b8c112fc8c69f23ce8",
+      "generated_bindings": 1,
+      "generated_awaits": 0,
+      "llvm_bytes": 8900,
+      "llvm_sha256": "a42a982c5015e563ab0198d8bda5f450910bd4cb6901ce350003cef4dd9ec7b0",
+      "llvm": {
+        "functions": 13,
+        "blocks": 45,
+        "instructions": 171,
+        "suspend_points": 0,
+        "await_cancel_labels": 0,
+        "taskgroup_cancel_labels": 0,
+        "temporary_assignments": 92
+      },
+      "emitter_process_wall_ns": 243833833,
+      "emitter_stages_ns": {
+        "emitter_source_read": 213375,
+        "lex": 49875,
+        "parse": 72708,
+        "emitter_frontend_total": 151708,
+        "monomorphization": 333,
+        "ownership_analysis": 50875,
+        "semantic": 768250,
+        "ir_lowering": 246416,
+        "llvm_emission": 571958
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.005954875028692186,
+          "peak_rss_bytes": 5406720,
+          "compiler_stages_ns": {
+            "lex": 18125,
+            "parse": 27583,
+            "source_read": 346292,
+            "frontend_total": 351125,
+            "monomorphization": 625,
+            "ownership_analysis": 14125,
+            "semantic": 320500,
+            "ir_lowering": 55500,
+            "llvm_emission": 155458
+          }
+        },
+        {
+          "elapsed_seconds": 0.005284832965116948,
+          "peak_rss_bytes": 5423104,
+          "compiler_stages_ns": {
+            "lex": 17959,
+            "parse": 26417,
+            "source_read": 175166,
+            "frontend_total": 179958,
+            "monomorphization": 417,
+            "ownership_analysis": 14750,
+            "semantic": 189125,
+            "ir_lowering": 82000,
+            "llvm_emission": 155000
+          }
+        },
+        {
+          "elapsed_seconds": 0.005525583983398974,
+          "peak_rss_bytes": 5406720,
+          "compiler_stages_ns": {
+            "lex": 18209,
+            "parse": 26375,
+            "source_read": 164500,
+            "frontend_total": 169542,
+            "monomorphization": 792,
+            "ownership_analysis": 14750,
+            "semantic": 198459,
+            "ir_lowering": 58750,
+            "llvm_emission": 162291
+          }
+        }
+      ]
+    },
+    {
+      "workload": "sync_unrolled",
+      "size": 8,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "091bcad11a36cbcaf440c8ff7fa524d530b80be017c0e68273d6fa2cad4fbe8e",
+        "stdout_sha256": "a4b2c5db15348c29451e18b8307e5ef81625ea638e807935f39ceaa8d9ac7758"
+      },
+      "source_bytes": 449,
+      "source_sha256": "091bcad11a36cbcaf440c8ff7fa524d530b80be017c0e68273d6fa2cad4fbe8e",
+      "generated_bindings": 8,
+      "generated_awaits": 0,
+      "llvm_bytes": 9361,
+      "llvm_sha256": "ab369dfb22282f7309cc5291b8a69f4b3c0d0b94e43a9e1ee80d5b495cb7ae4a",
+      "llvm": {
+        "functions": 13,
+        "blocks": 45,
+        "instructions": 192,
+        "suspend_points": 0,
+        "await_cancel_labels": 0,
+        "taskgroup_cancel_labels": 0,
+        "temporary_assignments": 99
+      },
+      "emitter_process_wall_ns": 8612000,
+      "emitter_stages_ns": {
+        "emitter_source_read": 50209,
+        "lex": 41084,
+        "parse": 50750,
+        "emitter_frontend_total": 99125,
+        "monomorphization": 500,
+        "ownership_analysis": 26292,
+        "semantic": 275916,
+        "ir_lowering": 65333,
+        "llvm_emission": 184750
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.010806875012349337,
+          "peak_rss_bytes": 5488640,
+          "compiler_stages_ns": {
+            "lex": 47625,
+            "parse": 41041,
+            "source_read": 580334,
+            "frontend_total": 585167,
+            "monomorphization": 417,
+            "ownership_analysis": 24667,
+            "semantic": 279333,
+            "ir_lowering": 69917,
+            "llvm_emission": 192417
+          }
+        },
+        {
+          "elapsed_seconds": 0.005678291956428438,
+          "peak_rss_bytes": 5488640,
+          "compiler_stages_ns": {
+            "lex": 42417,
+            "parse": 39792,
+            "source_read": 218750,
+            "frontend_total": 224625,
+            "monomorphization": 750,
+            "ownership_analysis": 24125,
+            "semantic": 284208,
+            "ir_lowering": 65000,
+            "llvm_emission": 188375
+          }
+        },
+        {
+          "elapsed_seconds": 0.011396083980798721,
+          "peak_rss_bytes": 5455872,
+          "compiler_stages_ns": {
+            "lex": 42917,
+            "parse": 40750,
+            "source_read": 190417,
+            "frontend_total": 195292,
+            "monomorphization": 500,
+            "ownership_analysis": 24917,
+            "semantic": 297250,
+            "ir_lowering": 66166,
+            "llvm_emission": 191583
+          }
+        }
+      ]
+    },
+    {
+      "workload": "sync_unrolled",
+      "size": 16,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "ab8f4b54366ee3413a23c34467c57f9abb726b9ef9157bc496ac48c2b9c67c6d",
+        "stdout_sha256": "748ea33db356501af68a9e37a1583cfa57192a894aab2a692c5475f031d1e81a"
+      },
+      "source_bytes": 870,
+      "source_sha256": "ab8f4b54366ee3413a23c34467c57f9abb726b9ef9157bc496ac48c2b9c67c6d",
+      "generated_bindings": 16,
+      "generated_awaits": 0,
+      "llvm_bytes": 9914,
+      "llvm_sha256": "4adb8870e31a38cb8d2a926bc34efcf24a9bef3c645eafd775188569d45da15f",
+      "llvm": {
+        "functions": 13,
+        "blocks": 45,
+        "instructions": 216,
+        "suspend_points": 0,
+        "await_cancel_labels": 0,
+        "taskgroup_cancel_labels": 0,
+        "temporary_assignments": 107
+      },
+      "emitter_process_wall_ns": 17139334,
+      "emitter_stages_ns": {
+        "emitter_source_read": 54084,
+        "lex": 74041,
+        "parse": 54417,
+        "emitter_frontend_total": 136000,
+        "monomorphization": 542,
+        "ownership_analysis": 35541,
+        "semantic": 365459,
+        "ir_lowering": 75167,
+        "llvm_emission": 215083
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.007176249986514449,
+          "peak_rss_bytes": 5586944,
+          "compiler_stages_ns": {
+            "lex": 71542,
+            "parse": 72417,
+            "source_read": 1938208,
+            "frontend_total": 1943667,
+            "monomorphization": 250,
+            "ownership_analysis": 33541,
+            "semantic": 370000,
+            "ir_lowering": 78500,
+            "llvm_emission": 226083
+          }
+        },
+        {
+          "elapsed_seconds": 0.010924208036158234,
+          "peak_rss_bytes": 5570560,
+          "compiler_stages_ns": {
+            "lex": 72542,
+            "parse": 64625,
+            "source_read": 285334,
+            "frontend_total": 290459,
+            "monomorphization": 750,
+            "ownership_analysis": 37000,
+            "semantic": 388834,
+            "ir_lowering": 85959,
+            "llvm_emission": 242000
+          }
+        },
+        {
+          "elapsed_seconds": 0.006454625050537288,
+          "peak_rss_bytes": 5570560,
+          "compiler_stages_ns": {
+            "lex": 94708,
+            "parse": 64292,
+            "source_read": 353125,
+            "frontend_total": 358667,
+            "monomorphization": 417,
+            "ownership_analysis": 36084,
+            "semantic": 462708,
+            "ir_lowering": 87250,
+            "llvm_emission": 229958
+          }
+        }
+      ]
+    },
+    {
+      "workload": "sync_unrolled",
+      "size": 32,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "f35c88fd7981cfbf001870009699b0834e75ad772996dc10f1ce21d5fc09186f",
+        "stdout_sha256": "c5b59df503dfc2a9170f47134a8b88b8820000a2e6ed4cd109d7f6a0d05e3160"
+      },
+      "source_bytes": 1718,
+      "source_sha256": "f35c88fd7981cfbf001870009699b0834e75ad772996dc10f1ce21d5fc09186f",
+      "generated_bindings": 32,
+      "generated_awaits": 0,
+      "llvm_bytes": 11034,
+      "llvm_sha256": "d18122907f6e5247ee0c144da305da98d08f36a5f3a03729db02aa2ef7ad645a",
+      "llvm": {
+        "functions": 13,
+        "blocks": 45,
+        "instructions": 264,
+        "suspend_points": 0,
+        "await_cancel_labels": 0,
+        "taskgroup_cancel_labels": 0,
+        "temporary_assignments": 123
+      },
+      "emitter_process_wall_ns": 18033708,
+      "emitter_stages_ns": {
+        "emitter_source_read": 62750,
+        "lex": 131458,
+        "parse": 72500,
+        "emitter_frontend_total": 211375,
+        "monomorphization": 667,
+        "ownership_analysis": 59208,
+        "semantic": 572417,
+        "ir_lowering": 104542,
+        "llvm_emission": 298875
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.006540709000546485,
+          "peak_rss_bytes": 5685248,
+          "compiler_stages_ns": {
+            "lex": 134875,
+            "parse": 77458,
+            "source_read": 590834,
+            "frontend_total": 595417,
+            "monomorphization": 583,
+            "ownership_analysis": 55875,
+            "semantic": 580375,
+            "ir_lowering": 107375,
+            "llvm_emission": 297000
+          }
+        },
+        {
+          "elapsed_seconds": 0.006477707996964455,
+          "peak_rss_bytes": 5668864,
+          "compiler_stages_ns": {
+            "lex": 163000,
+            "parse": 83458,
+            "source_read": 399166,
+            "frontend_total": 419750,
+            "monomorphization": 584,
+            "ownership_analysis": 55625,
+            "semantic": 648125,
+            "ir_lowering": 135750,
+            "llvm_emission": 377000
+          }
+        },
+        {
+          "elapsed_seconds": 0.006492374988738447,
+          "peak_rss_bytes": 5701632,
+          "compiler_stages_ns": {
+            "lex": 139416,
+            "parse": 82791,
+            "source_read": 353083,
+            "frontend_total": 357959,
+            "monomorphization": 875,
+            "ownership_analysis": 62667,
+            "semantic": 644209,
+            "ir_lowering": 105541,
+            "llvm_emission": 294500
+          }
+        }
+      ]
+    },
+    {
+      "workload": "sync_unrolled",
+      "size": 64,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "d2fa35c875760747d2f8bb1bf2b66341af4eeb1f1b5ad151eda8a5d7fbeef0c5",
+        "stdout_sha256": "a889ad5ce4b3cf79905e07dacb6d73a10b016a5d3238ceeb75f98525b1ddd2b8"
+      },
+      "source_bytes": 3414,
+      "source_sha256": "d2fa35c875760747d2f8bb1bf2b66341af4eeb1f1b5ad151eda8a5d7fbeef0c5",
+      "generated_bindings": 64,
+      "generated_awaits": 0,
+      "llvm_bytes": 13295,
+      "llvm_sha256": "e71e83498f358c492d22649a3242c5d1b6b3e070f1b36a8350a2f1bfb26cb9c4",
+      "llvm": {
+        "functions": 13,
+        "blocks": 45,
+        "instructions": 360,
+        "suspend_points": 0,
+        "await_cancel_labels": 0,
+        "taskgroup_cancel_labels": 0,
+        "temporary_assignments": 155
+      },
+      "emitter_process_wall_ns": 10835292,
+      "emitter_stages_ns": {
+        "emitter_source_read": 45792,
+        "lex": 246625,
+        "parse": 117458,
+        "emitter_frontend_total": 371666,
+        "monomorphization": 541,
+        "ownership_analysis": 101917,
+        "semantic": 939042,
+        "ir_lowering": 141416,
+        "llvm_emission": 447042
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.006605125032365322,
+          "peak_rss_bytes": 5931008,
+          "compiler_stages_ns": {
+            "lex": 247792,
+            "parse": 121209,
+            "source_read": 605583,
+            "frontend_total": 610208,
+            "monomorphization": 584,
+            "ownership_analysis": 97333,
+            "semantic": 932792,
+            "ir_lowering": 144292,
+            "llvm_emission": 449208
+          }
+        },
+        {
+          "elapsed_seconds": 0.006937916972674429,
+          "peak_rss_bytes": 5996544,
+          "compiler_stages_ns": {
+            "lex": 256458,
+            "parse": 166250,
+            "source_read": 556000,
+            "frontend_total": 562709,
+            "monomorphization": 834,
+            "ownership_analysis": 97792,
+            "semantic": 964875,
+            "ir_lowering": 148000,
+            "llvm_emission": 476083
+          }
+        },
+        {
+          "elapsed_seconds": 0.0066676660208031535,
+          "peak_rss_bytes": 5947392,
+          "compiler_stages_ns": {
+            "lex": 249083,
+            "parse": 123083,
+            "source_read": 497209,
+            "frontend_total": 502166,
+            "monomorphization": 416,
+            "ownership_analysis": 97333,
+            "semantic": 923417,
+            "ir_lowering": 141042,
+            "llvm_emission": 473792
+          }
+        }
+      ]
+    },
+    {
+      "workload": "async_no_await",
+      "size": 1,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "7e05743ada419e99f01c770306a8dd615a3b79105d5febcf94be2d948b2387c9",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "source_bytes": 121,
+      "source_sha256": "7e05743ada419e99f01c770306a8dd615a3b79105d5febcf94be2d948b2387c9",
+      "generated_bindings": 1,
+      "generated_awaits": 0,
+      "llvm_bytes": 19742,
+      "llvm_sha256": "8426a1db7e4e6433d5c09bf631ffa10a054242ed4eed549ca46c5df7c63f0b3a",
+      "llvm": {
+        "functions": 20,
+        "blocks": 98,
+        "instructions": 357,
+        "suspend_points": 6,
+        "await_cancel_labels": 0,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 167
+      },
+      "emitter_process_wall_ns": 35010458,
+      "emitter_stages_ns": {
+        "emitter_source_read": 62083,
+        "lex": 18625,
+        "parse": 26125,
+        "emitter_frontend_total": 51208,
+        "monomorphization": 500,
+        "ownership_analysis": 16750,
+        "type_resolution": 917,
+        "semantic": 181417,
+        "ir_lowering": 62667,
+        "llvm_emission": 3140500
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.00619620899669826,
+          "peak_rss_bytes": 5537792,
+          "compiler_stages_ns": {
+            "lex": 20500,
+            "parse": 29709,
+            "source_read": 326041,
+            "frontend_total": 330667,
+            "monomorphization": 500,
+            "ownership_analysis": 16458,
+            "type_resolution": 2166,
+            "semantic": 192584,
+            "ir_lowering": 68166,
+            "llvm_emission": 354917
+          }
+        },
+        {
+          "elapsed_seconds": 0.005698958004359156,
+          "peak_rss_bytes": 5554176,
+          "compiler_stages_ns": {
+            "lex": 18958,
+            "parse": 80625,
+            "source_read": 227958,
+            "frontend_total": 234583,
+            "monomorphization": 625,
+            "ownership_analysis": 19041,
+            "type_resolution": 2375,
+            "semantic": 228917,
+            "ir_lowering": 74333,
+            "llvm_emission": 355750
+          }
+        },
+        {
+          "elapsed_seconds": 0.005261709040496498,
+          "peak_rss_bytes": 5570560,
+          "compiler_stages_ns": {
+            "lex": 19000,
+            "parse": 28667,
+            "source_read": 169375,
+            "frontend_total": 173959,
+            "monomorphization": 375,
+            "ownership_analysis": 18333,
+            "type_resolution": 2208,
+            "semantic": 200125,
+            "ir_lowering": 64792,
+            "llvm_emission": 296875
+          }
+        }
+      ]
+    },
+    {
+      "workload": "async_no_await",
+      "size": 8,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "c0462d3ba7dea16cea63bf7874789ab35c6b2aed90bf05bafc8578616e784631",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "source_bytes": 387,
+      "source_sha256": "c0462d3ba7dea16cea63bf7874789ab35c6b2aed90bf05bafc8578616e784631",
+      "generated_bindings": 8,
+      "generated_awaits": 0,
+      "llvm_bytes": 31799,
+      "llvm_sha256": "0eadc53702ac80d5af9331b7cc993aa4ba27bc6516eca38c2fa3e774dce5e1fe",
+      "llvm": {
+        "functions": 20,
+        "blocks": 161,
+        "instructions": 665,
+        "suspend_points": 6,
+        "await_cancel_labels": 0,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 265
+      },
+      "emitter_process_wall_ns": 27641792,
+      "emitter_stages_ns": {
+        "emitter_source_read": 49708,
+        "lex": 40708,
+        "parse": 37959,
+        "emitter_frontend_total": 86042,
+        "monomorphization": 500,
+        "ownership_analysis": 26000,
+        "type_resolution": 1333,
+        "semantic": 250250,
+        "ir_lowering": 91417,
+        "llvm_emission": 588459
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.0062980829970911145,
+          "peak_rss_bytes": 5849088,
+          "compiler_stages_ns": {
+            "lex": 39209,
+            "parse": 41292,
+            "source_read": 470708,
+            "frontend_total": 475709,
+            "monomorphization": 375,
+            "ownership_analysis": 25375,
+            "type_resolution": 2334,
+            "semantic": 264292,
+            "ir_lowering": 91458,
+            "llvm_emission": 636583
+          }
+        },
+        {
+          "elapsed_seconds": 0.007182792003732175,
+          "peak_rss_bytes": 5816320,
+          "compiler_stages_ns": {
+            "lex": 36209,
+            "parse": 70667,
+            "source_read": 227333,
+            "frontend_total": 232292,
+            "monomorphization": 500,
+            "ownership_analysis": 24709,
+            "type_resolution": 2500,
+            "semantic": 254167,
+            "ir_lowering": 87250,
+            "llvm_emission": 584291
+          }
+        },
+        {
+          "elapsed_seconds": 0.0062042499775998294,
+          "peak_rss_bytes": 5799936,
+          "compiler_stages_ns": {
+            "lex": 39000,
+            "parse": 45541,
+            "source_read": 261083,
+            "frontend_total": 266792,
+            "monomorphization": 584,
+            "ownership_analysis": 26417,
+            "type_resolution": 2418,
+            "semantic": 289875,
+            "ir_lowering": 87833,
+            "llvm_emission": 611625
+          }
+        }
+      ]
+    },
+    {
+      "workload": "async_no_await",
+      "size": 16,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "4ff0c23f28c0c0f70d14f284364a23f6ea53636fe3864f9a4237704566386fba",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "source_bytes": 705,
+      "source_sha256": "4ff0c23f28c0c0f70d14f284364a23f6ea53636fe3864f9a4237704566386fba",
+      "generated_bindings": 16,
+      "generated_awaits": 0,
+      "llvm_bytes": 45915,
+      "llvm_sha256": "deb604668bfb23b8e32204ebb680651ef28600e60c57746e2f62c9fe9b8193c1",
+      "llvm": {
+        "functions": 20,
+        "blocks": 233,
+        "instructions": 1017,
+        "suspend_points": 6,
+        "await_cancel_labels": 0,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 377
+      },
+      "emitter_process_wall_ns": 10023292,
+      "emitter_stages_ns": {
+        "emitter_source_read": 52125,
+        "lex": 59791,
+        "parse": 45000,
+        "emitter_frontend_total": 112042,
+        "monomorphization": 542,
+        "ownership_analysis": 34458,
+        "type_resolution": 875,
+        "semantic": 305291,
+        "ir_lowering": 104000,
+        "llvm_emission": 956417
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.007362791977357119,
+          "peak_rss_bytes": 5963776,
+          "compiler_stages_ns": {
+            "lex": 60667,
+            "parse": 49834,
+            "source_read": 463250,
+            "frontend_total": 468166,
+            "monomorphization": 375,
+            "ownership_analysis": 32750,
+            "type_resolution": 2208,
+            "semantic": 312583,
+            "ir_lowering": 102250,
+            "llvm_emission": 922875
+          }
+        },
+        {
+          "elapsed_seconds": 0.007882833015173674,
+          "peak_rss_bytes": 5996544,
+          "compiler_stages_ns": {
+            "lex": 59875,
+            "parse": 52208,
+            "source_read": 235291,
+            "frontend_total": 240458,
+            "monomorphization": 291,
+            "ownership_analysis": 32708,
+            "type_resolution": 2250,
+            "semantic": 347750,
+            "ir_lowering": 102875,
+            "llvm_emission": 924417
+          }
+        },
+        {
+          "elapsed_seconds": 0.006654624943621457,
+          "peak_rss_bytes": 5963776,
+          "compiler_stages_ns": {
+            "lex": 60875,
+            "parse": 52125,
+            "source_read": 242125,
+            "frontend_total": 247250,
+            "monomorphization": 417,
+            "ownership_analysis": 33584,
+            "type_resolution": 2042,
+            "semantic": 327083,
+            "ir_lowering": 104792,
+            "llvm_emission": 934666
+          }
+        }
+      ]
+    },
+    {
+      "workload": "async_no_await",
+      "size": 32,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "5704ac30558788f31df4a647f7b4730697eea28c2efe087dde91837644c56676",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "source_bytes": 1345,
+      "source_sha256": "5704ac30558788f31df4a647f7b4730697eea28c2efe087dde91837644c56676",
+      "generated_bindings": 32,
+      "generated_awaits": 0,
+      "llvm_bytes": 74382,
+      "llvm_sha256": "4dd5fa5498102c6aaec44eb66320b445620d46d698fac333f810c96b8176c38b",
+      "llvm": {
+        "functions": 20,
+        "blocks": 377,
+        "instructions": 1721,
+        "suspend_points": 6,
+        "await_cancel_labels": 0,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 601
+      },
+      "emitter_process_wall_ns": 10142000,
+      "emitter_stages_ns": {
+        "emitter_source_read": 52459,
+        "lex": 103250,
+        "parse": 62875,
+        "emitter_frontend_total": 177292,
+        "monomorphization": 542,
+        "ownership_analysis": 48584,
+        "type_resolution": 833,
+        "semantic": 419000,
+        "ir_lowering": 137250,
+        "llvm_emission": 1580875
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.015580334002152085,
+          "peak_rss_bytes": 6291456,
+          "compiler_stages_ns": {
+            "lex": 109083,
+            "parse": 67875,
+            "source_read": 686500,
+            "frontend_total": 691209,
+            "monomorphization": 625,
+            "ownership_analysis": 69708,
+            "type_resolution": 2583,
+            "semantic": 548250,
+            "ir_lowering": 147417,
+            "llvm_emission": 1750166
+          }
+        },
+        {
+          "elapsed_seconds": 0.00725850003072992,
+          "peak_rss_bytes": 6242304,
+          "compiler_stages_ns": {
+            "lex": 105291,
+            "parse": 66958,
+            "source_read": 297666,
+            "frontend_total": 302292,
+            "monomorphization": 458,
+            "ownership_analysis": 50125,
+            "type_resolution": 2750,
+            "semantic": 477792,
+            "ir_lowering": 137250,
+            "llvm_emission": 1548750
+          }
+        },
+        {
+          "elapsed_seconds": 0.00771583296591416,
+          "peak_rss_bytes": 6242304,
+          "compiler_stages_ns": {
+            "lex": 106291,
+            "parse": 71792,
+            "source_read": 307167,
+            "frontend_total": 312458,
+            "monomorphization": 541,
+            "ownership_analysis": 48500,
+            "type_resolution": 2083,
+            "semantic": 429542,
+            "ir_lowering": 142541,
+            "llvm_emission": 1696166
+          }
+        }
+      ]
+    },
+    {
+      "workload": "async_no_await",
+      "size": 64,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "995f634bd5221db61c1ef0cd86f0ca6587b07c24eced413c8178db70050fe78e",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "source_bytes": 2625,
+      "source_sha256": "995f634bd5221db61c1ef0cd86f0ca6587b07c24eced413c8178db70050fe78e",
+      "generated_bindings": 64,
+      "generated_awaits": 0,
+      "llvm_bytes": 131630,
+      "llvm_sha256": "68b2f76485c3595ecb314c19655d6c845b082ad52151a7ff1f08fec1c79407c0",
+      "llvm": {
+        "functions": 20,
+        "blocks": 665,
+        "instructions": 3129,
+        "suspend_points": 6,
+        "await_cancel_labels": 0,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 1049
+      },
+      "emitter_process_wall_ns": 16048500,
+      "emitter_stages_ns": {
+        "emitter_source_read": 207625,
+        "lex": 260250,
+        "parse": 120292,
+        "emitter_frontend_total": 394875,
+        "monomorphization": 541,
+        "ownership_analysis": 80167,
+        "type_resolution": 834,
+        "semantic": 653417,
+        "ir_lowering": 215500,
+        "llvm_emission": 3980583
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.010620334011036903,
+          "peak_rss_bytes": 6602752,
+          "compiler_stages_ns": {
+            "lex": 205417,
+            "parse": 99417,
+            "source_read": 690458,
+            "frontend_total": 695333,
+            "monomorphization": 584,
+            "ownership_analysis": 114375,
+            "type_resolution": 2375,
+            "semantic": 754000,
+            "ir_lowering": 237750,
+            "llvm_emission": 3223792
+          }
+        },
+        {
+          "elapsed_seconds": 0.008930874988436699,
+          "peak_rss_bytes": 6553600,
+          "compiler_stages_ns": {
+            "lex": 190584,
+            "parse": 105917,
+            "source_read": 417750,
+            "frontend_total": 422500,
+            "monomorphization": 500,
+            "ownership_analysis": 80083,
+            "type_resolution": 2166,
+            "semantic": 650542,
+            "ir_lowering": 215917,
+            "llvm_emission": 2979917
+          }
+        },
+        {
+          "elapsed_seconds": 0.008180374978110194,
+          "peak_rss_bytes": 6537216,
+          "compiler_stages_ns": {
+            "lex": 190416,
+            "parse": 97084,
+            "source_read": 405250,
+            "frontend_total": 410250,
+            "monomorphization": 375,
+            "ownership_analysis": 77833,
+            "type_resolution": 2083,
+            "semantic": 634250,
+            "ir_lowering": 204750,
+            "llvm_emission": 2830083
+          }
+        }
+      ]
+    },
+    {
+      "workload": "await_sequential",
+      "size": 1,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "d60ebd1fefdf2d3a5b9050a434ab743831f9a200cc843a34da0373632c12b34c",
+        "stdout_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "source_bytes": 185,
+      "source_sha256": "d60ebd1fefdf2d3a5b9050a434ab743831f9a200cc843a34da0373632c12b34c",
+      "generated_bindings": 1,
+      "generated_awaits": 2,
+      "llvm_bytes": 23808,
+      "llvm_sha256": "7a8bee31c0ff91035a27fc561592b495a8517ad1adeab2ba183a27acd1a5afed",
+      "llvm": {
+        "functions": 21,
+        "blocks": 123,
+        "instructions": 431,
+        "suspend_points": 9,
+        "await_cancel_labels": 4,
+        "taskgroup_cancel_labels": 0,
+        "temporary_assignments": 202
+      },
+      "emitter_process_wall_ns": 10501208,
+      "emitter_stages_ns": {
+        "emitter_source_read": 52500,
+        "lex": 25166,
+        "parse": 30958,
+        "emitter_frontend_total": 63250,
+        "monomorphization": 750,
+        "ownership_analysis": 20000,
+        "type_resolution": 1250,
+        "semantic": 215666,
+        "ir_lowering": 66125,
+        "llvm_emission": 902583
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.005354250024538487,
+          "peak_rss_bytes": 5636096,
+          "compiler_stages_ns": {
+            "lex": 26209,
+            "parse": 59792,
+            "source_read": 462250,
+            "frontend_total": 468583,
+            "monomorphization": 375,
+            "ownership_analysis": 18250,
+            "type_resolution": 2332,
+            "semantic": 197750,
+            "ir_lowering": 59791,
+            "llvm_emission": 355959
+          }
+        },
+        {
+          "elapsed_seconds": 0.0060961659764871,
+          "peak_rss_bytes": 5685248,
+          "compiler_stages_ns": {
+            "lex": 25042,
+            "parse": 34750,
+            "source_read": 220666,
+            "frontend_total": 225500,
+            "monomorphization": 375,
+            "ownership_analysis": 19958,
+            "type_resolution": 2209,
+            "semantic": 216416,
+            "ir_lowering": 72042,
+            "llvm_emission": 372250
+          }
+        },
+        {
+          "elapsed_seconds": 0.005426332994829863,
+          "peak_rss_bytes": 5652480,
+          "compiler_stages_ns": {
+            "lex": 23708,
+            "parse": 32750,
+            "source_read": 175750,
+            "frontend_total": 180375,
+            "monomorphization": 500,
+            "ownership_analysis": 18500,
+            "type_resolution": 2333,
+            "semantic": 202000,
+            "ir_lowering": 61541,
+            "llvm_emission": 358625
+          }
+        }
+      ]
+    },
+    {
+      "workload": "await_sequential",
+      "size": 8,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "8a6e1c3c4179221f2889b9cc0de349b9f4d534480652d5b5e77fe006947b1bff",
+        "stdout_sha256": "aa67a169b0bba217aa0aa88a65346920c84c42447c36ba5f7ea65f422c1fe5d8"
+      },
+      "source_bytes": 423,
+      "source_sha256": "8a6e1c3c4179221f2889b9cc0de349b9f4d534480652d5b5e77fe006947b1bff",
+      "generated_bindings": 8,
+      "generated_awaits": 9,
+      "llvm_bytes": 45712,
+      "llvm_sha256": "46ed18d23be625dabee4a5890be161d5f9e3a621b4a7611b2fa21304c052b639",
+      "llvm": {
+        "functions": 21,
+        "blocks": 291,
+        "instructions": 921,
+        "suspend_points": 16,
+        "await_cancel_labels": 18,
+        "taskgroup_cancel_labels": 0,
+        "temporary_assignments": 370
+      },
+      "emitter_process_wall_ns": 6565958,
+      "emitter_stages_ns": {
+        "emitter_source_read": 66583,
+        "lex": 40083,
+        "parse": 41458,
+        "emitter_frontend_total": 88250,
+        "monomorphization": 500,
+        "ownership_analysis": 27500,
+        "type_resolution": 1335,
+        "semantic": 272875,
+        "ir_lowering": 81458,
+        "llvm_emission": 866541
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.006078166014049202,
+          "peak_rss_bytes": 5963776,
+          "compiler_stages_ns": {
+            "lex": 48250,
+            "parse": 77958,
+            "source_read": 521208,
+            "frontend_total": 526250,
+            "monomorphization": 500,
+            "ownership_analysis": 26042,
+            "type_resolution": 2291,
+            "semantic": 287292,
+            "ir_lowering": 83000,
+            "llvm_emission": 877875
+          }
+        },
+        {
+          "elapsed_seconds": 0.006221583986189216,
+          "peak_rss_bytes": 5947392,
+          "compiler_stages_ns": {
+            "lex": 40833,
+            "parse": 47625,
+            "source_read": 210458,
+            "frontend_total": 215417,
+            "monomorphization": 500,
+            "ownership_analysis": 26542,
+            "type_resolution": 2250,
+            "semantic": 282667,
+            "ir_lowering": 80625,
+            "llvm_emission": 840000
+          }
+        },
+        {
+          "elapsed_seconds": 0.0058481249725446105,
+          "peak_rss_bytes": 5914624,
+          "compiler_stages_ns": {
+            "lex": 41125,
+            "parse": 49250,
+            "source_read": 226958,
+            "frontend_total": 231708,
+            "monomorphization": 542,
+            "ownership_analysis": 29375,
+            "type_resolution": 2292,
+            "semantic": 284208,
+            "ir_lowering": 81709,
+            "llvm_emission": 833625
+          }
+        }
+      ]
+    },
+    {
+      "workload": "await_sequential",
+      "size": 16,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "b0fa7a9c824d3edd8c19f57216cd3cb2e3014ddf97f4ceb70c1e17a993342bcb",
+        "stdout_sha256": "e6c21e8d260fe71882debdb339d2402a2ca7648529bc2303f48649bce0380017"
+      },
+      "source_bytes": 710,
+      "source_sha256": "b0fa7a9c824d3edd8c19f57216cd3cb2e3014ddf97f4ceb70c1e17a993342bcb",
+      "generated_bindings": 16,
+      "generated_awaits": 17,
+      "llvm_bytes": 83367,
+      "llvm_sha256": "1854aa2cbc5da005f3468187ce7fe5183d5b5d855178dc9a0852cbd1af932dc6",
+      "llvm": {
+        "functions": 21,
+        "blocks": 603,
+        "instructions": 1781,
+        "suspend_points": 24,
+        "await_cancel_labels": 34,
+        "taskgroup_cancel_labels": 0,
+        "temporary_assignments": 622
+      },
+      "emitter_process_wall_ns": 8673750,
+      "emitter_stages_ns": {
+        "emitter_source_read": 51000,
+        "lex": 60833,
+        "parse": 52791,
+        "emitter_frontend_total": 120500,
+        "monomorphization": 583,
+        "ownership_analysis": 37833,
+        "type_resolution": 1291,
+        "semantic": 331041,
+        "ir_lowering": 106042,
+        "llvm_emission": 1729833
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.007652833010070026,
+          "peak_rss_bytes": 6225920,
+          "compiler_stages_ns": {
+            "lex": 61208,
+            "parse": 66000,
+            "source_read": 538625,
+            "frontend_total": 543750,
+            "monomorphization": 375,
+            "ownership_analysis": 38417,
+            "type_resolution": 2583,
+            "semantic": 369208,
+            "ir_lowering": 115416,
+            "llvm_emission": 1639333
+          }
+        },
+        {
+          "elapsed_seconds": 0.007466041948646307,
+          "peak_rss_bytes": 6144000,
+          "compiler_stages_ns": {
+            "lex": 63084,
+            "parse": 58250,
+            "source_read": 247584,
+            "frontend_total": 252000,
+            "monomorphization": 625,
+            "ownership_analysis": 34333,
+            "type_resolution": 2208,
+            "semantic": 344583,
+            "ir_lowering": 103958,
+            "llvm_emission": 1628875
+          }
+        },
+        {
+          "elapsed_seconds": 0.0072565419832244515,
+          "peak_rss_bytes": 6160384,
+          "compiler_stages_ns": {
+            "lex": 61625,
+            "parse": 61333,
+            "source_read": 246917,
+            "frontend_total": 251583,
+            "monomorphization": 500,
+            "ownership_analysis": 37417,
+            "type_resolution": 2625,
+            "semantic": 334084,
+            "ir_lowering": 105542,
+            "llvm_emission": 1628750
+          }
+        }
+      ]
+    },
+    {
+      "workload": "await_sequential",
+      "size": 32,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "8d3440e5b990ee3e57d4df8032750527bcd1fe9e4721451769d3475133b79717",
+        "stdout_sha256": "2115cdb6bfcfb008eb2bab2bb79347cb064a48e4e7c4115ccbe4469c787bb6c4"
+      },
+      "source_bytes": 1286,
+      "source_sha256": "8d3440e5b990ee3e57d4df8032750527bcd1fe9e4721451769d3475133b79717",
+      "generated_bindings": 32,
+      "generated_awaits": 33,
+      "llvm_bytes": 199601,
+      "llvm_sha256": "8b918aedcfd61f353fcf951582211ccf7e40605ac47b0ab06d52c20386ee41d5",
+      "llvm": {
+        "functions": 21,
+        "blocks": 1611,
+        "instructions": 4461,
+        "suspend_points": 40,
+        "await_cancel_labels": 66,
+        "taskgroup_cancel_labels": 0,
+        "temporary_assignments": 1318
+      },
+      "emitter_process_wall_ns": 21459542,
+      "emitter_stages_ns": {
+        "emitter_source_read": 60375,
+        "lex": 103458,
+        "parse": 71667,
+        "emitter_frontend_total": 183416,
+        "monomorphization": 500,
+        "ownership_analysis": 52083,
+        "type_resolution": 1334,
+        "semantic": 446583,
+        "ir_lowering": 144125,
+        "llvm_emission": 8424416
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.010105416993610561,
+          "peak_rss_bytes": 6488064,
+          "compiler_stages_ns": {
+            "lex": 121625,
+            "parse": 90708,
+            "source_read": 593291,
+            "frontend_total": 598208,
+            "monomorphization": 375,
+            "ownership_analysis": 50792,
+            "type_resolution": 2416,
+            "semantic": 491625,
+            "ir_lowering": 138875,
+            "llvm_emission": 3976292
+          }
+        },
+        {
+          "elapsed_seconds": 0.010312250000424683,
+          "peak_rss_bytes": 6488064,
+          "compiler_stages_ns": {
+            "lex": 110875,
+            "parse": 81125,
+            "source_read": 309208,
+            "frontend_total": 316333,
+            "monomorphization": 459,
+            "ownership_analysis": 61666,
+            "type_resolution": 2083,
+            "semantic": 476125,
+            "ir_lowering": 164834,
+            "llvm_emission": 4455000
+          }
+        },
+        {
+          "elapsed_seconds": 0.010099084000103176,
+          "peak_rss_bytes": 6471680,
+          "compiler_stages_ns": {
+            "lex": 102625,
+            "parse": 80083,
+            "source_read": 313958,
+            "frontend_total": 319167,
+            "monomorphization": 834,
+            "ownership_analysis": 51125,
+            "type_resolution": 2333,
+            "semantic": 457709,
+            "ir_lowering": 142792,
+            "llvm_emission": 4071167
+          }
+        }
+      ]
+    },
+    {
+      "workload": "await_sequential",
+      "size": 64,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "c2974e31717094442a3e6bb23e4a0d4e6aaec542fd62cedb1a06083a4f234b6b",
+        "stdout_sha256": "913f5d1da2feaf4deeccc9e55cbb350a20f12b3f507e87be85dbb77fdd3cb9bc"
+      },
+      "source_bytes": 2438,
+      "source_sha256": "c2974e31717094442a3e6bb23e4a0d4e6aaec542fd62cedb1a06083a4f234b6b",
+      "generated_bindings": 64,
+      "generated_awaits": 65,
+      "llvm_bytes": 600689,
+      "llvm_sha256": "b6752699c2d2db9894fe19234da0c3afa5bd7944521ac63b92334a5f0bf8ca97",
+      "llvm": {
+        "functions": 21,
+        "blocks": 5163,
+        "instructions": 13661,
+        "suspend_points": 72,
+        "await_cancel_labels": 130,
+        "taskgroup_cancel_labels": 0,
+        "temporary_assignments": 3478
+      },
+      "emitter_process_wall_ns": 20202833,
+      "emitter_stages_ns": {
+        "emitter_source_read": 51709,
+        "lex": 187584,
+        "parse": 112875,
+        "emitter_frontend_total": 308250,
+        "monomorphization": 583,
+        "ownership_analysis": 85209,
+        "type_resolution": 1250,
+        "semantic": 694209,
+        "ir_lowering": 784250,
+        "llvm_emission": 13283125
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.019676583004184067,
+          "peak_rss_bytes": 7487488,
+          "compiler_stages_ns": {
+            "lex": 182666,
+            "parse": 110709,
+            "source_read": 636583,
+            "frontend_total": 641500,
+            "monomorphization": 375,
+            "ownership_analysis": 78750,
+            "type_resolution": 2293,
+            "semantic": 656416,
+            "ir_lowering": 219458,
+            "llvm_emission": 12594292
+          }
+        },
+        {
+          "elapsed_seconds": 0.02017366699874401,
+          "peak_rss_bytes": 7487488,
+          "compiler_stages_ns": {
+            "lex": 186958,
+            "parse": 116584,
+            "source_read": 432792,
+            "frontend_total": 437834,
+            "monomorphization": 375,
+            "ownership_analysis": 81209,
+            "type_resolution": 2624,
+            "semantic": 688375,
+            "ir_lowering": 224083,
+            "llvm_emission": 12784875
+          }
+        },
+        {
+          "elapsed_seconds": 0.020311750005930662,
+          "peak_rss_bytes": 7487488,
+          "compiler_stages_ns": {
+            "lex": 181458,
+            "parse": 117125,
+            "source_read": 428541,
+            "frontend_total": 434041,
+            "monomorphization": 709,
+            "ownership_analysis": 85459,
+            "type_resolution": 2710,
+            "semantic": 706625,
+            "ir_lowering": 230291,
+            "llvm_emission": 13018917
+          }
+        }
+      ]
+    },
+    {
+      "workload": "await_loop",
+      "size": 1,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "87a7ffb96d74a779c94e9bfe479e918c358312ba33d994b978b3c891be4b1062",
+        "stdout_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "source_bytes": 316,
+      "source_sha256": "87a7ffb96d74a779c94e9bfe479e918c358312ba33d994b978b3c891be4b1062",
+      "generated_bindings": 1,
+      "generated_awaits": 2,
+      "llvm_bytes": 24931,
+      "llvm_sha256": "b3ccfc1033f9747bebe8bc20d5c523418d70dbccd650b7a2bb4124dd6463175d",
+      "llvm": {
+        "functions": 21,
+        "blocks": 130,
+        "instructions": 460,
+        "suspend_points": 9,
+        "await_cancel_labels": 4,
+        "taskgroup_cancel_labels": 0,
+        "temporary_assignments": 217
+      },
+      "emitter_process_wall_ns": 4866250,
+      "emitter_stages_ns": {
+        "emitter_source_read": 42667,
+        "lex": 32833,
+        "parse": 35000,
+        "emitter_frontend_total": 79334,
+        "monomorphization": 625,
+        "ownership_analysis": 31417,
+        "type_resolution": 957,
+        "semantic": 232125,
+        "ir_lowering": 70375,
+        "llvm_emission": 396250
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.005408375000115484,
+          "peak_rss_bytes": 5734400,
+          "compiler_stages_ns": {
+            "lex": 33750,
+            "parse": 40500,
+            "source_read": 431458,
+            "frontend_total": 437500,
+            "monomorphization": 500,
+            "ownership_analysis": 38208,
+            "type_resolution": 2917,
+            "semantic": 290209,
+            "ir_lowering": 73667,
+            "llvm_emission": 404917
+          }
+        },
+        {
+          "elapsed_seconds": 0.00581545801833272,
+          "peak_rss_bytes": 5750784,
+          "compiler_stages_ns": {
+            "lex": 34459,
+            "parse": 44458,
+            "source_read": 267125,
+            "frontend_total": 272125,
+            "monomorphization": 584,
+            "ownership_analysis": 32667,
+            "type_resolution": 2249,
+            "semantic": 263042,
+            "ir_lowering": 76833,
+            "llvm_emission": 434000
+          }
+        },
+        {
+          "elapsed_seconds": 0.005683374998625368,
+          "peak_rss_bytes": 5718016,
+          "compiler_stages_ns": {
+            "lex": 33666,
+            "parse": 38791,
+            "source_read": 195791,
+            "frontend_total": 202208,
+            "monomorphization": 417,
+            "ownership_analysis": 31916,
+            "type_resolution": 2250,
+            "semantic": 240166,
+            "ir_lowering": 73041,
+            "llvm_emission": 406042
+          }
+        }
+      ]
+    },
+    {
+      "workload": "await_loop",
+      "size": 8,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "6b91aa8421ac9182269eb479261a0d7ab13d8b17e60c34ee52d5acb50b43092f",
+        "stdout_sha256": "a4b2c5db15348c29451e18b8307e5ef81625ea638e807935f39ceaa8d9ac7758"
+      },
+      "source_bytes": 316,
+      "source_sha256": "6b91aa8421ac9182269eb479261a0d7ab13d8b17e60c34ee52d5acb50b43092f",
+      "generated_bindings": 8,
+      "generated_awaits": 2,
+      "llvm_bytes": 24931,
+      "llvm_sha256": "c67f6a99fa95248a5aafc323cc2a72b5a9fe35116fa0f233f1306e06a37eb4b5",
+      "llvm": {
+        "functions": 21,
+        "blocks": 130,
+        "instructions": 460,
+        "suspend_points": 9,
+        "await_cancel_labels": 4,
+        "taskgroup_cancel_labels": 0,
+        "temporary_assignments": 217
+      },
+      "emitter_process_wall_ns": 6050292,
+      "emitter_stages_ns": {
+        "emitter_source_read": 68458,
+        "lex": 35417,
+        "parse": 41333,
+        "emitter_frontend_total": 87167,
+        "monomorphization": 542,
+        "ownership_analysis": 32917,
+        "type_resolution": 1500,
+        "semantic": 252583,
+        "ir_lowering": 80292,
+        "llvm_emission": 415291
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.0060464999987743795,
+          "peak_rss_bytes": 5750784,
+          "compiler_stages_ns": {
+            "lex": 34167,
+            "parse": 56083,
+            "source_read": 445791,
+            "frontend_total": 451209,
+            "monomorphization": 542,
+            "ownership_analysis": 31583,
+            "type_resolution": 2208,
+            "semantic": 252375,
+            "ir_lowering": 72084,
+            "llvm_emission": 424208
+          }
+        },
+        {
+          "elapsed_seconds": 0.006084749998990446,
+          "peak_rss_bytes": 5734400,
+          "compiler_stages_ns": {
+            "lex": 32333,
+            "parse": 42042,
+            "source_read": 205541,
+            "frontend_total": 210250,
+            "monomorphization": 416,
+            "ownership_analysis": 30500,
+            "type_resolution": 2292,
+            "semantic": 237667,
+            "ir_lowering": 73959,
+            "llvm_emission": 406750
+          }
+        },
+        {
+          "elapsed_seconds": 0.005657250003423542,
+          "peak_rss_bytes": 5750784,
+          "compiler_stages_ns": {
+            "lex": 33750,
+            "parse": 40708,
+            "source_read": 189375,
+            "frontend_total": 194083,
+            "monomorphization": 375,
+            "ownership_analysis": 37042,
+            "type_resolution": 2292,
+            "semantic": 243167,
+            "ir_lowering": 73333,
+            "llvm_emission": 398500
+          }
+        }
+      ]
+    },
+    {
+      "workload": "await_loop",
+      "size": 16,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "c04a09dfa36d8b0ef6a9079f7640f359b3b309e31b9e1f314384d3abb609c10e",
+        "stdout_sha256": "748ea33db356501af68a9e37a1583cfa57192a894aab2a692c5475f031d1e81a"
+      },
+      "source_bytes": 317,
+      "source_sha256": "c04a09dfa36d8b0ef6a9079f7640f359b3b309e31b9e1f314384d3abb609c10e",
+      "generated_bindings": 16,
+      "generated_awaits": 2,
+      "llvm_bytes": 24932,
+      "llvm_sha256": "47e5bf8879dbf1d7af10976709b54c7f2534304f3a0e7afcfe4f638369d7e6d8",
+      "llvm": {
+        "functions": 21,
+        "blocks": 130,
+        "instructions": 460,
+        "suspend_points": 9,
+        "await_cancel_labels": 4,
+        "taskgroup_cancel_labels": 0,
+        "temporary_assignments": 217
+      },
+      "emitter_process_wall_ns": 11460833,
+      "emitter_stages_ns": {
+        "emitter_source_read": 57875,
+        "lex": 34667,
+        "parse": 39208,
+        "emitter_frontend_total": 80667,
+        "monomorphization": 375,
+        "ownership_analysis": 34042,
+        "type_resolution": 1333,
+        "semantic": 245584,
+        "ir_lowering": 82792,
+        "llvm_emission": 424625
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.018734167038928717,
+          "peak_rss_bytes": 5750784,
+          "compiler_stages_ns": {
+            "lex": 34791,
+            "parse": 43041,
+            "source_read": 517958,
+            "frontend_total": 523833,
+            "monomorphization": 417,
+            "ownership_analysis": 44125,
+            "type_resolution": 2208,
+            "semantic": 263542,
+            "ir_lowering": 116333,
+            "llvm_emission": 409917
+          }
+        },
+        {
+          "elapsed_seconds": 0.005720333021599799,
+          "peak_rss_bytes": 5750784,
+          "compiler_stages_ns": {
+            "lex": 34459,
+            "parse": 42750,
+            "source_read": 278416,
+            "frontend_total": 283583,
+            "monomorphization": 500,
+            "ownership_analysis": 31667,
+            "type_resolution": 2333,
+            "semantic": 248500,
+            "ir_lowering": 73667,
+            "llvm_emission": 426459
+          }
+        },
+        {
+          "elapsed_seconds": 0.005326166981831193,
+          "peak_rss_bytes": 5701632,
+          "compiler_stages_ns": {
+            "lex": 33583,
+            "parse": 41292,
+            "source_read": 193375,
+            "frontend_total": 198333,
+            "monomorphization": 500,
+            "ownership_analysis": 36333,
+            "type_resolution": 2125,
+            "semantic": 241917,
+            "ir_lowering": 73125,
+            "llvm_emission": 431875
+          }
+        }
+      ]
+    },
+    {
+      "workload": "await_loop",
+      "size": 32,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "cc0467cbb47a39224582eeda1cc9b3b77c1a2dca3493884613cfe532ba807a11",
+        "stdout_sha256": "c5b59df503dfc2a9170f47134a8b88b8820000a2e6ed4cd109d7f6a0d05e3160"
+      },
+      "source_bytes": 317,
+      "source_sha256": "cc0467cbb47a39224582eeda1cc9b3b77c1a2dca3493884613cfe532ba807a11",
+      "generated_bindings": 32,
+      "generated_awaits": 2,
+      "llvm_bytes": 24932,
+      "llvm_sha256": "275330da68b889462aa3dfeecbc80cad53fbe06e031eba68b03b4f7e80252151",
+      "llvm": {
+        "functions": 21,
+        "blocks": 130,
+        "instructions": 460,
+        "suspend_points": 9,
+        "await_cancel_labels": 4,
+        "taskgroup_cancel_labels": 0,
+        "temporary_assignments": 217
+      },
+      "emitter_process_wall_ns": 5995917,
+      "emitter_stages_ns": {
+        "emitter_source_read": 47458,
+        "lex": 32458,
+        "parse": 35750,
+        "emitter_frontend_total": 80292,
+        "monomorphization": 500,
+        "ownership_analysis": 31375,
+        "type_resolution": 1334,
+        "semantic": 238375,
+        "ir_lowering": 73208,
+        "llvm_emission": 409875
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.006910416996106505,
+          "peak_rss_bytes": 5718016,
+          "compiler_stages_ns": {
+            "lex": 34417,
+            "parse": 52084,
+            "source_read": 610958,
+            "frontend_total": 615792,
+            "monomorphization": 500,
+            "ownership_analysis": 38458,
+            "type_resolution": 2541,
+            "semantic": 326917,
+            "ir_lowering": 76584,
+            "llvm_emission": 413042
+          }
+        },
+        {
+          "elapsed_seconds": 0.005816375021822751,
+          "peak_rss_bytes": 5750784,
+          "compiler_stages_ns": {
+            "lex": 33208,
+            "parse": 40667,
+            "source_read": 230875,
+            "frontend_total": 235750,
+            "monomorphization": 500,
+            "ownership_analysis": 37667,
+            "type_resolution": 2291,
+            "semantic": 253625,
+            "ir_lowering": 71291,
+            "llvm_emission": 407708
+          }
+        },
+        {
+          "elapsed_seconds": 0.005949000013060868,
+          "peak_rss_bytes": 5718016,
+          "compiler_stages_ns": {
+            "lex": 34042,
+            "parse": 44625,
+            "source_read": 193167,
+            "frontend_total": 198208,
+            "monomorphization": 541,
+            "ownership_analysis": 35834,
+            "type_resolution": 2208,
+            "semantic": 242292,
+            "ir_lowering": 74083,
+            "llvm_emission": 438375
+          }
+        }
+      ]
+    },
+    {
+      "workload": "await_loop",
+      "size": 64,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "fac51ae12ecb674b72b7631ce998affdf47b479b19762ece493a9e612a85e1df",
+        "stdout_sha256": "a889ad5ce4b3cf79905e07dacb6d73a10b016a5d3238ceeb75f98525b1ddd2b8"
+      },
+      "source_bytes": 317,
+      "source_sha256": "fac51ae12ecb674b72b7631ce998affdf47b479b19762ece493a9e612a85e1df",
+      "generated_bindings": 64,
+      "generated_awaits": 2,
+      "llvm_bytes": 24932,
+      "llvm_sha256": "27d8552f57bf01a6186f9f5a1fe664f849ae5f4b8798b58114a6d73890757654",
+      "llvm": {
+        "functions": 21,
+        "blocks": 130,
+        "instructions": 460,
+        "suspend_points": 9,
+        "await_cancel_labels": 4,
+        "taskgroup_cancel_labels": 0,
+        "temporary_assignments": 217
+      },
+      "emitter_process_wall_ns": 5153208,
+      "emitter_stages_ns": {
+        "emitter_source_read": 47875,
+        "lex": 34000,
+        "parse": 36875,
+        "emitter_frontend_total": 80583,
+        "monomorphization": 708,
+        "ownership_analysis": 34541,
+        "type_resolution": 2166,
+        "semantic": 352083,
+        "ir_lowering": 73875,
+        "llvm_emission": 411375
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.005572499998379499,
+          "peak_rss_bytes": 5734400,
+          "compiler_stages_ns": {
+            "lex": 33125,
+            "parse": 40167,
+            "source_read": 420166,
+            "frontend_total": 426000,
+            "monomorphization": 375,
+            "ownership_analysis": 36833,
+            "type_resolution": 2166,
+            "semantic": 244416,
+            "ir_lowering": 73250,
+            "llvm_emission": 397542
+          }
+        },
+        {
+          "elapsed_seconds": 0.005739124957472086,
+          "peak_rss_bytes": 5734400,
+          "compiler_stages_ns": {
+            "lex": 33708,
+            "parse": 38750,
+            "source_read": 227084,
+            "frontend_total": 231958,
+            "monomorphization": 375,
+            "ownership_analysis": 31792,
+            "type_resolution": 2126,
+            "semantic": 247375,
+            "ir_lowering": 80167,
+            "llvm_emission": 409583
+          }
+        },
+        {
+          "elapsed_seconds": 0.006225124991033226,
+          "peak_rss_bytes": 5734400,
+          "compiler_stages_ns": {
+            "lex": 34792,
+            "parse": 42000,
+            "source_read": 216125,
+            "frontend_total": 221167,
+            "monomorphization": 417,
+            "ownership_analysis": 33166,
+            "type_resolution": 2208,
+            "semantic": 253000,
+            "ir_lowering": 76417,
+            "llvm_emission": 434167
+          }
+        }
+      ]
+    },
+    {
+      "workload": "taskgroup_await_all",
+      "size": 1,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "141c1741349a041c7ef361050cce6c12f50c0de940ae2ef0a5345549a94b22c4",
+        "stdout_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "source_bytes": 150,
+      "source_sha256": "141c1741349a041c7ef361050cce6c12f50c0de940ae2ef0a5345549a94b22c4",
+      "generated_bindings": 1,
+      "generated_awaits": 1,
+      "llvm_bytes": 22287,
+      "llvm_sha256": "ddd7178a005cad430eb06431db7b922fe85fd29e8600a1f95639e3fa3481b1cb",
+      "llvm": {
+        "functions": 20,
+        "blocks": 112,
+        "instructions": 403,
+        "suspend_points": 7,
+        "await_cancel_labels": 2,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 185
+      },
+      "emitter_process_wall_ns": 4852292,
+      "emitter_stages_ns": {
+        "emitter_source_read": 46167,
+        "lex": 21417,
+        "parse": 28375,
+        "emitter_frontend_total": 56541,
+        "monomorphization": 708,
+        "ownership_analysis": 18959,
+        "type_resolution": 834,
+        "semantic": 204834,
+        "ir_lowering": 69458,
+        "llvm_emission": 344000
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.005951417027972639,
+          "peak_rss_bytes": 5685248,
+          "compiler_stages_ns": {
+            "lex": 22625,
+            "parse": 33250,
+            "source_read": 436792,
+            "frontend_total": 441666,
+            "monomorphization": 458,
+            "ownership_analysis": 23667,
+            "type_resolution": 2250,
+            "semantic": 240584,
+            "ir_lowering": 81333,
+            "llvm_emission": 371667
+          }
+        },
+        {
+          "elapsed_seconds": 0.005708457960281521,
+          "peak_rss_bytes": 5636096,
+          "compiler_stages_ns": {
+            "lex": 21417,
+            "parse": 33542,
+            "source_read": 207250,
+            "frontend_total": 213500,
+            "monomorphization": 500,
+            "ownership_analysis": 19625,
+            "type_resolution": 2458,
+            "semantic": 209625,
+            "ir_lowering": 66834,
+            "llvm_emission": 347625
+          }
+        },
+        {
+          "elapsed_seconds": 0.005889708001632243,
+          "peak_rss_bytes": 5636096,
+          "compiler_stages_ns": {
+            "lex": 22167,
+            "parse": 33334,
+            "source_read": 176167,
+            "frontend_total": 180959,
+            "monomorphization": 416,
+            "ownership_analysis": 18250,
+            "type_resolution": 2041,
+            "semantic": 205833,
+            "ir_lowering": 68334,
+            "llvm_emission": 370916
+          }
+        }
+      ]
+    },
+    {
+      "workload": "taskgroup_await_all",
+      "size": 8,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "14a8b19b6e099183aff33c0d3fbedfc8055e889beb6402e38f62b629801704bd",
+        "stdout_sha256": "a4b2c5db15348c29451e18b8307e5ef81625ea638e807935f39ceaa8d9ac7758"
+      },
+      "source_bytes": 528,
+      "source_sha256": "14a8b19b6e099183aff33c0d3fbedfc8055e889beb6402e38f62b629801704bd",
+      "generated_bindings": 8,
+      "generated_awaits": 8,
+      "llvm_bytes": 51697,
+      "llvm_sha256": "4f46234966cf1e31bab96c7661ca2e4f0f55cdb922ec524537d62a48c373adcd",
+      "llvm": {
+        "functions": 20,
+        "blocks": 280,
+        "instructions": 1047,
+        "suspend_points": 14,
+        "await_cancel_labels": 16,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 430
+      },
+      "emitter_process_wall_ns": 5937125,
+      "emitter_stages_ns": {
+        "emitter_source_read": 44792,
+        "lex": 63834,
+        "parse": 57541,
+        "emitter_frontend_total": 138375,
+        "monomorphization": 417,
+        "ownership_analysis": 27959,
+        "type_resolution": 1041,
+        "semantic": 285291,
+        "ir_lowering": 105791,
+        "llvm_emission": 846417
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.006289542012382299,
+          "peak_rss_bytes": 6144000,
+          "compiler_stages_ns": {
+            "lex": 48375,
+            "parse": 63209,
+            "source_read": 399209,
+            "frontend_total": 404416,
+            "monomorphization": 500,
+            "ownership_analysis": 34959,
+            "type_resolution": 2625,
+            "semantic": 323417,
+            "ir_lowering": 123041,
+            "llvm_emission": 976416
+          }
+        },
+        {
+          "elapsed_seconds": 0.0059653749922290444,
+          "peak_rss_bytes": 6127616,
+          "compiler_stages_ns": {
+            "lex": 44834,
+            "parse": 47542,
+            "source_read": 228667,
+            "frontend_total": 233375,
+            "monomorphization": 417,
+            "ownership_analysis": 30542,
+            "type_resolution": 2250,
+            "semantic": 296792,
+            "ir_lowering": 105042,
+            "llvm_emission": 838084
+          }
+        },
+        {
+          "elapsed_seconds": 0.006463708996307105,
+          "peak_rss_bytes": 6094848,
+          "compiler_stages_ns": {
+            "lex": 45708,
+            "parse": 90000,
+            "source_read": 253167,
+            "frontend_total": 257792,
+            "monomorphization": 417,
+            "ownership_analysis": 26875,
+            "type_resolution": 2251,
+            "semantic": 291416,
+            "ir_lowering": 104875,
+            "llvm_emission": 824584
+          }
+        }
+      ]
+    },
+    {
+      "workload": "taskgroup_await_all",
+      "size": 16,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "6298f7d4ff3a692cf29cc8c80351402599adea8c166bb8f608c0cb11737db7cc",
+        "stdout_sha256": "748ea33db356501af68a9e37a1583cfa57192a894aab2a692c5475f031d1e81a"
+      },
+      "source_bytes": 981,
+      "source_sha256": "6298f7d4ff3a692cf29cc8c80351402599adea8c166bb8f608c0cb11737db7cc",
+      "generated_bindings": 16,
+      "generated_awaits": 16,
+      "llvm_bytes": 85613,
+      "llvm_sha256": "0818c2acccc9b30fa91dbe3728e96c9f1d4591ff0bd52a78b370fbf6637646a0",
+      "llvm": {
+        "functions": 20,
+        "blocks": 472,
+        "instructions": 1783,
+        "suspend_points": 22,
+        "await_cancel_labels": 32,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 710
+      },
+      "emitter_process_wall_ns": 7684583,
+      "emitter_stages_ns": {
+        "emitter_source_read": 49417,
+        "lex": 77000,
+        "parse": 60709,
+        "emitter_frontend_total": 147792,
+        "monomorphization": 583,
+        "ownership_analysis": 38042,
+        "type_resolution": 999,
+        "semantic": 381084,
+        "ir_lowering": 140666,
+        "llvm_emission": 1422875
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.0068717499962076545,
+          "peak_rss_bytes": 6389760,
+          "compiler_stages_ns": {
+            "lex": 77583,
+            "parse": 70917,
+            "source_read": 537500,
+            "frontend_total": 542666,
+            "monomorphization": 416,
+            "ownership_analysis": 37500,
+            "type_resolution": 2375,
+            "semantic": 381292,
+            "ir_lowering": 135250,
+            "llvm_emission": 1431750
+          }
+        },
+        {
+          "elapsed_seconds": 0.00750912498915568,
+          "peak_rss_bytes": 6389760,
+          "compiler_stages_ns": {
+            "lex": 77625,
+            "parse": 71167,
+            "source_read": 280333,
+            "frontend_total": 285375,
+            "monomorphization": 750,
+            "ownership_analysis": 43625,
+            "type_resolution": 1959,
+            "semantic": 505917,
+            "ir_lowering": 150833,
+            "llvm_emission": 1558083
+          }
+        },
+        {
+          "elapsed_seconds": 0.010560208989772946,
+          "peak_rss_bytes": 6406144,
+          "compiler_stages_ns": {
+            "lex": 81542,
+            "parse": 100917,
+            "source_read": 322375,
+            "frontend_total": 328125,
+            "monomorphization": 416,
+            "ownership_analysis": 39958,
+            "type_resolution": 2582,
+            "semantic": 401084,
+            "ir_lowering": 144584,
+            "llvm_emission": 1457125
+          }
+        }
+      ]
+    },
+    {
+      "workload": "taskgroup_await_all",
+      "size": 32,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "1aee88ff909367612f1282718a66e204d59dd3782b1ffbeedb47e2a316505418",
+        "stdout_sha256": "c5b59df503dfc2a9170f47134a8b88b8820000a2e6ed4cd109d7f6a0d05e3160"
+      },
+      "source_bytes": 1893,
+      "source_sha256": "1aee88ff909367612f1282718a66e204d59dd3782b1ffbeedb47e2a316505418",
+      "generated_bindings": 32,
+      "generated_awaits": 32,
+      "llvm_bytes": 154168,
+      "llvm_sha256": "373f771fdf67b84c34556945054b7ff86b06aaf95def9dc9f44f63b6754a9434",
+      "llvm": {
+        "functions": 20,
+        "blocks": 856,
+        "instructions": 3255,
+        "suspend_points": 38,
+        "await_cancel_labels": 64,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 1270
+      },
+      "emitter_process_wall_ns": 8248208,
+      "emitter_stages_ns": {
+        "emitter_source_read": 53167,
+        "lex": 139209,
+        "parse": 95416,
+        "emitter_frontend_total": 247708,
+        "monomorphization": 583,
+        "ownership_analysis": 57958,
+        "type_resolution": 833,
+        "semantic": 566583,
+        "ir_lowering": 209833,
+        "llvm_emission": 2568291
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.00858375005191192,
+          "peak_rss_bytes": 6930432,
+          "compiler_stages_ns": {
+            "lex": 142250,
+            "parse": 91666,
+            "source_read": 823584,
+            "frontend_total": 828708,
+            "monomorphization": 541,
+            "ownership_analysis": 57500,
+            "type_resolution": 2126,
+            "semantic": 576458,
+            "ir_lowering": 207667,
+            "llvm_emission": 2606292
+          }
+        },
+        {
+          "elapsed_seconds": 0.009881792007945478,
+          "peak_rss_bytes": 6914048,
+          "compiler_stages_ns": {
+            "lex": 140167,
+            "parse": 104834,
+            "source_read": 387209,
+            "frontend_total": 392458,
+            "monomorphization": 583,
+            "ownership_analysis": 58000,
+            "type_resolution": 2124,
+            "semantic": 571958,
+            "ir_lowering": 219417,
+            "llvm_emission": 3067167
+          }
+        },
+        {
+          "elapsed_seconds": 0.009594083996489644,
+          "peak_rss_bytes": 6914048,
+          "compiler_stages_ns": {
+            "lex": 143708,
+            "parse": 98708,
+            "source_read": 381458,
+            "frontend_total": 386625,
+            "monomorphization": 375,
+            "ownership_analysis": 55792,
+            "type_resolution": 2292,
+            "semantic": 565417,
+            "ir_lowering": 207083,
+            "llvm_emission": 2589000
+          }
+        }
+      ]
+    },
+    {
+      "workload": "taskgroup_await_all",
+      "size": 64,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "42be7ea3ba8dbc3af82c0235d50f0b0fbfa3844731e6925ebae9404b8ff500aa",
+        "stdout_sha256": "a889ad5ce4b3cf79905e07dacb6d73a10b016a5d3238ceeb75f98525b1ddd2b8"
+      },
+      "source_bytes": 3717,
+      "source_sha256": "42be7ea3ba8dbc3af82c0235d50f0b0fbfa3844731e6925ebae9404b8ff500aa",
+      "generated_bindings": 64,
+      "generated_awaits": 64,
+      "llvm_bytes": 294704,
+      "llvm_sha256": "96e3807de06a2de643f8a11f84c972fe8ea3817488bdd82f8157f03731033c36",
+      "llvm": {
+        "functions": 20,
+        "blocks": 1624,
+        "instructions": 6199,
+        "suspend_points": 70,
+        "await_cancel_labels": 128,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 2390
+      },
+      "emitter_process_wall_ns": 11015625,
+      "emitter_stages_ns": {
+        "emitter_source_read": 42125,
+        "lex": 250333,
+        "parse": 151334,
+        "emitter_frontend_total": 414334,
+        "monomorphization": 500,
+        "ownership_analysis": 94000,
+        "type_resolution": 666,
+        "semantic": 924916,
+        "ir_lowering": 348209,
+        "llvm_emission": 4730958
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.011297208024188876,
+          "peak_rss_bytes": 7962624,
+          "compiler_stages_ns": {
+            "lex": 272250,
+            "parse": 156667,
+            "source_read": 830166,
+            "frontend_total": 834833,
+            "monomorphization": 625,
+            "ownership_analysis": 93209,
+            "type_resolution": 1958,
+            "semantic": 922041,
+            "ir_lowering": 346791,
+            "llvm_emission": 4937500
+          }
+        },
+        {
+          "elapsed_seconds": 0.011588874971494079,
+          "peak_rss_bytes": 7798784,
+          "compiler_stages_ns": {
+            "lex": 255625,
+            "parse": 154375,
+            "source_read": 533000,
+            "frontend_total": 537750,
+            "monomorphization": 458,
+            "ownership_analysis": 94458,
+            "type_resolution": 2208,
+            "semantic": 917541,
+            "ir_lowering": 354709,
+            "llvm_emission": 4803750
+          }
+        },
+        {
+          "elapsed_seconds": 0.011832291958853602,
+          "peak_rss_bytes": 7782400,
+          "compiler_stages_ns": {
+            "lex": 271292,
+            "parse": 160709,
+            "source_read": 545542,
+            "frontend_total": 550375,
+            "monomorphization": 500,
+            "ownership_analysis": 103333,
+            "type_resolution": 2292,
+            "semantic": 1029959,
+            "ir_lowering": 373542,
+            "llvm_emission": 5095333
+          }
+        }
+      ]
+    },
+    {
+      "workload": "taskgroup_async_child_await_all",
+      "size": 1,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "358ecd8afaaeb4463b5c6517d6db33daf19a1f4b52d4a1a0e7940f549130393f",
+        "stdout_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "source_bytes": 209,
+      "source_sha256": "358ecd8afaaeb4463b5c6517d6db33daf19a1f4b52d4a1a0e7940f549130393f",
+      "generated_bindings": 1,
+      "generated_awaits": 2,
+      "llvm_bytes": 26608,
+      "llvm_sha256": "f5f30bd67b89789cc9178a4421375e3dc39bf989c2f83e6782fb37e08aa480e8",
+      "llvm": {
+        "functions": 21,
+        "blocks": 138,
+        "instructions": 491,
+        "suspend_points": 10,
+        "await_cancel_labels": 4,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 224
+      },
+      "emitter_process_wall_ns": 7118583,
+      "emitter_stages_ns": {
+        "emitter_source_read": 49750,
+        "lex": 26334,
+        "parse": 34209,
+        "emitter_frontend_total": 71375,
+        "monomorphization": 500,
+        "ownership_analysis": 21500,
+        "type_resolution": 1126,
+        "semantic": 206834,
+        "ir_lowering": 69250,
+        "llvm_emission": 465583
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.005860749981366098,
+          "peak_rss_bytes": 5750784,
+          "compiler_stages_ns": {
+            "lex": 25916,
+            "parse": 60625,
+            "source_read": 474000,
+            "frontend_total": 479500,
+            "monomorphization": 666,
+            "ownership_analysis": 20958,
+            "type_resolution": 2540,
+            "semantic": 212584,
+            "ir_lowering": 79583,
+            "llvm_emission": 425333
+          }
+        },
+        {
+          "elapsed_seconds": 0.005290290981065482,
+          "peak_rss_bytes": 5734400,
+          "compiler_stages_ns": {
+            "lex": 26375,
+            "parse": 33708,
+            "source_read": 177083,
+            "frontend_total": 181875,
+            "monomorphization": 375,
+            "ownership_analysis": 21791,
+            "type_resolution": 2248,
+            "semantic": 208709,
+            "ir_lowering": 76500,
+            "llvm_emission": 416334
+          }
+        },
+        {
+          "elapsed_seconds": 0.005797124991659075,
+          "peak_rss_bytes": 5767168,
+          "compiler_stages_ns": {
+            "lex": 26750,
+            "parse": 34875,
+            "source_read": 233625,
+            "frontend_total": 239291,
+            "monomorphization": 417,
+            "ownership_analysis": 21083,
+            "type_resolution": 2625,
+            "semantic": 227875,
+            "ir_lowering": 83792,
+            "llvm_emission": 460709
+          }
+        }
+      ]
+    },
+    {
+      "workload": "taskgroup_async_child_await_all",
+      "size": 8,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "bfbe0b2c72fe3f3763ec3112c5e73f9219843da72e57d376fdb292175d761ffb",
+        "stdout_sha256": "a4b2c5db15348c29451e18b8307e5ef81625ea638e807935f39ceaa8d9ac7758"
+      },
+      "source_bytes": 608,
+      "source_sha256": "bfbe0b2c72fe3f3763ec3112c5e73f9219843da72e57d376fdb292175d761ffb",
+      "generated_bindings": 8,
+      "generated_awaits": 9,
+      "llvm_bytes": 56025,
+      "llvm_sha256": "b5e50cf17fad1492ac4927640f2370f4298361bd9f6d39e9a1ef68ff77e2da1f",
+      "llvm": {
+        "functions": 21,
+        "blocks": 306,
+        "instructions": 1135,
+        "suspend_points": 17,
+        "await_cancel_labels": 18,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 469
+      },
+      "emitter_process_wall_ns": 7071125,
+      "emitter_stages_ns": {
+        "emitter_source_read": 70000,
+        "lex": 89250,
+        "parse": 78458,
+        "emitter_frontend_total": 184417,
+        "monomorphization": 583,
+        "ownership_analysis": 46875,
+        "type_resolution": 1625,
+        "semantic": 451834,
+        "ir_lowering": 168209,
+        "llvm_emission": 1547458
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.006506958976387978,
+          "peak_rss_bytes": 6193152,
+          "compiler_stages_ns": {
+            "lex": 55292,
+            "parse": 63875,
+            "source_read": 422000,
+            "frontend_total": 421416,
+            "monomorphization": 708,
+            "ownership_analysis": 30583,
+            "type_resolution": 2251,
+            "semantic": 307375,
+            "ir_lowering": 108208,
+            "llvm_emission": 915334
+          }
+        },
+        {
+          "elapsed_seconds": 0.006557500048074871,
+          "peak_rss_bytes": 6176768,
+          "compiler_stages_ns": {
+            "lex": 54500,
+            "parse": 56959,
+            "source_read": 250916,
+            "frontend_total": 256000,
+            "monomorphization": 375,
+            "ownership_analysis": 29125,
+            "type_resolution": 2334,
+            "semantic": 302250,
+            "ir_lowering": 108208,
+            "llvm_emission": 939042
+          }
+        },
+        {
+          "elapsed_seconds": 0.005944290955085307,
+          "peak_rss_bytes": 6193152,
+          "compiler_stages_ns": {
+            "lex": 52250,
+            "parse": 54666,
+            "source_read": 230250,
+            "frontend_total": 235250,
+            "monomorphization": 417,
+            "ownership_analysis": 28417,
+            "type_resolution": 2209,
+            "semantic": 290542,
+            "ir_lowering": 104500,
+            "llvm_emission": 929084
+          }
+        }
+      ]
+    },
+    {
+      "workload": "taskgroup_async_child_await_all",
+      "size": 16,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "04a9f2a9087c240e7c4277a188a9de868a6b75615c3347944046200ae4da72fb",
+        "stdout_sha256": "748ea33db356501af68a9e37a1583cfa57192a894aab2a692c5475f031d1e81a"
+      },
+      "source_bytes": 1085,
+      "source_sha256": "04a9f2a9087c240e7c4277a188a9de868a6b75615c3347944046200ae4da72fb",
+      "generated_bindings": 16,
+      "generated_awaits": 17,
+      "llvm_bytes": 89949,
+      "llvm_sha256": "1421602d47c18cbe3d6d42a04cf88ec3e877a644e257b76e769302fddce1cab8",
+      "llvm": {
+        "functions": 21,
+        "blocks": 498,
+        "instructions": 1871,
+        "suspend_points": 25,
+        "await_cancel_labels": 34,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 749
+      },
+      "emitter_process_wall_ns": 19064334,
+      "emitter_stages_ns": {
+        "emitter_source_read": 159959,
+        "lex": 479209,
+        "parse": 200166,
+        "emitter_frontend_total": 698541,
+        "monomorphization": 750,
+        "ownership_analysis": 41833,
+        "type_resolution": 3043,
+        "semantic": 2728333,
+        "ir_lowering": 142709,
+        "llvm_emission": 6995334
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.007717207947280258,
+          "peak_rss_bytes": 6406144,
+          "compiler_stages_ns": {
+            "lex": 84959,
+            "parse": 80417,
+            "source_read": 451916,
+            "frontend_total": 457083,
+            "monomorphization": 416,
+            "ownership_analysis": 40084,
+            "type_resolution": 2627,
+            "semantic": 411500,
+            "ir_lowering": 144625,
+            "llvm_emission": 1557625
+          }
+        },
+        {
+          "elapsed_seconds": 0.006836374988779426,
+          "peak_rss_bytes": 6389760,
+          "compiler_stages_ns": {
+            "lex": 82250,
+            "parse": 76625,
+            "source_read": 276500,
+            "frontend_total": 281500,
+            "monomorphization": 458,
+            "ownership_analysis": 38333,
+            "type_resolution": 2334,
+            "semantic": 390209,
+            "ir_lowering": 139166,
+            "llvm_emission": 1474334
+          }
+        },
+        {
+          "elapsed_seconds": 0.00680124998325482,
+          "peak_rss_bytes": 6422528,
+          "compiler_stages_ns": {
+            "lex": 81709,
+            "parse": 72292,
+            "source_read": 278375,
+            "frontend_total": 285750,
+            "monomorphization": 500,
+            "ownership_analysis": 39041,
+            "type_resolution": 2124,
+            "semantic": 377500,
+            "ir_lowering": 144333,
+            "llvm_emission": 1471709
+          }
+        }
+      ]
+    },
+    {
+      "workload": "taskgroup_async_child_await_all",
+      "size": 32,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "678c7b2143f0dbb0a4ea6e4cb0fd5676ebf7692eb23b4960ad1c1d9bc96a266f",
+        "stdout_sha256": "c5b59df503dfc2a9170f47134a8b88b8820000a2e6ed4cd109d7f6a0d05e3160"
+      },
+      "source_bytes": 2045,
+      "source_sha256": "678c7b2143f0dbb0a4ea6e4cb0fd5676ebf7692eb23b4960ad1c1d9bc96a266f",
+      "generated_bindings": 32,
+      "generated_awaits": 33,
+      "llvm_bytes": 158520,
+      "llvm_sha256": "451d62e1523b3d340c2e70bc7e8e18384182864a6a874e1773d8a241e5a44b63",
+      "llvm": {
+        "functions": 21,
+        "blocks": 882,
+        "instructions": 3343,
+        "suspend_points": 41,
+        "await_cancel_labels": 66,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 1309
+      },
+      "emitter_process_wall_ns": 19968875,
+      "emitter_stages_ns": {
+        "emitter_source_read": 110042,
+        "lex": 162667,
+        "parse": 102875,
+        "emitter_frontend_total": 278125,
+        "monomorphization": 500,
+        "ownership_analysis": 58417,
+        "type_resolution": 1375,
+        "semantic": 582541,
+        "ir_lowering": 216708,
+        "llvm_emission": 2976459
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.008707417000550777,
+          "peak_rss_bytes": 6897664,
+          "compiler_stages_ns": {
+            "lex": 147458,
+            "parse": 105292,
+            "source_read": 643458,
+            "frontend_total": 648625,
+            "monomorphization": 416,
+            "ownership_analysis": 59875,
+            "type_resolution": 2084,
+            "semantic": 567125,
+            "ir_lowering": 213792,
+            "llvm_emission": 2637083
+          }
+        },
+        {
+          "elapsed_seconds": 0.008502749959006906,
+          "peak_rss_bytes": 7012352,
+          "compiler_stages_ns": {
+            "lex": 149292,
+            "parse": 109333,
+            "source_read": 402709,
+            "frontend_total": 409416,
+            "monomorphization": 750,
+            "ownership_analysis": 63708,
+            "type_resolution": 2418,
+            "semantic": 684625,
+            "ir_lowering": 212958,
+            "llvm_emission": 2584375
+          }
+        },
+        {
+          "elapsed_seconds": 0.009011875023134053,
+          "peak_rss_bytes": 6946816,
+          "compiler_stages_ns": {
+            "lex": 142334,
+            "parse": 98250,
+            "source_read": 361042,
+            "frontend_total": 366125,
+            "monomorphization": 416,
+            "ownership_analysis": 56000,
+            "type_resolution": 2666,
+            "semantic": 552375,
+            "ir_lowering": 217042,
+            "llvm_emission": 2616666
+          }
+        }
+      ]
+    },
+    {
+      "workload": "taskgroup_async_child_await_all",
+      "size": 64,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "ecc8b2b621ac6bade013792226846856832b1b922bfd6ec9552b6c442e0249f7",
+        "stdout_sha256": "a889ad5ce4b3cf79905e07dacb6d73a10b016a5d3238ceeb75f98525b1ddd2b8"
+      },
+      "source_bytes": 3965,
+      "source_sha256": "ecc8b2b621ac6bade013792226846856832b1b922bfd6ec9552b6c442e0249f7",
+      "generated_bindings": 64,
+      "generated_awaits": 65,
+      "llvm_bytes": 299088,
+      "llvm_sha256": "7145454e63bd0b8a6b44040c0afd2b2216ebd8300eefabf48e8c7e8b259700b1",
+      "llvm": {
+        "functions": 21,
+        "blocks": 1650,
+        "instructions": 6287,
+        "suspend_points": 73,
+        "await_cancel_labels": 130,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 2429
+      },
+      "emitter_process_wall_ns": 37966625,
+      "emitter_stages_ns": {
+        "emitter_source_read": 114875,
+        "lex": 7814625,
+        "parse": 163708,
+        "emitter_frontend_total": 7999208,
+        "monomorphization": 708,
+        "ownership_analysis": 99250,
+        "type_resolution": 1210,
+        "semantic": 950417,
+        "ir_lowering": 360125,
+        "llvm_emission": 4951667
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.012246875034179538,
+          "peak_rss_bytes": 7798784,
+          "compiler_stages_ns": {
+            "lex": 267167,
+            "parse": 165417,
+            "source_read": 738250,
+            "frontend_total": 743375,
+            "monomorphization": 375,
+            "ownership_analysis": 94583,
+            "type_resolution": 2208,
+            "semantic": 938667,
+            "ir_lowering": 344833,
+            "llvm_emission": 5038459
+          }
+        },
+        {
+          "elapsed_seconds": 0.011779542022850364,
+          "peak_rss_bytes": 7962624,
+          "compiler_stages_ns": {
+            "lex": 277292,
+            "parse": 157291,
+            "source_read": 556333,
+            "frontend_total": 561167,
+            "monomorphization": 500,
+            "ownership_analysis": 95750,
+            "type_resolution": 2585,
+            "semantic": 961334,
+            "ir_lowering": 375583,
+            "llvm_emission": 5001084
+          }
+        },
+        {
+          "elapsed_seconds": 0.015478375018574297,
+          "peak_rss_bytes": 7962624,
+          "compiler_stages_ns": {
+            "lex": 276875,
+            "parse": 162291,
+            "source_read": 617167,
+            "frontend_total": 622125,
+            "monomorphization": 583,
+            "ownership_analysis": 101375,
+            "type_resolution": 2917,
+            "semantic": 1014292,
+            "ir_lowering": 417166,
+            "llvm_emission": 5734334
+          }
+        }
+      ]
+    },
+    {
+      "workload": "taskgroup_nested",
+      "size": 1,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "ea124e38a0859f027b847d347c02db6c449b44149a0841335876dd177a1782ac",
+        "stdout_sha256": "ad0fadf63cc7cd779ce475e345bf4063565b63a3c2efef1eebc89790aaa6acba"
+      },
+      "source_bytes": 256,
+      "source_sha256": "ea124e38a0859f027b847d347c02db6c449b44149a0841335876dd177a1782ac",
+      "generated_bindings": 1,
+      "generated_awaits": 2,
+      "llvm_bytes": 29338,
+      "llvm_sha256": "c9ab422db11efabbc3d08e48c706a57a23f12a2ef5bef63cdd448abf37bdaf99",
+      "llvm": {
+        "functions": 21,
+        "blocks": 153,
+        "instructions": 544,
+        "suspend_points": 11,
+        "await_cancel_labels": 4,
+        "taskgroup_cancel_labels": 4,
+        "temporary_assignments": 239
+      },
+      "emitter_process_wall_ns": 11261375,
+      "emitter_stages_ns": {
+        "emitter_source_read": 61834,
+        "lex": 29042,
+        "parse": 32208,
+        "emitter_frontend_total": 68167,
+        "monomorphization": 500,
+        "ownership_analysis": 16916,
+        "type_resolution": 958,
+        "semantic": 199250,
+        "ir_lowering": 72833,
+        "llvm_emission": 889875
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.005964457988739014,
+          "peak_rss_bytes": 5668864,
+          "compiler_stages_ns": {
+            "lex": 29166,
+            "parse": 37667,
+            "source_read": 323667,
+            "frontend_total": 328541,
+            "monomorphization": 458,
+            "ownership_analysis": 15250,
+            "type_resolution": 2083,
+            "semantic": 203334,
+            "ir_lowering": 73250,
+            "llvm_emission": 455583
+          }
+        },
+        {
+          "elapsed_seconds": 0.005818750010803342,
+          "peak_rss_bytes": 5750784,
+          "compiler_stages_ns": {
+            "lex": 28833,
+            "parse": 34500,
+            "source_read": 184250,
+            "frontend_total": 189125,
+            "monomorphization": 500,
+            "ownership_analysis": 15833,
+            "type_resolution": 2375,
+            "semantic": 212667,
+            "ir_lowering": 79708,
+            "llvm_emission": 496292
+          }
+        },
+        {
+          "elapsed_seconds": 0.006472792010754347,
+          "peak_rss_bytes": 5685248,
+          "compiler_stages_ns": {
+            "lex": 27459,
+            "parse": 34625,
+            "source_read": 181958,
+            "frontend_total": 186625,
+            "monomorphization": 375,
+            "ownership_analysis": 15875,
+            "type_resolution": 2125,
+            "semantic": 199416,
+            "ir_lowering": 72625,
+            "llvm_emission": 439166
+          }
+        }
+      ]
+    },
+    {
+      "workload": "taskgroup_nested",
+      "size": 8,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "6aecacc1c9cf457cd03906e87633380f8e135189b2cb5936387d962c0366ea32",
+        "stdout_sha256": "406b56cb84cb1d73807fef0915cc9f5d6710fd82f78b507c3e5fc616e378b0f4"
+      },
+      "source_bytes": 1180,
+      "source_sha256": "6aecacc1c9cf457cd03906e87633380f8e135189b2cb5936387d962c0366ea32",
+      "generated_bindings": 8,
+      "generated_awaits": 9,
+      "llvm_bytes": 79962,
+      "llvm_sha256": "3a80224175d14ade58488bf8460f80c2cb683544b7659ef74d62eeaaca691612",
+      "llvm": {
+        "functions": 28,
+        "blocks": 440,
+        "instructions": 1573,
+        "suspend_points": 39,
+        "await_cancel_labels": 18,
+        "taskgroup_cancel_labels": 18,
+        "temporary_assignments": 638
+      },
+      "emitter_process_wall_ns": 7140584,
+      "emitter_stages_ns": {
+        "emitter_source_read": 60708,
+        "lex": 122125,
+        "parse": 83000,
+        "emitter_frontend_total": 217000,
+        "monomorphization": 750,
+        "ownership_analysis": 32958,
+        "type_resolution": 1459,
+        "semantic": 439500,
+        "ir_lowering": 129958,
+        "llvm_emission": 1622917
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.007746624993160367,
+          "peak_rss_bytes": 6242304,
+          "compiler_stages_ns": {
+            "lex": 89166,
+            "parse": 70834,
+            "source_read": 419125,
+            "frontend_total": 424167,
+            "monomorphization": 375,
+            "ownership_analysis": 32167,
+            "type_resolution": 2711,
+            "semantic": 329541,
+            "ir_lowering": 132292,
+            "llvm_emission": 1171833
+          }
+        },
+        {
+          "elapsed_seconds": 0.006941874977201223,
+          "peak_rss_bytes": 6225920,
+          "compiler_stages_ns": {
+            "lex": 92875,
+            "parse": 72125,
+            "source_read": 305375,
+            "frontend_total": 310542,
+            "monomorphization": 542,
+            "ownership_analysis": 30417,
+            "type_resolution": 2916,
+            "semantic": 327708,
+            "ir_lowering": 127041,
+            "llvm_emission": 1259084
+          }
+        },
+        {
+          "elapsed_seconds": 0.006770875013899058,
+          "peak_rss_bytes": 6258688,
+          "compiler_stages_ns": {
+            "lex": 97125,
+            "parse": 71208,
+            "source_read": 292584,
+            "frontend_total": 297542,
+            "monomorphization": 500,
+            "ownership_analysis": 32375,
+            "type_resolution": 2501,
+            "semantic": 343291,
+            "ir_lowering": 144125,
+            "llvm_emission": 1241000
+          }
+        }
+      ]
+    },
+    {
+      "workload": "taskgroup_nested",
+      "size": 16,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "b6d090c7fd68d64b4af1896814b08ea58707c71da3fb3b18b9ee175af7c8ff7c",
+        "stdout_sha256": "9180966f3e5a7a83fcf7b7007e346abe61864cf02e7a91676198c8e6dbe03018"
+      },
+      "source_bytes": 2250,
+      "source_sha256": "b6d090c7fd68d64b4af1896814b08ea58707c71da3fb3b18b9ee175af7c8ff7c",
+      "generated_bindings": 16,
+      "generated_awaits": 17,
+      "llvm_bytes": 137832,
+      "llvm_sha256": "d0202e759d6a20ff55cd04e6c738f7bae791a0bc5a3a2a09e523a05cb877c0c3",
+      "llvm": {
+        "functions": 36,
+        "blocks": 768,
+        "instructions": 2749,
+        "suspend_points": 71,
+        "await_cancel_labels": 34,
+        "taskgroup_cancel_labels": 34,
+        "temporary_assignments": 1094
+      },
+      "emitter_process_wall_ns": 21131958,
+      "emitter_stages_ns": {
+        "emitter_source_read": 200042,
+        "lex": 878667,
+        "parse": 91166,
+        "emitter_frontend_total": 981083,
+        "monomorphization": 583,
+        "ownership_analysis": 50584,
+        "type_resolution": 2418,
+        "semantic": 506916,
+        "ir_lowering": 182041,
+        "llvm_emission": 4883666
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.00878920900868252,
+          "peak_rss_bytes": 6569984,
+          "compiler_stages_ns": {
+            "lex": 174875,
+            "parse": 113584,
+            "source_read": 612250,
+            "frontend_total": 617375,
+            "monomorphization": 459,
+            "ownership_analysis": 47916,
+            "type_resolution": 2959,
+            "semantic": 473000,
+            "ir_lowering": 225667,
+            "llvm_emission": 1904458
+          }
+        },
+        {
+          "elapsed_seconds": 0.007733084028586745,
+          "peak_rss_bytes": 6537216,
+          "compiler_stages_ns": {
+            "lex": 160875,
+            "parse": 105834,
+            "source_read": 394708,
+            "frontend_total": 399625,
+            "monomorphization": 500,
+            "ownership_analysis": 48125,
+            "type_resolution": 2958,
+            "semantic": 454750,
+            "ir_lowering": 174834,
+            "llvm_emission": 1996750
+          }
+        },
+        {
+          "elapsed_seconds": 0.00794241699622944,
+          "peak_rss_bytes": 6553600,
+          "compiler_stages_ns": {
+            "lex": 155250,
+            "parse": 95917,
+            "source_read": 391542,
+            "frontend_total": 396334,
+            "monomorphization": 417,
+            "ownership_analysis": 48666,
+            "type_resolution": 2958,
+            "semantic": 442625,
+            "ir_lowering": 177375,
+            "llvm_emission": 1975459
+          }
+        }
+      ]
+    },
+    {
+      "workload": "taskgroup_nested",
+      "size": 32,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "b409b92be714e4b76dda1819eaeb8936ca212f20fdaa1a714abfc2a2cdcfc461",
+        "stdout_sha256": "3b7d72e199e474988401a1869860c8d6e4052fbdb2ee93c072c2a36c71deeb57"
+      },
+      "source_bytes": 4394,
+      "source_sha256": "b409b92be714e4b76dda1819eaeb8936ca212f20fdaa1a714abfc2a2cdcfc461",
+      "generated_bindings": 32,
+      "generated_awaits": 33,
+      "llvm_bytes": 253576,
+      "llvm_sha256": "3fb5700373913370ccef992c7ef57aa81ef5ba7fd350d9e8be7a28ed3da56fcb",
+      "llvm": {
+        "functions": 52,
+        "blocks": 1424,
+        "instructions": 5101,
+        "suspend_points": 135,
+        "await_cancel_labels": 66,
+        "taskgroup_cancel_labels": 66,
+        "temporary_assignments": 2006
+      },
+      "emitter_process_wall_ns": 26470625,
+      "emitter_stages_ns": {
+        "emitter_source_read": 52375,
+        "lex": 328000,
+        "parse": 222792,
+        "emitter_frontend_total": 559417,
+        "monomorphization": 584,
+        "ownership_analysis": 86083,
+        "type_resolution": 3379,
+        "semantic": 663125,
+        "ir_lowering": 304500,
+        "llvm_emission": 4615083
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.012538667011540383,
+          "peak_rss_bytes": 7143424,
+          "compiler_stages_ns": {
+            "lex": 310292,
+            "parse": 153500,
+            "source_read": 639625,
+            "frontend_total": 646000,
+            "monomorphization": 500,
+            "ownership_analysis": 81583,
+            "type_resolution": 4500,
+            "semantic": 685250,
+            "ir_lowering": 279208,
+            "llvm_emission": 3439125
+          }
+        },
+        {
+          "elapsed_seconds": 0.009432125021703541,
+          "peak_rss_bytes": 7094272,
+          "compiler_stages_ns": {
+            "lex": 284834,
+            "parse": 140834,
+            "source_read": 545042,
+            "frontend_total": 550083,
+            "monomorphization": 1041,
+            "ownership_analysis": 85000,
+            "type_resolution": 4210,
+            "semantic": 732458,
+            "ir_lowering": 276750,
+            "llvm_emission": 3402417
+          }
+        },
+        {
+          "elapsed_seconds": 0.010454125003889203,
+          "peak_rss_bytes": 7110656,
+          "compiler_stages_ns": {
+            "lex": 298500,
+            "parse": 137500,
+            "source_read": 560833,
+            "frontend_total": 565833,
+            "monomorphization": 458,
+            "ownership_analysis": 81250,
+            "type_resolution": 3918,
+            "semantic": 654791,
+            "ir_lowering": 278959,
+            "llvm_emission": 3436459
+          }
+        }
+      ]
+    },
+    {
+      "workload": "taskgroup_nested",
+      "size": 64,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "ed5cc22ca09a615889cc56a59193dd789e6ff5ae4b66a43c79e16beed0874793",
+        "stdout_sha256": "437d9fef5f0495bcde963593034c9d8a362f50413a84022724e43c75746e039b"
+      },
+      "source_bytes": 8682,
+      "source_sha256": "ed5cc22ca09a615889cc56a59193dd789e6ff5ae4b66a43c79e16beed0874793",
+      "generated_bindings": 64,
+      "generated_awaits": 65,
+      "llvm_bytes": 485064,
+      "llvm_sha256": "47cc16cf29b75b077c1c19591cc4acf5529d3d504ea5c9cc2afa9dc55346947f",
+      "llvm": {
+        "functions": 84,
+        "blocks": 2736,
+        "instructions": 9805,
+        "suspend_points": 263,
+        "await_cancel_labels": 130,
+        "taskgroup_cancel_labels": 130,
+        "temporary_assignments": 3830
+      },
+      "emitter_process_wall_ns": 13569542,
+      "emitter_stages_ns": {
+        "emitter_source_read": 75792,
+        "lex": 601125,
+        "parse": 243750,
+        "emitter_frontend_total": 854667,
+        "monomorphization": 459,
+        "ownership_analysis": 147583,
+        "type_resolution": 5913,
+        "semantic": 1108417,
+        "ir_lowering": 473083,
+        "llvm_emission": 6698958
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.0174768750439398,
+          "peak_rss_bytes": 8208384,
+          "compiler_stages_ns": {
+            "lex": 623541,
+            "parse": 259375,
+            "source_read": 1102917,
+            "frontend_total": 1108500,
+            "monomorphization": 459,
+            "ownership_analysis": 151791,
+            "type_resolution": 7117,
+            "semantic": 1219542,
+            "ir_lowering": 515041,
+            "llvm_emission": 7194208
+          }
+        },
+        {
+          "elapsed_seconds": 0.014993208984378725,
+          "peak_rss_bytes": 8192000,
+          "compiler_stages_ns": {
+            "lex": 595083,
+            "parse": 247125,
+            "source_read": 977042,
+            "frontend_total": 981834,
+            "monomorphization": 417,
+            "ownership_analysis": 146166,
+            "type_resolution": 6251,
+            "semantic": 1147792,
+            "ir_lowering": 482417,
+            "llvm_emission": 7280666
+          }
+        },
+        {
+          "elapsed_seconds": 0.013751499995123595,
+          "peak_rss_bytes": 8110080,
+          "compiler_stages_ns": {
+            "lex": 567167,
+            "parse": 232333,
+            "source_read": 931334,
+            "frontend_total": 936292,
+            "monomorphization": 375,
+            "ownership_analysis": 141000,
+            "type_resolution": 6376,
+            "semantic": 1118083,
+            "ir_lowering": 459042,
+            "llvm_emission": 6474875
+          }
+        }
+      ]
+    },
+    {
+      "workload": "owned_cleanup",
+      "size": 1,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "b15b3c2ee3ae49f6f087e97301f9b2485022c5302fbee0a0a488878002a7a6dc",
+        "stdout_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "source_bytes": 159,
+      "source_sha256": "b15b3c2ee3ae49f6f087e97301f9b2485022c5302fbee0a0a488878002a7a6dc",
+      "generated_bindings": 1,
+      "generated_awaits": 1,
+      "llvm_bytes": 23248,
+      "llvm_sha256": "4b48ca83979cc7204cab78f153c1f71b0d82fb1d7c1c527dac722aa16f109fd9",
+      "llvm": {
+        "functions": 21,
+        "blocks": 117,
+        "instructions": 422,
+        "suspend_points": 7,
+        "await_cancel_labels": 2,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 190
+      },
+      "emitter_process_wall_ns": 16449125,
+      "emitter_stages_ns": {
+        "emitter_source_read": 49500,
+        "lex": 20667,
+        "parse": 29000,
+        "emitter_frontend_total": 56000,
+        "monomorphization": 542,
+        "ownership_analysis": 17000,
+        "type_resolution": 1334,
+        "semantic": 187458,
+        "ir_lowering": 68708,
+        "llvm_emission": 575125
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.0055466670310124755,
+          "peak_rss_bytes": 5652480,
+          "compiler_stages_ns": {
+            "lex": 22292,
+            "parse": 32042,
+            "source_read": 217334,
+            "frontend_total": 225416,
+            "monomorphization": 375,
+            "ownership_analysis": 16250,
+            "type_resolution": 2458,
+            "semantic": 201791,
+            "ir_lowering": 111875,
+            "llvm_emission": 387958
+          }
+        },
+        {
+          "elapsed_seconds": 0.005523375002667308,
+          "peak_rss_bytes": 5652480,
+          "compiler_stages_ns": {
+            "lex": 21209,
+            "parse": 30041,
+            "source_read": 188958,
+            "frontend_total": 193792,
+            "monomorphization": 333,
+            "ownership_analysis": 16250,
+            "type_resolution": 2375,
+            "semantic": 194083,
+            "ir_lowering": 66792,
+            "llvm_emission": 357542
+          }
+        },
+        {
+          "elapsed_seconds": 0.005612459033727646,
+          "peak_rss_bytes": 5652480,
+          "compiler_stages_ns": {
+            "lex": 21750,
+            "parse": 30833,
+            "source_read": 174416,
+            "frontend_total": 180500,
+            "monomorphization": 375,
+            "ownership_analysis": 16167,
+            "type_resolution": 2416,
+            "semantic": 195958,
+            "ir_lowering": 67000,
+            "llvm_emission": 350583
+          }
+        }
+      ]
+    },
+    {
+      "workload": "owned_cleanup",
+      "size": 8,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "fb226e4cfba6f1e6bdcee0d3106f4b64ab1767a2fede221413430ca68f65e613",
+        "stdout_sha256": "aa67a169b0bba217aa0aa88a65346920c84c42447c36ba5f7ea65f422c1fe5d8"
+      },
+      "source_bytes": 600,
+      "source_sha256": "fb226e4cfba6f1e6bdcee0d3106f4b64ab1767a2fede221413430ca68f65e613",
+      "generated_bindings": 8,
+      "generated_awaits": 8,
+      "llvm_bytes": 55660,
+      "llvm_sha256": "067ff129de7719b3e88bf8bb7eeb9e84403fe7e3086853ca5b62086c13fdb970",
+      "llvm": {
+        "functions": 21,
+        "blocks": 285,
+        "instructions": 1101,
+        "suspend_points": 14,
+        "await_cancel_labels": 16,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 449
+      },
+      "emitter_process_wall_ns": 5924125,
+      "emitter_stages_ns": {
+        "emitter_source_read": 45917,
+        "lex": 50041,
+        "parse": 52000,
+        "emitter_frontend_total": 113292,
+        "monomorphization": 584,
+        "ownership_analysis": 25583,
+        "type_resolution": 1166,
+        "semantic": 271916,
+        "ir_lowering": 97458,
+        "llvm_emission": 885167
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.005862124962732196,
+          "peak_rss_bytes": 6144000,
+          "compiler_stages_ns": {
+            "lex": 47917,
+            "parse": 57541,
+            "source_read": 236333,
+            "frontend_total": 241042,
+            "monomorphization": 375,
+            "ownership_analysis": 28084,
+            "type_resolution": 2624,
+            "semantic": 280292,
+            "ir_lowering": 97833,
+            "llvm_emission": 892875
+          }
+        },
+        {
+          "elapsed_seconds": 0.005870666995178908,
+          "peak_rss_bytes": 6078464,
+          "compiler_stages_ns": {
+            "lex": 49916,
+            "parse": 54917,
+            "source_read": 219291,
+            "frontend_total": 224083,
+            "monomorphization": 375,
+            "ownership_analysis": 24292,
+            "type_resolution": 2500,
+            "semantic": 275375,
+            "ir_lowering": 96083,
+            "llvm_emission": 875667
+          }
+        },
+        {
+          "elapsed_seconds": 0.007224166998639703,
+          "peak_rss_bytes": 6144000,
+          "compiler_stages_ns": {
+            "lex": 51000,
+            "parse": 66625,
+            "source_read": 256750,
+            "frontend_total": 261584,
+            "monomorphization": 667,
+            "ownership_analysis": 27292,
+            "type_resolution": 2666,
+            "semantic": 307125,
+            "ir_lowering": 103708,
+            "llvm_emission": 917458
+          }
+        }
+      ]
+    },
+    {
+      "workload": "owned_cleanup",
+      "size": 16,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "800e85c61128e5e074e9bac8d2c1240eb917320b1d3820c96b79b0a742388dd8",
+        "stdout_sha256": "e6c21e8d260fe71882debdb339d2402a2ca7648529bc2303f48649bce0380017"
+      },
+      "source_bytes": 1125,
+      "source_sha256": "800e85c61128e5e074e9bac8d2c1240eb917320b1d3820c96b79b0a742388dd8",
+      "generated_bindings": 16,
+      "generated_awaits": 16,
+      "llvm_bytes": 93068,
+      "llvm_sha256": "9328aaca6e2b24554db3b4c4e9ae4e570298bd1478c10d38473bee22b6295113",
+      "llvm": {
+        "functions": 21,
+        "blocks": 477,
+        "instructions": 1877,
+        "suspend_points": 22,
+        "await_cancel_labels": 32,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 745
+      },
+      "emitter_process_wall_ns": 6410375,
+      "emitter_stages_ns": {
+        "emitter_source_read": 43416,
+        "lex": 79792,
+        "parse": 65917,
+        "emitter_frontend_total": 156792,
+        "monomorphization": 625,
+        "ownership_analysis": 35208,
+        "type_resolution": 749,
+        "semantic": 354292,
+        "ir_lowering": 120000,
+        "llvm_emission": 1464958
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.00654520804528147,
+          "peak_rss_bytes": 6356992,
+          "compiler_stages_ns": {
+            "lex": 82500,
+            "parse": 71875,
+            "source_read": 263958,
+            "frontend_total": 268750,
+            "monomorphization": 458,
+            "ownership_analysis": 36125,
+            "type_resolution": 2416,
+            "semantic": 354417,
+            "ir_lowering": 123500,
+            "llvm_emission": 1489167
+          }
+        },
+        {
+          "elapsed_seconds": 0.0072931250324472785,
+          "peak_rss_bytes": 6455296,
+          "compiler_stages_ns": {
+            "lex": 83083,
+            "parse": 76625,
+            "source_read": 282042,
+            "frontend_total": 286625,
+            "monomorphization": 375,
+            "ownership_analysis": 34625,
+            "type_resolution": 2291,
+            "semantic": 392500,
+            "ir_lowering": 147875,
+            "llvm_emission": 1484000
+          }
+        },
+        {
+          "elapsed_seconds": 0.007386042037978768,
+          "peak_rss_bytes": 6356992,
+          "compiler_stages_ns": {
+            "lex": 80791,
+            "parse": 75125,
+            "source_read": 278500,
+            "frontend_total": 283542,
+            "monomorphization": 375,
+            "ownership_analysis": 34708,
+            "type_resolution": 2333,
+            "semantic": 356625,
+            "ir_lowering": 123916,
+            "llvm_emission": 1489500
+          }
+        }
+      ]
+    },
+    {
+      "workload": "owned_cleanup",
+      "size": 32,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "4d0c41e79cfe94edfbc7bc901e2e449252b52a102c928bb477fa5cf84b29de7c",
+        "stdout_sha256": "2115cdb6bfcfb008eb2bab2bb79347cb064a48e4e7c4115ccbe4469c787bb6c4"
+      },
+      "source_bytes": 2181,
+      "source_sha256": "4d0c41e79cfe94edfbc7bc901e2e449252b52a102c928bb477fa5cf84b29de7c",
+      "generated_bindings": 32,
+      "generated_awaits": 32,
+      "llvm_bytes": 168923,
+      "llvm_sha256": "8eb49be19815b6ce8b039383cf351e5084891f4c5306bba3ac792ffae56b7f42",
+      "llvm": {
+        "functions": 21,
+        "blocks": 861,
+        "instructions": 3429,
+        "suspend_points": 38,
+        "await_cancel_labels": 64,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 1337
+      },
+      "emitter_process_wall_ns": 8241375,
+      "emitter_stages_ns": {
+        "emitter_source_read": 42958,
+        "lex": 143834,
+        "parse": 97833,
+        "emitter_frontend_total": 253167,
+        "monomorphization": 500,
+        "ownership_analysis": 53083,
+        "type_resolution": 875,
+        "semantic": 504333,
+        "ir_lowering": 169666,
+        "llvm_emission": 2632541
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.008649000024888664,
+          "peak_rss_bytes": 6864896,
+          "compiler_stages_ns": {
+            "lex": 147625,
+            "parse": 113208,
+            "source_read": 385583,
+            "frontend_total": 390500,
+            "monomorphization": 667,
+            "ownership_analysis": 57583,
+            "type_resolution": 2333,
+            "semantic": 591292,
+            "ir_lowering": 177667,
+            "llvm_emission": 2716750
+          }
+        },
+        {
+          "elapsed_seconds": 0.008294375031255186,
+          "peak_rss_bytes": 6930432,
+          "compiler_stages_ns": {
+            "lex": 145917,
+            "parse": 100458,
+            "source_read": 372875,
+            "frontend_total": 377792,
+            "monomorphization": 375,
+            "ownership_analysis": 52250,
+            "type_resolution": 2291,
+            "semantic": 510375,
+            "ir_lowering": 173458,
+            "llvm_emission": 2597083
+          }
+        },
+        {
+          "elapsed_seconds": 0.00886229204479605,
+          "peak_rss_bytes": 6914048,
+          "compiler_stages_ns": {
+            "lex": 152250,
+            "parse": 117250,
+            "source_read": 390459,
+            "frontend_total": 400792,
+            "monomorphization": 666,
+            "ownership_analysis": 55625,
+            "type_resolution": 3167,
+            "semantic": 582833,
+            "ir_lowering": 172583,
+            "llvm_emission": 2714166
+          }
+        }
+      ]
+    },
+    {
+      "workload": "owned_cleanup",
+      "size": 64,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "413b88cb04a023ae6d2255bcb6659c7ee649aa9b3bd2310e324358bd9c09d02d",
+        "stdout_sha256": "913f5d1da2feaf4deeccc9e55cbb350a20f12b3f507e87be85dbb77fdd3cb9bc"
+      },
+      "source_bytes": 4293,
+      "source_sha256": "413b88cb04a023ae6d2255bcb6659c7ee649aa9b3bd2310e324358bd9c09d02d",
+      "generated_bindings": 64,
+      "generated_awaits": 64,
+      "llvm_bytes": 323528,
+      "llvm_sha256": "5b22775ae48056cffc079e6eb2040753e556b320b9e8e1ffd7400be358a8ae44",
+      "llvm": {
+        "functions": 21,
+        "blocks": 1629,
+        "instructions": 6533,
+        "suspend_points": 70,
+        "await_cancel_labels": 128,
+        "taskgroup_cancel_labels": 2,
+        "temporary_assignments": 2521
+      },
+      "emitter_process_wall_ns": 11472083,
+      "emitter_stages_ns": {
+        "emitter_source_read": 43584,
+        "lex": 274541,
+        "parse": 169750,
+        "emitter_frontend_total": 452291,
+        "monomorphization": 625,
+        "ownership_analysis": 92750,
+        "type_resolution": 999,
+        "semantic": 956875,
+        "ir_lowering": 294667,
+        "llvm_emission": 5145375
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.011941959033720195,
+          "peak_rss_bytes": 7929856,
+          "compiler_stages_ns": {
+            "lex": 283458,
+            "parse": 176250,
+            "source_read": 587875,
+            "frontend_total": 593083,
+            "monomorphization": 625,
+            "ownership_analysis": 92042,
+            "type_resolution": 2292,
+            "semantic": 880667,
+            "ir_lowering": 290167,
+            "llvm_emission": 5427958
+          }
+        },
+        {
+          "elapsed_seconds": 0.012247415957972407,
+          "peak_rss_bytes": 7815168,
+          "compiler_stages_ns": {
+            "lex": 288958,
+            "parse": 181375,
+            "source_read": 620916,
+            "frontend_total": 625791,
+            "monomorphization": 917,
+            "ownership_analysis": 97125,
+            "type_resolution": 2584,
+            "semantic": 911125,
+            "ir_lowering": 291375,
+            "llvm_emission": 5071708
+          }
+        },
+        {
+          "elapsed_seconds": 0.014484334038570523,
+          "peak_rss_bytes": 7897088,
+          "compiler_stages_ns": {
+            "lex": 315292,
+            "parse": 191167,
+            "source_read": 671250,
+            "frontend_total": 678791,
+            "monomorphization": 459,
+            "ownership_analysis": 94625,
+            "type_resolution": 2417,
+            "semantic": 971000,
+            "ir_lowering": 297417,
+            "llvm_emission": 5090291
+          }
+        }
+      ]
+    },
+    {
+      "workload": "throws_cleanup",
+      "size": 1,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "8893b269b7f5af57f8357281f5c465cb9305dc16ba510a4d93406cc685e9140e",
+        "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "source_bytes": 280,
+      "source_sha256": "8893b269b7f5af57f8357281f5c465cb9305dc16ba510a4d93406cc685e9140e",
+      "generated_bindings": 1,
+      "generated_awaits": 1,
+      "llvm_bytes": 27090,
+      "llvm_sha256": "3fa45bb959026c21cae3fe4025a398bf058f81ee5da91ae0c875bd966fd7f9a7",
+      "llvm": {
+        "functions": 21,
+        "blocks": 141,
+        "instructions": 506,
+        "suspend_points": 7,
+        "await_cancel_labels": 2,
+        "taskgroup_cancel_labels": 4,
+        "temporary_assignments": 227
+      },
+      "emitter_process_wall_ns": 5784084,
+      "emitter_stages_ns": {
+        "emitter_source_read": 41875,
+        "lex": 31292,
+        "parse": 38250,
+        "emitter_frontend_total": 130084,
+        "monomorphization": 500,
+        "ownership_analysis": 24542,
+        "type_resolution": 2084,
+        "semantic": 225250,
+        "ir_lowering": 78958,
+        "llvm_emission": 884833
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.005848083004821092,
+          "peak_rss_bytes": 5767168,
+          "compiler_stages_ns": {
+            "lex": 31042,
+            "parse": 40334,
+            "source_read": 198958,
+            "frontend_total": 204208,
+            "monomorphization": 459,
+            "ownership_analysis": 30667,
+            "type_resolution": 1834,
+            "semantic": 244083,
+            "ir_lowering": 85417,
+            "llvm_emission": 447750
+          }
+        },
+        {
+          "elapsed_seconds": 0.00582408404443413,
+          "peak_rss_bytes": 5767168,
+          "compiler_stages_ns": {
+            "lex": 30375,
+            "parse": 38000,
+            "source_read": 194250,
+            "frontend_total": 199709,
+            "monomorphization": 417,
+            "ownership_analysis": 24000,
+            "type_resolution": 2166,
+            "semantic": 228916,
+            "ir_lowering": 85083,
+            "llvm_emission": 465416
+          }
+        },
+        {
+          "elapsed_seconds": 0.010010915983002633,
+          "peak_rss_bytes": 5783552,
+          "compiler_stages_ns": {
+            "lex": 32458,
+            "parse": 44167,
+            "source_read": 207250,
+            "frontend_total": 212791,
+            "monomorphization": 834,
+            "ownership_analysis": 25709,
+            "type_resolution": 2292,
+            "semantic": 288791,
+            "ir_lowering": 91458,
+            "llvm_emission": 454125
+          }
+        }
+      ]
+    },
+    {
+      "workload": "throws_cleanup",
+      "size": 8,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "e68a11e36a86efb17d04466d7c8b03d5b45ae7be30989638689dc9e4a3888be4",
+        "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "source_bytes": 742,
+      "source_sha256": "e68a11e36a86efb17d04466d7c8b03d5b45ae7be30989638689dc9e4a3888be4",
+      "generated_bindings": 8,
+      "generated_awaits": 8,
+      "llvm_bytes": 70078,
+      "llvm_sha256": "ad93752716d70efb9d9a5e63a7b4f4a86b97b8dc9cbdca6087408ef5c9ac28eb",
+      "llvm": {
+        "functions": 21,
+        "blocks": 358,
+        "instructions": 1437,
+        "suspend_points": 14,
+        "await_cancel_labels": 16,
+        "taskgroup_cancel_labels": 11,
+        "temporary_assignments": 612
+      },
+      "emitter_process_wall_ns": 7003500,
+      "emitter_stages_ns": {
+        "emitter_source_read": 51875,
+        "lex": 63042,
+        "parse": 66250,
+        "emitter_frontend_total": 141375,
+        "monomorphization": 542,
+        "ownership_analysis": 50667,
+        "type_resolution": 1875,
+        "semantic": 362250,
+        "ir_lowering": 129084,
+        "llvm_emission": 1469833
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.0070758749498054385,
+          "peak_rss_bytes": 6406144,
+          "compiler_stages_ns": {
+            "lex": 61833,
+            "parse": 68208,
+            "source_read": 244667,
+            "frontend_total": 249833,
+            "monomorphization": 375,
+            "ownership_analysis": 51875,
+            "type_resolution": 2042,
+            "semantic": 407417,
+            "ir_lowering": 136834,
+            "llvm_emission": 1590375
+          }
+        },
+        {
+          "elapsed_seconds": 0.0066118750255554914,
+          "peak_rss_bytes": 6406144,
+          "compiler_stages_ns": {
+            "lex": 61750,
+            "parse": 73334,
+            "source_read": 266542,
+            "frontend_total": 271958,
+            "monomorphization": 375,
+            "ownership_analysis": 47834,
+            "type_resolution": 1834,
+            "semantic": 351292,
+            "ir_lowering": 127500,
+            "llvm_emission": 1391417
+          }
+        },
+        {
+          "elapsed_seconds": 0.008106249966658652,
+          "peak_rss_bytes": 6373376,
+          "compiler_stages_ns": {
+            "lex": 66000,
+            "parse": 68084,
+            "source_read": 269541,
+            "frontend_total": 275333,
+            "monomorphization": 375,
+            "ownership_analysis": 47375,
+            "type_resolution": 2208,
+            "semantic": 355167,
+            "ir_lowering": 128291,
+            "llvm_emission": 1389500
+          }
+        }
+      ]
+    },
+    {
+      "workload": "throws_cleanup",
+      "size": 16,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "7bd7657ec41b398017c3717cc0f81bfa922017ff987602180d91428ba147cfe0",
+        "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "source_bytes": 1284,
+      "source_sha256": "7bd7657ec41b398017c3717cc0f81bfa922017ff987602180d91428ba147cfe0",
+      "generated_bindings": 16,
+      "generated_awaits": 16,
+      "llvm_bytes": 119401,
+      "llvm_sha256": "2e9b2d4bbf78dbccf123e7f076d06ec05dd8069bea58f65be6e1f6b55cb17945",
+      "llvm": {
+        "functions": 21,
+        "blocks": 606,
+        "instructions": 2501,
+        "suspend_points": 22,
+        "await_cancel_labels": 32,
+        "taskgroup_cancel_labels": 19,
+        "temporary_assignments": 1052
+      },
+      "emitter_process_wall_ns": 8385417,
+      "emitter_stages_ns": {
+        "emitter_source_read": 43750,
+        "lex": 98584,
+        "parse": 89375,
+        "emitter_frontend_total": 198125,
+        "monomorphization": 541,
+        "ownership_analysis": 90208,
+        "type_resolution": 2000,
+        "semantic": 511542,
+        "ir_lowering": 193292,
+        "llvm_emission": 3084291
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.009379583992995322,
+          "peak_rss_bytes": 6963200,
+          "compiler_stages_ns": {
+            "lex": 95000,
+            "parse": 95583,
+            "source_read": 302542,
+            "frontend_total": 307958,
+            "monomorphization": 458,
+            "ownership_analysis": 84292,
+            "type_resolution": 1833,
+            "semantic": 493250,
+            "ir_lowering": 189541,
+            "llvm_emission": 2930917
+          }
+        },
+        {
+          "elapsed_seconds": 0.009703083022031933,
+          "peak_rss_bytes": 6979584,
+          "compiler_stages_ns": {
+            "lex": 93875,
+            "parse": 129291,
+            "source_read": 344750,
+            "frontend_total": 350334,
+            "monomorphization": 459,
+            "ownership_analysis": 87209,
+            "type_resolution": 2375,
+            "semantic": 516875,
+            "ir_lowering": 187708,
+            "llvm_emission": 3039750
+          }
+        },
+        {
+          "elapsed_seconds": 0.008700040983967483,
+          "peak_rss_bytes": 7012352,
+          "compiler_stages_ns": {
+            "lex": 95083,
+            "parse": 138209,
+            "source_read": 356708,
+            "frontend_total": 362333,
+            "monomorphization": 375,
+            "ownership_analysis": 85084,
+            "type_resolution": 1749,
+            "semantic": 503709,
+            "ir_lowering": 190333,
+            "llvm_emission": 2915292
+          }
+        }
+      ]
+    },
+    {
+      "workload": "throws_cleanup",
+      "size": 32,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "5e64c044d7a5883a796b6f8b5803294185ed308d04a7ad9ff0da0c0b558d7a4f",
+        "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "source_bytes": 2372,
+      "source_sha256": "5e64c044d7a5883a796b6f8b5803294185ed308d04a7ad9ff0da0c0b558d7a4f",
+      "generated_bindings": 32,
+      "generated_awaits": 32,
+      "llvm_bytes": 220308,
+      "llvm_sha256": "c81910dcae3a2b5f853deff439cb92ea96a46c15be7cb25b32afef10d977e25d",
+      "llvm": {
+        "functions": 21,
+        "blocks": 1102,
+        "instructions": 4629,
+        "suspend_points": 38,
+        "await_cancel_labels": 64,
+        "taskgroup_cancel_labels": 35,
+        "temporary_assignments": 1932
+      },
+      "emitter_process_wall_ns": 14913084,
+      "emitter_stages_ns": {
+        "emitter_source_read": 46334,
+        "lex": 168834,
+        "parse": 156667,
+        "emitter_frontend_total": 335583,
+        "monomorphization": 541,
+        "ownership_analysis": 230250,
+        "type_resolution": 1791,
+        "semantic": 895791,
+        "ir_lowering": 386708,
+        "llvm_emission": 7796542
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.013693624990992248,
+          "peak_rss_bytes": 8355840,
+          "compiler_stages_ns": {
+            "lex": 168792,
+            "parse": 161416,
+            "source_read": 479584,
+            "frontend_total": 485958,
+            "monomorphization": 542,
+            "ownership_analysis": 218792,
+            "type_resolution": 2167,
+            "semantic": 834125,
+            "ir_lowering": 364875,
+            "llvm_emission": 7412084
+          }
+        },
+        {
+          "elapsed_seconds": 0.013586374989245087,
+          "peak_rss_bytes": 8339456,
+          "compiler_stages_ns": {
+            "lex": 170500,
+            "parse": 155792,
+            "source_read": 457416,
+            "frontend_total": 463166,
+            "monomorphization": 542,
+            "ownership_analysis": 222209,
+            "type_resolution": 2375,
+            "semantic": 837375,
+            "ir_lowering": 366583,
+            "llvm_emission": 7426209
+          }
+        },
+        {
+          "elapsed_seconds": 0.015007000009063631,
+          "peak_rss_bytes": 8323072,
+          "compiler_stages_ns": {
+            "lex": 171833,
+            "parse": 151792,
+            "source_read": 455667,
+            "frontend_total": 461292,
+            "monomorphization": 458,
+            "ownership_analysis": 231750,
+            "type_resolution": 2333,
+            "semantic": 866000,
+            "ir_lowering": 379209,
+            "llvm_emission": 8117959
+          }
+        }
+      ]
+    },
+    {
+      "workload": "throws_cleanup",
+      "size": 64,
+      "validation": {
+        "command": "ashe run",
+        "profile": "CLI default",
+        "source_sha256": "2092768dac999df1f1f3ef2edb6769cccddf9d97fe54bd5b10a4647f32625862",
+        "stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "source_bytes": 4548,
+      "source_sha256": "2092768dac999df1f1f3ef2edb6769cccddf9d97fe54bd5b10a4647f32625862",
+      "generated_bindings": 64,
+      "generated_awaits": 64,
+      "llvm_bytes": 425666,
+      "llvm_sha256": "6221481fb447a3759ed3261fe4f5967f213a6fce9ea5bdacc57bbbb57ad1e9e1",
+      "llvm": {
+        "functions": 21,
+        "blocks": 2094,
+        "instructions": 8885,
+        "suspend_points": 70,
+        "await_cancel_labels": 128,
+        "taskgroup_cancel_labels": 67,
+        "temporary_assignments": 3692
+      },
+      "emitter_process_wall_ns": 30054167,
+      "emitter_stages_ns": {
+        "emitter_source_read": 41042,
+        "lex": 304292,
+        "parse": 241750,
+        "emitter_frontend_total": 554625,
+        "monomorphization": 709,
+        "ownership_analysis": 720250,
+        "type_resolution": 1750,
+        "semantic": 1757417,
+        "ir_lowering": 943833,
+        "llvm_emission": 21638333
+      },
+      "compiler_profile_samples": [
+        {
+          "elapsed_seconds": 0.030707708036061376,
+          "peak_rss_bytes": 12173312,
+          "compiler_stages_ns": {
+            "lex": 315875,
+            "parse": 313167,
+            "source_read": 763792,
+            "frontend_total": 769542,
+            "monomorphization": 542,
+            "ownership_analysis": 689292,
+            "type_resolution": 2250,
+            "semantic": 1705916,
+            "ir_lowering": 916292,
+            "llvm_emission": 22134667
+          }
+        },
+        {
+          "elapsed_seconds": 0.031002874951809645,
+          "peak_rss_bytes": 12189696,
+          "compiler_stages_ns": {
+            "lex": 311583,
+            "parse": 297792,
+            "source_read": 726584,
+            "frontend_total": 733250,
+            "monomorphization": 667,
+            "ownership_analysis": 714916,
+            "type_resolution": 2250,
+            "semantic": 1758417,
+            "ir_lowering": 943667,
+            "llvm_emission": 22176542
+          }
+        },
+        {
+          "elapsed_seconds": 0.030648874992039055,
+          "peak_rss_bytes": 12222464,
+          "compiler_stages_ns": {
+            "lex": 317167,
+            "parse": 252125,
+            "source_read": 710916,
+            "frontend_total": 717042,
+            "monomorphization": 625,
+            "ownership_analysis": 771750,
+            "type_resolution": 2125,
+            "semantic": 1928875,
+            "ir_lowering": 1007500,
+            "llvm_emission": 21928084
+          }
+        }
+      ]
+    }
+  ]
+}
