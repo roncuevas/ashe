@@ -1,31 +1,31 @@
 # IO3-B2 — Bytes y superficie HTTP pública
 
-**Estado:** propuesta de diseño, sin implementación ni autorización funcional. El nombre IO3-B2 es provisional; el roadmap actual solo nombra IO3 como slice y IO3-B1 como prueba privada de GET. Este documento no concede GO de HTTP público ni GO global de v0.9.
+**Estado:** propuesta arquitectónica provisional, sin implementación ni autorización funcional. El propietario aprobó como dirección general un tipo Bytes público e independiente con semántica de valor, CoW opcional, ausencia de compromisos de layout/ABI y zero-copy solo como optimización medible. También aprobó HTTP independiente de proveedor, GET/POST bufferizados antes de streaming, streaming futuro pull/backpressure/acknowledgement y redirects/retries desactivados inicialmente. Las decisiones concretas de semántica y API listadas abajo siguen abiertas. El nombre IO3-B2 es provisional; el roadmap actual solo nombra IO3 como slice y IO3-B1 como prueba privada de GET. Este documento no autoriza funcionalidad ni concede GO global de v0.9.
 
 **Base de la evidencia de profiling:** `main` en `fa2cb96b8ece89ad3f5fc66377aa83a917481f30`, con #70, #71, #74, #81, #82 y #86 integrados. La matriz conserva SHA de fuente, CLI, emisor, harness, fixtures y LLVM; es un snapshot histórico, no una medición del `main` actual.
 
-**Base documental actualizada:** reconciliado sobre `main@70a61efa`, merge de #91 sobre `b4269d6`; #78, #93, #95 y #98 ya estaban integrados en esa base anterior. Los documentos integrados de CORE establecen `Bytes` como tipo público independiente y permiten `Array<UInt8>` como almacenamiento interno provisional, sin alias público permanente. Siguen abiertas su superficie pública (decisión 6a), ubicación en el prelude, Copyable, mutabilidad, slicing y reglas concretas de ownership. Estos documentos no implementan `Bytes` ni autorizan su API. CORE conserva la propiedad del tipo y sus enums compartidos; el contrato de transporte y los cambios compartidos a `Type` requieren acuerdo CORE/IO. #91 incorporó un emisor de IR recuperable para la investigación histórica, pero no añade una medición cuantitativa post-#86. Véase el [handoff CORE/IO](IO3_B2_CORE_IO_HANDOFF.md).
+**Base documental actualizada:** `main@e09b98397b113ad4a56eb15b44d7f8d7b94fe875`, que incorpora #99 después del merge #91 `70a61efa`. #78, #93, #95 y #98 ya estaban integrados en esa base anterior. CORE define `Bytes` como tipo público independiente y permite `Array<UInt8>` como almacenamiento interno provisional, sin alias público permanente. Siguen abiertas su superficie pública (decisión 6a), ubicación en el prelude, Copyable, mutabilidad, slicing, lifetimes y reglas concretas de ownership. Estos documentos no implementan `Bytes` ni autorizan su API. CORE conserva la propiedad de la semántica del tipo; cada propuesta de integración se desarrolla y revisa contra contratos integrados en PRs secuenciales desde main, sin exigir coordinación directa entre agentes. #91 incorporó un emisor de IR recuperable para la investigación histórica, pero no añade una medición cuantitativa post-#86. Véase el [handoff](IO3_B2_CORE_IO_HANDOFF.md).
 
 ## 1. Dictamen de estado
 
 IO3-B1 implementa y endurece un GET privado HTTP/1 con Reqwest 0.13.5, rustls y servidor loopback determinista. Reutiliza el executor C/LLVM, la ready queue, el wake sink y el runtime Tokio `current_thread`. El `Client` es lazy y reutilizado por runtime. El proveedor conserva admisión acotada, cancelación estructurada y verificación TLS normal. No hay API HTTP pública, POST, tipos públicos de headers/body, streaming público ni JSON automático.
 
-`UInt8` ya está representado y probado en el código integrado. `Bytes` aún no aparece como tipo público en los enums de semántica/IR ni en el registro de builtins. Los documentos CORE integrados fijan su independencia, pero dejan abiertas `Copyable`, mutabilidad, prelude y API. IO no añadirá otra representación pública.
+`UInt8` ya está representado y probado en el código integrado. `Bytes` aún no aparece como tipo público en los enums de semántica/IR ni en el registro de builtins. Los documentos CORE integrados fijan su independencia, pero dejan abiertas `Copyable`, mutabilidad, prelude y API. No se añadirá una segunda representación pública.
 
-La siguiente entrega propuesta es un gate documental conjunto CORE/IO para `Bytes` y la superficie HTTP. Solo después de aprobar ese contrato y comprobar los puntos de aceptación de §8 se propondría un PR funcional acotado.
+Esta propuesta sirve como contrato provisional desde main. CORE puede cambiarla con una PR independiente; una implementación funcional requiere resolver las decisiones públicas pendientes y autorización funcional explícita, además de pasar los gates de prueba de §8.
 
-## 2. Contrato de `Bytes` para acordar con CORE
+## 2. Propuesta provisional de contrato de `Bytes`
 
 ### Semántica propuesta
 
 - Valor público independiente, una secuencia ordenada de valores `UInt8` sin supuesto de UTF-8.
-- Asignación y paso por valor conservan semántica de valor. El almacenamiento puede compartirse internamente hasta una mutación, que aplica CoW y preserva la independencia observable. La decisión sigue los valores `Array` actuales.
+- Asignación y paso por valor conservan semántica de valor. Compartir storage inmutable, copiar físicamente o separar storage al mutar son opciones de implementación; CoW no es requisito del contrato.
 - `count` es la cantidad de bytes. La capacidad y la dirección son privadas, pueden cambiar al mutar y no se prometen estables entre llamadas.
 - La secuencia se materializa contiguamente cuando el bridge privado necesita pointer+length; el contrato público no expone ni promete ese layout o un puntero persistente.
 - Las operaciones de lectura y escritura se rigen por las reglas de índices de Ashe. Un acceso ordinario fuera de rango conserva la semántica trap existente; una forma checked devuelve `Result`/error sin exponer el almacenamiento.
 - Una vista prestada no puede sobrevivir a la vida del dueño. Para el primer API, un subrango que no pueda expresar un borrow seguro se devuelve como un `Bytes` propietario, copiando. No introducir ahora un tipo público `ByteSlice` ni asumir que el sistema actual prueba un borrow a través de `await`.
 - Conversión `String`→`Bytes` usa UTF-8 explícitamente. `Bytes`→`String` valida UTF-8 y falla con un error de conversión distinto; nunca reemplaza ni descarta bytes inválidos silenciosamente.
-- La representación puede comenzar con `Array<UInt8>` si CORE confirma layout, CoW y coste. El contrato no fija esa representación; tampoco promete zero-copy.
+- `Array<UInt8>` puede servir como almacenamiento interno provisional si sus invariantes y costes pasan pruebas. No es un requisito de representación; tampoco se promete zero-copy.
 
 Superficie inicial que CORE e IO deben revisar (nombres ilustrativos, no Ashe compilable):
 
@@ -39,7 +39,7 @@ bytes.utf8String() throws Utf8Error
 String.utf8Bytes()
 ```
 
-La sintaxis de inicializadores, métodos mutantes, igualdad y errores requiere una decisión de CORE. Para el gate de transporte solo hace falta acordar cómo construir, leer y transferir un valor propietario; `capacity`, `reserve`, `append`, slice prestado y `Hashable` no son prerequisitos del primer GET/POST.
+La sintaxis de inicializadores, métodos mutantes, igualdad y errores sigue abierta para CORE. Para el primer slice de transporte basta definir cómo construir, leer y transferir un valor propietario; `capacity`, `reserve`, `append`, slice prestado y `Hashable` no son prerequisitos de GET/POST.
 
 ### Alternativas contrastadas
 
@@ -124,7 +124,7 @@ async fn loadPair(client: copy Client, leftURL: own String, rightURL: own String
 
 No propongo sintaxis streaming final. Como contrato de fase posterior, un lector pull que retorna a lo sumo un chunk acotado por llamada haría que el siguiente read sea el permiso de avanzar (backpressure); cancelar/drop del reader debe pedir cancelación al provider y conservar chunk/buffers hasta acknowledgement. Requiere una abstracción de secuencia/lector async que hoy no está aprobada. No usar un stream que haga buffering ilimitado por defecto.
 
-GET/POST devuelven `Response` para cualquier status HTTP, incluidos 400, 404 y 500. Un status no es un error de transporte. `Response.body` es un `Bytes` propietario y acotado; leerlo como texto exige conversión UTF-8 explícita. Headers preservan duplicados; el orden de recepción solo se garantiza si CORE/IO lo eligen. Si no, se documenta un multimap de valores por nombre sin orden estable. No se propone cookie jar, redirect automático, retry, streaming, multipart, WebSocket ni parseo JSON.
+GET/POST devuelven `Response` para cualquier status HTTP, incluidos 400, 404 y 500. Un status no es un error de transporte. `Response.body` es un `Bytes` propietario y acotado; leerlo como texto exige conversión UTF-8 explícita. La recomendación provisional para headers es preservar duplicados y hacer lookup ASCII case-insensitive; conservación de orden y codificación de valores siguen abiertas. No se propone cookie jar, redirect automático, retry, streaming en el primer slice, multipart, WebSocket ni parseo JSON.
 
 Errores separados: construcción/validación del request; saturación/admisión; transporte; TLS/certificado; timeout; límite de headers/body; y conversión UTF-8. Cancelación de `taskgroup` sigue siendo la transición de control del contrato IO0 y ejecuta cleanup; no se convierte en un error HTTP ordinario. Si alguna API futura permite cancelación explícita de un request y la observa como resultado, ese outcome debe permanecer distinguible del error de transporte.
 
@@ -148,7 +148,7 @@ El primer POST necesitaría un límite explícito de request body. El candidato 
 | Opción | Ventaja | Coste/condición |
 | --- | --- | --- |
 | Copiar a storage normal de Ashe y retirar el permiso del provider | Frontera simple, sin lifetime cruzado. | Solo garantiza el presupuesto de memoria transitoria del provider; el programa puede conservar respuestas sin límite acumulativo. Debe declararse así. |
-| Transferir un lease de bytes con la backing allocation de `Bytes` hasta el último drop | Puede mantener un presupuesto runtime/proceso mientras los clones CoW compartan la asignación. | Requiere contrato conjunto CORE/IO para dueño, clone, COW, error de construcción, cancelación y drop. No pasar punteros Rust ni añadir callbacks no versionados. |
+| Transferir un lease de bytes con el backing allocation de `Bytes` hasta el último drop | Puede mantener un presupuesto runtime/proceso mientras los clones compartan la asignación. | Requiere contratos de storage y operación compatibles integrados en main para owner, copy, error de construcción, cancelación y drop. No pasar punteros Rust ni añadir callbacks no versionados. |
 | Copiar con doble presupuesto temporal y luego soltar staging | Puede acotar el pico de handoff si ambos buffers se cuentan mientras coexisten. | Sigue sin acotar el almacenamiento retenido luego de la transferencia. |
 
 Recomendación: que CORE determine si `Bytes` puede portar un lease privado de almacenamiento sin acoplar su API pública a IO. Si no, IO debe formular la cota solo para almacenamiento del provider y registrar como no acotado por provider el almacenamiento que el programa conserve. No afirmar una cota absoluta de RSS.
@@ -163,7 +163,7 @@ La respuesta acumulada respeta el body limit, pero `response.chunk()` entrega un
 
 El contrato propuesto para el primer API público separa límites verificables de memoria total: máximo cuatro runtimes/drivers HTTP vivos por proceso, con lease tomado antes de crear el driver; 32 requests por runtime y 128 por proceso; URL ≤8 KiB, request body ≤1 MiB y response body ≤1 MiB por operación, reservados juntos antes de copiar; payload lógico agregado ≤16 MiB/runtime y ≤64 MiB/proceso mientras el provider conserva la operación o un resultado aún no consumido. El cupo común del provider y sus colas siguen aplicándose además de esos sublímites. La capacidad agotada se informa antes de iniciar I/O; rollback libera toda reserva provisional. Cancelación retiene buffers y permisos hasta el acknowledgement del provider.
 
-El límite de headers debe incluir cantidad y bytes y validarse antes de retener request headers; el response debe quedar por debajo de un techo de parser de la versión fijada de Hyper y del límite público acordado. Las conexiones/sockets, DNS, buffers internos de TLS/parser, allocator, stacks y RSS no tienen una cota absoluta demostrada. Los `Bytes` ya transferidos al programa Ashe quedan fuera del presupuesto del provider y requieren un contrato de memoria propio de CORE; no se afirma que 16/64 MiB limiten la memoria que un programa conserva. El detalle por categoría, el agotamiento y las reservas por fase están en el [handoff CORE/IO](IO3_B2_CORE_IO_HANDOFF.md).
+El límite de headers debe incluir cantidad y bytes y validarse antes de retener request headers; el response debe quedar por debajo del techo de parser de la versión fijada de Hyper y de cualquier límite público definido antes de implementar. Las conexiones/sockets, DNS, buffers internos de TLS/parser, allocator, stacks y RSS no tienen una cota absoluta demostrada. Los `Bytes` ya transferidos al programa Ashe quedan fuera del presupuesto del provider y requieren un contrato de memoria de CORE; no se afirma que 16/64 MiB limiten la memoria que un programa conserva. El detalle por categoría, el agotamiento y las reservas por fase están en el [handoff](IO3_B2_CORE_IO_HANDOFF.md).
 
 ## 5. Reuso, enlace y distribución
 
@@ -218,7 +218,7 @@ La cancelación masiva de 1,000 timers no se repitió para este snapshot. El tes
 
 ### Backlog: protocolo post-#86 para 1,000 operaciones
 
-No ejecutar hasta coordinar capacidad/espacio y reutilizar el fixture funcional existente. Comparar el parent de #86 con main integrado posterior a #86, con la misma fuente, host, toolchain, flags y límites; registrar los SHAs exactos, hashes de source/IR/binary, perfil Debug/Release y salida funcional esperada. Usar cinco pares alternados como mínimo cuando el costo sea razonable, conservar todas las muestras crudas y reportar mediana, p95 y dispersión. Cada compilación funcional debe salir con status 0, stdout exacto y stderr vacío antes de aceptar sus tiempos.
+No ejecutar hasta que se autorice esa campaña y haya capacidad de almacenamiento suficiente. Reutilizar el fixture funcional existente. Comparar el parent de #86 con main integrado posterior a #86, con la misma fuente, host, toolchain, flags y límites; registrar los SHAs exactos, hashes de source/IR/binary, perfil Debug/Release y salida funcional esperada. Usar cinco pares alternados como mínimo cuando el costo sea razonable, conservar todas las muestras crudas y reportar mediana, p95 y dispersión. Cada compilación funcional debe salir con status 0, stdout exacto y stderr vacío antes de aceptar sus tiempos.
 
 | Fase | Procedimiento reproducible |
 | --- | --- |
@@ -238,11 +238,11 @@ La matriz actual es evidencia de compilación y validación funcional con el CLI
 
 La matriz integrada de `main` es una caracterización del estado actual. No es una comparación cuantitativa pareada de la mejora acumulada de #70/#71/#74/#81/#86; las cifras históricas de cada PR conservan su propio SHA y alcance.
 
-#86 no tiene benchmark de latencia cancel/shutdown; sus seis pares miden build/RSS/tamaño. La cancellation helper cambia una ruta de ejecución y requiere medición emparejada antes de afirmar que no cambian sus costes. Tests y sanitizers demuestran corrección de casos cubiertos, no velocidad. La campaña de 1,000 timers queda pendiente de coordinación.
+#86 no tiene benchmark de latencia cancel/shutdown; sus seis pares miden build/RSS/tamaño. La cancellation helper cambia una ruta de ejecución y requiere medición emparejada antes de afirmar que no cambian sus costes. Tests y sanitizers demuestran corrección de casos cubiertos, no velocidad. La campaña de 1,000 timers permanece en backlog y no se ha ejecutado.
 
 ## 8. Criterios propuestos para un gate funcional posterior
 
-No iniciar POST ni API pública hasta que CORE e IO acuerden por escrito:
+Este documento no autoriza POST ni API pública. Antes de proponer una implementación, los contratos y decisiones que siguen deben estar documentados en main y la implementación debe tener autorización funcional explícita. Las propuestas de cambio pueden llegar mediante PRs independientes; no se requiere aprobación directa de un agente de otro componente:
 
 1. `Bytes`: valor/CoW, índice/bounds, mutación, UTF-8, slice/borrow, error y drop; ninguna API afirma layout Rust o punteros estables.
 2. Si el presupuesto runtime/proceso cubre solo buffers transitorios del provider o si un lease sigue al `Bytes` del consumidor hasta su último drop.
@@ -253,7 +253,7 @@ No iniciar POST ni API pública hasta que CORE e IO acuerden por escrito:
 
 Luego aceptar implementación solo con server local determinista; GET/POST; body binary y UTF-8 inválido; status 200/204/400/404/500; respuesta incompleta, lectura rota, headers/content-length/chunked y límites; admission full/recovery; cancelación en cada fase, carreras y shutdown; reuse Client/pool; TLS CA válida/no confiable/hostname/expirado/handshake/cancelación. Medir p50/p95/p99, throughput, CPU/RSS, tamaños, bytes temporales/retained, colas, conexiones observadas, cancelación y shutdown con workloads equivalentes y suficientes repeticiones. ASan/TSan/UBSan deben describir cobertura real; LSan solo donde la toolchain lo soporte.
 
-**Recomendación:** GO para revisión del diseño conjunto CORE/IO, no para código funcional todavía. El ownership de los bytes del consumidor frente al presupuesto runtime/proceso y la cota global de conexiones permanecen abiertos.
+**Dictamen:** GO como propuesta arquitectónica provisional, no como autorización de código funcional. El ownership de Bytes retenidos por el consumidor, la cota global de conexiones y las decisiones semánticas listadas arriba permanecen abiertos.
 
 ## 9. Fuentes primarias
 
@@ -271,3 +271,5 @@ Versiones fijadas por `crates/ashe-cli/io-bridge/Cargo.lock.in`: bytes 1.12.2, R
 - Swift HTTP and bytes: [`URLRequest`](https://developer.apple.com/documentation/foundation/urlrequest), [`URLSession.bytes(for:delegate:)`](https://developer.apple.com/documentation/foundation/urlsession/bytes%28for:delegate:%29), and [`URLSession.AsyncBytes`](https://developer.apple.com/documentation/foundation/urlsession/asyncbytes).
 - Go HTTP: [`net/http`](https://pkg.go.dev/net/http), [`Request.Context`](https://pkg.go.dev/net/http#Request.Context), and [`Response.Body`](https://pkg.go.dev/net/http#Response).
 - Kotlin/JVM buffers and HTTP: [`java.nio.ByteBuffer`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/ByteBuffer.html), [Ktor client requests](https://ktor.io/docs/client-requests.html), and [Ktor response bodies](https://ktor.io/docs/client-responses.html).
+
+**Alcance de validación de enlaces:** se verificaron referencias locales del repositorio. No se comprobó reachability de URLs externas en esta ejecución: el entorno previamente rechazó la cadena de certificados CA durante esas solicitudes. No se desactivó TLS ni la validación de certificados; la presencia de una URL aquí identifica una fuente consultada/documentada, no garantiza que responda desde cualquier entorno.
