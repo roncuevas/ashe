@@ -10,7 +10,7 @@ Evidence is cited by file and function on `origin/main` at the time of writing. 
 |---|---|---|---|
 | Concurrency semantics | `async`, `await`, `Future`, `taskgroup`, error observation, cooperative cancellation, join order | CORE (Ashe semantics) | No. Changing these is a language change. |
 | Executor | Drives Ashe frames on the owner thread: resumes them, observes completions, runs cleanup | IO, with codegen | Only behind an equivalent contract (section 3). |
-| Scheduler | The ordering policy among ready frames within the semantic rules (round-robin, earliest-created failure) | IO, bound by CORE's rules | Partially: the policy may vary only if it reproduces the observable order. |
+| Scheduler | The policy that chooses which ready frame to resume. The semantic rule is that the earliest-created failure among failures completed before a cancellation request is the one observed. Round-robin child order is an implementation strategy, not a language guarantee (`docs/V0.4_RUNTIME_DESIGN.md`). | IO, bound by CORE's rules for the failure rule only | Partially: any policy may replace round-robin if it keeps the earliest-created failure rule and the join semantics. |
 | Thread manager | Creates and joins the threads that run the provider | IO | Candidate; not substitutable until a second implementation passes section 8. Today it is inside the provider (section 6). |
 | Coroutine frames | LLVM stackless frames: layout, suspension points, destruction | LLVM backend | No. Frame layout is tied to `llvm.coro.*`. |
 | IO bridge | The C ABI between generated code and the Rust sink: operations, events, cancellation state | IO | Its signatures are the candidate boundary (section 3), but it is not a contract yet. |
@@ -34,7 +34,7 @@ These two ABIs are necessary for a replacement but do not form a complete execut
 
 1. **Frame lifecycle.** Frame creation and destruction belong to LLVM coroutines and `ashe_runtime_future_destroy`, not to either ABI.
 2. **Join and error observation.** The order in which a taskgroup observes children and chooses the primary error is emitted by `function_async_taskgroup.rs`. The sink reports events but does not decide this.
-3. **Ready-queue policy.** `io_runtime.c` holds the queue, but the round-robin policy and the rule that the earliest-created failure wins are fixed by the semantics and by the code that calls the queue.
+3. **Ready-queue policy.** `io_runtime.c` holds the queue. The rule that the earliest-created failure wins is semantic and is enforced by the code that calls the queue. The round-robin child order is only the current strategy; a replacement may choose another order that preserves that failure rule and the join semantics.
 4. **Thread manager.** The driver thread is created and joined inside `tokio_provider.rs`, per sink incarnation. No ABI exposes thread creation.
 5. **Shutdown orchestration.** `sink_close` refuses to close while operations remain (section 5). The order of retirement is decided by the caller, which is generated code.
 6. **Provider-specific state.** Timer and HTTP state is held in the Tokio driver and in `http_results`, which the sink removes on retire.
@@ -157,7 +157,9 @@ The buffers that cross a component boundary are: the C queue's storage (owned by
 
 | Guarantee (semantic, must hold for any implementation) | Current implementation strategy |
 |---|---|
-| Round-robin order and earliest-created failure | Emitted taskgroup code and `io_runtime.c` queue |
+| Earliest-created failure among failures completed before a cancellation request | Emitted taskgroup code and `io_runtime.c` queue |
+| Join completes only after every child has finished or been cancelled | Emitted taskgroup code and provider/sink completion |
+| Round-robin child-to-child order (strategy, not semantic) | Emitted taskgroup poll loop and `io_runtime.c` queue; `docs/V0.4_RUNTIME_DESIGN.md` states it is not a language-level ordering guarantee |
 | Cancellation is cooperative; a cancelled child does not replace the primary error | Emitted code, provider `cancel`, sink state machine |
 | Non-atomic counts, owner-thread frames | Runtime with plain `add`/`sub`, single-owner design |
 | Shutdown joins before reporting success | `sink_close` refusal, then `tokio_provider::shutdown` join |
