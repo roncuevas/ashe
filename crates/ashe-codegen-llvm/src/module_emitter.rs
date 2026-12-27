@@ -425,6 +425,52 @@ impl ModuleEmitter {
     }
 }
 
+impl ModuleEmitter {
+    pub(super) fn ensure_cancel_future_helper(
+        &mut self,
+        promise_type: &str,
+        alignment: u128,
+    ) -> String {
+        let key = (promise_type.to_owned(), alignment);
+        if let Some(name) = self.cancel_future_helpers.get(&key) {
+            return name.clone();
+        }
+        let id = self.cancel_future_helpers.len();
+        let name = format!("__ashe.cancel.future.{id}");
+        let definition = format!(
+            "define private void @{name}(ptr %frame) noinline {{
+entry:
+  %done0 = call i1 {FUTURE_IS_COMPLETE}(ptr %frame)
+  br i1 %done0, label %done, label %request
+request:
+  %promise = call ptr @llvm.coro.promise(ptr %frame, i32 {alignment}, i1 false)
+  %cancel_slot = getelementptr {promise_type}, ptr %promise, i32 0, i32 5
+  store i1 true, ptr %cancel_slot
+  call void @ashe_io_select_frame_current(ptr %frame)
+  call void @ashe_io_request_cancel_current()
+  br label %poll
+poll:
+  %done1 = call i1 {FUTURE_IS_COMPLETE}(ptr %frame)
+  br i1 %done1, label %done, label %wait
+wait:
+  %ready = call i32 @ashe_io_queue_wait_current()
+  %available = icmp ne i32 %ready, 0
+  br i1 %available, label %resume, label %done
+resume:
+  call void {FUTURE_RESUME}(ptr %frame)
+  br label %poll
+done:
+  call void @ashe_io_queue_finish_current(i32 1)
+  ret void
+}}
+"
+        );
+        self.value_glue_definitions.push(definition);
+        self.cancel_future_helpers.insert(key, name.clone());
+        name
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -470,5 +516,31 @@ mod tests {
         ])));
         assert!(!module.contains_owned_storage(&Type::Struct("Point".to_owned())));
         assert_eq!(module.owned_storage_visiting.capacity(), retained_capacity);
+    }
+
+    #[test]
+    fn cancel_future_helpers_deduplicate_and_avoid_ffi_collisions() {
+        let mut module = ModuleEmitter::default();
+        let first = module.ensure_cancel_future_helper("%promise.int", 8);
+        let duplicate = module.ensure_cancel_future_helper("%promise.int", 8);
+        let different_type = module.ensure_cancel_future_helper("%promise.string", 8);
+        let different_align = module.ensure_cancel_future_helper("%promise.int", 16);
+
+        assert_eq!(first, duplicate);
+        assert_ne!(first, different_type);
+        assert_ne!(first, different_align);
+        assert_eq!(module.value_glue_definitions.len(), 3);
+
+        for name in [&first, &different_type, &different_align] {
+            assert!(
+                name.starts_with("__ashe.cancel.future.") && name.contains('.'),
+                "helper symbol must use dot separator to avoid FFI collisions: {name}"
+            );
+        }
+
+        let def = &module.value_glue_definitions[0];
+        assert!(def.contains("noinline"));
+        assert!(def.contains("\n  %done0 = call i1 "));
+        assert!(def.contains("\n  ret void\n"));
     }
 }
