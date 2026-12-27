@@ -4,13 +4,13 @@
 
 **Base de la evidencia de profiling:** `main` en `fa2cb96b8ece89ad3f5fc66377aa83a917481f30`, con #70, #71, #74, #81, #82 y #86 integrados. La matriz conserva SHA de fuente, CLI, emisor, harness, fixtures y LLVM; es un snapshot histórico, no una medición del `main` actual.
 
-**Base documental actualizada:** este diseño se reconcilió con `main@b4269d6`, que ya integra #78, #93, #95 y #98. `CORE_LANGUAGE_II.md` y `CORE_2_NUMERICS.md` están en `main`: CORE define `Bytes` como tipo público independiente, permite `Array<UInt8>` como representación interna provisional y descarta un alias público permanente. Siguen abiertas la superficie pública (decisión 6a), la ubicación en el prelude y las reglas concretas de representación, ownership y mutación. Esas decisiones de diseño no implementan `Bytes` ni autorizan su API. CORE conserva la propiedad del tipo y sus enums compartidos; el contrato de transporte y los cambios compartidos a `Type` requieren acuerdo CORE/IO. Véase el [handoff CORE/IO](IO3_B2_CORE_IO_HANDOFF.md).
+**Base documental actualizada:** reconciliado sobre `main@70a61efa`, merge de #91 sobre `b4269d6`; #78, #93, #95 y #98 ya estaban integrados en esa base anterior. Los documentos integrados de CORE establecen `Bytes` como tipo público independiente y permiten `Array<UInt8>` como almacenamiento interno provisional, sin alias público permanente. Siguen abiertas su superficie pública (decisión 6a), ubicación en el prelude, Copyable, mutabilidad, slicing y reglas concretas de ownership. Estos documentos no implementan `Bytes` ni autorizan su API. CORE conserva la propiedad del tipo y sus enums compartidos; el contrato de transporte y los cambios compartidos a `Type` requieren acuerdo CORE/IO. #91 incorporó un emisor de IR recuperable para la investigación histórica, pero no añade una medición cuantitativa post-#86. Véase el [handoff CORE/IO](IO3_B2_CORE_IO_HANDOFF.md).
 
 ## 1. Dictamen de estado
 
 IO3-B1 implementa y endurece un GET privado HTTP/1 con Reqwest 0.13.5, rustls y servidor loopback determinista. Reutiliza el executor C/LLVM, la ready queue, el wake sink y el runtime Tokio `current_thread`. El `Client` es lazy y reutilizado por runtime. El proveedor conserva admisión acotada, cancelación estructurada y verificación TLS normal. No hay API HTTP pública, POST, tipos públicos de headers/body, streaming público ni JSON automático.
 
-`UInt8` ya está representado y probado en el código integrado. `Bytes` aún no aparece como tipo público en los enums de semántica/IR ni en el registro de builtins. El material CORE no integrado solo fija la independencia como dirección aprobada; no fija `Copyable`, mutabilidad, prelude, layout ni API. IO no añadirá otra representación pública.
+`UInt8` ya está representado y probado en el código integrado. `Bytes` aún no aparece como tipo público en los enums de semántica/IR ni en el registro de builtins. Los documentos CORE integrados fijan su independencia, pero dejan abiertas `Copyable`, mutabilidad, prelude y API. IO no añadirá otra representación pública.
 
 La siguiente entrega propuesta es un gate documental conjunto CORE/IO para `Bytes` y la superficie HTTP. Solo después de aprobar ese contrato y comprobar los puntos de aceptación de §8 se propondría un PR funcional acotado.
 
@@ -45,13 +45,20 @@ La sintaxis de inicializadores, métodos mutantes, igualdad y errores requiere u
 
 | Referencia primaria | Modelo existente | Aplicación y coste para Ashe |
 | --- | --- | --- |
-| Rust `Vec<u8>` y `&[u8]` | `Vec` posee buffer contiguo mutable con `len`/`capacity`; slice es una vista prestada. | Buen modelo para layout y vista, pero `Vec` no aporta CoW. No exponer su layout ni lifetime por C. |
-| `bytes::Bytes` 1.12.2 / `BytesMut` | `Bytes` es un handle inmutable clonable y segmentable que comparte almacenamiento; `BytesMut` ofrece mutación exclusiva y congelación. | Adecuado dentro de Rust/Hyper para reducir copias. No usarlo como ABI ni equiparar sus clones/slices con la semántica pública Ashe sin prueba. |
-| Swift `Data` y `Array<UInt8>` | Tipos de valor; las implementaciones estándar usan storage optimizado y CoW en mutaciones. | Referencia cercana a la semántica deseada. No garantiza que el almacenamiento sea contiguous/stable durante cualquier borrow. |
-| Go `[]byte` | Descriptor de vista sobre un backing array; asignar o cortar puede compartir bytes mutables. | Eficiente, pero aliasing observable no coincide con valor CoW de Ashe. |
-| Zig `[]const u8` / `[]u8` | Slices prestados; el owner y allocator se gestionan aparte. | Buena guía para distinguir vista de propiedad, pero no es un tipo propietario público equivalente a `Bytes`. |
-| Kotlin `ByteArray` | Array mutable de bytes en JVM/Native, copias explícitas. | Interop sencilla por copia y sin CoW de lenguaje. Útil para la frontera móvil, no para decidir la semántica Ashe. |
-| Tokio/Reqwest `Bytes` y `Response::bytes()` | Tokio/Hyper usan `Bytes` para buffers; Reqwest puede recolectar el body en `Bytes`, o usar streams cuando se habilitan. | Reusar en Rust privado; la superficie Ashe puede permanecer independiente y acotada. `Response::bytes()` materializa el body entero, por lo que exige límite antes y durante la lectura. |
+| Rust Vec<u8> / &[u8] | Vec es propietario y mutable, con longitud y capacidad; &[u8] es una vista prestada e inmutable, sin ownership. | Referencia para secuencia contigua, capacity privada y vistas de vida acotada. No copiar layout ni exponer lifetime Rust por C. |
+| Rust bytes::Bytes / BytesMut | Bytes es inmutable y clonable; clones y slices pueden compartir storage. BytesMut ofrece acceso mutable exclusivo y puede convertirse en Bytes sin copiar. | Buena optimización privada para Reqwest/Hyper. Sus clones compartidos no definen la semántica de copia observable ni la ABI de Ashe. Zero-copy queda como optimización interna comprobable. |
+| Swift Data / Array<UInt8> | Colecciones con semántica de valor y optimizaciones internas; Foundation ofrece vistas temporales/span y una API que comprueba si hay storage contiguo. Los accesos con puntero están limitados al closure. | Referencia para valor y vistas de duración explícita. Contigüidad en una llamada no implica dirección estable ni layout público. |
+| Go []byte | Slice es un descriptor sobre un backing array; asignaciones y subslices pueden compartir bytes mutables. HTTP expone el body como stream lector y Request.Context controla cancelación de requests salientes. | Buen modelo de streaming/cancelación. El aliasing mutable requiere ownership separado en Ashe; no modelarlo como valor CoW. |
+| Kotlin ByteArray / buffers | ByteArray es un arreglo mutable; para vistas, posición y capacidad existen abstracciones de buffer de plataforma. Ktor modela requests/responses con operaciones suspendibles y cuerpos que pueden leerse como stream. | Útil para la frontera JVM/móvil, inicialmente por copia. No implica CoW ni una abstracción multiplataforma de ownership compatible con Ashe. |
+| Tokio/Reqwest Bytes y response body | Reqwest puede materializar el body completo o exponer lectura incremental; Tokio aporta I/O async. | Reusar dentro del provider privado. Un body bufferizado exige límites; streaming requiere backpressure, ownership de chunks y cancelación explícitos. |
+
+**Recomendación y opciones descartadas.** Mantener Bytes como valor público independiente, con contenido inmutable salvo que exista una operación mutante exclusiva del propio valor. Recomiendo que duplicar el valor sea permitido y que una implementación pueda compartir storage inmutable y separarlo al mutar (CoW), sujeto a decisión de CORE sobre Copyable y sus costes. La semántica observable debe ser igual aunque la implementación cambie a slab, storage compartido, allocator distinto o copia. Capacidad, dirección y tipo de backing allocation no forman parte del contrato.
+
+Modelo de coste que debe medirse antes de fijar implementación: con storage compartido, copiar un handle puede costar O(1) más retain/release; mutar por primera vez una copia compartida cuesta O(n) para separar; mutar storage único puede evitar esa copia. Un slice compartido puede retener una asignación mayor que el rango visible, mientras copiar un slice asigna y copia O(n) pero puede soltar el backing mayor. No hacer esa heurística parte de la semántica. CORE debe comparar bytes pequeños, grandes, repetidos, mutación después de copia y slices que viven más que el original, midiendo asignaciones, bytes retenidos y drops.
+
+No recomiendo un alias público a Array<UInt8>: fijaría superficie, restricciones genéricas y evolución interna. Tampoco recomiendo semántica pública mutable compartida como Go slices: una escritura por un alias cambiaría valores observables y complicaría ownership entre tareas. Un handle siempre inmutable al estilo bytes::Bytes es viable, pero por sí solo no define cómo construir o editar buffers; si se elige, CORE debe especificar esas operaciones sin filtrar la representación. No recomiendo un ByteSlice prestado en el primer contrato: el análisis actual no permite prometer un préstamo que cruce await; primero basta con slicing propietario, que puede compartir o copiar según storage y lifetimes. No prometer zero-copy entre Ashe y C/Rust: permitirlo como optimización interna solo si cada lado conserva ownership y una devolución/destrucción inequívoca.
+
+Para interoperabilidad, la primera frontera privada puede pasar pointer+length durante una llamada síncrona y copiar después de admitir la operación. El provider no conserva un borrow Ashe en una tarea. Una respuesta se copia al storage de Ashe antes de retirar el resultado. Rust no libera memoria que Ashe destruye ni a la inversa. Swift Data/Array<UInt8>, Go []byte y Kotlin ByteArray se adaptan inicialmente con copia explícita. Zero-copy futuro requiere un contrato de owner/release que sobreviva a la llamada, no un puntero persistente implícito; la ABI pública C actual sigue siendo scalar-only. OOM/recoverable allocation continúa sujeto al contrato general de CORE: IO debe tener errores de límites/admisión, pero no inventar un error público de allocator.
 
 ## 3. Propuesta de API HTTP
 
@@ -75,6 +82,47 @@ const response = try await HTTP.post(
     timeout: timeout
 )
 ```
+
+#### Comparación de superficies HTTP
+
+| Lenguaje / API | Request y response | Body, streaming y cancelación | Lección para Ashe |
+| --- | --- | --- | --- |
+| Rust http + Reqwest | Tipos de mensaje HTTP y builder del cliente; el provider separa request de response. | Body puede materializarse como bytes o consumirse en stream; future/cancelación pertenece al runtime Rust/provider. | Mantener tipos públicos de Ashe propios y usar Reqwest como adaptador reemplazable. |
+| Swift Foundation URLRequest / URLSession | Request configurable y response con status/headers; async devuelve response junto con datos o bytes. | APIs de bytes pueden exponer una secuencia asíncrona; task cancellation se propaga por la tarea Foundation. | Una forma async de alto nivel puede ser sencilla; no importar URLSession ni su modelo de tarea al contrato Ashe. |
+| Go net/http | Request, Response, Header y un Client reutilizable. 4xx/5xx son responses; el caller consume/cierra el body. | Response.Body es un reader incremental; Request.Context cancela la operación y su vida, incluido el body. | Reutilizar cliente/pool y hacer explícito quién consume/cierra. En Ashe la cancelación debe seguir siendo estructurada por el executor. |
+| Kotlin Ktor Client | Builder de request y HttpResponse; estrategia de cliente/configuración reusable. | Coroutines suspenden la operación y la cancelación del Job interrumpe el trabajo; canales/body APIs permiten lectura incremental. | Adoptar ergonomía suspendible y control explícito del lifecycle sin exponer coroutine types ni un scheduler alternativo. |
+
+#### Superficie recomendada y estado de sintaxis
+
+Primera superficie propuesta: un Client lógico reusable; Request con método, URL, headers y body opcional Bytes; Response con status numérico, headers y body Bytes. GET y POST son conveniences sobre request/send. El provider conserva HTTP status 4xx/5xx como respuestas. Headers aceptan duplicados y lookup ASCII case-insensitive; el contrato debe elegir si conserva orden. La respuesta inicial es bufferizada y limitada. Redirects se desactivan inicialmente para que 3xx siga siendo visible; retries automáticos se desactivan. TLS valida certificados y hostname con el trust store normal.
+
+Errores de request inválido, transporte/TLS, timeout, capacidad/cierre y límite de body/headers deben ser distinguibles en un error HTTP tipado. Conversión UTF-8 pertenece a CORE y no se mezcla con status HTTP. Cancelación estructurada no se presenta como error de transporte: al salir/cancelar el taskgroup, el executor cancela y hace join; el provider conserva sus buffers hasta el acknowledgement de terminación. No se propone todavía cancelación externa ni un nuevo tipo de error de cancelación.
+
+Los ejemplos anteriores son API hipotética completa. En el siguiente ejemplo, las formas de función async, parámetros copy/own, try await y taskgroup sí existen; Client, Response, Bytes.utf8String, HttpError y sus firmas son propuestas y no compilan hoy. El ejemplo supone además que Client será Copyable para poder pasar un handle reusable a los dos children; esa decisión está abierta:
+
+~~~ashe
+async fn loadBytes(client: copy Client, url: own String) throws HttpError -> Bytes {
+    const response = try await client.get(url: url, timeoutMilliseconds: 30_000)
+    return response.body
+}
+
+fn decode(bytes: borrow Bytes) throws ConversionError -> String {
+    return try bytes.utf8String()
+}
+
+async fn loadPair(client: copy Client, leftURL: own String, rightURL: own String) throws HttpError {
+    taskgroup {
+        async const left = loadBytes(client: client, url: leftURL)
+        async const right = loadBytes(client: client, url: rightURL)
+        const leftBytes = try await left
+        const rightBytes = try await right
+        print(leftBytes.count)
+        print(rightBytes.count)
+    }
+}
+~~~
+
+No propongo sintaxis streaming final. Como contrato de fase posterior, un lector pull que retorna a lo sumo un chunk acotado por llamada haría que el siguiente read sea el permiso de avanzar (backpressure); cancelar/drop del reader debe pedir cancelación al provider y conservar chunk/buffers hasta acknowledgement. Requiere una abstracción de secuencia/lector async que hoy no está aprobada. No usar un stream que haga buffering ilimitado por defecto.
 
 GET/POST devuelven `Response` para cualquier status HTTP, incluidos 400, 404 y 500. Un status no es un error de transporte. `Response.body` es un `Bytes` propietario y acotado; leerlo como texto exige conversión UTF-8 explícita. Headers preservan duplicados; el orden de recepción solo se garantiza si CORE/IO lo eligen. Si no, se documenta un multimap de valores por nombre sin orden estable. No se propone cookie jar, redirect automático, retry, streaming, multipart, WebSocket ni parseo JSON.
 
@@ -168,6 +216,22 @@ Evidencia emparejada incremental complementaria:
 
 La cancelación masiva de 1,000 timers no se repitió para este snapshot. El test funcional existente cubre 1,000 timers con cancelación 10/50/100%, pero no constituye un benchmark cronometrado. Este documento no contiene una medición temporal post-#86 ni atribuye al workflow de CI evidencia de latencia. El intento histórico de más de diez minutos no es evidencia de fallo funcional ni se extrapola.
 
+### Backlog: protocolo post-#86 para 1,000 operaciones
+
+No ejecutar hasta coordinar capacidad/espacio y reutilizar el fixture funcional existente. Comparar el parent de #86 con main integrado posterior a #86, con la misma fuente, host, toolchain, flags y límites; registrar los SHAs exactos, hashes de source/IR/binary, perfil Debug/Release y salida funcional esperada. Usar cinco pares alternados como mínimo cuando el costo sea razonable, conservar todas las muestras crudas y reportar mediana, p95 y dispersión. Cada compilación funcional debe salir con status 0, stdout exacto y stderr vacío antes de aceptar sus tiempos.
+
+| Fase | Procedimiento reproducible |
+| --- | --- |
+| Frontend | Medir carga, lex/parse y análisis hasta el límite anterior a IR con el harness/instrumentación existente si separa esas fases; si no, reportar solo el tiempo agregado medible, sin atribuirlo al frontend. |
+| Generación LLVM | Usar el emisor interno recuperable de #91 para guardar .ll; cronometrar lowering/emisión por separado cuando exponga ambas etapas, y archivar el .ll y SHA-256 por ronda. |
+| Optimización | Medir la herramienta opt con pipeline y versión fijados sobre el .ll guardado; reportar tiempo, RSS y tamaño/bloques/instrucciones de entrada y salida. Si la ruta de producto usa Clang sin opt, medir además clang -O2 -c como etapa distinta y no llamarla tiempo puro de optimizador. |
+| Linking | Reusar el mismo objeto generado para el par y medir la invocación de link por separado; guardar command line, librerías y tamaño/hash del ejecutable. |
+| Ejecución | Correr el binario final con validación de status/stdout/stderr y medir wall, CPU, throughput y resultado en rondas alternadas. |
+| Memoria | Capturar RSS máximo por cada fase con la herramienta nativa del host (por ejemplo, /usr/bin/time -l en macOS o /usr/bin/time -v en Linux), registrando unidades y plataforma; distinguir proceso de compilación y programa. |
+| Cancelación | Instrumentar start de cancelación hasta el acknowledgement/join de los 1,000 hijos, además de shutdown total; medir p50/p95, y conservar el conteo de children terminados y recursos liberados. No inferir latencia desde el test funcional. |
+
+Mantener separado el tiempo de ashe build completo para medir el costo de usuario. Usar targets aislados y no mezclar .ll Debug/Release ni binarios de hosts distintos. Esta es una especificación de campaña pendiente, no evidencia ni promesa de performance.
+
 ## 7. Límites de evidencia
 
 La matriz actual es evidencia de compilación y validación funcional con el CLI Debug; sus tiempos no son comparación baseline/candidato. Los pares de #74/#81/#86 mantienen SHAs históricos y alcances separados. IO3-B1 sigue como runtime/provider baseline: a 32 GET admitidos reporta 3.254 ms wall interno, 3.370 ms CPU, RSS 10,288 KiB y wake-to-resume p50/p95 11.125/23.583 μs entre 1,280 observaciones. No hay p99 ni comparación semánticamente equivalente de otro proveedor. La distribución tiene una sola muestra de build y run por consumer/profile y no aporta p50/p95 ni una comparación contrafactual del CLI sin el archive HTTP.
@@ -203,3 +267,7 @@ Versiones fijadas por `crates/ashe-cli/io-bridge/Cargo.lock.in`: bytes 1.12.2, R
 - Kotlin `ByteArray`: [Kotlin standard library API](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-byte-array/); it is a primitive array type rather than a COW byte buffer.
 - Tokio `ReadBuf`: [1.54.2 API](https://docs.rs/tokio/1.54.2/tokio/io/struct.ReadBuf.html), source [`tokio/src/io/read_buf.rs`](https://github.com/tokio-rs/tokio/blob/tokio-1.54.2/tokio/src/io/read_buf.rs).
 - Reqwest 0.13.5: [`Response::bytes`](https://docs.rs/reqwest/0.13.5/reqwest/struct.Response.html#method.bytes), [`ClientBuilder`](https://docs.rs/reqwest/0.13.5/reqwest/struct.ClientBuilder.html), response source [`src/async_impl/response.rs`](https://github.com/seanmonstar/reqwest/blob/v0.13.5/src/async_impl/response.rs).
+- Rust HTTP message types: [`http::Request`](https://docs.rs/http/latest/http/request/struct.Request.html) and [`http::Response`](https://docs.rs/http/latest/http/response/struct.Response.html). Reqwest's [`Response::chunk`](https://docs.rs/reqwest/0.13.5/reqwest/struct.Response.html#method.chunk) documents incremental body reads.
+- Swift HTTP and bytes: [`URLRequest`](https://developer.apple.com/documentation/foundation/urlrequest), [`URLSession.bytes(for:delegate:)`](https://developer.apple.com/documentation/foundation/urlsession/bytes%28for:delegate:%29), and [`URLSession.AsyncBytes`](https://developer.apple.com/documentation/foundation/urlsession/asyncbytes).
+- Go HTTP: [`net/http`](https://pkg.go.dev/net/http), [`Request.Context`](https://pkg.go.dev/net/http#Request.Context), and [`Response.Body`](https://pkg.go.dev/net/http#Response).
+- Kotlin/JVM buffers and HTTP: [`java.nio.ByteBuffer`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/ByteBuffer.html), [Ktor client requests](https://ktor.io/docs/client-requests.html), and [Ktor response bodies](https://ktor.io/docs/client-responses.html).

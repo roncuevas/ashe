@@ -2,7 +2,7 @@
 
 **Estado:** propuesta para revisión conjunta. No aprueba ni implementa `Bytes` o HTTP público. No cambia gramática, ABI pública, runtime ni dependencias. CORE es propietario de `Bytes` y sus garantías de lenguaje; IO es propietario del transporte y de su integración con operaciones externas.
 
-**Base documental reconciliada:** `main@b4269d69951db5603899a058f9e55060d6246909`. `CORE_LANGUAGE_II.md` y `CORE_2_NUMERICS.md` ya están integrados en `main` y establecen que `Bytes` es un tipo público independiente, con `Array<UInt8>` permitido solo como representación interna provisional y sin alias público permanente. No fijan todavía la superficie pública de `Bytes` ni autorizan implementación. Las propuestas de este handoff se contrastan con esas decisiones integradas; cualquier decisión semántica nueva sigue requiriendo acuerdo CORE/IO.
+**Base documental reconciliada:** `main@70a61efa08543a3f837af156d97b05910a4ce425` (merge de #91 sobre `b4269d6`). `CORE_LANGUAGE_II.md` y `CORE_2_NUMERICS.md` establecen que `Bytes` es un tipo público independiente, con `Array<UInt8>` permitido solo como representación interna provisional y sin alias público permanente. No fijan todavía la superficie pública de `Bytes` ni autorizan implementación. Las propuestas de este handoff se contrastan con esas decisiones integradas; cualquier decisión semántica nueva sigue requiriendo acuerdo CORE/IO.
 
 ## 1. Propiedad y decisiones conjuntas
 
@@ -35,6 +35,23 @@ La API pública representa una secuencia ordenada de `UInt8`; sus contenidos no 
 4. Convertir una respuesta a `String` solo mediante validación UTF-8 explícita.
 
 `reserve`, capacidad pública, slices prestados, streaming, `Hashable` y append no son prerequisitos de GET/POST con body ya construido. CORE puede incluirlos en `Bytes` general por su propio diseño, pero IO no los requiere para el primer HTTP.
+
+### Preguntas concretas para revisión de CORE
+
+La decisión integrada de CORE ya fija que Bytes es un tipo público independiente de Array<UInt8> y permite Array<UInt8> como storage provisional. No consta consenso sobre las preguntas siguientes; las recomendaciones de la columna central son propuestas de IO para que CORE las acepte, cambie o rechace explícitamente.
+
+| Pregunta para CORE | Recomendación de IO | Por qué se necesita para HTTP |
+| --- | --- | --- |
+| ¿Bytes es Copyable? ¿Qué garantiza una copia de valor? | Recomiendo Copyable con valor observable independiente y CoW opcional; que Copyable no prometa copia física ni ausencia de drop. | Request y Response necesitan transferir o duplicar bodies sin aliasing mutable no controlado. |
+| ¿Existe mutación después de construcción? | Mantener el valor visible como secuencia inmutable; si CORE ofrece append/set, deben exigir acceso mutable exclusivo y separar storage antes de modificar. | Permite construir POST sin que el provider cambie datos retenidos por el caller. |
+| ¿Qué significa slice? | Para el primer contrato, slice propietario que puede compartir o copiar. Dejar fuera una vista prestada hasta que lifetime/borrow se pueda expresar y comprobar. | No guardar un borrow del body a través de await ni del provider. |
+| ¿Qué límites y fallos tiene la construcción? | Definir overflow usando checked arithmetic y seguir el contrato general de asignación de CORE; no hacer que IO invente un AllocError público. | Validar count, longitud y máximo antes de reservar/copiar. |
+| ¿Se garantiza contigüidad? | Solo exigir que IO pueda solicitar/materializar una región contigua durante una llamada privada, con lifetime de llamada. No prometer puntero, stride ni layout estable. | El bridge actual cruza una frontera pointer+length; CORE conserva libertad de representación. |
+| ¿Puede Bytes cruzar tareas o ejecutarse concurrentemente? | No sumar Sendable/Syncable ni seguridad multihilo incidentalmente. Definir si move a una tarea estructurada es válido bajo las reglas existentes; no asumir atomicidad de CoW. | El executor Ashe controla tareas y ownership; el provider no debe compartir valores Ashe entre threads. |
+| ¿Quién paga storage recibido por HTTP tras completar? | CORE decide si el storage puede conservar un lease privado hasta el último drop. Si no, documentar que la cuota IO termina al transferir y no limita Bytes retenidos por el programa. | Evita presentar límites del provider como límite global de memoria del proceso. |
+| ¿Dónde vive Bytes y su conversión UTF-8? | CORE decide prelude/import, inicializadores, lectura, igualdad y error UTF-8. IO solo requiere una conversión explícita de String a bytes y validación inversa. | No duplicar tipos ni conversión/error semántico en IO. |
+
+Decisiones sugeridas para revisión conjunta de IO: headers preservan duplicados y se consultan sin distinguir ASCII case; status es numérico y conserva todo código recibido; GET/POST buffered preceden al streaming; cancelación de request sigue el cancel/join de taskgroup y acknowledgement IO0; 3xx se devuelve sin redirect automático; TLS mantiene verificación normal. Estos puntos no son acuerdos hasta que CORE/IO los acepten por escrito.
 
 ## 3. Transferencia y ownership entre Ashe, C y Rust
 
@@ -133,8 +150,8 @@ Nombres conceptuales; no son sintaxis aceptada ni código Ashe ejecutable. La pr
 
 ## 8. Secuencia sugerida
 
-1. **CORE/IO review de este handoff**: acordar `Bytes`, ownership/CoW, tipos compartidos, operaciones mínimas, límites de body/headers/timeouts, presupuesto retained y salida ante saturación. No código.
-2. **CORE implementa `Bytes`** en su línea con stride/layout interno verificado si parte de `Array<UInt8>`, CoW, errores UTF-8, drop/move y matriz de tests. IO revisa el contrato, no agrega otro tipo.
+1. **CORE/IO review de este handoff**: responder las preguntas de §2, acordar ownership/CoW, tipos compartidos, operaciones mínimas, límites de body/headers/timeouts, presupuesto retained y salida ante saturación. No código.
+2. **CORE implementa `Bytes` solo después de acuerdo y autorización funcional** en su línea, con stride/layout interno verificado si parte de `Array<UInt8>`, CoW si se aprueba, errores UTF-8, drop/move y matriz de tests. IO revisa el contrato, no agrega otro tipo.
 3. **IO integration slice**: extender solo el bridge privado para recibir/retornar `Bytes` mediante buffers admitidos, mantener owner-thread y join-before-retire. Primero cerrar límites para drivers/runtimes y registros provisionales que el audit encontró; no crear provider alterno.
 4. **HTTP GET público**: `Client`/`Request`/`Response`, statuses, headers, body `Bytes`, timeout y no-redirect, con loopback determinista. Medir exact output, bytes/leases/queues y link condicional.
 5. **HTTP POST público** después de validar copy/admission request body antes del task. Sin JSON automático, streaming, retry ni nuevas dependencias de producción.
@@ -142,7 +159,7 @@ Nombres conceptuales; no son sintaxis aceptada ni código Ashe ejecutable. La pr
 
 ## Bloqueadores para aprobación de contrato
 
-1. CORE debe volver a confirmar el estado actual de su decisión pública `Bytes`; los documentos usados estaban en worktree no integrado y dejan abierta la superficie.
+1. La identidad pública independiente de `Bytes` sí está en main; siguen abiertas Copyable, mutación, slicing, contigüidad, UTF-8, prelude y reglas de concurrencia. CORE debe responder las preguntas de §2; no se infiere consenso.
 2. CORE debe confirmar que los `Bytes` retenidos por Ashe quedan fuera del presupuesto del provider para el primer slice. No prometer cota acumulada del programa sin un mecanismo de lease acordado.
 3. Cerrar el límite total de headers o aceptar explícitamente el techo de parser actual como overhead fuera del presupuesto lógico.
 4. Implementar y probar el máximo propuesto de cuatro drivers/runtimes HTTP por proceso, adquiriendo el lease antes de crear el driver. El límite actual de cuatro leases de Client no basta.
