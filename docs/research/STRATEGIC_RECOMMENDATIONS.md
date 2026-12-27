@@ -1,6 +1,6 @@
 # Strategic recommendations for Ashe
 
-**Research baseline:** `origin/main` `0c8ba5dc7c14e788f4c428929869b5280eea943b`, 2026-12-27. This is a proposed strategy. It does not modify the official roadmap, authorize implementation, or declare a release GO.
+**Research baseline:** `origin/main` `1b88ca44c62417b3aee0ef969d46e9658fd84526`, 2026-12-27. This is a proposed strategy. It does not modify the official roadmap, authorize implementation, or declare a release GO.
 
 ## Executive answer
 
@@ -111,11 +111,11 @@ Do not run costly performance work in hosted CI. Keep paired runs local and use 
 
 ## Proposed roadmap sequence (not an official change)
 
-### Gate A — close current contracts and state
+### Gate A — close current contracts and state (first-phase recommendation; refresh PR state before reuse)
 
-- Reconcile official status documents with `main` after #87, #103, #96 and the current #97/#104 state.
-- Complete active CORE-2A-2 review and preserve the operator semantics in both profiles.
-- Keep IO3-B2 as proposal until CORE settles the semantic contract; no public Bytes/HTTP implementation by implication.
+- Reconcile official status documents against current main: #97 is integrated, #87 is an integrated design-only proposal, and #104 remains a phase 0b draft in the snapshot used here.
+- Preserve integrated CORE-2A-2 behavior and review subsequent CORE work against the confirmed operator semantics in both profiles.
+- Keep IO3-B2 as proposal until CORE settles public Bytes semantics; no public Bytes/HTTP implementation by implication.
 
 **Accept when:** no stale integrated/open state claims remain; each active roadmap item links to exact main/PR SHA, and open design questions have owners/decision conditions (project owner, not agent-to-agent consensus).
 
@@ -159,3 +159,113 @@ For every future claim: pin source/commit/toolchain, distinguish official implem
 - What workloads and compatibility commitments define “near Rust” without cherry-picking?
 - Is the primary differentiator deployment simplicity, safer systems programming, interop, or agent productivity? Which two can be supported by near-term evidence?
 - What is the sustainable platform/release support budget?
+
+## Phase 2: consolidated decision brief
+
+**Integrated code baseline:** `origin/main` `1b88ca44c62417b3aee0ef969d46e9658fd84526`. The 20 developer needs and 20 pain points are documented in [`DEVELOPER_PAIN_POINTS.md`](DEVELOPER_PAIN_POINTS.md); ranks below are technical prioritization, not survey rankings.
+
+### Executive answers after the second evidence pass
+
+1. **Are we building the right language?** Ashe has a plausible product space: readable statically typed AOT code, explicit memory safety and a coherent compiler/service boundary. Evidence supports correctness, performance, simple tools and deployability as attractive; it does not show broad demand for one more language or for a compact AI grammar. The opportunity is credible but unvalidated with external target users.
+2. **Are we building it correctly?** The current incremental implementation strategy is sound: typed semantics before expansion, reuse LLVM, finite ownership gates, explicit cancellation. It must be paired with clearer stage-level contracts and better user-visible diagnostic/debug/tooling evidence.
+3. **Is the architecture separated?** Structurally at Cargo level for lexer/parser/AST/semantics/IR/backend; not substitutable in several places. The AST and `Span` are part of analyzer/lowering interfaces, the executor is generated code, and only one IO provider/backend exists. `SUBSTITUTABLE_COMPONENTS.md` correctly states that no component should be called replaceable before conformance evidence.
+4. **Which decisions are strong?** One semantic authority; ownership and trap semantics not weakened for speed; optional provider dependencies; LLVM behind typed IR; explicit separation between provider notifications and executor semantics; exact-output/Debug/Release validation.
+5. **Which decisions could become problems?** Span-keyed analysis, direct AST traversal into semantics and lowering, stale architecture snapshots, incomplete debug metadata, no representative multi-module edit trace, and calling a dependency boundary “substitutable” before a second implementation passes.
+6. **What should change now?** Research/document and test seams only: source-provenance vs semantic identity; phase metrics and workloads; compiler/IR invariants; current docs/code state synchronization. Do not change public semantics.
+7. **What can wait?** JIT, MLIR, macros, persistent node IDs, alternate backends, general interning/arenas, remote registry and public streaming. None is permanently rejected; none has a current workload that justifies its cost.
+8. **What do Blood and Rattle add?** Blood supplies concrete examples of invalidation stores, deterministic host-service injection and replayable generative tests, with pre-alpha safety caveats. Rattle supplies a useful assurance ladder for IR invariants and bounded transformation validation, while its dependent types/proof backend would fundamentally expand Ashe's TCB and user workflow.
+9. **What is the largest product risk?** Not missing exotic compiler features: it is failing to deliver fast, diagnosable, well-documented, installable native projects with credible safety and interop evidence.
+10. **Long-term architecture?** A single semantic input and analysis authority; representation-specific parsers/source maps; shared typed IR and explicit ownership; validated transformations; backend candidates behind tested contracts only when a second real backend exists; runtime executor and provider contracts kept separate and validated against implementations.
+
+### Ten most promising differentiators
+
+| Rank | Opportunity | Evidence and fit | Classification / gate |
+|---:|---|---|---|
+| 1 | Ownership safety with diagnostics that explain cause and repair | Rust evidence supports correctness value and shows borrow UX friction; Ashe already has a bounded ownership base. | ADAPT; CORE finite matrix and repair-task study. |
+| 2 | Native performance with phase-separated evidence | Rust/Go surveys value performance; Ashe already targets LLVM/Clang and has reproducible benchmark tooling. | KEEP; do not advertise unmeasured superiority. |
+| 3 | Quick, predictable developer feedback | Rust compiler survey names edit, IDE/type-check and CI bottlenecks. | PREPARE; build an Ashe edit workload before AI-7 or a second backend. |
+| 4 | Small coherent toolchain and native deployment | Go survey values integrated tools and ease of deployment. | ADAPT; finish commands, packages and consumer packaging before breadth. |
+| 5 | Readability without runtime dynamism | Ruby and Swift inspire syntax ergonomics; no evidence says Ashe needs dynamic mode/GC. | KEEP; validate with source tasks and diagnostics. |
+| 6 | Interop that preserves explicit ownership | Rust survey reports interop need; Ashe has bounded C/Rust/Swift bridges. | ADAPT; concentrate on tested explicit ABI surfaces and real consumers. |
+| 7 | Shared semantics that serve humans and agents | SO 2025 reports agent productivity alongside near-correct-output/debugging frustration. | PREPARE; semantic queries, context, source maps and structured edits before second syntax. |
+| 8 | Provider-neutral structured concurrency | Ashe already makes taskgroup/error/cancellation behavior explicit; actual IO provider replacement is not proven. | KEEP/PREPARE; conformance tests before more providers or public APIs. |
+| 9 | Good Debug behavior for ownership and async | Rust debugging survey records async state-machine and stack-trace pain. | EXPERIMENT; validate LLDB on actual programs and platforms. |
+| 10 | Verifiable implementation contracts without mandatory proofs | Rattle illustrates the leverage and limits of formally specified IR. | ADAPT; invariant tables and translation validation, not dependent types. |
+
+### Five principal architectural weaknesses
+
+1. **Provenance and identity are conflated in Analysis.** Multiple maps use `Span` as keys. A new representation or incremental edit needs node correspondence and per-representation source maps; raw offsets cannot identify semantic facts across snapshots.
+2. **Parser and semantic input contracts are syntax-shaped.** `ashe-parser` constructs AST directly; semantics and `move_analysis` traverse AST. This is viable today but means alternate frontends are not plug-in substitutes yet.
+3. **Lowering is directly tied to AST and Analysis layout.** `ashe-ir::lower(program, analysis)` traverses AST and span-keyed facts, so source identity/analysis refactors have a broad fan-out.
+4. **Runtime/provider substitution is less modular than the docs can imply.** Executor/queue/frame logic is partly generated and current Tokio/Reqwest lives in one provider path; no second conforming provider or executor proves the seam.
+5. **Documentation and code state can drift.** Main has stale #87 status and a historical `ashe-runtime` workspace description. That weakens planning and review more than it changes runtime behavior.
+
+### Five principal architectural strengths
+
+1. **One semantic pipeline and no compiler fork.** `ashe-query` reuses `ashe-semantics`; future syntax can converge before the same analyzer/IR.
+2. **Crate direction excludes LLVM from frontend and semantics.** Cargo metadata confirms `ashe-codegen-llvm` depends on `ashe-ir`, while lexer/parser/AST/semantics have no LLVM-specific Rust dependency.
+3. **Typed IR is a practical backend seam.** It is a good structure for validators and a later backend candidate without making LLVM the language model.
+4. **Ownership and runtime invariants are explicit.** Memory and executor documents separate semantic rules, generated executor and provider notification responsibilities.
+5. **The project favors measured bounded work.** Existing specialization indexing, source-location and async cleanup investigations show that actual workload profiles can reveal targeted improvements; this is stronger than speculative broad optimization.
+
+### Ten optimization opportunities with highest expected return
+
+1. Phase-separated representative edit/build workload and exact output (compiler latency; high value, low implementation risk).
+2. Sound incremental frontend/query reuse after workload and invalidation design (latency/diagnostics; high possible value, high correctness cost; AI-7).
+3. Control async IR expansion and Clang cost for demonstrated high-fanout paths (compile time/IR size; medium-high and workload-specific; existing IO async evidence).
+4. Improve Debug/DWARF stepping for variables/coroutines (productivity; uncertain cost; existing runtime evidence).
+5. Preserve measured generic specialization indexes (compiler time; proven for specific 1,024 case; no broad interning claim).
+6. Reuse analysis results across semantic queries with snapshot-safe invalidation (agent/IDE latency; high uncertainty; AI-2/AI-7).
+7. Profile compiler heap allocations and peak RSS before arena/compact-tree changes (compiler memory; uncertain; external profiler needed).
+8. Measure executable, dependency archive and debug-symbol sizes for actual consumers (binary/deployment; medium potential; no generic link rewrite).
+9. Improve selective provider/runtime linking only where consumer measurements show footprint (binary/link; medium uncertainty; IO3/package gates).
+10. Measure agent context and structured-edit success/correction rather than tokens alone (token/productivity; possible differentiation; AI-3/5/6).
+
+No current evidence supports a general Ashe optimizer, guaranteed zero-copy, JIT, MLIR, SIMD surface, PGO or always-on LTO. LLVM already supplies standard low-level passes; Ashe-specific transforms must exploit a language invariant and prove they preserve it.
+
+### Five developer needs least well served by the current roadmap implementation
+
+1. Fast and predictable small-edit diagnostics on multi-module projects.
+2. Causal ownership errors with an actionable minimal repair path.
+3. Useful async/coroutine source debugging across supported platforms.
+4. A dependable ecosystem path from first package to distributable consumer without arbitrary native setup.
+5. Agent output that a human can understand, verify and repair without silent semantic mismatch.
+
+These are gaps in evidence and user-facing completeness, not missing language features all requiring new roadmap phases.
+
+### Three priority research/experiment tracks
+
+1. **Build-loop trace:** select a representative Ashe multi-module sample, record real edit classes, phase timings, p50/p95/RSS, Clang/link and correctness; no CI campaign. This informs AI-7, Cranelift/JIT and optimization decisions.
+2. **Ownership diagnostics tasks:** construct a fixed set of supported and rejected moves/borrows/captures; measure whether users/agents identify the cause and produce a safe repair. Keep static safety and semantics fixed.
+3. **Conformance seam inventory:** turn current frontend, IR, executor and provider contracts into test manifests over existing implementations, including negative/cancellation/resource cases. This can show which boundary has a feasible second implementation without building one now.
+
+### Proposed research roadmap (does not alter official schedule)
+
+| Order | Research gate | Deliverable | Dependency / exit condition |
+|---:|---|---|---|
+| 0 | Reconcile source-of-truth drift | Proposed exact doc corrections in gap analysis | Check exact main/code/PR SHA before each official-doc update. |
+| 1 | Representative developer workload | Build/edit/diagnostic task corpus and reproducible host/toolchain record | At least small and multi-module project; measured output/errors and phase cost. |
+| 2 | Ownership and async experience | Diagnostic repair study plus Debug/LLDB behavior record | No safety rule changes; all supported and negative cases have expected results. |
+| 3 | Current seam conformance | Positive/negative contract suites for IR, frontend handoff and provider behavior | Tests target invariants and current implementation; no abstraction added just to host tests. |
+| 4 | Incremental feasibility | AI-7 proof-of-concept design and invalidation oracle | Only if workload shows repeated analysis dominates; exact clean-run equivalence. |
+| 5 | Alternate representation evidence | AI-5 held-out agent task design; candidate only after AI-4 source maps | Measurable precision, repair effort and token use; same semantics and no final grammar decision from research alone. |
+| 6 | Backend comparison | Cranelift/JIT/MLIR research only if phase profile identifies a backend ceiling | Candidate reuses shared IR conformance and demonstrates benefit worth its maintenance. |
+
+### Decision matrix
+
+| Decision | Recommendation | Why / boundary |
+|---|---|---|
+| One semantic language / shared ownership and type rules | KEEP | Essential identity and already codified in architecture docs. |
+| Textual LLVM/Clang AOT today | KEEP | Current route works and is measured; no stable ABI inferred. |
+| Better source provenance and snapshot contracts | PREPARE | Needed for diagnostics, alternate syntax and edits; does not require ID selection. |
+| Semantic query and provider conformance tests | ADOPT | Tests strengthen current seams without production abstraction. |
+| User-facing first-party toolchain/docs | ADAPT | Strong Go survey signals; prioritize cohesive build/test/package/format steps. |
+| Alternate syntax | EXPERIMENT | AI-5 held-out tasks after AI-4; no grammar/source authority commitment. |
+| Incremental analysis | EXPERIMENT | AI-7 after real edit trace and correctness oracle. |
+| Compact AST/interner/arena | DEFER | Need allocation/cache profile, not generic intuition. |
+| JIT / Cranelift | DEFER | Need repeated Clang dominance in edit-to-executable measurements. |
+| MLIR | DEFER | No multiple domain dialect consumer. Not permanently rejected. |
+| Macros | DEFER | External tool/package generation remains simpler until a concrete gap exists. |
+| Persistent node IDs | DEFER | Snapshot provenance and ambiguity tests first. IDs are not current semantic contract. |
+| Dependent types / required proof assistant | REJECT for current product scope | No target-user benefit evidence; would reshape language/TCB. Revisit only for a defined high-assurance market. |
+| Weaken ownership or bounds checks for speed | REJECT | Conflicts with safety and no proof-based measured benefit. |

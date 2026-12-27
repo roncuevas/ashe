@@ -1,6 +1,6 @@
 # Language comparative research
 
-**Snapshot:** Ashe `0c8ba5dc7c14e788f4c428929869b5280eea943b` (2026-12-27). External repositories are pinned below. This is an architecture study, not a language-specification change.
+**Snapshot:** Ashe `1b88ca44c62417b3aee0ef969d46e9658fd84526` (2026-12-27). External repositories are pinned below. This is an architecture study, not a language-specification change.
 
 ## Executive summary
 
@@ -14,7 +14,7 @@ Compared primary language specifications and implementation documentation for Ru
 
 ## High-level comparison
 
-| Dimension | Rust | Swift | Ruby | Ashe at `0c8ba5d` | Meaning for Ashe |
+| Dimension | Rust | Swift | Ruby | Ashe at `1b88ca4` | Meaning for Ashe |
 |---|---|---|---|---|---|
 | Ergonomics | Explicit ownership, expressive traits/patterns, steeper learning | Strong inference, protocols, value types, ARC and COW conventions | Very low ceremony, dynamic dispatch, GC | Static inference and readable syntax; feature set intentionally narrow | Optimize diagnostics and API composition, not syntax cleverness |
 | Memory | Ownership/borrowing, no tracing GC in core | ARC; value types, COW in standard collections | Tracing GC | Deterministic owned cleanup for implemented subset; borrow checking partial by design | State guarantees per supported construct; avoid blanket safety claims |
@@ -136,7 +136,7 @@ Exact stage mapping and gaps are in [`ROADMAP_GAP_ANALYSIS.md`](ROADMAP_GAP_ANAL
 
 ## Evidence and references
 
-- Ashe source snapshot: `0c8ba5dc7c14e788f4c428929869b5280eea943b`; `docs/STATUS.md`, `docs/ROADMAP.md`, `docs/MEMORY_MODEL.md`, `docs/CONCURRENCY.md`, `docs/EXECUTOR_AND_MEMORY_CONTRACTS.md`.
+- Ashe source snapshot: `1b88ca44c62417b3aee0ef969d46e9658fd84526`; `docs/STATUS.md`, `docs/ROADMAP.md`, `docs/MEMORY_MODEL.md`, `docs/CONCURRENCY.md`, `docs/EXECUTOR_AND_MEMORY_CONTRACTS.md`.
 - Rust Book, ownership: <https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html>; Rust Reference: <https://doc.rust-lang.org/reference/>.
 - Swift language book, ARC and concurrency: <https://docs.swift.org/swift-book/documentation/the-swift-programming-language/automaticreferencecounting/> and <https://docs.swift.org/swift-book/documentation/the-swift-programming-language/concurrency/>.
 - Ruby documentation: <https://docs.ruby-lang.org/en/>; Ruby GC overview: <https://docs.ruby-lang.org/en/master/GC.html>.
@@ -152,3 +152,51 @@ Exact stage mapping and gaps are in [`ROADMAP_GAP_ANALYSIS.md`](ROADMAP_GAP_ANAL
 - What learning-time and compile-latency targets matter on representative projects?
 - Which ownership restrictions cause measured user friction, and which are necessary conservative boundaries?
 - What performance evidence is sufficient before describing Ashe as “near Rust” for any domain?
+
+## Phase 2: user evidence, architecture posture and readiness distinctions
+
+**Ashe code baseline:** integrated `origin/main` `1b88ca44c62417b3aee0ef969d46e9658fd84526`. This section uses the evidence register in [`DEVELOPER_PAIN_POINTS.md`](DEVELOPER_PAIN_POINTS.md) to avoid duplicating sources. Survey percentages are not global rankings. Product claims about Blood/Rattle remain separately qualified in their source-specific documents.
+
+### What the developer evidence supports
+
+- **Rust:** employer respondents value correctness and performance, while Rust-specific reports identify slow incremental/clean builds, type-check/IDE pressure, compiler artifact disk use, debugger gaps and interop. This argues for keeping safety while improving the feedback loop; it does not prove that lowering safety constraints would increase adoption.
+- **Swift:** public compiler issue/Swift Forums examples show some expression-heavy or dictionary-literal compilation-time problems. They are workload-specific, but they warn Ashe against combining unbounded overload search, inference and large literal expressions without growth limits and diagnostic attribution. Swift proposals are a source of alternatives, not shipped-feature evidence unless status is verified.
+- **Ruby:** its value is still low ceremony and expressive APIs; the data gathered here does not rank Ruby features in a modern developer survey. Ashe should test whether familiar readable syntax and concise packages help real tasks while preserving static safety, instead of copying Ruby's runtime dispatch or GC.
+- **Go:** official surveys report high satisfaction, simplicity/toolchain/backward-compatibility themes, deployment as valued, and practical pain around libraries/docs, team style consistency and production performance/resource diagnosis. This supports first-party workflow and ecosystem priorities, not a GC or goroutine decision for Ashe.
+- **Blood:** the pinned source demonstrates query store, invalidation and deterministic service replacement in an early compiler. The direct transferable idea is testable boundaries and replayable invalidation, not the claim that its ownership is as sound as Rust.
+- **Rattle:** the pinned source demonstrates proof obligations/refinement for a constrained IR/backend model. Transfer bounded contracts/translation validation; do not infer end-to-end source correctness or broad performance from formal backend artifacts.
+
+### Architecture posture by future capability
+
+| Capability | “Not implement yet” | “Not design yet” | “Prepare now” | “Reject” | Cost/blocker to revisit |
+|---|---|---|---|---|---|
+| JIT | Yes | Product/runtime mode specifics can wait | Keep semantics in typed IR; make backend behavior testable when there is a candidate | No | JIT requires in-process code memory, relocation, runtime/lifetime and debug integration. Current textual LLVM/Clang path is process-based. No measured Ashe developer-loop need. |
+| MLIR | Yes | Yes, absent concrete dialect consumers | Keep AST/semantics free of LLVM types; current architecture does this | No | High framework/dependency/build and verification cost; one current typed IR and LLVM route do not justify dialects. |
+| Incremental compilation | Yes | Full query engine/cache design until edit workload | Source snapshot identity, clean-analysis oracle and phase/invalidation observations; current `Span` is not a cache identity | No | Current parser/analyzer run on snapshots and Analysis maps use spans. AI-7 needs dependency tracking, invalidation, cache safety and memory budget. |
+| Macros | Yes | Language hygiene/expansion syntax absent a concrete use case | Deterministic external package/tool generation; source-origin diagnostics if the future macro decision is made | No | Macro expansion reshapes parsing, scopes, hygiene, diagnostics and build security. Existing `ROADMAP.md` defers compiler macros in favor of tools/packages. |
+| Persistent IDs | Yes | ID format and matching algorithm | Keep source ranges separate from semantic identity in docs/tests and version query snapshots | No | `Analysis` has public Span-keyed maps; migration reaches semantics, lowering and tools. AI-7 can first decide snapshot-local handles vs persistence. |
+| Alternative backend | Yes | API/trait until a second implementation exists | Maintain typed IR and define conformance tests along with a candidate; no interface-only abstraction | No | Backend consumes IR structurally, but runtime/async behavior is LLVM-emitted and `ForeignAbi` is IR-visible. Need behavioral and Debug parity. |
+
+A low-cost preparation is a **contract and test**, not a production plugin layer. The architecture should not freeze a future choice, but it should avoid moving language semantics into LLVM, assigning byte spans as cross-source identities, or baking provider types into public APIs. Existing source/IR/runtime contracts provide some preparation; tests proving replacement remain absent.
+
+### Comparative architecture conclusion
+
+For Ashe at this stage, the minimal long-term architecture is:
+
+1. Frontend-specific syntax/token/CST/source map per representation.
+2. A shared AST or normalized language input only when a second frontend exercises the need. Keep spans attached as source provenance, not semantic equality keys across representations.
+3. One resolver/type/ownership analysis implementation and one typed IR contract.
+4. A narrow IR validator plus conformance/differential tests; add transformation interfaces only when multiple transforms/backends use them.
+5. Current LLVM/Clang backend as the single implementation, with an explicit internal IR and no stable ABI claim.
+6. A separately documented executor/scheduler/IO provider contract, with no representation-specific path and no implied Tokio dependency.
+7. Standard library as source modules under current packaging, with API behavior tests; no stdlib plugin ABI before multiple implementations.
+
+This is a target conditional on real consumers, not a plan to create every listed layer now. A frontend/backend/runtime is only “substitutable” after the same conformance suite passes against two implementations. `cargo metadata` and the code show that frontend dependencies exclude LLVM, the backend depends on `ashe-ir`, and the provider-specific Rust types are concentrated in IO code; they do not prove parser, backend, runtime or stdlib substitution.
+
+### Claims intentionally not made
+
+- No cross-language benchmark rank is inferred from the project surveys or blogs.
+- No benchmark superiority is inferred from a selected microbenchmark or community discussion.
+- No Rust, Swift, Go, Ruby, Blood or Rattle feature is treated as universally valued from one issue or forum thread.
+- No “implemented” status is inferred from a roadmap, a merged design, or a compile-only test. Main code plus behavior evidence is required.
+- No second syntax, persistent identity scheme, backend abstraction, JIT or MLIR design is approved by this comparison.

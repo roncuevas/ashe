@@ -88,3 +88,38 @@ The repository itself states “research preview. Not maintained.” and warns o
 - Can translation validation fit the current LLVM text/Clang boundary without a new runtime dependency?
 - What is the smallest proof-producing component that would reduce a demonstrated safety or compiler-correctness risk?
 - How will proof cache integrity and invalidation be made part of the trust boundary if Ashe adopts any proof artifact?
+
+## Phase 2: a progressive assurance path for Ashe
+
+**Ashe baseline:** integrated `main` `1b88ca44c62417b3aee0ef969d46e9658fd84526`. Rattle stays pinned to the exact research snapshot above. No Rattle build, proof run or benchmark was attempted in this phase.
+
+### Concrete ideas and fit
+
+| Rattle idea | Ashe-compatible form | Current architecture fit | Required changes / risks | Recommended proof step |
+|---|---|---|---|---|
+| Formal semantics for the IR | A finite written semantics for observable typed-IR operations, ownership transfers, drops, checked arithmetic, traps and task outcomes. | Strong fit: `ashe-ir` exists, lowering is explicit, codegen consumes IR, and ownership/drop logic already has finite tests. | The current IR has spans and target-adjacent ABI tags and includes only a supported subset; a specification must scope claims to that subset. | **PREPARE** an IR invariant and behavior table per operation/control-flow family. Keep source-to-IR correctness separate from later backend correctness. |
+| Preconditions/postconditions | Internal function/transform contracts and test assertions; optionally runtime assertions for debug/test. | Fits Rust module APIs and test harness without changing public Ashe syntax. | Assertions are not proofs; generated assumptions must never erase safe checks unless validated. | **ADOPT** contracts for high-risk internal ownership/transform functions where it removes ambiguity and can fail closed. Keep proof obligations out of user syntax for now. |
+| IR transform validation | Validate structural invariants after lowering/optimization, compare before/after behavior on generated cases, or verify LLVM with its verifier where applicable. | Structural validation can sit between `ashe-ir` transforms and backend; current pipeline has no general Ashe optimization pass framework. | LLVM verifier checks LLVM well-formedness, not Ashe semantic preservation. A differential runtime oracle is needed for behavior. | **ADAPT** translation validation in a bounded transformation test, not a general pass manager. Verify output/traps/errors/drop exactly on deterministic cases. |
+| Gradual/formal verification | Scale from negative/positive tests to property-based generation, fuzzing, sanitizer runs, differential execution, then a proof of one bounded helper. | Fits current CI/fuzz and finite stage gates. | Toolchain/proof cache becomes part of trusted computing base; one verified helper does not prove the whole compiler. | **ADOPT** the assurance ladder in test documentation; **EXPERIMENT** only on a critical, bounded unsafe/ownership path with clear threat model. |
+| Safe elimination of checks | Prove or validate preconditions before lowering a checked operation to an unchecked backend form. | Compatible with confirmed integer/array semantics and LLVM optimization. Existing guidance allows LLVM to remove checks only when it proves preconditions. | Incorrect no-overflow/no-bounds assumptions can create undefined behavior or violate Release semantics. | **KEEP** current rule. Add negative boundary cases and differential Debug/Release tests; any Ashe-level check removal needs proof or translation validation. |
+| Agent-assisted test/proof generation | Ask an agent to propose tests, counterexamples or candidate proof steps; require deterministic replay and independent verifier. | Tooling can read current IR and tests, later via AI query contracts. No formal proof engine is required for this workflow. | Agent-generated tests can miss cases, mirror implementation bugs or be brittle. Never trust generated proof text without a small trusted checker. | **PREPARE** machine-readable invariants and minimized reproducible failures; validate with existing test runner/fuzzer and independent review. No public promise of AI-generated proofs. |
+| Dependent types / AnTT | Could encode value-indexed invariants and machine-check contracts. | Not compatible as a small addition; it would reshape public type syntax, elaboration, diagnostics, proof artifacts and compiler TCB. | Steep learning curve, proof maintenance and experimental dependency. Rattle's own assurance limits show its proof layer is not end-to-end verification. | **DEFER**; no user-facing dependent type or theorem proof requirement without a target user need and assurance plan. |
+| Verified backend | Proofs for selected IR-to-machine refinements could strengthen a high-assurance subset. | Not a drop-in for current textual LLVM/Clang pipeline; Rattle proves a constrained target/model path and trusts source frontend. | Large formal model, target restrictions, proof maintenance; cannot prove untrusted frontend unless that boundary is included. | **DEFER** full backend verification. Consider only after a high-assurance workload exists and one smaller transformation proof is useful. |
+
+### Distinguish proof layers
+
+1. **Parsing/language validity:** parser and semantic tests show tested behavior, not a proof that source text is lowered correctly for all inputs.
+2. **Lowering correctness:** a contract or translation-validation test can check that a bounded `ashe-ir` fixture preserves a specified source semantic case.
+3. **Optimization correctness:** a validator can check a transformation's output against its stated input/output semantics; LLVM's verifier alone does not do this for Ashe.
+4. **Backend refinement:** a theorem for IR-to-machine code applies only to its supported IR operations, target, model and trust assumptions.
+5. **Runtime/FFI:** external providers and foreign functions remain assumptions or require separate contracts/tests.
+
+A formal IR definition would help only if it makes actual transformations and test or proof obligations clearer. It should not become a requirement for every Ashe developer. A full Rattle-like proof assistant would fundamentally change the public language and trusted toolchain; a bounded IR validator, differential tests and sanitizer evidence do not.
+
+### Reproduction decision
+
+Published Rattle Debug-speed and sub-100 ms incremental statements are goals in the pinned README, not reproduced results. The project itself warns it is an unmaintained research preview, requires a long bootstrap/proof stack, supports a constrained target and documents trusted frontend/proof-kernel holes. Those requirements, plus lack of equivalent Ashe/Rust workloads and exact compiler/toolchain/host alignment, make a benchmark run here poor value and potentially misleading. No benchmark was run. A future comparison is reasonable only after an Ashe representative workload, exact output checks, versions, flags, warm/cold cache state, build duration/RSS/binary size and safety-contract equivalence are all defined.
+
+### Recommendation
+
+**ADOPT** explicit trusted-base statements and internal contracts; **ADAPT** IR semantics/invariant tables and bounded translation validation; **EXPERIMENT** with generated differential tests for arithmetic, ownership/drop and cancellation; **DEFER** dependent types and end-to-end verification. Keep “verified”, “fuzzed”, “sanitized” and “tested” as distinct claims in release evidence.

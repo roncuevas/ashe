@@ -1,12 +1,12 @@
 # Roadmap gap analysis
 
-**Audit baseline:** integrated `origin/main` `0c8ba5dc7c14e788f4c428929869b5280eea943b`, 2026-12-27. Open PRs #97 and #104 are recorded as work in flight, not as main evidence. This document does not alter official roadmaps.
+**Audit baseline:** integrated `origin/main` `1b88ca44c62417b3aee0ef969d46e9658fd84526`, 2026-12-27. The original baseline predates the subsequent integration of #97. At current main `1b88ca44`, #97 is integrated; #104 remains an open draft at head `44c78c75f4d85f07995c11df33fcb3a425e11b2e` (checked 2026-12-27). This document does not alter official roadmaps.
 
 ## Executive summary
 
-Most major feature families are already represented in the official roadmaps. The strategic problem is less “missing roadmap ideas” than accurate state, finite acceptance gates, and dependencies. In particular: CORE-2A-2 is still an open PR; AI-Native docs do not reflect the active AI-2 phase 0b PR; the ROADMAP description of IO3-B2/#87 is stale after #87 was merged; `COMPILER_ARCHITECTURE.md` has stale implementation notes; and v0.9 has bounded integrated slices but no global GO.
+Most major feature families are already represented in the official roadmaps. The strategic problem is less “missing roadmap ideas” than accurate state, finite acceptance gates, and dependencies. In particular: the `ROADMAP.md` IO3-B2 entry still describes #87 as open after its merge; `AI_NATIVE_ROADMAP.md` needs to distinguish implemented AI-2 slice 1 from the current phase 0b draft #104; `COMPILER_ARCHITECTURE.md` has stale workspace/CLI descriptions; and v0.9 has bounded integrated slices but no global GO.
 
-Do not start later slices that depend on public contracts or source/tooling boundaries still open. Finish CORE's numeric integration, update AI-2 status as #104 lands or changes, reconcile IO3-B2 after the document merge, and keep release gates scoped to concrete capabilities. The official roadmap remains the authority; recommendations here are proposed prioritization only.
+Do not start later slices that depend on public contracts or source/tooling boundaries still open. CORE numeric work in #97 is integrated; refresh AI-2 status if #104 lands or changes; reconcile IO3-B2 after the #87 document merge; keep release gates scoped to concrete capabilities. The official roadmap remains the authority; recommendations here are proposed prioritization only.
 
 ## Status definitions
 
@@ -18,7 +18,7 @@ Do not start later slices that depend on public contracts or source/tooling boun
 |---|---|---|---|
 | CORE-0 architecture/state audit | Implemented as `CORE_LANGUAGE_II.md`, but its baseline SHA and several observations are historical | Integrated doc; no current code PR | Re-run only targeted state checks when a related change lands; retain explicit implemented/partial/proposed labels |
 | CORE-1 type/protocol foundation | `CORE_2_NUMERICS.md` and CORE docs describe staged decisions; inspect actual parser/semantics before claiming any unmerged item | prior CORE work integrated; current sequencing feeds generic nominal types and later methods | Depends on fixing duplicated builtin type/protocol registries and coordinating mirrored semantic/IR types, where still applicable. Do not duplicate active numeric/operator work |
-| CORE-2A fixed-width integers/operators | Fixed-width integer types, checked conversions/arithmetic, and several operator slices are integrated. Bitwise operators and shifts are in open PR #97, not main | #97 head `59972e9`; base main `0c8ba5d`; not integrated at audit | Finish review/CI and integrate before claiming full CORE-2A-2. At final recheck, Ubuntu and all three fuzz targets passed; Fedora was skipped by the main-only policy; no review decision was recorded. No intervention from this research |
+| CORE-2A fixed-width integers/operators | Fixed-width integer types, checked conversions/arithmetic, and several operator slices are integrated. Bitwise operators and shifts are integrated via #97; the current `main` merge is `1b88ca44` | #97 integrated into current main; it was open in the initial research snapshot | Treat #97 as integrated and check post-merge evidence through main CI. Do not infer v0.9/global release GO from slice integration. |
 | CORE-2B float behavior/printing | Design/evaluation documents exist; state is split among integrated and upcoming slices | CORE-2 numeric docs; active work status not assumed from prose beyond main evidence | Reconcile approved D9/D10/D4 behavior with actual code/tests after active work. Avoid duplicating floating printing or arithmetic implementation |
 | Generic nominal types, protocol methods, `Self`, extensions | `CORE_LANGUAGE_II.md` feature matrix marks many as absent/proposed; current AST/analyzer should be treated as authority | later CORE stages | Depends on generic type identity, protocol requirement representation, coherence and mutating receiver semantics. Implement in ordered slices after numeric work, not simultaneously in unrelated MAIN branch |
 | `Hashable`, `Set`, `Dictionary`, general collection iteration | Not present as complete public types/features in main | Later CORE stages, with nested mutation and ownership dependency | Do not elevate because common in other languages. Define hash/equality/float normalization and nested mutation first |
@@ -31,7 +31,7 @@ Do not start later slices that depend on public contracts or source/tooling boun
 |---|---|---|---|
 | AI-0 | Audit and architecture principles — done as documentation | `AI_NATIVE_ROADMAP.md`, AI-0/1 report | Good principles; do not duplicate with a second compiler or syntax before evidence |
 | AI-1 | Token and CLI baseline — partial | `benchmarks/ai-native/`, reports | Existing tokenizer baseline is a formatting/sample characterization, not agent productivity. Need cross-language and held-out agent tasks before grammar claims |
-| AI-2 | Semantic index/queries — partially integrated | `ashe-query`, `ashe symbols` in main; PR #104 adds generated bridge discovery | `AI_NATIVE_ROADMAP.md` still says 0b unimplemented/unauthorized and lists older PR state. Update after #104 resolves. Existing `symbols` is a query, not syntax |
+| AI-2 | Semantic index/queries — partially integrated | `ashe-query`, `ashe symbols` in main; PR #104 remains an open draft at `44c78c75f4d85f07995c11df33fcb3a425e11b2e` (remote check 2026-12-27); it is not integrated evidence | `AI_NATIVE_ROADMAP.md` still says 0b unimplemented/unauthorized and lists older PR state. Update after #104 resolves. Existing `symbols` is a query, not syntax |
 | AI-3 | Budgeted context | Planned, no full tool in main | Depends on query contracts and measured context usefulness. Do not duplicate IDE index |
 | AI-4 | Lossless CST/formatter/source maps | Planned, no lossless CST today | Depends on stable human grammar and CORE input; trivia loss is current. Avoid adopting Rowan/Salsa without fit measurements |
 | AI-5 | Agent representation | Planned, no grammar selected and no second frontend | Depends on AI-4 and held-out agent-task evidence. No Caveman/extension/authority decision implied |
@@ -136,12 +136,12 @@ CI layering and nested-bridge checks are validation support, not substitutes
 for semantic or runtime contract conformance.
 ```
 
-The main ordering risk is starting public HTTP before Bytes/ownership decisions, or starting cross-syntax editing/identity before source provenance exists. Current roadmap ordering is broadly appropriate. Numerical work in #97 should land/review before later CORE work that relies on those integer semantics. AI #104 is limited phase 0b; it must not be confused with AI-3 or a new frontend.
+The main ordering risk is starting public HTTP before Bytes/ownership decisions, or starting cross-syntax editing/identity before source provenance exists. Current roadmap ordering is broadly appropriate. Numerical work in #97 is integrated; later CORE work that relies on those integer semantics should use current main evidence. AI #104 is limited phase 0b; it must not be confused with AI-3 or a new frontend.
 
 ## Contradictions and documentation drift
 
 1. `ROADMAP.md`'s IO3-B2 paragraph still says PR #87 is open and cites older snapshot bases; #87 merged at `785d2e2` before this audit.
-2. `AI_NATIVE_ROADMAP.md` predates the open PR #104 and says phase 0b is not implemented/authorized; current PR is open, draft and on main.
+2. `AI_NATIVE_ROADMAP.md` reports phase 0b as not implemented/authorized; current PR #104 is a draft/open on current main at the head recorded above, not integrated.
 3. `COMPILER_ARCHITECTURE.md` includes old CLI command/runtime statements that conflict with current workspace and `STATUS.md`.
 4. A number of stage reports cite historical baselines and aren't current-main performance measurements; this is acceptable when clearly labelled, but must not be summarized as a current cumulative result.
 
@@ -149,8 +149,8 @@ These are documentation reconciliation tasks, not reasons to alter active PR bra
 
 ## Sources
 
-- Main `0c8ba5d`, `docs/ROADMAP.md`, `STATUS.md`, `CORE_LANGUAGE_II.md`, `CORE_2_NUMERICS.md`, `AI_NATIVE_ROADMAP.md`, `INTEROPERABILITY.md`, `IO3_*`, release checklists.
-- Current open PR list: #97 `59972e9` (CORE bitwise/shifts); #104 `7420aaf` (AI-2 generated modules), both based on main; read only during this audit. At final recheck #104's Ubuntu check was still in progress and its three fuzz targets passed; no review decision was recorded. PR heads/checks can advance independently of this research branch.
+- Main `1b88ca4`, `docs/ROADMAP.md`, `STATUS.md`, `CORE_LANGUAGE_II.md`, `CORE_2_NUMERICS.md`, `AI_NATIVE_ROADMAP.md`, `INTEROPERABILITY.md`, `IO3_*`, release checklists.
+- Current relevant PR evidence checked 2026-12-27: #97 is integrated in `main@1b88ca4`; #104 is draft/open at `44c78c75f4d85f07995c11df33fcb3a425e11b2e`, based on `main@1b88ca4`; the current PR head/checks must be refreshed before claiming its state as final. PR heads/checks can advance independently of this research branch.
 - CI and architecture scripts: `.github/workflows/`, `scripts/check_architecture.py`, `scripts/test_check_architecture.py`, nested IO bridge validation from its generated manifest/lock.
 
 ## Open questions
@@ -158,3 +158,48 @@ These are documentation reconciliation tasks, not reasons to alter active PR bra
 - When will the official documentation status rows be reconciled to #87, #104, #103 and current main?
 - What evidence is the owner willing to require before a component is called substitutable?
 - Which v0.9 gates remain release requirements and which are proposals that should be removed or deferred?
+
+## Phase 2: roadmap reconciliation and capability readiness
+
+**Current baseline:** integrated `origin/main` `1b88ca44c62417b3aee0ef969d46e9658fd84526`. No official roadmap file is changed by this research. Statuses below distinguish code from proposal.
+
+### High-level opportunity matrix
+
+| Capability / problem | Reference evidence | Current Ashe code | Exact roadmap/document route | Status | Recommendation / dependency |
+|---|---|---|---|---|---|
+| Safer memory and ownership | Rust survey R1 says correctness/bug-free software is a leading employer reason; developer learning friction appears in Q1/Q2. | `ashe-semantics`/IR has tested move, whole-binding borrow and cleanup subsets; not full place/region/async borrowing. | `ROADMAP.md` v0.3; `CORE_LANGUAGE_II.md` ownership/borrow phases; `MEMORY_MODEL.md` | PARTIAL | Continue finite CORE slices and diagnostic quality. Depend on place/region and lifetime proofs before public broader borrowing. |
+| Fast edit-to-diagnostic and build | Rust focused survey R2: incremental rebuild and type-check/IDE/clean CI are different bottlenecks. | CLI full-path compiler; no Ashe-program incremental query engine; `ashe-query` returns top-level symbols. | `AI_NATIVE_ROADMAP.md` AI-2, AI-3, AI-7; `ENGINEERING_GUIDELINES.md` §2.1; `benchmarks/README.md` | NEEDS EVIDENCE / PLANNED | Build representative edit workload first; then AI-7 invalidation. Phase metrics are prerequisite, not a new user-facing feature. |
+| Useful debuggability | Rust debugging survey R4 reports async stepping/stack trace needs; code emits line tables only in the implemented slice. | DWARF exists; per-variable/type/async variable fidelity not generally established. | `ENGINEERING_GUIDELINES.md` §2.7; `ROADMAP.md` cross-cutting Debug info | PARTIAL | Validate actual Debug/Release stepping and variable state before changing backend. Depends on source provenance and IR mapping. |
+| Shared semantic model for multiple source representations | Rust/Go/Stack Overflow evidence indicates diagnostics, code comprehension and assist matters; none directly proves an agent syntax wins. | One human parser; `Analysis` is keyed partly by `Span`; `ashe symbols` query is integrated and top-level. | `AI_NATIVE_ROADMAP.md` ADR-001/002 and AI-4–AI-7; `COMPILER_ARCHITECTURE.md` syntax proposal | ARCHITECTURAL PREPAREDNESS PARTIAL | Keep semantic-first. AI-4 source maps/CST, then measured AI-5. Never duplicate type, ownership or semantic passes. |
+| Public binary `Bytes` / HTTP | APIs in Rust/Swift/Go/Kotlin are mature; user research supports interop/resources but no survey establishes one preferred Ashe surface. | IO3-B2 proposal merged; not public implementation. | `ROADMAP.md` IO3-B2; `IO3_B2_CORE_IO_HANDOFF.md`; `EXECUTOR_AND_MEMORY_CONTRACTS.md` | DESIGN | CORE ownership/value decisions -> buffered requests/responses -> streaming only after pull/backpressure/cancel contracts. No provider requirement. |
+| Provider-neutral runtime | Go respondents value deployability/toolchain; Rust has interop/debug concerns. | Tokio/Reqwest private implementation behind IO bridge; only one current production provider, generated executor partly coupled. | `V0.9_IO0_PROVIDER_CONTRACT.md`; `EXECUTOR_AND_MEMORY_CONTRACTS.md`; `SUBSTITUTABLE_COMPONENTS.md` | DOCUMENTED, NOT DEMONSTRATED | Reusable provider contract suite can prove future candidates; a second passing implementation is required for “substitutable.” |
+| Reproducible package ecosystem | Go survey G1 says library/docs gaps can outweigh core language barriers; R2 identifies CI cost. | Local package graph/lock; no remote package registry; dependency contents/identity guarantees are bounded. | `ROADMAP.md` v0.5 and deferred backlog; `PACKAGES_AND_MODULES.md` | PARTIAL | Improve deterministic local workflow first. Remote registry/source identity needs separate security design. |
+| AI reviewability/productivity | SO S1: 66% frustration with near-correct AI outputs; 16.3% say generated code is hard to understand. | AI-2 semantic symbol query exists; no contextual editor/structured edit/incremental test service. | AI-3 through AI-9 in `AI_NATIVE_ROADMAP.md`; `AI_NATIVE_DESIGN.md` | PLANNED | Semantic context, source maps, precise edits, tests. A second syntax remains conditional on held-out task success and precision. |
+| AOT native pipeline | Rust/Go reports value performance/deployment but are not comparable benchmarks. | textual LLVM IR + Clang/host linker. | `ROADMAP.md` v0.1, v0.9, v1.0; `COMPILER_ARCHITECTURE.md` | IMPLEMENTED SUBSET | Keep; LLVM is an implementation detail. Do not infer ABI or universal target support. |
+| Faster dev backend / JIT | HN production reports show compiler latency attracts engineering investment; not evidence for Ashe workload. | No JIT or second backend; `ashe-ir` is a structural input seam only. | `ROADMAP.md` deferred features; `COMPILER_ARCHITECTURE.md` | DEFERRED / NOT REJECTED | Prepare IR conformance only as an actual alternative is considered. Require Clang dominance in representative edit-to-executable profile. |
+| MLIR / dialect framework | LLVM ecosystem offers MLIR for multi-domain staged lowerings; no Ashe need evidenced. | One internal typed IR, one low-level LLVM backend. | `ROADMAP.md` deferred work; no specific phase | NOT PLANNED | Don't design a dialect framework. Revisit only after multiple live dialect/target pipelines produce duplicated transformations. |
+| Macros | Swift/Rust have macros; Swift Forums pitches show compile-time generation interest, not universal demand. | No language macro expansion/hygiene model; external generated bridges exist. | `ROADMAP.md` deferred macros paragraph and compiler architecture; package/tool generation is current alternative | DEFERRED | Keep external tool/package generation. Reopen only with a user workload external tools cannot address; then define hygiene, source origins, deterministic output and resource limits. |
+| Persistent node IDs | AI-4/6/7 need correspondence for sources/edits; current `Analysis` uses `Span`. | Top-level query `SymbolId` only; no general or persistent node ID. | `AI_NATIVE_ROADMAP.md` AI-4/6/7; `COMPILER_ARCHITECTURE.md` identity alternatives | OPEN / NOT PREPARED | No IDs now. Define source-snapshot and correspondence tests before deciding snapshot-local vs persistent identities. |
+| Full formal verification | Rattle provides proof techniques but is a constrained unmaintained research preview with trusted frontend/proof limitations. | Typed IR and finite safety tests, but no formal semantics/proof backend. | `acceptance-tests.md`; `ENGINEERING_GUIDELINES.md` safety and finite matrices | NOT PLANNED | Adopt invariant tables/translation validation in tests. Don't add dependent types or claim formal verification. |
+| Agent-oriented syntax | No survey source here establishes a broad preference for second syntax; token counts are not task quality. | No alternate frontend. | `AI_NATIVE_ROADMAP.md` AI-5 | PLANNED, CONDITIONAL | AI-4 and held-out task protocol required; no grammar or source-authority decision now. |
+
+### Roadmap order constraints
+
+1. Finish the agreed numeric/type work already integrated or in CORE's current branch before implementing later operations that depend on those semantics; the current main includes #97. This is a sequencing fact, not a new feature request.
+2. For additional ownership/borrowing, define source diagnostics and negative tests with the owning CORE slice before growing APIs that rely on those guarantees. `Bytes` implementation depends on a public value/ownership contract.
+3. For HTTP, implement neither public buffered API nor streaming without `Bytes` and IO provider/resource/cancellation contracts. Streaming has stronger backpressure and lifecycle dependencies than buffered body handling.
+4. For AI-3/AI-5/AI-6/AI-7, establish symbol/query identity and per-snapshot provenance first. AI-2 top-level symbols are not persistent AST identities.
+5. For new backend/JIT, preserve the shared IR and prove semantic/ownership conformance before optimizing developer latency. Do not add MLIR as a prerequisite.
+6. Tooling and distribution reliability are adoption dependencies. Surveys support docs, libraries, toolchain, and deployment as practical concerns; this favors finishing existing slices over inventing more language syntax.
+
+### Contradictions and recommended official-doc corrections (proposal only)
+
+| File and location | Current contradiction at main baseline | Proposed correction (not applied) | Evidence needed before official edit |
+|---|---|---|---|
+| `docs/ROADMAP.md` v0.9 IO3-B2 paragraph (near lines 102–103) | Calls #87 an open design PR although #87 was merged into main (merge `785d2e2`). | Describe the merged proposal and state explicitly that it does not authorize implementation; update snapshot base if still useful. | Verify current IO3 documents and merge commit. |
+| `docs/AI_NATIVE_ROADMAP.md` status/AI-2 rows (near lines 1, 41) | Correctly reports AI-2 slice 1 merged, but its phase 0b status is a pre-#104 snapshot. #104 is draft/open at `44c78c75f4d85f07995c11df33fcb3a425e11b2e` on `main@1b88ca4` as checked 2026-12-27. | Mark phase 0b as PR-open/draft and keep not-integrated, if that is still the remote state at edit time. | Recheck exact PR head, base and checks immediately before updating official status. |
+| `docs/COMPILER_ARCHITECTURE.md` current/planned workspace (§ “Current and planned workspace”, near lines 41–61) | Diagram includes `ashe-runtime` as implemented and old CLI commands; actual `cargo metadata` has no `ashe-runtime` crate. | Replace with the actual workspace graph and mark bundled runtime support as generated C/LLVM/CLI components, not an independent crate. | Confirm Cargo graph and current CLI source. |
+| `docs/COMPILER_ARCHITECTURE.md` § Responsibilities | Some paragraphs describe parser/semantics/runtime boundaries as if intended seams are interchangeable; actual facts show AST direct traversal, span-keyed analysis, generated executor and one IO provider. | Add “boundary documented vs demonstrated” matrix and actual coupling limits, linking `SUBSTITUTABLE_COMPONENTS.md`. | Validate exact code against current main; no alternative implementation exists. |
+| `docs/AI_NATIVE_ROADMAP.md` AI-7 | Correctly defers persistent IDs; do not alter it to introduce persistent identity as an architecture requirement. | Keep decision open; add only snapshot-local provenance and clean-vs-incremental conformance acceptance if the owner agrees. | AI-7 design gate; no ID schema selected. |
+
+These recommendations are for a future separately authorized documentation change. This branch does not alter `ROADMAP.md`, `AI_NATIVE_ROADMAP.md` or `COMPILER_ARCHITECTURE.md`.
