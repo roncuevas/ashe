@@ -811,7 +811,7 @@ fn main() {
 "#;
     let llvm_ir = compile_ashe(source);
     common::assert_generated_llvm_has_sanitizer_hooks(&llvm_ir);
-    common::assert_sanitizers_detect_intentional_faults();
+    common::sanitizer_controls::assert_sanitizers_detect_intentional_faults();
     assert_ffi_sanitized_execution(&llvm_ir, C_FIXTURE, "29\n1\n1\n");
     assert_ffi_thread_sanitized_execution(&llvm_ir, C_FIXTURE, "29\n1\n1\n");
 }
