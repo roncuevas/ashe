@@ -427,6 +427,7 @@ impl Parser<'_, '_> {
         };
         let end = self.previous_token().span.end;
         Ok(ashe_ast::ForeignFunctionDecl {
+            symbol: name.clone(),
             name,
             async_span,
             type_parameters,

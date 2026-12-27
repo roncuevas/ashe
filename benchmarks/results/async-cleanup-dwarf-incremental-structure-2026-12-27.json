@@ -1,0 +1,158 @@
+{
+  "benchmark": "Incremental LLVM structure comparison for PR #81 over main bf8cbdf",
+  "captured_at_utc": "2026-12-27T05:03:02.358159+00:00",
+  "fixture": "benchmarks/fixtures/async-throws-cleanup-64.ashe",
+  "fixture_sha256": "2092768dac999df1f1f3ef2edb6769cccddf9d97fe54bd5b10a4647f32625862",
+  "expected_stdout": "0\n",
+  "expected_stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+  "host": {
+    "platform": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "python": "3.14.7"
+  },
+  "toolchain": {
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "clang": "Homebrew clang version 22.1.8",
+    "opt": "Homebrew LLVM version 22.1.8",
+    "llvm_dwarfdump": "Homebrew LLVM version 22.1.8"
+  },
+  "variants": {
+    "baseline_main_bf8cbdf": {
+      "commit": "bf8cbdf2dc51cac26582726575def6566e8d1ca3",
+      "cli_sha256": "2e7f12c12d8fabab99a93e784d5bb41b14e751d79e3c09de9dee001137fa6aea",
+      "emitter_sha256": "b8b2af77a041299e202b07d775553fb2e9de945eeff9dd3544e541a6d9c2f20a",
+      "modes": {
+        "debug": {
+          "bytes": 7721984,
+          "sha256": "17b5366c60938b345012b312c40cb2c52f9b59419a946fedbe4ccb54f923c021",
+          "functions_declared": 21,
+          "basic_blocks": 34410,
+          "instructions": 146276,
+          "labels": {
+            "await_cleanup": 64,
+            "error_cleanup": 0,
+            "await_cancel": 64,
+            "drop_live": 16642,
+            "drop_end": 16642,
+            "taskgroup_cancel": 2
+          },
+          "cancel_future_helpers": {
+            "definitions": 1,
+            "definition_sites": 1,
+            "call_sites": 25024,
+            "names": [
+              "__ashe.cancel.future.0"
+            ]
+          },
+          "implicit_location_nodes": 0,
+          "dbg_reference_count": 145304,
+          "suspend_points": 70,
+          "opt_verify_exit": 0,
+          "opt_verify_stderr_empty": true
+        },
+        "nodebug": {
+          "bytes": 425666,
+          "sha256": "6221481fb447a3759ed3261fe4f5967f213a6fce9ea5bdacc57bbbb57ad1e9e1",
+          "functions_declared": 21,
+          "basic_blocks": 2094,
+          "instructions": 8885,
+          "labels": {
+            "await_cleanup": 1,
+            "error_cleanup": 3,
+            "await_cancel": 64,
+            "drop_live": 514,
+            "drop_end": 514,
+            "taskgroup_cancel": 2
+          },
+          "cancel_future_helpers": {
+            "definitions": 1,
+            "definition_sites": 1,
+            "call_sites": 832,
+            "names": [
+              "__ashe.cancel.future.0"
+            ]
+          },
+          "implicit_location_nodes": 0,
+          "dbg_reference_count": 0,
+          "suspend_points": 70,
+          "opt_verify_exit": 0,
+          "opt_verify_stderr_empty": true
+        }
+      }
+    },
+    "candidate_pr81_42d11ee": {
+      "commit": "42d11ee636cec274a8cb6cc2db17c9789f824fa4",
+      "cli_sha256": "782c05adb0a47f7c3a53247cbae02d1c6a73ccab2f93a593c15d5abb753bb920",
+      "emitter_sha256": "49a3e97de56c9cdaa9a80df598b609bed8e1e5cfae71bc4d4c54995dd93146be",
+      "modes": {
+        "debug": {
+          "bytes": 513304,
+          "sha256": "40517738b33a532dffa0d1a2784f9ed4377713ebf29218346878c3637dc5300d",
+          "functions_declared": 21,
+          "basic_blocks": 2094,
+          "instructions": 8885,
+          "labels": {
+            "await_cleanup": 1,
+            "error_cleanup": 3,
+            "await_cancel": 64,
+            "drop_live": 514,
+            "drop_end": 514,
+            "taskgroup_cancel": 2
+          },
+          "cancel_future_helpers": {
+            "definitions": 1,
+            "definition_sites": 1,
+            "call_sites": 832,
+            "names": [
+              "__ashe.cancel.future.0"
+            ]
+          },
+          "implicit_location_nodes": 2,
+          "dbg_reference_count": 7910,
+          "suspend_points": 70,
+          "opt_verify_exit": 0,
+          "opt_verify_stderr_empty": true
+        },
+        "nodebug": {
+          "bytes": 425666,
+          "sha256": "6221481fb447a3759ed3261fe4f5967f213a6fce9ea5bdacc57bbbb57ad1e9e1",
+          "functions_declared": 21,
+          "basic_blocks": 2094,
+          "instructions": 8885,
+          "labels": {
+            "await_cleanup": 1,
+            "error_cleanup": 3,
+            "await_cancel": 64,
+            "drop_live": 514,
+            "drop_end": 514,
+            "taskgroup_cancel": 2
+          },
+          "cancel_future_helpers": {
+            "definitions": 1,
+            "definition_sites": 1,
+            "call_sites": 832,
+            "names": [
+              "__ashe.cancel.future.0"
+            ]
+          },
+          "implicit_location_nodes": 0,
+          "dbg_reference_count": 0,
+          "suspend_points": 70,
+          "opt_verify_exit": 0,
+          "opt_verify_stderr_empty": true
+        }
+      }
+    }
+  },
+  "method": "Temporary untracked local helper emitted textual LLVM modules for the fixture in both worktrees with debug and nodebug settings; a local script counted bytes, blocks, instructions, labels, helper definitions/call sites, metadata nodes, and ran opt -passes=verify. No timing claim is made from this structural run.",
+  "context": [
+    "baseline_main_bf8cbdf is main@bf8cbdf2dc51cac26582726575def6566e8d1ca3, which already contains PRs #74, #86, and #83.",
+    "candidate_pr81_42d11ee is PR #81 reviewed head 42d11ee636cec274a8cb6cc2db17c9789f824fa4; its tree equals merged main 84c733e331b66294ac88057f0cb96cceffb1ab92 (tree ee50d7ace1402eacd192122fde5704a133392caa).",
+    "All four modules passed opt -passes=verify with exit 0 and empty stderr."
+  ],
+  "limitations": [
+    "Structural module counts only; no executable runtime or compile-time measurement is recorded here.",
+    "One canonical 64-child fallible fixture shape; not a general benchmark or proof of all async shapes.",
+    "Temporary local paths from the raw capture are intentionally omitted."
+  ]
+}

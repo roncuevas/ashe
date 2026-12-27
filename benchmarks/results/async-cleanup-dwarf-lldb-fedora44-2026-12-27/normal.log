@@ -1,0 +1,57 @@
+(lldb) target create /out/dwarf-normal
+Current executable set to '/out/dwarf-normal' (aarch64).
+(lldb) breakpoint set --file async-cleanup-dwarf-debug.ashe --line 8
+Breakpoint 1: 2 locations.
+(lldb) breakpoint set --file async-cleanup-dwarf-debug.ashe --line 9
+Breakpoint 2: where = dwarf-normal`ashe_work.resume + 544 at async-cleanup-dwarf-debug.ashe:9:5, address = 0x000000000040e4e0
+(lldb) run
+warning: (aarch64) /lib64/libgcc_s.so.1 Mismatch addresses for section container when merging with /lib64/libgcc_s.so.1, expected: 0x1e908, actual: 0x1e8f4
+warning: (aarch64) /lib64/libm.so.6 Mismatch addresses for section container when merging with /lib64/libm.so.6, expected: 0xafbb8, actual: 0xafb9c
+Process 57 launched: '/out/dwarf-normal' (aarch64)
+Process 57 stopped
+* thread #1, name = 'dwarf-normal', stop reason = breakpoint 1.1
+    frame #0: 0x000000000040e368 dwarf-normal`ashe_work.resume at async-cleanup-dwarf-debug.ashe:8:5
+   5   	async fn work() -> Int {
+   6   	    const resource = "owned resource"
+   7   	    const first = leaf(1)
+-> 8   	    const a = await first
+    	    ^
+   9   	    const second = leaf(2)
+   10  	    const b = await second
+   11  	    print(resource)
+(lldb) bt
+* thread #1, name = 'dwarf-normal', stop reason = breakpoint 1.1
+  * frame #0: 0x000000000040e368 dwarf-normal`ashe_work.resume at async-cleanup-dwarf-debug.ashe:8:5
+    frame #1: 0x000000000040e9d8 dwarf-normal`ashe_main.resume at async-cleanup-dwarf-debug.ashe:16:9
+    frame #2: 0x000000000040e028 dwarf-normal`main + 68
+    frame #3: 0x0000fffff7d06f1c libc.so.6`__libc_start_call_main + 124
+    frame #4: 0x0000fffff7d0705c libc.so.6`__libc_start_main@@GLIBC_2.34 + 156
+    frame #5: 0x000000000040d970 dwarf-normal`_start + 48
+(lldb) thread step-over
+1
+Process 57 stopped
+* thread #1, name = 'dwarf-normal', stop reason = breakpoint 2.1 -8.1
+    frame #0: 0x000000000040e4e0 dwarf-normal`ashe_work.resume at async-cleanup-dwarf-debug.ashe:9:5
+   6   	    const resource = "owned resource"
+   7   	    const first = leaf(1)
+   8   	    const a = await first
+-> 9   	    const second = leaf(2)
+    	    ^
+   10  	    const b = await second
+   11  	    print(resource)
+   12  	    return a + b
+(lldb) bt
+* thread #1, name = 'dwarf-normal', stop reason = breakpoint 2.1 -8.1
+  * frame #0: 0x000000000040e4e0 dwarf-normal`ashe_work.resume at async-cleanup-dwarf-debug.ashe:9:5
+    frame #1: 0x000000000040e9d8 dwarf-normal`ashe_main.resume at async-cleanup-dwarf-debug.ashe:16:9
+    frame #2: 0x000000000040e028 dwarf-normal`main + 68
+    frame #3: 0x0000fffff7d06f1c libc.so.6`__libc_start_call_main + 124
+    frame #4: 0x0000fffff7d0705c libc.so.6`__libc_start_main@@GLIBC_2.34 + 156
+    frame #5: 0x000000000040d970 dwarf-normal`_start + 48
+(lldb) continue
+2
+owned resource
+3
+Process 57 resuming
+Process 57 exited with status = 0 (0x00000000)
+(lldb) quit
