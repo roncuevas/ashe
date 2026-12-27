@@ -1,6 +1,6 @@
 # Compiler optimization opportunities
 
-**Snapshot:** Ashe main `1b88ca44c62417b3aee0ef969d46e9658fd84526`, 2026-12-27. No benchmark was run for this research document.
+**Snapshot:** Ashe main `1b88ca44c62417b3aee0ef969d46e9658fd84526`, 2026-12-27. No benchmark was run for phases 1 and 2. Phase 3, at the end, adds the first measurements and changes the ranking.
 
 ## Executive summary
 
@@ -121,3 +121,40 @@ The current roadmap already plans measured incremental tooling, formatter/LSP, s
 4. **EXPERIMENT:** debug fidelity and current async IR/Clang stages on the existing fixture family; no new expensive campaign without a product question.
 5. **DEFER:** arenas, generic interning, broad parallel analysis, PGO, ThinLTO, Cranelift/JIT and MLIR until their corresponding phase dominates measured workloads.
 6. **REJECT (current scope):** a homegrown general optimizer duplicating LLVM passes with no demonstrated semantic opportunity or test corpus.
+
+## Phase 3: first measurements
+
+Earlier phases ran no benchmarks. A later review measured small synthetic programs on one macOS arm64 host. Method, limits, and scripts are in [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md).
+
+### Effect on the earlier ranking
+
+| Earlier position | Verdict | Evidence |
+|---|---|---|
+| Measure phases first | CONFIRMED | Measurement changed the order below |
+| Incremental analysis ranked first | DISAGREED for measured programs | 1,500 functions: about 45 ms in Ashe, 532–985 ms in Clang |
+| Async IR growth | COMPLEMENTED | Synchronous `try` has the same growth and is not fixed |
+| Alternate backend has potentially large benefit | DISAGREED | Rust reports an average of 10–15% from Cranelift for single-crate builds |
+| No interning, arenas, or general optimizer | CONFIRMED | Analysis time does not justify them |
+| Run-time cost unknown | COMPLEMENTED | Five workloads match Rust; string building is 4 times slower |
+
+### Opportunities by category
+
+"LLVM?" asks whether LLVM already solves the problem.
+
+| Category | Opportunity | Evidence | LLVM? | Risk | Metric | On the roadmap? |
+|---|---|---|---|---|---|---|
+| Compile time | Share synchronous error cleanup | 400 calls: 17.04 s, Rust 0.62 s | No, it is the victim | Medium: drop order | IR lines and seconds over n | No |
+| Compile time | Prebuilt async runtime object | Compiled on every async build | No | Low | Build time | No |
+| Compile time | Cache constant folding per node | 3,000 chained additions: 154 ms | No | Low | `check` time over n | No |
+| Run time | Direct string building | 339.7 ms, Rust 85.1 ms | No | Low to medium | String workload | No |
+| Run time | Write strings in one call | 1,116 ms, C `puts` 84 ms | No | Low | Output workload | No |
+| Run time | Function attributes on emitted IR | Only inlining hints on async helpers, `noreturn`, and test sanitizers; no `nounwind` or `noalias` | Partly inferred | Medium: a false attribute is undefined behavior | Needs a workload that improves | No |
+| Program memory | Tagged union for enums | 64 cases: 935 MB for 1M values | No | Medium: drop and copy glue | Peak memory | Open question |
+| Compiler memory | None proposed | Not profiled | – | – | Peak memory | – |
+| Binary size | Share error cleanup | 800 calls: 4.0 MB debug executable | No in debug | Medium | File size | No |
+| Startup | None proposed | Not measured alone | – | – | – | – |
+| Diagnostic latency | Report several syntax errors per run | Parser stops at the first | No | Medium: follow-on errors | Runs needed to fix a file | Stated as a parser duty, not built |
+| Productivity | Trap reason, location, and flush | Silent exit today | No | Low | Time to find a fault | Observation only |
+| Agent tokens | Better errors before new syntax | [Research on type errors](https://arxiv.org/abs/2606.01522) favors detail | No | Low | Attempts per solved task | Partly |
+
+**Revised order:** cleanup sharing, trap reports, enum layout, strings and output, prebuilt runtime. Build a realistic edit trace before any incremental engine; that earlier recommendation stands.

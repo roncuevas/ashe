@@ -203,3 +203,23 @@ These are documentation reconciliation tasks, not reasons to alter active PR bra
 | `docs/AI_NATIVE_ROADMAP.md` AI-7 | Correctly defers persistent IDs; do not alter it to introduce persistent identity as an architecture requirement. | Keep decision open; add only snapshot-local provenance and clean-vs-incremental conformance acceptance if the owner agrees. | AI-7 design gate; no ID schema selected. |
 
 These recommendations are for a future separately authorized documentation change. This branch does not alter `ROADMAP.md`, `AI_NATIVE_ROADMAP.md` or `COMPILER_ARCHITECTURE.md`.
+
+## Phase 3: gaps found by running the compiler
+
+**State on 2026-12-27:** `origin/main` is `d894672`. #106 merged, recording CORE-2A-2 as complete. #107 (float printing) is open. #104 is still a draft at the same commit. Refresh these before reuse. Evidence is in [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md).
+
+| Gap | Roadmap state | Proposed place | Depends on |
+|---|---|---|---|
+| Quadratic synchronous cleanup | Not recorded | Defect fix now | Nothing |
+| Trap reason, location, and flush | Observation in `CORE_2_NUMERICS.md` | Diagnostics work | Nothing |
+| Unary minus precedence | Documented as current | Owner decision before CORE-3 | Owner |
+| Parser recovery and depth limit | `COMPILER_ARCHITECTURE.md` lists recoverable parse errors as a duty; no stage or depth limit found | Before a language server | Nothing |
+| Enum storage | Open question | Before exporting enums | Nothing |
+| Error conversion in `try` | Not found; CORE-6 covers only catch and rules out error unions | With CORE-6 | Owner |
+| Non-copyable resource type | `deinit` is in "Later" and waits for reference types | Before public streaming I/O | CORE-4 methods; owner |
+| IR form for ownership | Not found | Decision before CORE-9 and CORE-12 | Result of the cleanup fix |
+| String building and output | Not found | With standard library work | Nothing |
+
+**Order changed.** `deinit` need not wait for the reference-type decision: a non-copyable struct can have a destructor without shared references. AI-7 can stay late, because analysis is not the current bottleneck.
+
+**Earlier findings.** Documentation drift and the CORE, `Bytes`, and HTTP order are CONFIRMED.

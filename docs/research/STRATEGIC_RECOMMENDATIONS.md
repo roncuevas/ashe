@@ -269,3 +269,35 @@ These are gaps in evidence and user-facing completeness, not missing language fe
 | Persistent node IDs | DEFER | Snapshot provenance and ambiguity tests first. IDs are not current semantic contract. |
 | Dependent types / required proof assistant | REJECT for current product scope | No target-user benefit evidence; would reshape language/TCB. Revisit only for a defined high-assurance market. |
 | Weaken ownership or bounds checks for speed | REJECT | Conflicts with safety and no proof-based measured benefit. |
+
+## Phase 3: combined position
+
+This section joins both investigations. Evidence, diagrams, and scripts are in [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md). It does not change the official roadmap.
+
+**Is Ashe the right language?** Plausibly. The strongest distinct position is memory safety without lifetimes or a garbage collector, by keeping borrows call-scoped. User demand is still unproven.
+
+**Is it being built well?** Yes in structure. Both investigations agree on one semantic authority, a typed IR, and no rewrite. The gaps are in ordinary behavior: build scaling, silent failures, and text handling.
+
+### Priorities
+
+| # | Action | Position |
+|---:|---|---|
+| 1 | Share synchronous error cleanup | ADOPT |
+| 2 | Report traps and flush output | ADOPT |
+| 3 | Decide unary minus and error conversion | OWNER DECISION |
+| 4 | Parser depth limit and recovery | ADOPT |
+| 5 | Tagged-union enums | ADOPT |
+| 6 | Direct string building and output | ADOPT |
+| 7 | Nested places (CORE-10a) | KEEP |
+| 8 | Non-copyable type with destructor | PREPARE |
+| 9 | Choose tree or control-flow IR | DECIDE before closures |
+| 10 | Realistic edit trace, provider tests, ownership-error study | KEEP from Phase 2 |
+
+### Where this differs from earlier phases
+
+- Phase 2 said not to change public semantics now. Unary minus and error conversion are exceptions worth deciding, because existing code raises their cost.
+- Phase 2 ranked incremental work near the top. Measurements put Clang and linking first.
+- An earlier table says "REJECT" for MLIR and a later one says "DEFER". DEFER is the combined position.
+- Phase 1 described ownership cleanup as centralized. It is shared between IR lowering and the LLVM backend.
+
+Remaining disagreements, with the experiment that would settle each, are in section 12 of the review.

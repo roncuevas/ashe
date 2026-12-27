@@ -126,7 +126,7 @@ Open: whether analysis results should use snapshot-local node handles rather tha
 - LLVM Language Reference: <https://llvm.org/docs/LangRef.html>; Clang command guide: <https://clang.llvm.org/docs/CommandGuide/clang.html>.
 - GCC internals: <https://gcc.gnu.org/onlinedocs/gccint/>.
 - Zig language reference: <https://ziglang.org/documentation/master/>.
-- Kotlin compiler and FIR: <https://kotlinlang.org/docs/fir-overview.html>.
+- Kotlin compiler and FIR: <https://github.com/JetBrains/kotlin/blob/master/docs/fir/fir-basics.md> (replaces a link that returned 404 on 2026-12-27).
 - Roslyn compiler platform: <https://github.com/dotnet/roslyn/blob/main/docs/wiki/Roslyn-Overview.md>.
 - Cranelift: <https://github.com/bytecodealliance/wasmtime/tree/main/cranelift>.
 - MLIR: <https://mlir.llvm.org/docs/>.
@@ -146,7 +146,7 @@ The labels answer two different questions: whether code is separated today, and 
 | Parser -> AST/CST | **Strongly coupled** | `ashe-parser` constructs `ashe_ast::Program` directly. There is no CST; comments/trivia and original spellings are discarded. | A second parser can construct the same AST, but cannot preserve its own lossless syntax via current AST. Formatter/source maps require an additional representation-specific layer. |
 | AST -> semantic analysis | **Partially coupled (high semantic impact)** | `ashe-semantics` depends on `ashe-ast`; `Analyzer` holds `&Program` and source text. `Analysis` records type/ownership/call facts under `Span`. | A second AST producer must preserve all required AST shapes and non-overlapping spans expected by analysis. There is no syntax-neutral semantic input contract. Replacing AST requires semantic traversal changes. |
 | Name resolution and type/ownership | **Strongly coupled to current AST representation** | Resolution/type checking traverses AST directly; `move_analysis` also takes AST and spans. `ashe-modules` supplies parsed programs. The rules are centralized in one semantic crate; no second semantic engine exists. | Reusing one semantic engine is feasible only after a second frontend creates the current canonical AST or a reviewed normalized input. It is not feasible by swapping parser tokens alone. |
-| Analysis -> lowering | **Strongly coupled / direct internal API** | `ashe-ir` depends on `ashe-ast`, `ashe-semantics` and `ashe-parser`; `lower(&AstProgram, &Analysis)` traverses AST and looks up span-keyed facts. | A changed AST identity or source representation affects both `Analysis` keys and lowering. A backend-only change does not address this seam. |
+| Analysis -> lowering | **Strongly coupled / direct internal API** | `ashe-ir` depends on `ashe-ast` and `ashe-semantics` (`ashe-parser` is a test-only dependency; corrected in Phase 3); `lower(&AstProgram, &Analysis)` traverses AST and looks up span-keyed facts. | A changed AST identity or source representation affects both `Analysis` keys and lowering. A backend-only change does not address this seam. |
 | Typed IR -> LLVM backend | **Separated structurally, but not demonstrated** | `ashe-codegen-llvm` depends on `ashe-ir` only and `emit(&Program)` consumes IR; output is textual LLVM. No alternate production backend implements the same contract. | A backend could consume current IR without changing semantic analysis, but needs a finite IR verifier/conformance suite for observable outputs, traps, errors, ownership/drop and debug locations. IR is internal and includes source spans/ABI tags. |
 | Backend -> native toolchain/linker | **Partially coupled** | CLI invokes the system `clang` process, with flags/platform/link selection in CLI command code. No single toolchain contract or second linker integration is demonstrated. | Replacing Clang means adapting command/flags, LLVM version behavior, object/link options, diagnostics, and platform conditions. Keep textual LLVM as an internal protocol; no stable object ABI follows. |
 | Compiler -> runtime/executor | **Strongly coupled in generated code** | Task/future frame state machine and ready queue behavior are emitted by codegen and internal C runtime support. `EXECUTOR_AND_MEMORY_CONTRACTS.md` explains ownership and lifecycle, but there is no independent executor implementation. | A new executor/scheduler needs codegen/runtime cooperation and conformance for scheduling order, cancellation, joins, errors, frames, cleanup and owner-thread rules. It is not a provider-only swap. |
@@ -221,3 +221,18 @@ future frontend ---/                                      |                     
 ```
 
 The intermediate `shared semantic input/AST`, node correspondence, and backend conformance APIs are **not current implementation**. The target does not require a second compiler, persistent IDs, a universal IR framework, or runtime vtables. Source maps stay frontend-specific while the semantic/IR payload stays shared.
+
+## Phase 3: independent review
+
+A second investigation read the same code separately. Full evidence is in [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md).
+
+| Finding in this document | Verdict | Detail |
+|---|---|---|
+| Dependency direction is sound; no rewrite | CONFIRMED | Same conclusion from manifests and code |
+| `Span` joins provenance and identity | CONFIRMED | No collision in 25,682 expressions, so this is a future limit and not a present bug |
+| No boundary is proven substitutable | CONFIRMED | Bridge operations also carry Tokio in their names |
+| Typed IR is a practical backend seam | COMPLEMENTED | Drop flags, temporaries, and error cleanup live in the LLVM crate. A second backend would have to repeat them |
+| Parser boundary | COMPLEMENTED | It stops at the first syntax error and overflows the stack on very deep input |
+| `ashe-ir` depends on `ashe-parser` | DISAGREED | Test-only dependency; corrected above |
+
+**Added recommendation.** Make the IR carry every ownership action, so that codegen only translates it. Decide whether that needs a control-flow IR before closures and `defer` are designed. The review compares three target architectures, with diagrams, in its section 4.
