@@ -28,7 +28,7 @@ Usage:
     python3 scripts/check_architecture.py [--toolchain 1.100.1] [--metadata-file PATH]
 
 Exit status: 0 when the layering and both bridge variants hold, 1 on
-violations, 2 on usage or metadata errors.
+violations (including an empty workspace), 2 on usage or metadata errors.
 """
 
 from __future__ import annotations
@@ -79,11 +79,15 @@ DENIED_EXTERNAL = (
     "tokio",
     "reqwest",
     "rustls",
+    "native-tls",
+    "openssl",
     "hyper",
     "h2",
     "mio",
     "async-std",
+    "smol",
     "ureq",
+    "isahc",
     "llvm-sys",
     "inkwell",
 )
@@ -223,7 +227,8 @@ def check(metadata: dict) -> tuple[list[str], dict[str, int]]:
     outgoing: dict[str, list[tuple[str, str, str]]] = {}
     for node in metadata["resolve"]["nodes"]:
         for dependency in node["deps"]:
-            for dep_kind in dependency["dep_kinds"]:
+            # Cargo always reports at least one kind; an empty list must not drop the edge.
+            for dep_kind in dependency["dep_kinds"] or [{"kind": None, "target": None}]:
                 kind = dep_kind["kind"] or "normal"
                 platform = dep_kind["target"] or "all platforms"
                 counts[kind] = counts.get(kind, 0) + 1
@@ -233,6 +238,7 @@ def check(metadata: dict) -> tuple[list[str], dict[str, int]]:
         if source_name == TOP_LAYER or source_name not in LAYERS:
             continue
         allowed = _allowed_closure(source_name)
+        reported: set[tuple[str, str]] = set()
         seen = {member}
         queue: deque[tuple[str, list[str]]] = deque([(member, [])])
         while queue:
@@ -244,7 +250,9 @@ def check(metadata: dict) -> tuple[list[str], dict[str, int]]:
                 next_steps = steps + [_step(names[current], names[target], kind, platform)]
                 target_name = names[target]
                 if target in member_names and member_names[target] not in allowed:
-                    if len(next_steps) == 1:
+                    if (source_name, target_name) in reported:
+                        pass
+                    elif len(next_steps) == 1:
                         violations.append(
                             f"{source_name} -> {target_name} [{kind}, {platform}]: "
                             "not an allowed workspace dependency"
@@ -254,11 +262,12 @@ def check(metadata: dict) -> tuple[list[str], dict[str, int]]:
                             f"{source_name} reaches workspace crate {target_name}: "
                             + "; ".join(next_steps)
                         )
-                if _denied(target_name):
+                if _denied(target_name) and (source_name, target_name) not in reported:
                     violations.append(
                         f"{source_name} reaches denied crate {target_name}: "
                         + "; ".join(next_steps)
                     )
+                    reported.add((source_name, target_name))
                 queue.append((target, next_steps))
     return violations, counts
 

@@ -149,9 +149,36 @@ class NegativeControls(unittest.TestCase):
         self.assertViolation(graph, "workspace has no members")
 
     def test_allowed_transitive_chain_passes(self):
-        # ashe-loader reaches ashe-lexer only through ashe-parser, which is inside its closure.
-        violations, _ = arch.check(clean_graph())
+        # ashe-loader's only direct dependency is ashe-parser; it reaches ashe-lexer
+        # only through ashe-parser, which lies inside its allowed closure.
+        deps = clean_graph_deps()
+        deps["ashe-loader"] = [dep("ashe-parser")]
+        violations, _ = arch.check(metadata(FRONTEND, [], deps))
         self.assertEqual(violations, [])
+
+    def test_empty_dependency_kind_list_keeps_the_edge(self):
+        deps = clean_graph_deps()
+        deps["ashe-ast"] = [{"pkg": "tokio 1.0.0 (registry)", "dep_kinds": []}]
+        self.assertViolation(metadata(FRONTEND, ["tokio"], deps), "ashe-ast reaches denied crate tokio")
+
+    def test_async_std_is_denied(self):
+        deps = clean_graph_deps()
+        deps["ashe-package"] = [dep("async-std")]
+        self.assertViolation(metadata(FRONTEND, ["async-std"], deps), "ashe-package reaches denied crate async-std")
+
+    def test_native_tls_is_denied(self):
+        deps = clean_graph_deps()
+        deps["ashe-lexer"] = [dep("native-tls")]
+        self.assertViolation(metadata(FRONTEND, ["native-tls"], deps), "ashe-lexer reaches denied crate native-tls")
+
+    def test_denied_crate_is_reported_once_per_source(self):
+        deps = clean_graph_deps()
+        deps["ashe-parser"] = [dep("ashe-ast"), dep("ashe-lexer"), dep("helper")]
+        deps["helper"] = [dep("tokio")]
+        deps["ashe-ast"] = [dep("tokio")]
+        violations, _ = arch.check(metadata(FRONTEND, ["helper", "tokio"], deps))
+        hits = [v for v in violations if v.startswith("ashe-parser reaches denied crate tokio")]
+        self.assertEqual(len(hits), 1, hits)
 
     def test_ureq_is_denied(self):
         deps = clean_graph_deps()
