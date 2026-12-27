@@ -1,7 +1,7 @@
 # Roadmap change proposal
 
 **Status:** proposed edits to the official roadmap; do not apply without owner authorization.
-**Main baseline:** `81173654fa1041829f7ef88484be17533fa54b66`.
+**Main baseline at PR A preparation:** `5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5`.
 **Scope:** consolidate existing CORE/IO/AI-Native/runtime roadmap; this is not a parallel release roadmap.
 
 ## Executive proposal

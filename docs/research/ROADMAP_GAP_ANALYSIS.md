@@ -1,12 +1,12 @@
 # Roadmap gap analysis
 
-**Audit baseline:** integrated `origin/main` `1b88ca44c62417b3aee0ef969d46e9658fd84526`, 2026-12-27. The original baseline predates the subsequent integration of #97. At current main `1b88ca44`, #97 is integrated; #104 remains an open draft at head `44c78c75f4d85f07995c11df33fcb3a425e11b2e` (checked 2026-12-27). This document does not alter official roadmaps.
+**Audit baseline:** integrated `origin/main` `1b88ca44c62417b3aee0ef969d46e9658fd84526`, 2026-12-27. PR states in the dated phase tables below are historical. At current integration baseline `origin/main@5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5`, #104 and #110 are integrated, #113 records current CI policy, and draft #114 is the only open PR found; its reference-query implementation is not in main. See [`README.md`](README.md) for its exact head and checks. This document does not alter official roadmaps.
 
 ## Executive summary
 
-Most major feature families are already represented in the official roadmaps. The strategic problem is less “missing roadmap ideas” than accurate state, finite acceptance gates, and dependencies. In particular: the `ROADMAP.md` IO3-B2 entry still describes #87 as open after its merge; `AI_NATIVE_ROADMAP.md` needs to distinguish implemented AI-2 slice 1 from the current phase 0b draft #104; `COMPILER_ARCHITECTURE.md` has stale workspace/CLI descriptions; and v0.9 has bounded integrated slices but no global GO.
+Most major feature families are already represented in the official roadmaps. The strategic problem is less “missing roadmap ideas” than accurate state, finite acceptance gates, and dependencies. At the audit snapshot, `ROADMAP.md` still described #87 as open after its merge, and AI-2 statuses were behind. Those are historical findings; `AI_NATIVE_ROADMAP.md` has since been updated by #110 on main. `COMPILER_ARCHITECTURE.md` still has older workspace/CLI descriptions; v0.9 has bounded integrated slices but no global GO.
 
-Do not start later slices that depend on public contracts or source/tooling boundaries still open. CORE numeric work in #97 is integrated; refresh AI-2 status if #104 lands or changes; reconcile IO3-B2 after the #87 document merge; keep release gates scoped to concrete capabilities. The official roadmap remains the authority; recommendations here are proposed prioritization only.
+Do not start later slices that depend on public contracts or source/tooling boundaries still open. CORE numeric work in #97 and AI-2 documentation through #110 are integrated. Refresh statuses from current main and PRs; keep release gates scoped to concrete capabilities. The official roadmap remains the authority; recommendations here are proposed prioritization only.
 
 ## Status definitions
 
@@ -31,7 +31,7 @@ Do not start later slices that depend on public contracts or source/tooling boun
 |---|---|---|---|
 | AI-0 | Audit and architecture principles — done as documentation | `AI_NATIVE_ROADMAP.md`, AI-0/1 report | Good principles; do not duplicate with a second compiler or syntax before evidence |
 | AI-1 | Token and CLI baseline — partial | `benchmarks/ai-native/`, reports | Existing tokenizer baseline is a formatting/sample characterization, not agent productivity. Need cross-language and held-out agent tasks before grammar claims |
-| AI-2 | Semantic index/queries — partially integrated | `ashe-query`, `ashe symbols` in main; PR #104 remains an open draft at `44c78c75f4d85f07995c11df33fcb3a425e11b2e` (remote check 2026-12-27); it is not integrated evidence | `AI_NATIVE_ROADMAP.md` still says 0b unimplemented/unauthorized and lists older PR state. Update after #104 resolves. Existing `symbols` is a query, not syntax |
+| AI-2 | Semantic index/queries — partially integrated, with later draft work | `ashe-query`, `ashe symbols` and generated-module support from #104 are integrated; #110's design/documentation work is integrated. Draft #114 proposes top-level references at head `96e37f1c75f0fc138f9a8ce1f95ed0d11178f9d0`; it is not integrated evidence | Keep `symbols` as a semantic query, not syntax. #114 is independent of cleanup/ownership decisions; assess its package type-resolution finding on its own PR. |
 | AI-3 | Budgeted context | Planned, no full tool in main | Depends on query contracts and measured context usefulness. Do not duplicate IDE index |
 | AI-4 | Lossless CST/formatter/source maps | Planned, no lossless CST today | Depends on stable human grammar and CORE input; trivia loss is current. Avoid adopting Rowan/Salsa without fit measurements |
 | AI-5 | Agent representation | Planned, no grammar selected and no second frontend | Depends on AI-4 and held-out agent-task evidence. No Caveman/extension/authority decision implied |
@@ -136,12 +136,12 @@ CI layering and nested-bridge checks are validation support, not substitutes
 for semantic or runtime contract conformance.
 ```
 
-The main ordering risk is starting public HTTP before Bytes/ownership decisions, or starting cross-syntax editing/identity before source provenance exists. Current roadmap ordering is broadly appropriate. Numerical work in #97 is integrated; later CORE work that relies on those integer semantics should use current main evidence. AI #104 is limited phase 0b; it must not be confused with AI-3 or a new frontend.
+The main ordering risk is starting public HTTP before Bytes/ownership decisions, or starting cross-syntax editing/identity before source provenance exists. Current roadmap ordering is broadly appropriate. Numerical work in #97 is integrated. AI-2 work in #104/#110 is integrated within its recorded bounds; open #114 is a references proposal, not AI-3 or a second frontend.
 
 ## Contradictions and documentation drift
 
 1. `ROADMAP.md`'s IO3-B2 paragraph still says PR #87 is open and cites older snapshot bases; #87 merged at `785d2e2` before this audit.
-2. `AI_NATIVE_ROADMAP.md` reports phase 0b as not implemented/authorized; current PR #104 is a draft/open on current main at the head recorded above, not integrated.
+2. `AI_NATIVE_ROADMAP.md` and #104/#110 status passages below reflect earlier snapshots. #110 is integrated at `main@8117365`; draft #114 is current open work and remains unintegrated.
 3. `COMPILER_ARCHITECTURE.md` includes old CLI command/runtime statements that conflict with current workspace and `STATUS.md`.
 4. A number of stage reports cite historical baselines and aren't current-main performance measurements; this is acceptable when clearly labelled, but must not be summarized as a current cumulative result.
 
@@ -150,18 +150,18 @@ These are documentation reconciliation tasks, not reasons to alter active PR bra
 ## Sources
 
 - Main `1b88ca4`, `docs/ROADMAP.md`, `STATUS.md`, `CORE_LANGUAGE_II.md`, `CORE_2_NUMERICS.md`, `AI_NATIVE_ROADMAP.md`, `INTEROPERABILITY.md`, `IO3_*`, release checklists.
-- Current relevant PR evidence checked 2026-12-27: #97 is integrated in `main@1b88ca4`; #104 is draft/open at `44c78c75f4d85f07995c11df33fcb3a425e11b2e`, based on `main@1b88ca4`; the current PR head/checks must be refreshed before claiming its state as final. PR heads/checks can advance independently of this research branch.
+- PR evidence in the original audit snapshot: #97 was integrated and #104 was open at `44c78c75f4d85f07995c11df33fcb3a425e11b2e`, based on `main@1b88ca4`. At integration, #104/#110 are integrated, #113 is integrated, and draft #114 is open at the head recorded in [`README.md`](README.md). PR heads/checks can advance independently of this research branch.
 - CI and architecture scripts: `.github/workflows/`, `scripts/check_architecture.py`, `scripts/test_check_architecture.py`, nested IO bridge validation from its generated manifest/lock.
 
 ## Open questions
 
-- When will the official documentation status rows be reconciled to #87, #104, #103 and current main?
+- Which official documentation status rows still need reconciliation after #110/#113 and the current #114 PR state?
 - What evidence is the owner willing to require before a component is called substitutable?
 - Which v0.9 gates remain release requirements and which are proposals that should be removed or deferred?
 
 ## Phase 2: roadmap reconciliation and capability readiness
 
-**Current baseline:** integrated `origin/main` `1b88ca44c62417b3aee0ef969d46e9658fd84526`. No official roadmap file is changed by this research. Statuses below distinguish code from proposal.
+**Current baseline at this research integration:** integrated `origin/main` `5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5`. No official roadmap file is changed by this research. Historical statuses are labeled; #114 is not treated as implementation.
 
 ### High-level opportunity matrix
 
@@ -197,7 +197,7 @@ These are documentation reconciliation tasks, not reasons to alter active PR bra
 | File and location | Current contradiction at main baseline | Proposed correction (not applied) | Evidence needed before official edit |
 |---|---|---|---|
 | `docs/ROADMAP.md` v0.9 IO3-B2 paragraph (near lines 102–103) | Calls #87 an open design PR although #87 was merged into main (merge `785d2e2`). | Describe the merged proposal and state explicitly that it does not authorize implementation; update snapshot base if still useful. | Verify current IO3 documents and merge commit. |
-| `docs/AI_NATIVE_ROADMAP.md` status/AI-2 rows (near lines 1, 41) | Correctly reports AI-2 slice 1 merged, but its phase 0b status is a pre-#104 snapshot. #104 is draft/open at `44c78c75f4d85f07995c11df33fcb3a425e11b2e` on `main@1b88ca4` as checked 2026-12-27. | Mark phase 0b as PR-open/draft and keep not-integrated, if that is still the remote state at edit time. | Recheck exact PR head, base and checks immediately before updating official status. |
+| `docs/AI_NATIVE_ROADMAP.md` status/AI-2 rows | At `main@1b88ca4`, phase 0b was a pre-#104 snapshot; that audit recommendation is historical. #110 later updated and integrated AI-2 design/documentation at `main@8117365`. Draft #114 now proposes top-level references and is not integrated. | Read the current official status in main and keep the open #114 implementation distinct from integrated behavior. | Refresh exact PR head, base and checks before any later status change. |
 | `docs/COMPILER_ARCHITECTURE.md` current/planned workspace (§ “Current and planned workspace”, near lines 41–61) | Diagram includes `ashe-runtime` as implemented and old CLI commands; actual `cargo metadata` has no `ashe-runtime` crate. | Replace with the actual workspace graph and mark bundled runtime support as generated C/LLVM/CLI components, not an independent crate. | Confirm Cargo graph and current CLI source. |
 | `docs/COMPILER_ARCHITECTURE.md` § Responsibilities | Some paragraphs describe parser/semantics/runtime boundaries as if intended seams are interchangeable; actual facts show AST direct traversal, span-keyed analysis, generated executor and one IO provider. | Add “boundary documented vs demonstrated” matrix and actual coupling limits, linking `SUBSTITUTABLE_COMPONENTS.md`. | Validate exact code against current main; no alternative implementation exists. |
 | `docs/AI_NATIVE_ROADMAP.md` AI-7 | Correctly defers persistent IDs; do not alter it to introduce persistent identity as an architecture requirement. | Keep decision open; add only snapshot-local provenance and clean-vs-incremental conformance acceptance if the owner agrees. | AI-7 design gate; no ID schema selected. |
@@ -206,7 +206,7 @@ These recommendations are for a future separately authorized documentation chang
 
 ## Phase 3: gaps found by running the compiler
 
-**State on 2026-12-27:** `origin/main` is `d894672`. #106 merged, recording CORE-2A-2 as complete. #107 (float printing) is open. #104 is still a draft at the same commit. Refresh these before reuse. Evidence is in [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md).
+**Historical state on 2026-12-27:** `origin/main` was `d894672`. #106 had merged, #107 (float printing) was open, and #104 was a draft at that snapshot. #104/#107/#110 later integrated before this report's current baseline; draft #114 is the current open PR at integration. Refresh remote state before reuse. Evidence is in [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md).
 
 | Gap | Roadmap state | Proposed place | Depends on |
 |---|---|---|---|
@@ -226,7 +226,7 @@ These recommendations are for a future separately authorized documentation chang
 
 ## Phase 4: exact contrast for each new finding
 
-Checked against `origin/main` `1bd8b21393bde5621a15779b0ab7352fcee4a2fd` on 2026-12-27. #104, #106, #107, and #108 have merged since Phase 3; #110 (AI-2 slice 2) is an open draft. This is a proposal and changes no official roadmap. Causes are in sections 15 and 16 of [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md).
+Checked against `origin/main` `1bd8b21393bde5621a15779b0ab7352fcee4a2fd` on 2026-12-27. At that snapshot #104, #106, #107, and #108 had merged; #110 (AI-2 slice 2) was an open draft. #110 later integrated at `8117365`; draft #114 is open at current integration. This is a proposal and changes no official roadmap. Causes are in sections 15 and 16 of [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md).
 
 ### Where each finding stands
 

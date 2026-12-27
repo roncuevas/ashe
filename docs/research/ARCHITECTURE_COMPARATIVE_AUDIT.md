@@ -2,6 +2,8 @@
 
 **Ashe snapshot:** `1b88ca44c62417b3aee0ef969d46e9658fd84526`, 2026-12-27. This is an audit, not a refactor proposal or component-substitutability claim.
 
+**Integration note:** current `origin/main` at research integration is `5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5`. The compiler crates in this audit did not change between its later code recheck at `1bd8b21393bde5621a15779b0ab7352fcee4a2fd` and that main. Main has since integrated AI-2 and CI documentation. Dated PR-state passages remain historical; see [`README.md`](README.md) for current PR #114 status.
+
 ## Executive summary
 
 Ashe's current dependency direction is sound for an early compiler: source-facing crates do not depend on LLVM; typed IR separates semantic checking from text emission; Clang is a process boundary; and IO bridge code is separate from the Ashe executor contract. The main architectural weakness is that several boundaries are documented more strongly than they are demonstrated. In particular, one source parser is implemented; `Span` couples facts and provenance in Analysis; the current backend has a single production route; runtime/IO replacement has no second conforming provider; and the CLI still owns substantial orchestration and platform behavior.
@@ -133,7 +135,7 @@ Open: whether analysis results should use snapshot-local node handles rather tha
 
 ## Phase 2: boundaries tested against the integrated implementation
 
-**Current integrated reference:** `origin/main` `1b88ca44c62417b3aee0ef969d46e9658fd84526` (2026-12-27). The branch contains a normal merge of that main commit; no alternative implementation was built. Cargo edges below were read from `cargo metadata --no-deps`; code edges from the cited public functions/types and current `crates/` sources.
+**Code reference inspected:** `origin/main` `1b88ca44c62417b3aee0ef969d46e9658fd84526` (2026-12-27), with a later recheck at `1bd8b21393bde5621a15779b0ab7352fcee4a2fd`. The compiler crate graph was unchanged through integration baseline `5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5`; no alternative implementation was built. Cargo edges below were read from `cargo metadata --no-deps`; code edges from the cited public functions/types and inspected `crates/` sources.
 
 ### Boundary status
 

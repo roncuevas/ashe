@@ -1,7 +1,7 @@
 # Ashe architecture target
 
 **Status:** proposal for owner review; no production or public-language change is authorized by this document.
-**Baseline:** `origin/main` at `81173654fa1041829f7ef88484be17533fa54b66`; research branch `b22ace15be788d899e15793231e4237406aef8d1`, merged with that baseline before this proposal.
+**Baseline:** `origin/main` at integration `5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5`; research branch tip before PR A corrections `7f654cfff3e883615454b248607d17e31294d869`. The reviewed compiler code is unchanged from its later audit recheck at `1bd8b21393bde5621a15779b0ab7352fcee4a2fd`.
 **Evidence:** [`ARCHITECTURE_COMPARATIVE_AUDIT.md`](ARCHITECTURE_COMPARATIVE_AUDIT.md), [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md), and [`experiments/README.md`](experiments/README.md).
 
 ## Executive direction

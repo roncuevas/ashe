@@ -1,7 +1,7 @@
 # Architecture decision matrix
 
 **Status:** owner-approved directions are recorded as directions; this matrix does not authorize implementation or finalize unresolved language contracts.
-**Integrated baseline:** `origin/main` `81173654fa1041829f7ef88484be17533fa54b66`.
+**Integrated baseline at PR A preparation:** `origin/main` `5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5`.
 
 ## Decision status vocabulary
 

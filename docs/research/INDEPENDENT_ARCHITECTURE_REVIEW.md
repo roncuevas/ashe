@@ -1,6 +1,8 @@
 # Independent architecture review
 
-**Date:** 2026-12-27. **Code reviewed:** `1b88ca44c62417b3aee0ef969d46e9658fd84526`. Rechecked at `origin/main` `1bd8b21`: the lexer, parser, AST, semantics, IR, and LLVM crates are unchanged, so the findings still apply there.
+**Date:** 2026-12-27. **Code reviewed:** `1b88ca44c62417b3aee0ef969d46e9658fd84526`. Rechecked at `origin/main` `1bd8b21`: the lexer, parser, AST, semantics, IR, and LLVM crates were unchanged, so the code findings apply to that snapshot.
+
+**Integration note:** current `origin/main` is `5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5`; those compiler crates remain unchanged. #110 and #113 are integrated. PR-state comparisons below are historical; current open PR status is in [`README.md`](README.md).
 
 This is a second investigation, done separately from the one recorded in the other eight documents here. Conclusions were written down before those documents were read, then compared with them. It is research: it does not change the language, the official roadmap, or any release gate.
 
@@ -132,7 +134,7 @@ A tagged union would stay near the one-case figure. `OPEN_QUESTIONS.md` already 
 | No public semantic change should happen now | DISAGREED | Some decisions get more expensive with every program written (section 7) |
 | `ashe-ir` depends on `ashe-parser` | DISAGREED | It is a development dependency, used only by tests |
 | MLIR: "REJECT" in one table, "DEFER, not rejected" in another | OUTDATED | The later "DEFER" is the consistent position |
-| PR #104 and `main` state | OUTDATED | #104, #106, #107, and #108 have merged. #110, the AI-2 slice 2 proposal, is an open draft |
+| PR #104 and `main` state | OUTDATED at this review snapshot | #104, #106, #107, and #108 had merged; #110 was then an open draft. #110 later integrated in `main` at `8117365`; current AI-2 implementation work is tracked separately in draft #114 |
 | Ruby-like ease of use | INSUFFICIENT EVIDENCE | Neither investigation has a user study |
 | Agents work better with an alternate syntax | INSUFFICIENT EVIDENCE | No task-level data for Ashe |
 | Quadratic `try`, enum memory, string cost, stack overflow, error composition | NEW FINDING | Section 2 |

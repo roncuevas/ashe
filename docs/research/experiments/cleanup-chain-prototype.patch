@@ -17,7 +17,7 @@ diff -ru crates/ashe-codegen-llvm/src/function_errors.rs crates/ashe-codegen-llv
 @@ -248,6 +248,42 @@
              return;
          }
- 
+
 +        // PROTOTYPE: suffix-shared chain for plain synchronous cleanup.
 +        if key.groups.is_empty() && key.pending_temporaries.is_empty() && !self.is_async {
 +            let slot = match &self.proto_error_slot { Some(s) => s.clone(), None => { let s = self.stack_slot("ptr"); self.proto_error_slot = Some(s.clone()); s } };

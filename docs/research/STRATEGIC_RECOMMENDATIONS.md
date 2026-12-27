@@ -2,6 +2,8 @@
 
 **Research baseline:** `origin/main` `1b88ca44c62417b3aee0ef969d46e9658fd84526`, 2026-12-27. This is a proposed strategy. It does not modify the official roadmap, authorize implementation, or declare a release GO.
 
+**Current integration note:** `origin/main@5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5` includes #110 and #113. Draft #114 is open and unintegrated. PR-state bullets below describe the snapshot unless stated otherwise; see [`README.md`](README.md).
+
 ## Executive answer
 
 ### 1. Are we building the right language?
@@ -113,7 +115,7 @@ Do not run costly performance work in hosted CI. Keep paired runs local and use 
 
 ### Gate A — close current contracts and state (first-phase recommendation; refresh PR state before reuse)
 
-- Reconcile official status documents against current main: #97 is integrated, #87 is an integrated design-only proposal, and #104 remains a phase 0b draft in the snapshot used here.
+- Reconcile official status documents against current main: #97, #87, #104 and #110 are integrated. Draft #114 proposes AI-2 references and remains unintegrated at this integration snapshot.
 - Preserve integrated CORE-2A-2 behavior and review subsequent CORE work against the confirmed operator semantics in both profiles.
 - Keep IO3-B2 as proposal until CORE settles public Bytes semantics; no public Bytes/HTTP implementation by implication.
 
