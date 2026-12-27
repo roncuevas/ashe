@@ -1,6 +1,8 @@
-//! Executable and library packages, and parity with `ashe check` (AI-2 contract:
-//! the query fails exactly where `check` fails, except that a library package
-//! does not need `fn main()`).
+//! Executable and library packages, and parity with `ashe check` on the
+//! semantic gate (AI-2 contract, section 2): `symbols` fails where analysis
+//! fails, except that a library package does not need `fn main()`. `check` also
+//! runs IR lowering, which `symbols` does not; that difference is not tested
+//! here because no lowering-only case has been found.
 
 use std::fs;
 use std::process::{Command, Output};

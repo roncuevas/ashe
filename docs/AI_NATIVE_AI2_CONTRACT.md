@@ -34,7 +34,7 @@ Rules:
 - The query never calls `ashe_ir::lower`, `ashe_codegen_llvm`, `clang`, `dsymutil`, or any process. A test asserts that `cargo tree -p ashe-query -e normal` contains neither `ashe-ir` nor `ashe-codegen-llvm`.
 - The query writes nothing. `LockPolicy::Ignore` neither reads nor writes `Package.lock`. A test compares the lockfile and the whole tree before and after the query.
 - Fail closed: if loading, resolution, or analysis reports any error, the query prints the existing diagnostic envelope on stderr and exits 1. It prints no symbol list.
-- The semantic gate is `ashe_semantics::analyze`, the same call `ashe check` makes for a package, with one exception: the missing `fn main()` error is dropped, so a library package can be listed (section 13).
+- The semantic gate is `ashe_semantics::analyze`, the same call `ashe check` makes for a package, with one exception: the missing `fn main()` error is dropped, so a library package can be listed (section 13). `ashe check` also runs IR lowering after analysis; `symbols` does not. A package that passes analysis but fails lowering is therefore listed by `symbols` and rejected by `check`. This is a deliberate limit of the gate, not a parity guarantee.
 
 ## 3. Loader and dependency decisions
 
