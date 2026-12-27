@@ -1,107 +1,198 @@
-# Executor, scheduler, and memory: documentary audit and initial P4 proposal
+# Executor, scheduler, and memory: documentary audit (P4)
 
-**Status:** audit and proposal, 2026-12-27. No code changed, no ABI stabilized, no implementation or allocator replaced. This extends `SUBSTITUTABLE_COMPONENTS.md` (proposals P4) and is subject to CORE review for semantic guarantees and IO review for the executor boundary.
+**Status:** documentary audit, 2026-12-27. No code changed. No ABI is stabilized, no executor is rewritten, no scheduler or allocator is introduced. This document separates what the current code does from what a contract would have to require. CORE owns the semantic guarantees in section 2, and IO owns the executor and provider boundaries in sections 3 to 5. Neither has reviewed this yet. This extends `SUBSTITUTABLE_COMPONENTS.md`.
 
-## 1. What an alternative executor or allocator must not change
+Evidence is cited by file and function on `origin/main` at the time of writing. Where a claim was not verified in this pass, it says so.
 
-Syntax, the type system, and the language guarantees are fixed by semantics, not by the executor or the allocator. The observable behavior that any replacement must reproduce is:
+## 1. Concepts that must stay separate
 
-- the round-robin order of a taskgroup, the earliest-created failure as the primary error, and cooperative cancellation with join (`docs/CONCURRENCY.md`, `docs/V0.4_RUNTIME_DESIGN.md`);
-- non-atomic reference counting, owned by one thread: frames and non-atomic managed values never move to another thread (`docs/V0.9_IO0_PROVIDER_CONTRACT.md`);
-- ownership transfer, `Copyable` checks, and cleanup of temporaries, which are semantic and checked before any backend runs.
-
-A conforming replacement is one that reproduces these observable results, and passes the existing tests that check them.
-
-## 2. Responsibility split
-
-| Responsibility | Owner | Where it is today |
-|---|---|---|
-| `async`/`await`/`Future` meaning, taskgroup structure, error and cancellation rules | Ashe semantics (CORE) | `ashe-semantics`, `ashe-ir` (`Await`, `TaskGroup`) |
-| Coroutine frame layout and suspension points | LLVM backend | `ashe-codegen-llvm/src/function_async.rs`, `llvm.coro.*` |
-| Taskgroup emission: join, observation of errors, cleanup flags | LLVM backend | `ashe-codegen-llvm/src/function_async_taskgroup.rs` |
-| Frame operations used by generated code | C runtime | `ashe-codegen-llvm/src/async_runtime.rs` (`ashe_runtime_future_*`, statically linked) |
-| I/O queue for a taskgroup (ready queue, slots, indexes) | C runtime | `ashe-cli/src/commands/io_runtime.c` (`ashe_io_queue_*`), linked into the program |
-| Wake sink: pending events, operation registry, cancel, close, interrupt | Rust bridge, C ABI | `ashe-cli/src/io_bridge.rs` (`ashe_io_sink_*`, a `Mutex` and `Condvar` per sink, one global registry) |
-| Provider: timers, HTTP, a dedicated current-thread runtime | External provider (Tokio) | `ashe-cli/src/tokio_provider.rs`, thread `ashe-tokio-current-thread` |
-| Allocation | libc | `malloc`/`free` in generated IR (`runtime.rs`, 17 lines mention them) and in `io_runtime.c` |
-
-Three observations from this table:
-
-1. The boundary between the C queue and the Rust sink is already a C ABI with opaque `u64` handles. Generated code and the C queue never see Tokio types.
-2. The ready queue and the frame index are in C, not in LLVM text. A replacement of the queue is a replacement of a C file linked into the program.
-3. The global `REGISTRY` in `io_bridge.rs` is process-wide mutable state. It is runtime state, not compiler state, so `AGENTS.md`'s rule against global mutable compiler state does not apply, but any second provider would have to coexist with it.
-
-## 3. Proposed executor boundary (P4-E)
-
-Goal: allow an alternative executor or scheduler to be selected without changing syntax, types, or guarantees, and without dynamic dispatch in the hot path.
-
-**Candidate boundary: the existing sink ABI plus the queue ABI.** The operations generated code needs from a scheduler are already named:
-
-- queue: `ashe_io_queue_create`, `ashe_io_queue_start`, `ashe_io_queue_finish`, `ashe_io_queue_destroy`;
-- sink: create, group create and destroy, operation register, handle, cancel, poll or register, rearm after pending, complete, retire, `next_event`, `try_next_event`, interrupt, close.
-
-**Conformance contract for an executor implementation (section 3 of `SUBSTITUTABLE_COMPONENTS.md`):**
-
-1. Inputs and outputs: the operations above, with the same signatures and return codes.
-2. Invariants: a frame is resumed only by its owner thread; an operation completes at most once; a cancelled operation never resumes its frame after cancellation is observed.
-3. Ordering: the same round-robin and earliest-created-failure rules. These are semantic and must be reproduced exactly.
-4. Ownership: the executor owns frames and queue storage; the provider owns no Ashe value.
-5. Error model: failure of the sink is reported as `EVENT_FAILED`; no panic crosses the C boundary.
-6. Concurrency: notifications may come from any thread; `next_event` and resumption are owner-thread only.
-7. Safety: no `unsafe` obligation may be pushed onto generated code.
-8. Tests: the existing async suites (`async_child_errors.rs`, `async_external_wakeup.rs`, `async_frame_liveness.rs`, `async_capture_ownership.rs`, `tokio_cancellation_scale.rs`) run against each executor. No new test is needed to define the contract; a replacement must pass them unchanged.
-9. Benchmarks: `async_io1_benchmark.rs` and the scale study measure wakeup and idle behavior with the interleaved method of `docs/performance.md`.
-10. Dependencies: none added by this proposal.
-
-**Selection mechanism.** The queue is C source compiled and linked into programs that use async (`native.rs` includes `io_runtime.c` as a string). An alternative executor would be an alternative C file with the same symbols, selected at build time. That is static selection, consistent with the principle that modularity must not add dynamic dispatch. No runtime switch is proposed.
-
-**What is not proposed:** splitting the current executor now, rewriting it, or changing `ashe_io_sink_*` signatures. The ABI is private: `docs/C_RUNTIME_BOUNDARY.md` says it is not an exported Ashe ABI, and this proposal does not stabilize it.
-
-## 4. Responsibilities that stay in Ashe or LLVM
-
-- **Stay in semantics (CORE):** the meaning of cancellation, the order of join and error observation, the rule that a non-`Copyable` Future transfers once, and the rule that a `Copyable` result may be awaited repeatedly. An executor that changed these would be a language change.
-- **Stay in LLVM:** coroutine frames and suspension points. Replacing `llvm.coro` would change frame layout, which is not a substitutable component today.
-- **Candidates for substitution:** the ready queue policy within the rules above, the wake source (provider), the dedicated driver thread, and the timers.
-
-## 5. Memory contract (P4-M)
-
-Concepts that must stay distinct, because the current code mixes some of them:
-
-| Concept | What it is | Where it lives | Can an allocator change it? |
+| Concept | Meaning here | Owner | Substitutable without a language change? |
 |---|---|---|---|
-| Allocator | Source of raw bytes | libc `malloc`/`free` | Yes, by definition |
-| Ownership | Who must release a value | Semantics and drop glue in IR/LLVM | No |
-| Borrowing | Temporary access without ownership | Semantics | No |
-| Reference counting | Retain and release of `String`, `Array`, `Future` storage | Generated code, non-atomic | No (count semantics are fixed) |
-| Copy-on-write | Array values share storage until mutated | Runtime and generated code | No |
-| Destruction | Drop glue and frame destruction | LLVM and `ashe_runtime_future_destroy` | No |
-| Layout | Element and struct sizes | LLVM types; 64-bit checks in `C_RUNTIME_BOUNDARY.md` | No |
-| Alignment | Pointer alignment for stored values | Not documented in the C boundary (see finding M1) | Yes, if documented |
-| Buffer transfer | Move of owned storage between values | Semantics (`own`) and IR | No |
-| Copy operations | `memcpy`, `memcmp` over explicit lengths | Generated code and runtime | No |
+| Concurrency semantics | `async`, `await`, `Future`, `taskgroup`, error observation, cooperative cancellation, join order | CORE (Ashe semantics) | No. Changing these is a language change. |
+| Executor | Drives Ashe frames on the owner thread: resumes them, observes completions, runs cleanup | IO, with codegen | Only behind an equivalent contract (section 3). |
+| Scheduler | The ordering policy among ready frames within the semantic rules (round-robin, earliest-created failure) | IO, bound by CORE's rules | Partially: the policy may vary only if it reproduces the observable order. |
+| Thread manager | Creates and joins the threads that run the provider | IO | Yes, in principle. Today it is inside the provider (section 6). |
+| Coroutine frames | LLVM stackless frames: layout, suspension points, destruction | LLVM backend | No. Frame layout is tied to `llvm.coro.*`. |
+| IO bridge | The C ABI between generated code and the Rust sink: operations, events, cancellation state | IO | Its signatures are the candidate boundary (section 3), but it is not a contract yet. |
+| External providers | Timers and HTTP (Tokio today) | IO | Yes by design; only `tokio_provider.rs` depends on Tokio. |
 
-**Finding M1.** `C_RUNTIME_BOUNDARY.md` states the allocation failure behavior and the 64-bit element-size limit, but not the alignment guarantee. Generated code relies on `malloc` alignment, which the C standard specifies as suitable for any fundamental type. An allocator contract must state the alignment it guarantees, and this document proposes that the current value (the `malloc` guarantee on the supported 64-bit hosts) be written down before any change.
+## 2. Where each responsibility lives today
 
-**Proposed allocator contract (not implemented):**
+| Responsibility | Location | Substitution status |
+|---|---|---|
+| Semantic rules for taskgroup, errors, cancellation | `ashe-semantics`, `ashe-ir` (`Await`, `TaskGroup`), `docs/CONCURRENCY.md` | Semantic. Not a component. |
+| Frame creation, suspension, destruction | `ashe-codegen-llvm/src/function_async.rs` (`llvm.coro.free`, `llvm.coro.destroy` at line 483) and `async_runtime.rs` (`ashe_runtime_future_destroy`, `alwaysinline`) | Coupled to LLVM coroutines. |
+| Taskgroup emission: join, error observation, cleanup flags | `function_async_taskgroup.rs` | Coupled to codegen. It emits the calls below. |
+| Per-program ready queue, slots, frame and operation indexes | `ashe-cli/src/commands/io_runtime.c` (`ashe_io_queue_create/start/finish/destroy`) | C source, compiled into programs that use async. Candidate for substitution. |
+| Sink: pending events, operation registry, states, cancel, retire, close | `ashe-cli/src/io_bridge.rs` (`ashe_io_sink_*`, `Mutex` and `Condvar` per sink, process-wide `REGISTRY`) | Rust with a C ABI. Candidate for substitution. |
+| Provider driver thread and current-thread runtime | `ashe-cli/src/tokio_provider.rs` (thread `ashe-tokio-current-thread`) | Candidate for substitution. |
 
-1. Operations: allocate `size` bytes with alignment at least `A`, free a pointer returned by the contract, and report failure. Reallocation is not part of the contract until a caller needs it; the current code does not use `realloc`.
-2. Failure: allocation failure aborts, as it does today. A replacement must not return null to generated code.
-3. Size checks stay in generated code and the runtime, before the call (the existing overflow rejection). The allocator is not trusted to check overflow.
-4. Symbols: generated IR and `io_runtime.c` call a fixed set of names (for example `ashe_alloc` and `ashe_free`) whose default implementation is `malloc`/`free`. Selection is by linking an alternative implementation of those names. This adds no indirection in generated code beyond the call that already exists, and no dynamic dispatch.
-5. Ownership: the allocator does not know Ashe types. Layout, element size, and drop glue stay in the compiler.
-6. Alignment: the contract states the alignment guarantee; the default meets it.
+## 3. What `ashe_io_queue_*` and `ashe_io_sink_*` do not cover
 
-**Not proposed:** replacing the `malloc`/`free` uses now, adding a per-call indirection, or changing any ownership or reference-count rule. Replacing the calls without a measured reason would add risk without evidence (`AGENTS.md`: no replacement without evidence).
+These two ABIs are necessary for a replacement but do not form a complete executor contract. A replacement that implements only them would be wrong in these areas:
 
-## 6. Decisions and owners
+1. **Frame lifecycle.** Frame creation and destruction belong to LLVM coroutines and `ashe_runtime_future_destroy`, not to either ABI.
+2. **Join and error observation.** The order in which a taskgroup observes children and chooses the primary error is emitted by `function_async_taskgroup.rs`. The sink reports events but does not decide this.
+3. **Ready-queue policy.** `io_runtime.c` holds the queue, but the round-robin policy and the rule that the earliest-created failure wins are fixed by the semantics and by the code that calls the queue.
+4. **Thread manager.** The driver thread is created and joined inside `tokio_provider.rs`, per sink incarnation. No ABI exposes thread creation.
+5. **Shutdown orchestration.** `sink_close` refuses to close while operations remain (section 5). The order of retirement is decided by the caller, which is generated code.
+6. **Provider-specific state.** Timer and HTTP state is held in the Tokio driver and in `http_results`, which the sink removes on retire.
 
-- **CORE:** confirm that the observable ordering and cancellation rules in section 1 are the semantic guarantees, and confirm that no executor change alters them.
-- **IO:** own the executor boundary in section 3. Decide whether the sink ABI is the boundary, and whether the global `REGISTRY` must be scoped per program before a second provider exists.
-- **AI-Native:** no change. Syntax is outside this proposal.
-- **CI/CD:** run the listed async suites on any executor candidate, and verify that the alternative link is selected as intended.
+A replacement must therefore supply the semantic rules as tests (section 8), not only the ABI.
 
-## 7. Next steps (each a separate change, none authorized here)
+## 4. Lifecycle audit
 
-1. Document the alignment guarantee of the C boundary (M1), a documentation-only change.
-2. IO and CORE review of section 3's boundary and section 4's responsibility split.
-3. Only after review: a measured experiment with a second executor or allocator behind the same symbols, reported with interleaved A/B results. Neither is implemented here.
+### 4.1 Task lifecycle
+
+An operation is registered for a group (`operation_register`), receives an event (readiness, completion, or cancellation acknowledgement), has its terminal result taken, and is retired (`operation_retire`), which removes it from the registry. The group is destroyed only after its operations are retired.
+
+### 4.2 Thread affinity and migration
+
+- Frames and non-atomic managed values belong to the owner thread (`docs/V0.9_IO0_PROVIDER_CONTRACT.md`). The provider notifies the sink; it does not resume frames. In `tokio_provider.rs`, a grep for frame resumption (`resume`, `poll_once`, `ashe_runtime_future`, `coro`) found no match. The provider's only calls into the sink are `notify` (lines 334, 555) and `publish_http_result` (lines 359, 379). This is a grep result, not a test.
+- **Migration:** none. Frames do not move between threads, and no task is re-scheduled onto another thread. If a future scheduler wanted migration, it would need the non-atomic counts to become atomic or the frames to stay pinned; this is a semantic decision for CORE, not an executor detail.
+
+### 4.3 Concurrent wakeups, duplicates, and stale notifications
+
+`notify_inner` in `io_bridge.rs` is a state machine per operation with terminal states `Pending`, `CancelRequested`, `Complete`, `Cancelled`, and readiness as a flag:
+
+- A readiness event for an operation already marked ready returns `STATUS_DUPLICATE`; for a terminal operation it returns `STATUS_STALE`.
+- A completion for an operation with a pending cancellation returns `STATUS_CANCEL_WON`; a second completion returns `STATUS_DUPLICATE`.
+- A notification for an unknown cookie returns `STATUS_STALE`. Registration takes a slot and a `generation` that must be non-zero (`operation_register`). How the cookie encodes the generation, and therefore whether a reused slot can receive an old event, was not traced in this pass.
+- Wakeup is queued only when the operation is armed, so a readiness event for an unarmed operation does not enqueue.
+
+These paths were read; the concurrency between `notify_inner` and `next_event` is protected by one `Mutex` per sink, so the state transitions are serialized. A stress test of duplicate and late events under load is not present in this audit (see section 8).
+
+### 4.4 Cancellation
+
+`operation_cancel` is idempotent in every state:
+
+| Current terminal state | Result |
+|---|---|
+| `Pending` | moves to `CancelRequested`; returns `STATUS_CANCEL_WON` |
+| `CancelRequested` | `STATUS_DUPLICATE` |
+| `Complete` | `STATUS_COMPLETE_WON` (the completion stands) |
+| `Cancelled` | `STATUS_ALREADY_CANCELLED` |
+| unknown | `STATUS_STALE` |
+
+The provider side is `tokio_provider.rs` (`process_cancel`, `cancel`). The test files `tokio_cancellation_scale.rs` and `async_child_errors.rs` exist and are listed in section 8; whether they cover each row above was not checked in this pass.
+
+### 4.5 Frame destruction
+
+Frames are destroyed by `ashe_runtime_future_destroy` and by `llvm.coro.destroy` on the cleanup path (`function_async.rs`). Destruction of a frame that is still suspended is the cleanup path of cancellation. `async_frame_liveness.rs` exists; its coverage of this path was not read. The exact ordering between frame destruction and sink retirement was not traced in this pass.
+
+### 4.6 Acknowledgement
+
+`operation_retire` requires that the terminal result has been taken (`terminal_taken`) and that the operation is `Complete` or `Cancelled`. Otherwise it returns `STATUS_FAILED`. Retirement is therefore the acknowledgement that the result was consumed.
+
+### 4.7 Resource release
+
+`operation_retire` removes the operation, its id, its HTTP result (when the `http` feature is enabled), and decrements its group count. For operations that started a provider timer or HTTP request, it first calls `tokio_provider::retire`; if that fails, the sink is marked failed.
+
+### 4.8 Ordered shutdown
+
+- `sink_close` returns `STATUS_FAILED` if any group or operation remains. Close therefore never cancels pending work; the caller must retire everything first.
+- Close sets `closed`, notifies waiters, then calls `tokio_provider::shutdown`, which sends a shutdown control, drops the work and control senders, and joins the driver thread. A failed join marks the sink failed.
+- After close, notifications return `STATUS_CLOSED`. The registry entry is removed last.
+- `tokio_provider::shutdown` returns `STATUS_OK` when no driver exists for the incarnation, so a second shutdown is harmless.
+
+**Gap (finding S1).** Between `closed = true` and the registry removal, a concurrent caller sees `STATUS_CLOSED` rather than an absent handle. This is consistent, but it means the handle is valid for a short period after close. Whether any caller relies on that window was not audited.
+
+**Gap (finding S2).** Operations pending at shutdown are not reported to the taskgroup by close; close fails. The taskgroup must therefore cancel and retire its children before closing. That ordering is emitted by codegen and not checked by the sink.
+
+### 4.9 Pending operations during shutdown
+
+With the current code, a pending operation at close is a refusal, not a cancellation. A program that closes early fails with `STATUS_FAILED` at the sink level. The semantic behavior of early exit (cooperative cancellation and join) is in `docs/CONCURRENCY.md`.
+
+## 5. Memory contract
+
+### 5.1 Concepts and their owners
+
+| Concept | Current implementation | Owner | An allocator may change it? |
+|---|---|---|---|
+| Allocator | libc `malloc`/`free` in generated IR (`runtime.rs`, `function_array_access.rs`, `function_ffi.rs`, `ffi.rs`) and in `io_runtime.c` | runtime | Yes |
+| Deallocator pairing | Every `free` must receive a pointer from `malloc` in the same runtime | runtime | Only as a matched pair |
+| Ownership | Semantic rules plus drop glue emitted by LLVM | CORE | No |
+| Borrowing | Semantic only | CORE | No |
+| Reference counting | Arrays (`ashe_array_retain/release`) and strings (`ashe_string_retain/release`) use `add`/`sub` on an `i64` count, with no atomic instruction (checked: no `atomicrmw`/`cmpxchg` in `runtime.rs`); static string literals use count `-1` | CORE and runtime | No: count rules are semantic |
+| Copy-on-write | The array write path allocates a new header (`function_array_access.rs`). The trigger condition was not audited in this pass. | CORE and codegen | No |
+| Destruction | Drop glue, `ashe_array_release` with optional element dropper, frame destruction | LLVM and runtime | No |
+| Layout | String descriptor `{ i64 byte_length, ptr data, i64 reference_count }`; element layout limited for 64-bit ABIs (`C_RUNTIME_BOUNDARY.md`) | LLVM and runtime | No |
+| Buffer transfer | `own` moves at the semantic level; sink HTTP results hold provider data until retire | CORE and IO | Transfer rules no; provider buffer handling yes |
+| Copy operations | `memcpy`, `memcmp` over explicit lengths (`ashe_wrap_c_string` copies `strlen + 1` bytes) | runtime | Yes |
+
+### 5.2 Size, alignment, and the allocator/deallocator pair
+
+- **Size.** Allocation sizes are computed before `malloc`. For arrays, `checked_allocation_size` rejects overflow; the element-size limit is `i64::MAX` on the supported 64-bit ABIs (`C_RUNTIME_BOUNDARY.md`).
+- **Alignment (finding M1).** `C_RUNTIME_BOUNDARY.md` does not state an alignment guarantee. Generated code relies on the alignment that `malloc` provides on the supported hosts. This is undocumented, and any allocator change must first write it down.
+- **Pairing.** Allocation tracking (`ALLOCATION_TRACKING_RUNTIME`, `emit_with_allocation_tracking`) is opt-in and used by tests; default output does not emit it. Every `free` in the runtime must match a `malloc` from the same contract. Mixing allocators is not permitted.
+
+### 5.3 Zero-size allocations
+
+Two call sites were checked: the array write path allocates a header, and `ashe_wrap_c_string` allocates `strlen + 1` bytes, so neither requests zero bytes. The other `malloc` sites were not all audited, so the claim that no site requests zero bytes is not established. A contract must require a non-zero size or define the behavior of zero explicitly.
+
+### 5.4 Overflow
+
+- Array size computation is checked before the call (`checked_allocation_size`).
+- The reference count of an array or string aborts when it would reach `i64::MAX` (`ashe_array_retain`, lines 13–17 of `runtime.rs`).
+- Overflow checks belong to generated code and the runtime, not to the allocator. An allocator must not be trusted to detect overflow.
+
+### 5.5 Out of memory
+
+- Failure is an abort: `ashe_wrap_c_string` and the array write path test for null and call `abort`. The contract keeps this behavior, and no replacement may return null to generated code.
+- The allocation-tracking node allocation also aborts on null (`ALLOCATION_TRACKING_RUNTIME`).
+
+### 5.6 Reference counting, copy-on-write, and destruction
+
+Reference counts are non-atomic and are owned by one thread (section 4.2). This is a semantic rule, not an allocator property. An allocator change does not affect it, and an allocator that made frames migrate would violate it.
+
+### 5.7 Transfers between components
+
+The buffers that cross a component boundary are: the C queue's storage (owned by `io_runtime.c`), the sink's registry entries (owned by `io_bridge.rs`), and HTTP results stored in `http_results` until retire. Byte-level ownership of HTTP bodies was not audited in this pass. A contract must state, for each crossing buffer, who allocates it, who frees it, and when.
+
+## 6. Separation of the semantic guarantees from the implementation
+
+| Guarantee (semantic, must hold for any implementation) | Current implementation strategy |
+|---|---|
+| Round-robin order and earliest-created failure | Emitted taskgroup code and `io_runtime.c` queue |
+| Cancellation is cooperative; a cancelled child does not replace the primary error | Emitted code, provider `cancel`, sink state machine |
+| Non-atomic counts, owner-thread frames | Runtime with plain `add`/`sub`, single-owner design |
+| Shutdown joins before reporting success | `sink_close` refusal, then `tokio_provider::shutdown` join |
+| No Ashe frame is resumed from a provider thread | Provider notifies the sink only |
+| Allocation failure aborts | Null checks in runtime call sites |
+
+The right-hand column is an implementation choice and may change if the left-hand guarantee and its tests still hold.
+
+## 7. Which responsibilities a replacement could realistically take
+
+- **Could be replaced, with a contract:** the C ready queue (`io_runtime.c`), the sink state machine (`io_bridge.rs`), the provider driver thread and runtime (`tokio_provider.rs`), and the allocator behind a fixed set of symbols.
+- **Coupled to LLVM and not replaceable without a backend change:** frame layout and suspension (`llvm.coro.*`), taskgroup emission, drop glue, and retain/release emission.
+- **Semantic, not a component:** the ordering rules, the cancellation rules, the ownership rules, and the non-atomic count rule.
+
+No responsibility is demonstrated to be substitutable. The candidates above become substitutable only after a second implementation passes the tests in section 8.
+
+## 8. Conformance tests required before any substitution
+
+Existing tests that a replacement must pass unchanged: `async_child_errors.rs`, `async_external_wakeup.rs`, `async_frame_liveness.rs`, `async_capture_ownership.rs`, `tokio_cancellation_scale.rs`, and `async_io1_benchmark.rs` for wakeup and idle behavior.
+
+Tests missing today, which a contract would require:
+
+1. Duplicate and late notifications under concurrency (section 4.3), as a stress test against the sink.
+2. Cancellation idempotence for each terminal state (section 4.4), as a direct test of `operation_cancel`.
+3. Shutdown with pending operations (section 4.8): the refusal and its status, and the correct retirement order.
+4. Zero-size and overflow boundaries for every allocation site (section 5.3 and 5.4), not only the two sites audited here.
+5. Alignment of allocated values (finding M1).
+6. Out-of-memory abort behavior, tested with an injected allocator failure.
+
+## 9. Decisions and owners
+
+- **CORE:** confirm the semantic guarantees in section 6, and decide the migration question in section 4.2 before any scheduler change.
+- **IO:** decide whether the sink ABI and the queue ABI are the boundary; decide whether the process-wide `REGISTRY` must be scoped before a second provider exists; review findings S1 and S2.
+- **AI-Native:** no change. Syntax is outside this document.
+- **CI/CD:** run the existing async suites and the missing tests of section 8 on any candidate, and verify which link is selected.
+
+## 10. Next steps (each a separate change, none authorized here)
+
+1. Document the alignment guarantee (M1), documentation only.
+2. Write the missing tests in section 8 against the current implementation, to measure today's behavior before any change.
+3. Review by CORE and IO of sections 4 and 6.
+4. Only after review: a measured experiment with a second executor or allocator behind the same symbols.
