@@ -8,6 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::bridge_generator::require_generated_file;
 use crate::rust_api_recipe::RustApiRecipe;
 
 pub(super) fn validate_generation_path(
@@ -266,36 +267,6 @@ fn artifact_relative_path(recipe: &RustApiRecipe, library_name: &str) -> Result<
         .join(&recipe.target)
         .join("debug")
         .join(format!("lib{library_name}.{extension}")))
-}
-
-fn require_generated_file(root: &Path, relative: &Path) -> Result<(), String> {
-    let mut current = root.to_path_buf();
-    let components = relative.components().collect::<Vec<_>>();
-    for (index, component) in components.iter().enumerate() {
-        let Component::Normal(component) = component else {
-            return Err("generated file path is not normalized".into());
-        };
-        current.push(component);
-        let metadata = fs::symlink_metadata(&current).map_err(|error| {
-            format!(
-                "cannot inspect generated path {}: {error}",
-                current.display()
-            )
-        })?;
-        if metadata.file_type().is_symlink()
-            || if index + 1 == components.len() {
-                !metadata.is_file()
-            } else {
-                !metadata.is_dir()
-            }
-        {
-            return Err(format!(
-                "generated path {} must contain only regular directories and files; symlinks are forbidden",
-                current.display()
-            ));
-        }
-    }
-    Ok(())
 }
 
 fn validate_exact_file_set<'a>(

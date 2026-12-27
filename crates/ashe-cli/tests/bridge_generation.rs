@@ -394,6 +394,45 @@ fn generation_rejects_symlinked_generated_root_without_writing_outside_it() {
     assert_eq!(fs::read_dir(outside).unwrap().count(), 0);
 }
 
+#[cfg(unix)]
+#[test]
+fn discovery_rejects_symlinked_directories_inside_the_generation() {
+    use std::os::unix::fs::symlink;
+
+    let project = Project::new();
+    assert_success(&project.build(&[]), "build adapter");
+    let generated = project.generated_root();
+    let outside = project.0.with_extension("outside");
+    let inside = project.0.join("moved-inside");
+    for directory in ["Sources", "src"] {
+        for destination in [&outside, &inside] {
+            let path = generated.join(directory);
+            fs::rename(&path, destination).expect("move generated directory");
+            symlink(destination, &path).expect("symlink generated directory");
+
+            for arguments in [&["check", "."][..], &["build", ".", "-o", "app"]] {
+                let output = project.command(arguments);
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                assert!(!output.status.success(), "{arguments:?} {directory}");
+                assert!(stderr.contains("symlinks are forbidden"), "{stderr}");
+            }
+
+            fs::remove_file(&path).expect("remove symlink");
+            fs::rename(destination, &path).expect("restore generated directory");
+        }
+    }
+
+    // A symlink leading to the package is not part of the generated tree.
+    let link = project.0.with_extension("link");
+    symlink(&project.0, &link).expect("symlink package root");
+    let link_argument = link.to_str().expect("UTF-8 path");
+    let checked = project.command(&["check", link_argument]);
+    let built = project.command(&["build", link_argument, "-o", "app"]);
+    fs::remove_file(&link).expect("remove package root symlink");
+    assert_success(&checked, "check through a symlinked package root");
+    assert_success(&built, "build through a symlinked package root");
+}
+
 #[test]
 fn real_ashe_package_imports_generated_json_and_links_the_cargo_sidecar() {
     let project = Project::new();
