@@ -49,6 +49,8 @@ pub(super) struct Analyzer<'source, 'program> {
     unsafe_depth: usize,
     foreign_functions: HashMap<String, super::ForeignFunctionInfo>,
     exported_functions: HashMap<String, String>,
+    /// `None` unless the caller asked for local references.
+    recorder: Option<Recorder>,
 }
 
 #[derive(Clone, Default)]
@@ -68,6 +70,7 @@ struct TaskCaptureBinding {
     type_: Option<Type>,
     mutable: bool,
     copyable: bool,
+    definition: DefinitionId,
 }
 
 mod builtins;
@@ -110,6 +113,23 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
         context.failure_types.push(error_type);
         true
+    }
+
+    pub(super) fn record_locals(&mut self) {
+        self.recorder = Some(Recorder::default());
+    }
+
+    /// The id for a new binding: zero, and no work, unless recording.
+    fn define(&mut self, name: &str, parameter: bool, span: Span) -> DefinitionId {
+        self.recorder
+            .as_mut()
+            .map_or(0, |recorder| recorder.define(name, parameter, span))
+    }
+
+    fn record_use(&mut self, span: Span, definition: DefinitionId) {
+        if let Some(recorder) = &mut self.recorder {
+            recorder.record_use(span, definition);
+        }
     }
 
     pub(super) fn new(
@@ -213,13 +233,20 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             specialized_generic_call_targets: HashMap::new(),
             profile: crate::profile::Profile::new(),
             require_entry_point,
+            recorder: None,
             unsafe_depth: 0,
             foreign_functions: HashMap::new(),
             exported_functions: HashMap::new(),
         }
     }
 
-    pub(super) fn run(mut self) -> Result<Analysis, Vec<SemanticError>> {
+    pub(super) fn run(self) -> Result<Analysis, Vec<SemanticError>> {
+        self.run_recording().map(|(analysis, _)| analysis)
+    }
+
+    pub(super) fn run_recording(
+        mut self,
+    ) -> Result<(Analysis, LocalReferences), Vec<SemanticError>> {
         self.collect_protocols();
         self.collect_enums();
         self.collect_struct_names();
@@ -264,7 +291,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
         self.profile.report();
         if self.errors.is_empty() {
-            Ok(Analysis {
+            let references = self
+                .recorder
+                .take()
+                .map(Recorder::finish)
+                .unwrap_or_default();
+            let analysis = Analysis {
                 expression_types: self.expression_types,
                 constant_integers: self.constant_integers,
                 type_aliases: self.type_aliases,
@@ -293,7 +325,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 foreign_functions: self.foreign_functions,
                 exported_functions: self.exported_functions,
                 library_mode: !self.require_entry_point,
-            })
+            };
+            Ok((analysis, references))
         } else {
             Err(self.errors)
         }

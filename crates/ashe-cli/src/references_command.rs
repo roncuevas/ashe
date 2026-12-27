@@ -1,6 +1,6 @@
 //! `ashe references --format json <package-root> (--symbol <id> | --file <path>
-//! --offset <byte>)`: read-only uses of one top-level declaration (AI-2 slice 2,
-//! phase 2a). The query lives in `ashe-query`.
+//! --offset <byte>)`: read-only uses of one top-level declaration, parameter or
+//! local (AI-2 slice 2, phases 2a and 2b-1). The query lives in `ashe-query`.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -44,14 +44,14 @@ fn report(root: &std::path::Path, error: QueryError) {
             COMMAND,
             true,
             "query.unknown_symbol",
-            format!("no top-level declaration has the id `{id}`"),
+            format!("no declaration or local has the id `{id}`"),
         ),
         QueryError::NoSymbolAtPosition { file, offset } => report_external_error(
             root,
             COMMAND,
             true,
             "query.no_symbol_at_position",
-            format!("no top-level symbol is named at byte {offset} of `{file}`"),
+            format!("no declaration or local is named at byte {offset} of `{file}`"),
         ),
     }
 }
@@ -93,7 +93,9 @@ fn parse(arguments: &[OsString]) -> Option<(PathBuf, ReferenceQuery)> {
 
 fn render(found: &References) -> String {
     let mut target = place_value(&found.definition);
-    target["id"] = found.target.canonical().into();
+    target["id"] = found.target.id.clone().into();
+    target["kind"] = found.target.kind.into();
+    target["name"] = found.target.name.clone().into();
     let document = json!({
         "schemaVersion": 1,
         "command": COMMAND,

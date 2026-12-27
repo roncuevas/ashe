@@ -1,0 +1,1 @@
+#[allow(dead_code)] #[derive(Clone,Copy)] struct B{a:i64,r:[i64;14],p:i64} fn get(b:&B,x:i64)->i64{b.a+b.p+x} fn main(){ let mut bs=vec![B{a:1,r:[1;14],p:1}]; for i in 0..1000{bs.push(B{a:i,r:[1;14],p:1})} let mut t=0i64; for r in 0..100000i64{ for i in 0..bs.len(){ t=get(&bs[i],t)-r;}} println!("{}",t);}

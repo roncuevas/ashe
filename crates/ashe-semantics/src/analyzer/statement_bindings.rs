@@ -31,9 +31,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     parameter.span,
                 );
             } else {
+                let definition = self.define(&parameter.name, true, parameter.span);
                 symbols.insert(
                     parameter.name.clone(),
                     LocalBinding {
+                        definition,
                         type_: parameter_type.clone(),
                         mutable: matches!(
                             parameter.ownership,
@@ -173,9 +175,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 if symbols.contains_key(name) {
                     self.error(SemanticErrorKind::DuplicateName(name.clone()), *span);
                 } else {
+                    let definition = self.define(name, false, *span);
                     symbols.insert(
                         name.clone(),
                         LocalBinding {
+                            definition,
                             type_: type_.cloned(),
                             mutable,
                             constant_integer: None,

@@ -26,6 +26,16 @@ class ExpectedDocumentTest(unittest.TestCase):
             self.assertEqual(text[place["range"]["start"]:place["range"]["end"]], "target")
         self.assertEqual(document["references"][0]["location"], {"line": 4, "column": 11})
 
+    def test_local_places_are_the_definition_and_both_uses(self) -> None:
+        files = mr.locals_project(count=3)
+        symbol, raw = mr.expected_local_document(files, "v0001")
+        document = json.loads(raw)
+        self.assertTrue(symbol.startswith("Locals.main#function:main/local:v0001@"))
+        self.assertEqual(len(document["references"]), 2)
+        for place in [document["target"], *document["references"]]:
+            text = files[place["file"]]
+            self.assertEqual(text[place["range"]["start"]:place["range"]["end"]], "v0001")
+
     def test_missing_binary_is_rejected(self) -> None:
         with self.assertRaises(SystemExit):
             mr.main(["--binary", "/nonexistent/ashe", "--output", "unused.json"])

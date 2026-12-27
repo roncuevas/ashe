@@ -1,0 +1,1 @@
+fn main(){ let n:i64=std::hint::black_box(5000000); let mut f=vec![true]; for _ in 0..n {f.push(true)} let mut c=0i64; for i in 2..n { if f[i as usize]{ c+=1; let mut j=i*2; while j<n { f[j as usize]=false; j+=i;}}} println!("{}",c);}

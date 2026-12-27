@@ -1,0 +1,8 @@
+fn sum(xs: Array<Int>) -> Int { var s = 0
+ for x in xs { s = s + x }
+ return s }
+fn main() { var xs = [0]
+ for i in 0..<1000000 { xs.append(i) }
+ var t = 0
+ for r in 0..<1000 { t = t + sum(xs) - r }
+ print(t) }
