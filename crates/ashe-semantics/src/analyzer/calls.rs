@@ -291,7 +291,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 return Some(Type::Integer(target));
             }
 
-            let argument_type = self.expression_type(&arguments[0], symbols)?;
+            let argument_type = match integer_target {
+                Some(target) => {
+                    self.conversion_argument_type(&arguments[0], symbols, target, false)?
+                }
+                None => self.expression_type(&arguments[0], symbols)?,
+            };
             if let Some(target) = integer_target
                 && !(target == IntegerKind::INT && argument_type == Type::Float64)
             {
@@ -519,6 +524,42 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     /// Types `T(exactly: value)`: the value must be an integer or `Float64`,
     /// and the call returns `Result<T, ConversionError>`. The call never throws
     /// and never traps.
+    /// Types the argument of an integer conversion. A single integer literal,
+    /// optionally under unary sign, takes the target kind when that kind holds
+    /// its value. An `exactly:` conversion also tries `Int` and then `UInt64`,
+    /// so a literal outside the target yields `failure` rather than an error.
+    /// Any other argument, and a literal that no candidate holds, keeps its
+    /// ordinary type. Literal arithmetic is never retyped, so compound
+    /// constants keep the `Int` evaluation they had before.
+    fn conversion_argument_type(
+        &mut self,
+        argument: &Expression,
+        symbols: &HashMap<String, LocalBinding>,
+        target: IntegerKind,
+        exact: bool,
+    ) -> Option<Type> {
+        if is_direct_integer_literal(argument, target)
+            && let Ok(Some(value)) = crate::const_integer_value(argument, symbols, &self.signatures)
+        {
+            let mut candidates = vec![target];
+            if exact {
+                candidates.push(IntegerKind::INT);
+                candidates.push(IntegerKind {
+                    signed: false,
+                    bits: 64,
+                });
+            }
+            if let Some(kind) = candidates.into_iter().find(|kind| kind.contains(value)) {
+                return self.expression_type_expected(
+                    argument,
+                    symbols,
+                    Some(&Type::Integer(kind)),
+                );
+            }
+        }
+        self.expression_type(argument, symbols)
+    }
+
     fn exact_integer_conversion(
         &mut self,
         name: &str,
@@ -531,7 +572,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             Type::Integer(target),
             Type::Enum("ConversionError".to_owned()),
         );
-        let argument_type = self.expression_type(argument, symbols);
+        let argument_type = self.conversion_argument_type(argument, symbols, target, true);
         match argument_type {
             Some(Type::Integer(_) | Type::Float64) => {
                 self.exact_integer_conversions.insert(call_span);
@@ -545,5 +586,24 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             None => {}
         }
         Some(result_type)
+    }
+}
+
+/// An integer literal, `+literal`, or `-literal` for a signed target. A unary sign under an
+/// unsigned target stays with the ordinary `Int` typing (`UInt8(-0)` is not a
+/// negation of an unsigned value), and a sign nested in another expression is
+/// never retyped (`Int8(-(+128))` keeps its `Int` evaluation).
+fn is_direct_integer_literal(expression: &Expression, target: IntegerKind) -> bool {
+    match &expression.kind {
+        ExpressionKind::IntegerLiteral(_) => true,
+        ExpressionKind::Unary {
+            operator: UnaryOperator::Positive,
+            operand,
+        } => matches!(operand.kind, ExpressionKind::IntegerLiteral(_)),
+        ExpressionKind::Unary {
+            operator: UnaryOperator::Negative,
+            operand,
+        } => target.signed && matches!(operand.kind, ExpressionKind::IntegerLiteral(_)),
+        _ => false,
     }
 }

@@ -4,7 +4,10 @@ use ashe_codegen_llvm::emit_with_allocation_tracking;
 use ashe_ir::lower;
 use ashe_parser::parse;
 use ashe_semantics::analyze;
-use common::{assert_sanitized_execution, insert_test_suspension, resume_and_print_integer_result};
+use common::{
+    assert_debug_sanitized_execution, assert_sanitized_execution, insert_test_suspension,
+    resume_and_print_integer_result,
+};
 
 #[test]
 fn owned_local_survives_await_and_drops_after_normal_completion() {
@@ -216,6 +219,221 @@ fn main() { taskgroup { async const pending = work() return } }
 }
 
 #[test]
+fn equivalent_fallible_awaits_share_with_and_without_debug_locations() {
+    let mut source = String::from(
+        "enum Failure { case failed } async fn leaf(fail: copy Bool) throws Failure -> Int { if fail { throw Failure.failed() } return 1 } fn main() { const resource = \"managed\"\n do { taskgroup {\n",
+    );
+    for index in 0..8 {
+        source.push_str(&format!(
+            "async const child_{index} = leaf({})\n",
+            index == 7
+        ));
+    }
+    source.push_str("print(");
+    source.push_str(
+        &(0..8)
+            .map(|index| format!("try await child_{index}"))
+            .collect::<Vec<_>>()
+            .join(" + "),
+    );
+    source.push_str(" ) } } catch error { print(0) } print(resource) }");
+    let ast = parse(&source).expect("fallible taskgroup parses");
+    let analysis = analyze(&source, &ast).expect("fallible taskgroup type-checks");
+    let ir = lower(&ast, &analysis).unwrap();
+    let llvm = emit_with_allocation_tracking(&ir).unwrap();
+    let main_start = llvm.find("define ptr @ashe_main(").unwrap();
+    let main_end = llvm[main_start + 1..]
+        .find("\ndefine ")
+        .map_or(llvm.len(), |offset| main_start + 1 + offset);
+    let main = &llvm[main_start..main_end];
+    assert_eq!(
+        main.lines()
+            .filter(|line| line.starts_with("await.cleanup."))
+            .count(),
+        1
+    );
+    assert_eq!(
+        main.lines()
+            .filter(|line| line.starts_with("error.cleanup."))
+            .count(),
+        2
+    );
+    assert_sanitized_execution(&llvm, "0\nmanaged\n");
+
+    let debug =
+        ashe_codegen_llvm::emit_with_debug_info(&ir, "fallible.ashe", "/", &source, false).unwrap();
+    let main_start = debug.find("define ptr @ashe_main(").unwrap();
+    let main_end = debug[main_start + 1..]
+        .find("\ndefine ")
+        .map_or(debug.len(), |offset| main_start + 1 + offset);
+    let main = &debug[main_start..main_end];
+    assert_eq!(
+        main.lines()
+            .filter(|line| line.starts_with("error.cleanup."))
+            .count(),
+        2
+    );
+    let main_scope = debug
+        .lines()
+        .find(|line| line.contains("distinct !DISubprogram(name: \"main\""))
+        .and_then(|line| line.split_once(" = ").map(|(id, _)| id))
+        .expect("main has a debug subprogram");
+    let implicit_location = debug
+        .lines()
+        .find(|line| {
+            line.contains("!DILocation(line: 0, column: 0")
+                && line.contains(&format!("scope: {main_scope},"))
+                && line.contains("isImplicitCode: true")
+        })
+        .and_then(|line| line.split_once(" = ").map(|(id, _)| id))
+        .expect("main has an implicit cleanup location");
+    let mut in_cleanup = false;
+    let mut in_cleanup_successor = false;
+    let mut saw_cleanup_successor = false;
+    let mut cleanup_successor_has_user_location = false;
+    for line in main.lines() {
+        if !line.starts_with("  ") && line.ends_with(':') {
+            let cleanup_entry =
+                line.starts_with("await.cleanup.") || line.starts_with("error.cleanup.");
+            let cleanup_successor = line.starts_with("drop.live.")
+                || line.starts_with("drop.end.")
+                || line.starts_with("taskgroup.cancel.");
+            in_cleanup = cleanup_entry || (in_cleanup && cleanup_successor);
+            in_cleanup_successor = in_cleanup && cleanup_successor;
+            saw_cleanup_successor |= in_cleanup_successor;
+        }
+        cleanup_successor_has_user_location |= in_cleanup_successor
+            && line.starts_with("  ")
+            && !line.contains(&format!("!dbg {implicit_location}"));
+    }
+    assert!(
+        saw_cleanup_successor,
+        "the managed taskgroup fixture must emit a cleanup successor block"
+    );
+    assert!(
+        !cleanup_successor_has_user_location,
+        "shared cleanup successor instructions in main must reference its implicit location"
+    );
+}
+
+#[test]
+fn shared_fallible_cleanup_preserves_the_selected_error_payload() {
+    let source = r#"
+enum Failure { case first case second }
+async fn fail(value: copy Int) throws Failure -> Int {
+    if value == 0 { throw Failure.first() }
+    throw Failure.second()
+}
+fn main() {
+    do {
+        taskgroup {
+            async const first = fail(0)
+            async const second = fail(1)
+            print(try await first)
+            print(try await second)
+        }
+    } catch error {
+        print(error)
+    }
+}
+"#;
+    let ast = parse(source).expect("distinct failure payloads parse");
+    let analysis = analyze(source, &ast).expect("distinct failure payloads type-check");
+    let ir = lower(&ast, &analysis).unwrap();
+    let llvm = emit_with_allocation_tracking(&ir).unwrap();
+    assert_sanitized_execution(&llvm, "first\n");
+}
+
+#[test]
+fn fallible_switch_bindings_with_same_name_keep_distinct_cleanup_storage() {
+    let source = r#"
+enum Packet { case first(String) case second(String) }
+enum Failure { case failed }
+fn fail() throws Failure -> Int { throw Failure.failed() }
+fn main() {
+    const packet = Packet.second("selected payload")
+    do {
+        switch packet {
+            case .first(value): print(try fail())
+            case .second(value): print(try fail())
+        }
+    } catch error {
+        print(error)
+    }
+}
+"#;
+    let ast = parse(source).expect("fallible payload switch parses");
+    let analysis = analyze(source, &ast).expect("fallible payload switch type-checks");
+    let llvm = emit_with_allocation_tracking(&lower(&ast, &analysis).unwrap()).unwrap();
+    assert_eq!(llvm.matches("\nerror.cleanup.").count(), 3);
+    assert_sanitized_execution(&llvm, "failed\n");
+}
+
+#[test]
+fn fallible_cleanup_keeps_catch_targets_and_async_error_phases_distinct() {
+    let source = r#"
+enum Failure { case before case after }
+async fn pause() { print("paused") }
+fn fail_before() throws Failure -> Int { throw Failure.before() }
+async fn fail_after() throws Failure -> Int {
+    await pause()
+    throw Failure.after()
+}
+fn main() {
+    do {
+        do { print(try fail_before()) }
+        catch inner { print(inner) }
+        taskgroup {
+            async const child = fail_after()
+            print(try await child)
+        }
+    } catch outer {
+        print(outer)
+    }
+}
+"#;
+    let ast = parse(source).expect("nested fallible cleanup parses");
+    let analysis = analyze(source, &ast).expect("nested fallible cleanup type-checks");
+    let llvm = emit_with_allocation_tracking(&lower(&ast, &analysis).unwrap()).unwrap();
+    assert_sanitized_execution(&llvm, "before\npaused\nafter\n");
+}
+
+#[test]
+fn many_fallible_awaits_share_cleanup_and_preserve_catch_output() {
+    let mut source = String::from(
+        "enum Failure { case failed } async fn leaf(fail: copy Bool) throws Failure -> Int { if fail { throw Failure.failed() } return 1 } fn main() { do { taskgroup {\n",
+    );
+    for index in 0..64 {
+        source.push_str(&format!(
+            "async const child_{index} = leaf({})\n",
+            index == 63
+        ));
+    }
+    source.push_str("print(");
+    source.push_str(
+        &(0..64)
+            .map(|index| format!("try await child_{index}"))
+            .collect::<Vec<_>>()
+            .join(" + "),
+    );
+    source.push_str(" ) } } catch error { print(0) } }");
+
+    let ast = parse(&source).expect("64 fallible awaits parse");
+    let analysis = analyze(&source, &ast).expect("64 fallible awaits type-check");
+    let ir = lower(&ast, &analysis).unwrap();
+    let llvm = emit_with_allocation_tracking(&ir).unwrap();
+    let main_start = llvm.find("define ptr @ashe_main(").unwrap();
+    let main = &llvm[main_start..];
+    assert_eq!(
+        main.lines()
+            .filter(|line| line.starts_with("error.cleanup."))
+            .count(),
+        2
+    );
+    assert_sanitized_execution(&llvm, "0\n");
+}
+
+#[test]
 fn ownership_changes_between_awaits_get_distinct_cleanup_tails() {
     let source = r#"
 struct Box { values: Array<String> }
@@ -250,4 +468,63 @@ fn main() { taskgroup { async const pending = work() return } }
         let cancelled = insert_test_suspension(&llvm, name);
         assert_sanitized_execution(&cancelled, expected);
     }
+}
+
+#[test]
+fn shared_fallible_cleanup_keeps_implicit_dwarf_locations() {
+    let source = include_str!("../../../benchmarks/fixtures/async-throws-cleanup-64.ashe");
+    let ast = parse(source).expect("fallible debug fixture parses");
+    let analysis = analyze(source, &ast).expect("fallible debug fixture type-checks");
+    let ir = lower(&ast, &analysis).expect("fallible debug fixture lowers");
+    let debug = ashe_codegen_llvm::emit_with_debug_info(
+        &ir,
+        "async-throws-cleanup-64.ashe",
+        "/fixture",
+        source,
+        false,
+    )
+    .expect("fallible debug LLVM emits");
+    let main_start = debug.find("define ptr @ashe_main(").unwrap();
+    let main = &debug[main_start..];
+    assert_eq!(
+        main.lines()
+            .filter(|line| line.starts_with("await.cleanup."))
+            .count(),
+        1
+    );
+    assert_eq!(
+        main.lines()
+            .filter(|line| line.starts_with("error.cleanup."))
+            .count(),
+        2
+    );
+    assert!(debug.contains("isImplicitCode: true"));
+    assert_debug_sanitized_execution(&debug, "0\n");
+}
+
+#[test]
+fn debug_shared_cleanup_cancels_owned_values_without_double_drop() {
+    let source = r#"
+async fn pause() { print("checkpoint") }
+async fn work() {
+    const message = "owned (42)"
+    const values = [message]
+    await pause()
+    print(values[0])
+}
+fn main() { taskgroup { async const pending = work() return } }
+"#;
+    let ast = parse(source).expect("debug cancellation source parses");
+    let analysis = analyze(source, &ast).expect("debug cancellation source type-checks");
+    let ir = lower(&ast, &analysis).expect("debug cancellation source lowers");
+    let llvm = ashe_codegen_llvm::emit_with_debug_info(
+        &ir,
+        "async_cleanup_cancel.ashe",
+        "/fixture",
+        source,
+        false,
+    )
+    .expect("debug cancellation LLVM emits");
+    let cancelled = insert_test_suspension(&llvm, "pause");
+    assert_debug_sanitized_execution(&cancelled, "checkpoint\n");
 }

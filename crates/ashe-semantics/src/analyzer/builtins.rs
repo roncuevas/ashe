@@ -1,42 +1,6 @@
-//! Single registry of names the compiler reserves for builtin types and
-//! protocols. Analyzer modules query this registry instead of repeating
-//! string lists or comparing protocol names as raw strings.
+//! Builtin protocol identity for the analyzer. The reserved name lists live in
+//! `ashe_ast::reserved`, so the module resolver and the analyzer share them.
 
-/// Type names reserved by the compiler. User declarations may not reuse them.
-const BUILTIN_TYPE_NAMES: [&str; 24] = [
-    "Int",
-    "Int8",
-    "Int16",
-    "Int32",
-    "Int64",
-    "UInt",
-    "UInt8",
-    "UInt16",
-    "UInt32",
-    "UInt64",
-    "Float",
-    "Float64",
-    "Bool",
-    "Char",
-    "String",
-    "Array",
-    "OverflowError",
-    "DivisionError",
-    "ConversionError",
-    "BoundsError",
-    "ArithmeticError",
-    "Result",
-    "Error",
-    "Unit",
-];
-
-/// Returns `true` when `name` is reserved for a compiler builtin type.
-pub(super) fn is_builtin_type_name(name: &str) -> bool {
-    BUILTIN_TYPE_NAMES.contains(&name)
-}
-
-/// Protocols implemented by the compiler. Source code may conform to or
-/// constrain by these names but may not declare them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum BuiltinProtocol {
     Copyable,
@@ -75,10 +39,9 @@ mod tests {
     }
 
     #[test]
-    fn builtin_type_names_are_reserved() {
-        for name in BUILTIN_TYPE_NAMES {
-            assert!(is_builtin_type_name(name), "{name} must be reserved");
+    fn every_reserved_protocol_name_is_a_builtin_protocol() {
+        for name in ashe_ast::reserved::BUILTIN_PROTOCOL_NAMES {
+            assert!(BuiltinProtocol::from_name(name).is_some(), "{name}");
         }
-        assert!(!is_builtin_type_name("Point"));
     }
 }

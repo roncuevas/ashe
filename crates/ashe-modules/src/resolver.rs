@@ -459,7 +459,20 @@ fn import_path(path: &[String]) -> String {
     path.join(".")
 }
 
+/// Canonical symbol name for a declaration. A reserved builtin name keeps its
+/// source spelling: the analyzer must see `struct Int` as written, so a package
+/// reports the same duplicate-name diagnostics as a single file.
 fn canonical_name(id: &ModuleId, kind: DeclarationKind, name: &str) -> String {
+    let reserved = match kind {
+        DeclarationKind::Function => false,
+        DeclarationKind::Struct | DeclarationKind::Enum | DeclarationKind::TypeAlias => {
+            ashe_ast::reserved::is_builtin_type_name(name)
+        }
+        DeclarationKind::Protocol => ashe_ast::reserved::is_builtin_protocol_name(name),
+    };
+    if reserved {
+        return name.to_owned();
+    }
     format!(
         "__ashe.{}.{}.{}.{}",
         id.package,
@@ -525,23 +538,73 @@ fn collect_symbols(
         for symbol in &symbols {
             let key = (symbol.namespace, symbol.name.clone());
             if let Some(previous) = names.insert(key, symbol) {
-                errors.push(ModuleError {
-                    kind: ModuleErrorKind::DuplicateDeclaration {
-                        name: symbol.name.clone(),
-                        namespace: symbol.namespace.label(),
-                    },
+                errors.push(duplicate_declaration(source, symbol, previous));
+            }
+        }
+        // Foreign functions share the value namespace with `fn`, but are not
+        // importable symbols. They are checked here, and only against `fn`:
+        // two foreign symbols with one name keep their own diagnostics.
+        for (function, span) in foreign_functions(source) {
+            if let Some(previous) = names.get(&(Namespace::Function, function.clone())) {
+                let symbol = Symbol {
+                    name: function,
+                    canonical_name: String::new(),
+                    namespace: Namespace::Function,
+                    visibility: Visibility::Private,
+                    kind: DeclarationKind::Function,
                     module: source.id.clone(),
-                    span: symbol.span,
-                    related: Some(ModuleLocation {
-                        module: source.id.clone(),
-                        span: previous.span,
-                    }),
-                });
+                    span,
+                };
+                errors.push(duplicate_declaration(source, &symbol, previous));
+            }
+        }
+        // A type alias and a protocol of one name conflict even though they
+        // live in different namespaces.
+        for alias in symbols
+            .iter()
+            .filter(|symbol| symbol.kind == DeclarationKind::TypeAlias)
+        {
+            for protocol in symbols.iter().filter(|symbol| {
+                symbol.kind == DeclarationKind::Protocol && symbol.name == alias.name
+            }) {
+                let (later, earlier) = if alias.span.start > protocol.span.start {
+                    (alias, protocol)
+                } else {
+                    (protocol, alias)
+                };
+                errors.push(duplicate_declaration(source, later, earlier));
             }
         }
         result.insert(source.id.clone(), symbols);
     }
     result
+}
+
+/// A foreign function name and its span, in declaration order.
+fn foreign_functions(source: &ModuleSource) -> Vec<(String, ashe_ast::Span)> {
+    source
+        .program
+        .foreign_blocks
+        .iter()
+        .flat_map(|block| block.functions.iter())
+        .map(|function| (function.name.clone(), function.span))
+        .collect()
+}
+
+/// The collision diagnostic for `symbol`, related to the earlier declaration.
+fn duplicate_declaration(source: &ModuleSource, symbol: &Symbol, previous: &Symbol) -> ModuleError {
+    ModuleError {
+        kind: ModuleErrorKind::DuplicateDeclaration {
+            name: symbol.name.clone(),
+            namespace: symbol.namespace.label(),
+        },
+        module: source.id.clone(),
+        span: symbol.span,
+        related: Some(ModuleLocation {
+            module: source.id.clone(),
+            span: previous.span,
+        }),
+    }
 }
 
 fn insert_local_symbols(
