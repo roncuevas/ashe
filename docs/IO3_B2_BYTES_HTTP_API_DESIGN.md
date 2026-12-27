@@ -166,7 +166,7 @@ Evidencia emparejada incremental complementaria:
 
 #70 elimina el `children.iter().position(...)` repetido y conserva el índice disponible en el recorrido. Se mantiene como corrección estructural dentro del baseline integrado; no hay en los resultados revisados una comparación de tiempo aislada que permita atribuirle una mejora porcentual. Las cifras de cada PR usan fixtures y pares que aíslan el cambio correspondiente; no se multiplican ni suman para fabricar una delta causal total de #70+#71+#74+#81+#86.
 
-La cancelación masiva de 1,000 timers no se repitió para este snapshot. El test funcional existente cubre 1,000 timers con cancelación 10/50/100%, pero no constituye un benchmark cronometrado. PR #91 documenta el origen causal anterior a #86 y recupera un método reproducible para emitir LLVM; no aporta una medición temporal post-#86. No se atribuye al workflow de CI evidencia de latencia. El intento histórico de más de diez minutos no es evidencia de fallo funcional ni se extrapola.
+La cancelación masiva de 1,000 timers no se repitió para este snapshot. El test funcional existente cubre 1,000 timers con cancelación 10/50/100%, pero no constituye un benchmark cronometrado. Este documento no contiene una medición temporal post-#86 ni atribuye al workflow de CI evidencia de latencia. El intento histórico de más de diez minutos no es evidencia de fallo funcional ni se extrapola.
 
 ## 7. Límites de evidencia
 
