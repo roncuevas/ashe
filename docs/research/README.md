@@ -2,13 +2,17 @@
 
 This folder preserves two complementary research passes and the evidence behind them. It is a decision input, not a language specification, release gate, or authorization to implement.
 
-## Integrated state at PR A preparation
+## Original state at PR A preparation
 
-- `origin/main`: `5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5` (2026-12-27 UTC snapshot).
+- `origin/main`: `5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5` (initial 2026-12-27 UTC snapshot).
 - Research branch tip before PR A corrections: `7f654cfff3e883615454b248607d17e31294d869`.
 - Since the architecture code audit at `1bd8b21393bde5621a15779b0ab7352fcee4a2fd`, current main integrated AI-2 design/documentation work (#110) and CI policy documentation (#113); no compiler crate changed in that range. This does not make research-time measurements current-main measurements.
-- The only open PR found during preparation is draft #114 (`feat(cli): add ashe references for top-level declarations (AI-2 slice 2a)`, head `96e37f1c75f0fc138f9a8ce1f95ed0d11178f9d0`, base `main`). It is not integrated evidence. The three fuzz checks and GitGuardian pass; Ubuntu CI was still running; Fedora is skipped on PRs under current policy. The current PR's own report records a package type-rewrite defect. Research does not modify or depend on that branch.
+- At the initial preparation snapshot, draft #114 was the only open PR and its checks/report were still in flight; that historical observation was superseded when #114 merged as `d012895`. PR #115 is the research integration PR and is described by live GitHub state, not this historical line.
 - Research records that #104/#110 and earlier PR statuses as historical snapshots. Current AI-2 status must be read from main and refreshed PR state, not inferred from those dated passages.
+
+## Main update after initial integration review
+
+`origin/main` advanced to `d012895` through PR #114 while PR #115 was open. That PR integrated AI-2 slice 2a: the read-only `ashe references` query reports references to supported top-level declarations using the existing resolver/query pipeline. It does not implement local references, expression types, a lossless CST, persistent identities across edits, refactoring, or a second semantic analyzer. Earlier statements that #114 was open are preserved as dated snapshots, not current status. The present PR #115 branch includes this main commit by normal merge; no research code depends on the PR #114 branch.
 
 ## How to read the research
 

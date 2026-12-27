@@ -134,7 +134,7 @@ A tagged union would stay near the one-case figure. `OPEN_QUESTIONS.md` already 
 | No public semantic change should happen now | DISAGREED | Some decisions get more expensive with every program written (section 7) |
 | `ashe-ir` depends on `ashe-parser` | DISAGREED | It is a development dependency, used only by tests |
 | MLIR: "REJECT" in one table, "DEFER, not rejected" in another | OUTDATED | The later "DEFER" is the consistent position |
-| PR #104 and `main` state | OUTDATED at this review snapshot | #104, #106, #107, and #108 had merged; #110 was then an open draft. #110 later integrated in `main` at `8117365`; current AI-2 implementation work is tracked separately in draft #114 |
+| PR #104 and `main` state | OUTDATED at this review snapshot | #104, #106, #107, and #108 had merged; #110 was then an open draft. #110 later integrated at `8117365`; #114 later integrated top-level references at `d012895`. The row records the earlier review state, not current main. |
 | Ruby-like ease of use | INSUFFICIENT EVIDENCE | Neither investigation has a user study |
 | Agents work better with an alternate syntax | INSUFFICIENT EVIDENCE | No task-level data for Ashe |
 | Quadratic `try`, enum memory, string cost, stack overflow, error composition | NEW FINDING | Section 2 |

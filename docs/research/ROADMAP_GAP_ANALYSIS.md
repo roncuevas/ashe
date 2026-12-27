@@ -1,6 +1,6 @@
 # Roadmap gap analysis
 
-**Audit baseline:** integrated `origin/main` `1b88ca44c62417b3aee0ef969d46e9658fd84526`, 2026-12-27. PR states in the dated phase tables below are historical. At current integration baseline `origin/main@5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5`, #104 and #110 are integrated, #113 records current CI policy, and draft #114 is the only open PR found; its reference-query implementation is not in main. See [`README.md`](README.md) for its exact head and checks. This document does not alter official roadmaps.
+**Audit baseline:** integrated `origin/main` `1b88ca44c62417b3aee0ef969d46e9658fd84526`, 2026-12-27. The initial integration check was `origin/main@5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5`; main then integrated PR #114 at `d012895`, implementing top-level declaration references. Dated PR states and old AI-2 tables below are historical; see the update notes and [`README.md`](README.md). This document does not alter official roadmaps.
 
 ## Executive summary
 
@@ -31,7 +31,7 @@ Do not start later slices that depend on public contracts or source/tooling boun
 |---|---|---|---|
 | AI-0 | Audit and architecture principles — done as documentation | `AI_NATIVE_ROADMAP.md`, AI-0/1 report | Good principles; do not duplicate with a second compiler or syntax before evidence |
 | AI-1 | Token and CLI baseline — partial | `benchmarks/ai-native/`, reports | Existing tokenizer baseline is a formatting/sample characterization, not agent productivity. Need cross-language and held-out agent tasks before grammar claims |
-| AI-2 | Semantic index/queries — partially integrated, with later draft work | `ashe-query`, `ashe symbols` and generated-module support from #104 are integrated; #110's design/documentation work is integrated. Draft #114 proposes top-level references at head `96e37f1c75f0fc138f9a8ce1f95ed0d11178f9d0`; it is not integrated evidence | Keep `symbols` as a semantic query, not syntax. #114 is independent of cleanup/ownership decisions; assess its package type-resolution finding on its own PR. |
+| AI-2 | Semantic index/queries — partial bounded implementation | `ashe-query`, symbols/generated-module support (#104), design docs (#110), and top-level references (#114 at `d012895`) are integrated. Local references, expression types, context selection, edits and incremental analysis are not established | Keep queries on the shared analyzer/resolver path; do not infer persistent identity, IDE completeness, or a second syntax from this slice. |
 | AI-3 | Budgeted context | Planned, no full tool in main | Depends on query contracts and measured context usefulness. Do not duplicate IDE index |
 | AI-4 | Lossless CST/formatter/source maps | Planned, no lossless CST today | Depends on stable human grammar and CORE input; trivia loss is current. Avoid adopting Rowan/Salsa without fit measurements |
 | AI-5 | Agent representation | Planned, no grammar selected and no second frontend | Depends on AI-4 and held-out agent-task evidence. No Caveman/extension/authority decision implied |
@@ -136,12 +136,12 @@ CI layering and nested-bridge checks are validation support, not substitutes
 for semantic or runtime contract conformance.
 ```
 
-The main ordering risk is starting public HTTP before Bytes/ownership decisions, or starting cross-syntax editing/identity before source provenance exists. Current roadmap ordering is broadly appropriate. Numerical work in #97 is integrated. AI-2 work in #104/#110 is integrated within its recorded bounds; open #114 is a references proposal, not AI-3 or a second frontend.
+The main ordering risk is starting public HTTP before Bytes/ownership decisions, or starting cross-syntax editing/identity before source provenance exists. Current roadmap ordering is broadly appropriate. Numerical work in #97 is integrated. AI-2 #104/#110/#114 provides bounded query capabilities; top-level references are not AI-3 or a second frontend.
 
 ## Contradictions and documentation drift
 
 1. `ROADMAP.md`'s IO3-B2 paragraph still says PR #87 is open and cites older snapshot bases; #87 merged at `785d2e2` before this audit.
-2. `AI_NATIVE_ROADMAP.md` and #104/#110 status passages below reflect earlier snapshots. #110 is integrated at `main@8117365`; draft #114 is current open work and remains unintegrated.
+2. `AI_NATIVE_ROADMAP.md` and #104/#110 status passages below reflect earlier snapshots. #110 integrated design at `main@8117365`; #114 later integrated top-level references at `main@d012895`.
 3. `COMPILER_ARCHITECTURE.md` includes old CLI command/runtime statements that conflict with current workspace and `STATUS.md`.
 4. A number of stage reports cite historical baselines and aren't current-main performance measurements; this is acceptable when clearly labelled, but must not be summarized as a current cumulative result.
 
@@ -150,27 +150,27 @@ These are documentation reconciliation tasks, not reasons to alter active PR bra
 ## Sources
 
 - Main `1b88ca4`, `docs/ROADMAP.md`, `STATUS.md`, `CORE_LANGUAGE_II.md`, `CORE_2_NUMERICS.md`, `AI_NATIVE_ROADMAP.md`, `INTEROPERABILITY.md`, `IO3_*`, release checklists.
-- PR evidence in the original audit snapshot: #97 was integrated and #104 was open at `44c78c75f4d85f07995c11df33fcb3a425e11b2e`, based on `main@1b88ca4`. At integration, #104/#110 are integrated, #113 is integrated, and draft #114 is open at the head recorded in [`README.md`](README.md). PR heads/checks can advance independently of this research branch.
+- PR evidence in the original audit snapshot: #97 was integrated and #104 was open at `44c78c75f4d85f07995c11df33fcb3a425e11b2e`, based on `main@1b88ca4`. At initial integration #104/#110/#113 were integrated and #114 was open; #114 later merged at `d012895`. Preserve these phases as historical evidence and refresh live GitHub state for future use.
 - CI and architecture scripts: `.github/workflows/`, `scripts/check_architecture.py`, `scripts/test_check_architecture.py`, nested IO bridge validation from its generated manifest/lock.
 
 ## Open questions
 
-- Which official documentation status rows still need reconciliation after #110/#113 and the current #114 PR state?
+- Which official documentation status rows need reconciliation after #114 integrated top-level references at `d012895`?
 - What evidence is the owner willing to require before a component is called substitutable?
 - Which v0.9 gates remain release requirements and which are proposals that should be removed or deferred?
 
 ## Phase 2: roadmap reconciliation and capability readiness
 
-**Current baseline at this research integration:** integrated `origin/main` `5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5`. No official roadmap file is changed by this research. Historical statuses are labeled; #114 is not treated as implementation.
+**Initial integration baseline:** `origin/main@5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5`; later main `d012895` integrates #114 top-level references. No official roadmap file is changed by this research. Historical statuses are labeled.
 
 ### High-level opportunity matrix
 
 | Capability / problem | Reference evidence | Current Ashe code | Exact roadmap/document route | Status | Recommendation / dependency |
 |---|---|---|---|---|---|
 | Safer memory and ownership | Rust survey R1 says correctness/bug-free software is a leading employer reason; developer learning friction appears in Q1/Q2. | `ashe-semantics`/IR has tested move, whole-binding borrow and cleanup subsets; not full place/region/async borrowing. | `ROADMAP.md` v0.3; `CORE_LANGUAGE_II.md` ownership/borrow phases; `MEMORY_MODEL.md` | PARTIAL | Continue finite CORE slices and diagnostic quality. Depend on place/region and lifetime proofs before public broader borrowing. |
-| Fast edit-to-diagnostic and build | Rust focused survey R2: incremental rebuild and type-check/IDE/clean CI are different bottlenecks. | CLI full-path compiler; no Ashe-program incremental query engine; `ashe-query` returns top-level symbols. | `AI_NATIVE_ROADMAP.md` AI-2, AI-3, AI-7; `ENGINEERING_GUIDELINES.md` §2.1; `benchmarks/README.md` | NEEDS EVIDENCE / PLANNED | Build representative edit workload first; then AI-7 invalidation. Phase metrics are prerequisite, not a new user-facing feature. |
+| Fast edit-to-diagnostic and build | Rust focused survey R2: incremental rebuild and type-check/IDE/clean CI are different bottlenecks. | CLI full-path compiler; no Ashe-program incremental query engine; `ashe-query` returns top-level symbols and references. | `AI_NATIVE_ROADMAP.md` AI-2, AI-3, AI-7; `ENGINEERING_GUIDELINES.md` §2.1; `benchmarks/README.md` | NEEDS EVIDENCE / PLANNED | Build representative edit workload first; then AI-7 invalidation. Phase metrics are prerequisite, not a new user-facing feature. |
 | Useful debuggability | Rust debugging survey R4 reports async stepping/stack trace needs; code emits line tables only in the implemented slice. | DWARF exists; per-variable/type/async variable fidelity not generally established. | `ENGINEERING_GUIDELINES.md` §2.7; `ROADMAP.md` cross-cutting Debug info | PARTIAL | Validate actual Debug/Release stepping and variable state before changing backend. Depends on source provenance and IR mapping. |
-| Shared semantic model for multiple source representations | Rust/Go/Stack Overflow evidence indicates diagnostics, code comprehension and assist matters; none directly proves an agent syntax wins. | One human parser; `Analysis` is keyed partly by `Span`; `ashe symbols` query is integrated and top-level. | `AI_NATIVE_ROADMAP.md` ADR-001/002 and AI-4–AI-7; `COMPILER_ARCHITECTURE.md` syntax proposal | ARCHITECTURAL PREPAREDNESS PARTIAL | Keep semantic-first. AI-4 source maps/CST, then measured AI-5. Never duplicate type, ownership or semantic passes. |
+| Shared semantic model for multiple source representations | Rust/Go/Stack Overflow evidence indicates diagnostics, code comprehension and assist matters; none directly proves an agent syntax wins. | One human parser; `Analysis` is keyed partly by `Span`; `ashe-query` symbols/references are integrated for top-level declarations. | `AI_NATIVE_ROADMAP.md` ADR-001/002 and AI-4–AI-7; `COMPILER_ARCHITECTURE.md` syntax proposal | ARCHITECTURAL PREPAREDNESS PARTIAL | Keep semantic-first. AI-4 source maps/CST, then measured AI-5. Never duplicate type, ownership or semantic passes. |
 | Public binary `Bytes` / HTTP | APIs in Rust/Swift/Go/Kotlin are mature; user research supports interop/resources but no survey establishes one preferred Ashe surface. | IO3-B2 proposal merged; not public implementation. | `ROADMAP.md` IO3-B2; `IO3_B2_CORE_IO_HANDOFF.md`; `EXECUTOR_AND_MEMORY_CONTRACTS.md` | DESIGN | CORE ownership/value decisions -> buffered requests/responses -> streaming only after pull/backpressure/cancel contracts. No provider requirement. |
 | Provider-neutral runtime | Go respondents value deployability/toolchain; Rust has interop/debug concerns. | Tokio/Reqwest private implementation behind IO bridge; only one current production provider, generated executor partly coupled. | `V0.9_IO0_PROVIDER_CONTRACT.md`; `EXECUTOR_AND_MEMORY_CONTRACTS.md`; `SUBSTITUTABLE_COMPONENTS.md` | DOCUMENTED, NOT DEMONSTRATED | Reusable provider contract suite can prove future candidates; a second passing implementation is required for “substitutable.” |
 | Reproducible package ecosystem | Go survey G1 says library/docs gaps can outweigh core language barriers; R2 identifies CI cost. | Local package graph/lock; no remote package registry; dependency contents/identity guarantees are bounded. | `ROADMAP.md` v0.5 and deferred backlog; `PACKAGES_AND_MODULES.md` | PARTIAL | Improve deterministic local workflow first. Remote registry/source identity needs separate security design. |
@@ -179,7 +179,7 @@ These are documentation reconciliation tasks, not reasons to alter active PR bra
 | Faster dev backend / JIT | HN production reports show compiler latency attracts engineering investment; not evidence for Ashe workload. | No JIT or second backend; `ashe-ir` is a structural input seam only. | `ROADMAP.md` deferred features; `COMPILER_ARCHITECTURE.md` | DEFERRED / NOT REJECTED | Prepare IR conformance only as an actual alternative is considered. Require Clang dominance in representative edit-to-executable profile. |
 | MLIR / dialect framework | LLVM ecosystem offers MLIR for multi-domain staged lowerings; no Ashe need evidenced. | One internal typed IR, one low-level LLVM backend. | `ROADMAP.md` deferred work; no specific phase | NOT PLANNED | Don't design a dialect framework. Revisit only after multiple live dialect/target pipelines produce duplicated transformations. |
 | Macros | Swift/Rust have macros; Swift Forums pitches show compile-time generation interest, not universal demand. | No language macro expansion/hygiene model; external generated bridges exist. | `ROADMAP.md` deferred macros paragraph and compiler architecture; package/tool generation is current alternative | DEFERRED | Keep external tool/package generation. Reopen only with a user workload external tools cannot address; then define hygiene, source origins, deterministic output and resource limits. |
-| Persistent node IDs | AI-4/6/7 need correspondence for sources/edits; current `Analysis` uses `Span`. | Top-level query `SymbolId` only; no general or persistent node ID. | `AI_NATIVE_ROADMAP.md` AI-4/6/7; `COMPILER_ARCHITECTURE.md` identity alternatives | OPEN / NOT PREPARED | No IDs now. Define source-snapshot and correspondence tests before deciding snapshot-local vs persistent identities. |
+| Persistent node IDs | AI-4/6/7 need correspondence for sources/edits; current `Analysis` uses `Span`. | Top-level `SymbolId` and top-level reference records exist; no general or persistent node ID. | `AI_NATIVE_ROADMAP.md` AI-4/6/7; `COMPILER_ARCHITECTURE.md` identity alternatives | OPEN / NOT PREPARED | No IDs now. Define source-snapshot and correspondence tests before deciding snapshot-local vs persistent identities. |
 | Full formal verification | Rattle provides proof techniques but is a constrained unmaintained research preview with trusted frontend/proof limitations. | Typed IR and finite safety tests, but no formal semantics/proof backend. | `acceptance-tests.md`; `ENGINEERING_GUIDELINES.md` safety and finite matrices | NOT PLANNED | Adopt invariant tables/translation validation in tests. Don't add dependent types or claim formal verification. |
 | Agent-oriented syntax | No survey source here establishes a broad preference for second syntax; token counts are not task quality. | No alternate frontend. | `AI_NATIVE_ROADMAP.md` AI-5 | PLANNED, CONDITIONAL | AI-4 and held-out task protocol required; no grammar or source-authority decision now. |
 
@@ -197,7 +197,7 @@ These are documentation reconciliation tasks, not reasons to alter active PR bra
 | File and location | Current contradiction at main baseline | Proposed correction (not applied) | Evidence needed before official edit |
 |---|---|---|---|
 | `docs/ROADMAP.md` v0.9 IO3-B2 paragraph (near lines 102–103) | Calls #87 an open design PR although #87 was merged into main (merge `785d2e2`). | Describe the merged proposal and state explicitly that it does not authorize implementation; update snapshot base if still useful. | Verify current IO3 documents and merge commit. |
-| `docs/AI_NATIVE_ROADMAP.md` status/AI-2 rows | At `main@1b88ca4`, phase 0b was a pre-#104 snapshot; that audit recommendation is historical. #110 later updated and integrated AI-2 design/documentation at `main@8117365`. Draft #114 now proposes top-level references and is not integrated. | Read the current official status in main and keep the open #114 implementation distinct from integrated behavior. | Refresh exact PR head, base and checks before any later status change. |
+| `docs/AI_NATIVE_ROADMAP.md` status/AI-2 rows | At `main@1b88ca4`, phase 0b was a pre-#104 snapshot; that audit recommendation is historical. #110 later updated and integrated AI-2 design/documentation at `main@8117365`. #114 later integrated top-level references at `main@d012895`; only that bounded phase is implemented. | Update official AI-2 status to 2a integrated while keeping 2b/2c and AI-3 separately gated. | Current main code and #114 acceptance report; no inference to local refs or persistent identity. |
 | `docs/COMPILER_ARCHITECTURE.md` current/planned workspace (§ “Current and planned workspace”, near lines 41–61) | Diagram includes `ashe-runtime` as implemented and old CLI commands; actual `cargo metadata` has no `ashe-runtime` crate. | Replace with the actual workspace graph and mark bundled runtime support as generated C/LLVM/CLI components, not an independent crate. | Confirm Cargo graph and current CLI source. |
 | `docs/COMPILER_ARCHITECTURE.md` § Responsibilities | Some paragraphs describe parser/semantics/runtime boundaries as if intended seams are interchangeable; actual facts show AST direct traversal, span-keyed analysis, generated executor and one IO provider. | Add “boundary documented vs demonstrated” matrix and actual coupling limits, linking `SUBSTITUTABLE_COMPONENTS.md`. | Validate exact code against current main; no alternative implementation exists. |
 | `docs/AI_NATIVE_ROADMAP.md` AI-7 | Correctly defers persistent IDs; do not alter it to introduce persistent identity as an architecture requirement. | Keep decision open; add only snapshot-local provenance and clean-vs-incremental conformance acceptance if the owner agrees. | AI-7 design gate; no ID schema selected. |
@@ -206,7 +206,7 @@ These recommendations are for a future separately authorized documentation chang
 
 ## Phase 3: gaps found by running the compiler
 
-**Historical state on 2026-12-27:** `origin/main` was `d894672`. #106 had merged, #107 (float printing) was open, and #104 was a draft at that snapshot. #104/#107/#110 later integrated before this report's current baseline; draft #114 is the current open PR at integration. Refresh remote state before reuse. Evidence is in [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md).
+**Historical state on 2026-12-27:** `origin/main` was `d894672`. #106 had merged, #107 (float printing) was open, and #104 was a draft at that snapshot. #104/#107/#110 later integrated before the original `5b7fc73` baseline; #114 then integrated at `d012895`. Refresh remote state before reuse. Evidence is in [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md).
 
 | Gap | Roadmap state | Proposed place | Depends on |
 |---|---|---|---|
@@ -226,7 +226,7 @@ These recommendations are for a future separately authorized documentation chang
 
 ## Phase 4: exact contrast for each new finding
 
-Checked against `origin/main` `1bd8b21393bde5621a15779b0ab7352fcee4a2fd` on 2026-12-27. At that snapshot #104, #106, #107, and #108 had merged; #110 (AI-2 slice 2) was an open draft. #110 later integrated at `8117365`; draft #114 is open at current integration. This is a proposal and changes no official roadmap. Causes are in sections 15 and 16 of [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md).
+Checked against `origin/main` `1bd8b21393bde5621a15779b0ab7352fcee4a2fd` on 2026-12-27. At that snapshot #104, #106, #107, and #108 had merged; #110 (AI-2 slice 2) was an open draft. #110 later integrated at `8117365`; #114 subsequently integrated its 2a phase at `d012895`. This is a proposal and changes no official roadmap. Causes are in sections 15 and 16 of [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md).
 
 ### Where each finding stands
 

@@ -2,7 +2,7 @@
 
 **Research baseline:** `origin/main` `1b88ca44c62417b3aee0ef969d46e9658fd84526`, 2026-12-27. This is a proposed strategy. It does not modify the official roadmap, authorize implementation, or declare a release GO.
 
-**Current integration note:** `origin/main@5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5` includes #110 and #113. Draft #114 is open and unintegrated. PR-state bullets below describe the snapshot unless stated otherwise; see [`README.md`](README.md).
+**Current integration note:** the initial baseline was `origin/main@5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5`; main subsequently integrated AI-2 top-level references in #114 at `d012895`. Strategic conclusions below remain based on the pinned code/survey evidence and do not imply a general reference or incremental IDE service. See [`README.md`](README.md) for scope.
 
 ## Executive answer
 
@@ -115,7 +115,7 @@ Do not run costly performance work in hosted CI. Keep paired runs local and use 
 
 ### Gate A — close current contracts and state (first-phase recommendation; refresh PR state before reuse)
 
-- Reconcile official status documents against current main: #97, #87, #104 and #110 are integrated. Draft #114 proposes AI-2 references and remains unintegrated at this integration snapshot.
+- Reconcile official AI-Native status against current main: #114 integrated top-level references at `d012895`; keep local references, type queries, incremental analysis and AI-3 separately gated.
 - Preserve integrated CORE-2A-2 behavior and review subsequent CORE work against the confirmed operator semantics in both profiles.
 - Keep IO3-B2 as proposal until CORE settles public Bytes semantics; no public Bytes/HTTP implementation by implication.
 

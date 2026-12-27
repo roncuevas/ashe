@@ -2,7 +2,7 @@
 
 **Evidence date:** 2026-12-27. This report does not treat language survey popularity as technical proof.
 
-**Current-state note:** repository observations were collected before `main@5b7fc731`. PR #104 generated-module symbol support is integrated. Draft PR #114 proposes top-level reference queries and is not integrated evidence; current checks and limits are in [`README.md`](README.md).
+**Current-state note:** survey/code observations are dated. Main now includes generated-module symbols (#104) and top-level declaration references (#114, merge `d012895`). This does not provide a full reference/rename service or incremental IDE engine. Earlier PR-head/check details remain historical; see [`README.md`](README.md).
 
 ## Executive summary
 
@@ -26,7 +26,7 @@ Reviewed official language documentation, public issue/discussion repositories, 
 | Cross-language integration | ABI, allocators, error translation, async, callbacks and mobile packaging are costly | PARTIAL: scalar C, Rust wrappers, Swift module slice; no broad importer or stable ABI | `INTEROPERABILITY.md`, v0.6–v0.9 | Focus on a small explicit ABI and real consumer tests. Automatic arbitrary library imports remain a long-term objective. |
 | Debugger source fidelity | Optimizations and coroutine lowering complicate stepping and variable visibility | PARTIAL: DWARF line data, not full variable/type/scope info; dynamic tests are platform limited | `ENGINEERING_GUIDELINES.md` §2.7, runtime roadmap | Treat emitted metadata and actual LLDB behavior as separate evidence. |
 | Hidden memory and binary costs | ARC/COW, GC, templates, static linking, and runtime dependencies surprise users | PARTIAL: selected build/link measurements; allocation counts and broad project-size evidence remain limited | `performance.md`, `reuse-decisions.md`, IO contracts | Report RSS semantics and artifact/dependency size, not source/IR size alone. |
-| API discoverability and refactoring | Users rely on IDE semantic indexes, references, documentation, and rename | PARTIAL: read-only `ashe-query`/`ashe symbols`; top-level declarations and generated bridge modules are supported in main. PR #114 proposes top-level references but remains unintegrated. | AI-Native AI-2–AI-8 | Keep semantic query API as shared infrastructure; do not mistake symbols output for an LSP/refactor engine. |
+| API discoverability and refactoring | Users rely on IDE semantic indexes, references, documentation, and rename | PARTIAL: read-only `ashe-query` provides symbols and top-level declaration references, including generated modules. Local-reference coverage, rename/refactor and incremental service remain absent. | AI-Native AI-2–AI-8 | Keep semantic query API as shared infrastructure; do not mistake symbols output for an LSP/refactor engine. |
 | Dynamic-to-static transition | Ruby/Python users face annotations, build setup, and interop friction | NOT YET ADDRESSED at product level | `VISION.md`, package/tooling future work | A scripting compatibility mode is not justified; target familiar syntax and helpful diagnostics, not dynamic semantics. |
 | Representation for AI edits | Agents can emit malformed or broad patches; shorter text may not use fewer tokens | PLANNED: one semantic model, possible second syntax after AI-4 and measurement; no agent syntax | `AI_NATIVE_ROADMAP.md` AI-4–AI-7 | Measure successful edits, semantic correctness, retries, tokens, and source maps. Do not preselect a grammar. |
 
@@ -68,7 +68,7 @@ These threads were selected to ground categories from the roadmap in reproducibl
 - Rust survey reports: <https://blog.rust-lang.org/> (annual survey posts and raw data links). Respondents are not the whole Rust population.
 - GitHub issue trackers for concrete examples: <https://github.com/rust-lang/rust/issues>, <https://github.com/swiftlang/swift/issues>, <https://github.com/ruby/ruby/issues>, <https://github.com/golang/go/issues>, <https://github.com/ziglang/zig/issues>, <https://github.com/JetBrains/kotlin/issues>.
 - Official design and tooling documentation referenced in [`LANGUAGE_COMPARATIVE_RESEARCH.md`](LANGUAGE_COMPARATIVE_RESEARCH.md).
-- First-phase Ashe status was `0c8ba5dc7c14e788f4c428929869b5280eea943b`; phase 2 rechecked integrated main `1b88ca44c62417b3aee0ef969d46e9658fd84526`. #97 and #104 later integrated; #110 is integrated at `8117365`. Draft #114 is the current open AI-2 references proposal and is not part of the observed main implementation.
+- First-phase Ashe status was `0c8ba5dc7c14e788f4c428929869b5280eea943b`; phase 2 rechecked integrated main `1b88ca44c62417b3aee0ef969d46e9658fd84526`. #97, #104 and #110 later integrated; #114 then integrated top-level references at `d012895`. The AI-2 query remains a bounded tool, not a general IDE/refactoring service.
 
 ## Recommendations
 

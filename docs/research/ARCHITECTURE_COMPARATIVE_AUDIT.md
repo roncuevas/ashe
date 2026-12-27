@@ -2,7 +2,7 @@
 
 **Ashe snapshot:** `1b88ca44c62417b3aee0ef969d46e9658fd84526`, 2026-12-27. This is an audit, not a refactor proposal or component-substitutability claim.
 
-**Integration note:** current `origin/main` at research integration is `5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5`. The compiler crates in this audit did not change between its later code recheck at `1bd8b21393bde5621a15779b0ab7352fcee4a2fd` and that main. Main has since integrated AI-2 and CI documentation. Dated PR-state passages remain historical; see [`README.md`](README.md) for current PR #114 status.
+**Integration note:** the detailed code audit is pinned to `1bd8b21393bde5621a15779b0ab7352fcee4a2fd`; the first research integration baseline was `5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5`. Main subsequently integrated PR #114 at `d012895`, adding top-level `ashe references` through the existing resolver/query/CLI layers. This makes that narrow query available; it does not establish local-node identity, incremental analysis, source-representation substitution, or persistent IDs. The detailed audit remains a dated snapshot; current integration updates are summarized in [`README.md`](README.md).
 
 ## Executive summary
 
@@ -35,7 +35,7 @@ ashe-lexer ──> ashe-parser ──> ashe-ast::Program
                   ashe-cli invokes Clang / system linker
 ```
 
-This is the current human syntax path. There is no lossless CST, alternate parser, or canonical syntax-neutral node identity. `ashe-query` consumes loaded/parsed/analyzed package information for top-level symbol queries. `ashe symbols` is a semantic query and does not define a syntax. Generated bridge files are accepted through CLI discovery and package resolution; generated declarations are not behavior bodies.
+This is the current human syntax path. There is no lossless CST, alternate parser, or canonical syntax-neutral node identity. `ashe-query` consumes loaded/parsed/analyzed package information for top-level symbol and reference queries. `ashe symbols` is a semantic query and does not define a syntax. Generated bridge files are accepted through CLI discovery and package resolution; generated declarations are not behavior bodies.
 
 ### Layer audit
 

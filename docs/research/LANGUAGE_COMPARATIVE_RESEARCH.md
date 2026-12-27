@@ -115,7 +115,7 @@ LLVM and Clang are currently implementation choices. Keeping IR/backend modular 
 
 Current C and Rust interop is not arbitrary library import; Swift has one bounded consumer path; Kotlin/Android is a long-term goal. Future decisions that are difficult to reverse include ownership transfer, allocator pairing, error mapping, callback lifetime, stable ABI policy, async cancellation and target distribution. Those contracts should be written before broadening FFI, but exact struct layout and ABI should remain unfrozen until the stable-language gate.
 
-For agent support, semantic navigation and diagnostics likely have greater immediate payoff than a second grammar: agents can ask for symbols/references/context, receive compiler errors with spans and machine-readable codes, run a focused test, and verify changes. `ashe-query`/`ashe symbols` provide a first, narrow slice. The current AI tokenizer baseline demonstrates that source-character count and token count vary by tokenizer; it does not show that Ashe agents finish tasks more accurately or cheaply. AI-native syntax remains **PLANNED/UNPROVEN**.
+For agent support, semantic navigation and diagnostics likely have greater immediate payoff than a second grammar: agents can ask for symbols/references/context, receive compiler errors with spans and machine-readable codes, run a focused test, and verify changes. `ashe-query` provides a first, narrow semantic-navigation slice (`symbols` and top-level references). The current AI tokenizer baseline demonstrates that source-character count and token count vary by tokenizer; it does not show that Ashe agents finish tasks more accurately or cheaply. AI-native syntax remains **PLANNED/UNPROVEN**.
 
 ## Capabilities and restraint
 
