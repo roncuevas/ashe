@@ -115,6 +115,23 @@ Each response lists the `sha256` of every file it mentions, computed over the by
 
 Each phase is one pull request with its own gate.
 
+### Phase 2a response (implemented)
+
+```text
+{ "schemaVersion": 1, "command": "references", "success": true,
+  "target":     { "id", "file", "range": {"start","end"}, "location": {"line","column"}, "origin" },
+  "references": [ { "file", "range", "location", "origin" } ],
+  "files":      [ { "file", "sha256" } ] }
+```
+
+- Every `range` covers the name only. `references` excludes the declaration and is sorted by file and offset.
+- `origin` is `source`, `generated`, `dependency` or `std`. A dependency file is `Dependencies/{package}/...`, a bundled one `Std/...`.
+- Uses are those in the root package. Uses inside generated bodies and inside dependencies are omitted.
+- Errors add `query.unknown_symbol` and `query.no_symbol_at_position`.
+- The record is `ashe_modules::resolve_package_recording`, taken in `resolve_symbol`; `resolve_package`, which `check` and `build` call, records nothing.
+
+A limit found while implementing: in a package, a binding's type annotation is not resolved, so `const p: P = ...` with a declared `P` fails with `semantic.unknown_type` although the same text passes as a single file. Such programs fail analysis, so the query answers nothing for them; it never omits a use silently. It is not fixed here.
+
 ## 9. Acceptance criteria and tests
 
 1. **Metamorphic rename.** Rename a declaration to a fresh name and apply it to exactly the reported references: the result passes `check` and reports the same references under the new id. Omitting a reference is **not** assumed to fail, since another binding of the old name can make the program compile; so this is not proof of completeness on its own.
