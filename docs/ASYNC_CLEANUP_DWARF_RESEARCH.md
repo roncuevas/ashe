@@ -165,3 +165,56 @@ The related PRs were integrated into `main` in this order; every hosted CI and f
 PR #82 documents this experiment and debug validation; it changes documentation and benchmark artifacts only. No functional code is added by #82.
 
 PR #83's workflow changes add PR-only `concurrency` cancellation and cache Cargo registry/index data plus the `cargo-fuzz` binary; they do not change compiler output or runtime behavior. Cached/restored Cargo archives observed in workflow logs were about 22.36 MB, and cached/restored fuzz Cargo archives were about 8.88 MB with `cargo-fuzz 0.13.2` about 0.92 MB. These are observed cache sizes and hits, not proof of a fixed runtime saving. PR-only cancellation was observed during validation: CI run `52060980956` (PR #82, head `28c3ff8`) was cancelled when a newer workflow run started; main-branch runs use a `github.run_id` concurrency group and are not cancelled by this policy. A snapshot of the most recent 100 CI and 100 fuzz runs at 2026-12-27T05:14Z (window from 2026-12-25T23:12:54Z) contained 84 PR runs each; CI showed 16 consecutive PR overlap events totaling 12,261 s (204.3 min) of potentially cancellable remaining runtime (~243.3 min per 100 PR runs), and fuzz showed 6 overlaps totaling 442 s (7.4 min, ~8.8 min per 100 PR runs). Those per-100 figures are history-based estimates, not measured savings; realized savings depend on cancellation timing and run overlap. No compile-time improvement is attributed to cache hits from the available samples.
+
+## 1,000-operation cancellation timeout: causal closure (2026-12-27)
+
+**Symptom.** A 1,000-operation cancellation workload did not finish within ten minutes before PR #86 was integrated. The interrupted run is recorded above as a runtime/resource limitation, not a functional failure.
+
+**Cause (as closed by the PERF lead).** The cost was the expansion of the generated LLVM IR for repeated future-cancellation code, and the time Clang spent optimizing that expanded IR. PR #86 extracts the cancellation loop into one private, deduplicated LLVM helper, which removes that expansion. PR #81 then shares async cleanup under DWARF, further reducing the emitted DWARF LLVM. The stage-level IR evidence is in [`async-cleanup-dwarf-incremental-structure-2026-12-27.json`](../benchmarks/results/async-cleanup-dwarf-incremental-structure-2026-12-27.json): on the 64-child fallible fixture, DWARF LLVM falls from 7,721,984 B to 513,304 B (-93.35%) and basic blocks from 34,410 to 2,094 between `main@bf8cbdf` and `42d11ee`, with `opt -passes=verify` passing. The #81-era versus #81+#86 cancellation comparison is in the section above and in [`async-cleanup-dwarf-cancel-helper-paired-2026-12-27.json`](../benchmarks/results/async-cleanup-dwarf-cancel-helper-paired-2026-12-27.json).
+
+**Evidence limits.**
+- The 1,000-timer cancellation stress test passed on an earlier candidate (see [`ASYNC_THROWS_CLEANUP_EXPERIMENT.md`](ASYNC_THROWS_CLEANUP_EXPERIMENT.md)); that run was not repeated on the final integrated `main` for this record.
+- No 1,000-operation runtime or build-time sample was collected after #86 in the session that wrote this section. Do not cite a post-#86 1,000-operation duration from this document.
+- Measurements are for one fixture on one host (macOS ARM64, Apple Clang/Homebrew LLVM 22.1.8). They are not a general compiler speedup claim.
+
+**IR reproduction and historical hash check.** `ashe build` does not preserve its intermediate `.ll`: `build_file_inner` writes it to a `TemporaryPath`, which removes it when the build returns. The structural artifacts were emitted by a temporary internal example, not by the public `ashe build` command. The recovered helper is now kept at [`crates/ashe-cli/examples/emit_llvm_dwarf_bench.rs`](../crates/ashe-cli/examples/emit_llvm_dwarf_bench.rs). It parses, analyzes, lowers, and calls `emit_with_debug_info(..., optimized: false)` for `debug`; `nodebug` calls `emit`. Build the helper in Cargo's default Debug profile and redirect its stdout:
+
+```bash
+cargo build --locked -p ashe-cli --example emit_llvm_dwarf_bench
+target/debug/examples/emit_llvm_dwarf_bench benchmarks/fixtures/async-throws-cleanup-64.ashe debug > /tmp/async-throws-cleanup-64.debug.ll
+target/debug/examples/emit_llvm_dwarf_bench benchmarks/fixtures/async-throws-cleanup-64.ashe nodebug > /tmp/async-throws-cleanup-64.nodebug.ll
+opt -passes=verify -disable-output /tmp/async-throws-cleanup-64.debug.ll
+opt -passes=verify -disable-output /tmp/async-throws-cleanup-64.nodebug.ll
+shasum -a 256 /tmp/async-throws-cleanup-64.debug.ll /tmp/async-throws-cleanup-64.nodebug.ll
+```
+
+Do not set `ASHE_PROFILE_TIMINGS` for the hash reproduction; it writes stage timings to stderr but does not change LLVM output. Use the same source fixture (`2092768dac999df1f1f3ef2edb6769cccddf9d97fe54bd5b10a4647f32625862`) and the Debug emitter settings above. The historical JSON records these expected outputs and emitter-binary hashes:
+
+| Variant | Emitter SHA-256 | Debug LLVM SHA-256 | Nodebug LLVM SHA-256 |
+|---|---|---|---|
+| `main@bf8cbdf` | `b8b2af77a041299e202b07d775553fb2e9de945eeff9dd3544e541a6d9c2f20a` | `17b5366c60938b345012b312c40cb2c52f9b59419a946fedbe4ccb54f923c021` | `6221481fb447a3759ed3261fe4f5967f213a6fce9ea5bdacc57bbbb57ad1e9e1` |
+| `#81` reviewed HEAD `42d11ee` | `49a3e97de56c9cdaa9a80df598b609bed8e1e5cfae71bc4d4c54995dd93146be` | `40517738b33a532dffa0d1a2784f9ed4377713ebf29218346878c3637dc5300d` | `6221481fb447a3759ed3261fe4f5967f213a6fce9ea5bdacc57bbbb57ad1e9e1` |
+
+The two recovered local emitter executables matched the recorded emitter hashes. Re-running them against the matching fixture trees reproduced all four module hashes; all four reconstructed `.ll` files passed LLVM 22.1.8 `opt -passes=verify` with empty stderr. The raw `.ll` files were not part of the historical Git artifacts; their reconstructed copies are retained outside the repository for this review. The versioned example makes future emission reproducible from a source checkout.
+
+The helper was not tracked by either historical revision, so hash reproduction at those revisions requires copying the helper source into a temporary historical worktree before building. From the current repository root, use a fresh path for each revision:
+
+```bash
+REV=bf8cbdf2dc51cac26582726575def6566e8d1ca3
+TREE=/tmp/ashe-$REV
+git worktree add --detach "$TREE" "$REV"
+mkdir -p "$TREE/crates/ashe-cli/examples"
+cp crates/ashe-cli/examples/emit_llvm_dwarf_bench.rs "$TREE/crates/ashe-cli/examples/"
+(cd "$TREE" && cargo build --locked -p ashe-cli --example emit_llvm_dwarf_bench)
+"$TREE/target/debug/examples/emit_llvm_dwarf_bench" "$TREE/benchmarks/fixtures/async-throws-cleanup-64.ashe" debug > /tmp/async-throws-cleanup-64.debug.ll
+"$TREE/target/debug/examples/emit_llvm_dwarf_bench" "$TREE/benchmarks/fixtures/async-throws-cleanup-64.ashe" nodebug > /tmp/async-throws-cleanup-64.nodebug.ll
+opt -passes=verify -disable-output /tmp/async-throws-cleanup-64.debug.ll
+opt -passes=verify -disable-output /tmp/async-throws-cleanup-64.nodebug.ll
+shasum -a 256 /tmp/async-throws-cleanup-64.debug.ll /tmp/async-throws-cleanup-64.nodebug.ll
+```
+
+Repeat with `REV=42d11ee636cec274a8cb6cc2db17c9789f824fa4` and different output paths. The fixture path and expected hashes are the ones in the table above. This preserves the historical codegen and fixture while making the temporary helper available; it does not claim the helper was part of either historical commit. Remove only these worktrees after the checks if desired.
+
+**1,000-operation follow-up.** The repository already has `mass_timer_cancellation_retires_all_handles_at_10_50_and_100_percent`, which generates and runs 1,000 real timer operations at three cancellation rates and checks handles, wakes, and output. It is a functional stress regression, not a timed reproduction of the prior ten-minute run. The historical 1,000-timer pass was on an earlier candidate; this document makes no new post-#86 duration or performance claim. The existing workspace test will run in the PR's hosted CI. A separate timed workload is only needed before making a current 1,000-operation performance claim, and should be coordinated with CI and measured on an idle host.
+
+**Open items (not blocking CORE or AI).** Low-load definitive benchmark of `main`; isolated runtime performance; physical Fedora x86_64 validation; dynamic LLDB stepping in Release; focused TSan where applicable.
