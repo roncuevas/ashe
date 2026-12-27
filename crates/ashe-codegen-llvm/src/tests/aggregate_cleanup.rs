@@ -186,11 +186,24 @@ fn cleans_up_earlier_owned_values_when_later_aggregate_children_throw() {
             .take_while(|line| line.starts_with("  "))
             .copied()
             .collect::<Vec<_>>();
-        let drop_index = error_block
+        let cleanup_label = error_block
+            .iter()
+            .find_map(|line| line.trim().strip_prefix("br label %"))
+            .expect("error path branches to cleanup");
+        let cleanup_index = lines
+            .iter()
+            .position(|line| line.trim_end() == format!("{cleanup_label}:"))
+            .expect("cleanup block exists");
+        let cleanup_block = lines[cleanup_index + 1..]
+            .iter()
+            .take_while(|line| line.starts_with("  "))
+            .copied()
+            .collect::<Vec<_>>();
+        let drop_index = cleanup_block
             .iter()
             .position(|line| line.contains("call void @ashe_drop_0(ptr"))
             .expect("earlier owned array is released on the error path");
-        let catch_index = error_block
+        let catch_index = cleanup_block
             .iter()
             .position(|line| line.contains("store ptr"))
             .expect("error is transferred to catch after cleanup");

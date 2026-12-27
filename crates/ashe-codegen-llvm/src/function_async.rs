@@ -10,77 +10,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             return;
         };
         let promise_type = future_promise_type(output_type);
-        let done = self.temp();
-        let request_label = self.label("taskgroup.cancel.request");
-        let poll_label = self.label("taskgroup.cancel.poll");
-        let wait_label = self.label("taskgroup.cancel.wait");
-        let resume_label = self.label("taskgroup.cancel.resume");
-        let done_label = self.label("taskgroup.cancel.done");
-        let _ = writeln!(
-            self.output,
-            "  {done} = call i1 {FUTURE_IS_COMPLETE}(ptr {frame})"
-        );
-        let _ = writeln!(
-            self.output,
-            "  br i1 {done}, label %{done_label}, label %{request_label}"
-        );
-        self.terminated = true;
-
-        self.start_block(&request_label);
-        let promise = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {promise} = call ptr @llvm.coro.promise(ptr {frame}, i32 {alignment}, i1 false)"
-        );
-        let cancellation_slot = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {cancellation_slot} = getelementptr {promise_type}, ptr {promise}, i32 0, i32 5"
-        );
-        let _ = writeln!(self.output, "  store i1 true, ptr {cancellation_slot}");
-        let _ = writeln!(
-            self.output,
-            "  call void @ashe_io_select_frame_current(ptr {frame})"
-        );
-        self.output
-            .push_str("  call void @ashe_io_request_cancel_current()\n");
-        let _ = writeln!(self.output, "  br label %{poll_label}");
-        self.terminated = true;
-
-        self.start_block(&poll_label);
-        let done = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {done} = call i1 {FUTURE_IS_COMPLETE}(ptr {frame})"
-        );
-        let _ = writeln!(
-            self.output,
-            "  br i1 {done}, label %{done_label}, label %{wait_label}"
-        );
-        self.terminated = true;
-
-        self.start_block(&wait_label);
-        let ready = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {ready} = call i32 @ashe_io_queue_wait_current()"
-        );
-        let available = self.temp();
-        let _ = writeln!(self.output, "  {available} = icmp ne i32 {ready}, 0");
-        let _ = writeln!(
-            self.output,
-            "  br i1 {available}, label %{resume_label}, label %{done_label}"
-        );
-        self.terminated = true;
-
-        self.start_block(&resume_label);
-        let _ = writeln!(self.output, "  call void {FUTURE_RESUME}(ptr {frame})");
-        let _ = writeln!(self.output, "  br label %{poll_label}");
-        self.terminated = true;
-
-        self.start_block(&done_label);
-        self.output
-            .push_str("  call void @ashe_io_queue_finish_current(i32 1)\n");
+        let helper = self
+            .module
+            .ensure_cancel_future_helper(&promise_type, alignment);
+        let _ = writeln!(self.output, "  call void @{helper}(ptr {frame})");
     }
 
     pub(super) fn emit_taskgroup_exit_cleanup(&mut self, target_depth: usize) {

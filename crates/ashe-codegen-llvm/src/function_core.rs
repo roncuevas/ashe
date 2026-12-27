@@ -34,6 +34,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             current_error_drops: Vec::new(),
             temporary_cleanup_scopes: Vec::new(),
             await_cleanup: None,
+            error_cleanup_tail: None,
             active_taskgroups: Vec::new(),
             owned_flags: HashMap::new(),
             owned_binding_order: Vec::new(),
