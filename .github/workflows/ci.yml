@@ -27,8 +27,9 @@ jobs:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
-      - name: Cache Cargo registry and git index
-        uses: actions/cache@v4
+      - name: Restore Cargo registry and git index
+        id: cargo-home-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry/index
@@ -37,8 +38,9 @@ jobs:
           key: ubuntu-24.04-x64-cargo-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             ubuntu-24.04-x64-cargo-
-      - name: Cache Cargo build output
-        uses: actions/cache@v4
+      - name: Restore Cargo build output
+        id: target-cache
+        uses: actions/cache/restore@v4
         with:
           # Keyed by the platform, the root workspace lock, the shared and
           # platform validation scripts (they pin the toolchain and LLVM), and
@@ -50,6 +52,25 @@ jobs:
             ubuntu-24.04-x64-target-
       - name: Run Ubuntu validation script
         run: bash scripts/test-ubuntu.sh
+      # Only pushes to main save caches. Pull requests and manual runs restore
+      # main's entries, so their copies cannot evict them.
+      # A pull request that changes Cargo.lock rebuilds the changed dependencies
+      # on every push until it is merged.
+      - name: Save Cargo registry and git index
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo-home-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ steps.cargo-home-cache.outputs.cache-primary-key }}
+      - name: Save Cargo build output
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.target-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: target
+          key: ${{ steps.target-cache.outputs.cache-primary-key }}
 
   fedora:
     name: Fedora 44 Linux checks
@@ -65,8 +86,9 @@ jobs:
       - name: Install checkout prerequisites
         run: dnf install -y ca-certificates git tar
       - uses: actions/checkout@v4
-      - name: Cache Cargo registry and git index
-        uses: actions/cache@v4
+      - name: Restore Cargo registry and git index
+        id: cargo-home-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry/index
@@ -75,8 +97,9 @@ jobs:
           key: fedora-44-cargo-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             fedora-44-cargo-
-      - name: Cache Cargo build output
-        uses: actions/cache@v4
+      - name: Restore Cargo build output
+        id: target-cache
+        uses: actions/cache/restore@v4
         with:
           path: target
           key: fedora-44-target-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'scripts/validate-common.sh', 'scripts/test-fedora.sh', 'crates/ashe-cli/io-bridge/Cargo.lock.in', 'crates/ashe-cli/io-bridge/Cargo.toml.in') }}
@@ -84,3 +107,22 @@ jobs:
             fedora-44-target-${{ runner.arch }}-
       - name: Run Fedora validation script
         run: bash scripts/test-fedora.sh
+      # Only pushes to main save caches. Pull requests and manual runs restore
+      # main's entries, so their copies cannot evict them.
+      # A pull request that changes Cargo.lock rebuilds the changed dependencies
+      # on every push until it is merged.
+      - name: Save Cargo registry and git index
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo-home-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ steps.cargo-home-cache.outputs.cache-primary-key }}
+      - name: Save Cargo build output
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.target-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: target
+          key: ${{ steps.target-cache.outputs.cache-primary-key }}
