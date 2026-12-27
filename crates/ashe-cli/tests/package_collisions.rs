@@ -75,6 +75,15 @@ impl Drop for Package {
     }
 }
 
+/// Diagnostic codes in the order the CLI reports them.
+fn codes(output: &Output) -> Vec<String> {
+    text(output)
+        .split("\"code\":\"")
+        .skip(1)
+        .map(|rest| rest.split('"').next().unwrap_or_default().to_owned())
+        .collect()
+}
+
 fn text(output: &Output) -> String {
     format!(
         "{}{}",
@@ -167,6 +176,20 @@ impl MultiModulePackage {
         Self(create_project(files))
     }
 
+    fn build(&self) -> (Output, PathBuf) {
+        let artifact = self.0.join("out.bin");
+        let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+            .args(["build"])
+            .arg(&self.0)
+            .arg("-o")
+            .arg(&artifact)
+            .args(["--diagnostics", "json"])
+            .current_dir(&self.0)
+            .output()
+            .expect("run Ashe CLI");
+        (output, artifact)
+    }
+
     fn check(&self) -> Output {
         Command::new(env!("CARGO_BIN_EXE_ashe"))
             .args(["check"])
@@ -226,13 +249,111 @@ fn a_foreign_function_is_not_reachable_through_a_qualified_name() {
     );
 }
 
-/// Diagnostic codes in the order the CLI reports them.
-fn codes(output: &Output) -> Vec<String> {
-    text(output)
-        .split("\"code\":\"")
-        .skip(1)
-        .map(|rest| rest.split('"').next().unwrap_or_default().to_owned())
-        .collect()
+/// A foreign function is private to its module, like a private `fn`.
+const FOREIGN_G: &str = "foreign \"C\" from \"fixture\" {\n    fn g() -> Int\n}\n";
+
+/// A foreign function of another module is inaccessible even after an import,
+/// with the same diagnostic a private function gets.
+#[test]
+fn a_foreign_function_of_another_module_is_inaccessible_even_when_imported() {
+    let package = MultiModulePackage::new(&[
+        (
+            "main.ashe",
+            "import A\nfn main() { unsafe { print(g()) } }\n",
+        ),
+        ("A.ashe", FOREIGN_G),
+    ]);
+    let check = package.check();
+    assert_eq!(check.status.code(), Some(1), "{}", text(&check));
+    assert_eq!(
+        codes(&check),
+        ["module.inaccessible_symbol"],
+        "{}",
+        text(&check)
+    );
+}
+
+/// Without an import, a foreign function of another module is unknown, and a
+/// private function of another module behaves the same way.
+#[test]
+fn a_foreign_function_without_an_import_matches_a_private_function() {
+    let foreign = MultiModulePackage::new(&[
+        ("main.ashe", "fn main() { unsafe { print(g()) } }\n"),
+        ("A.ashe", FOREIGN_G),
+    ]);
+    let private = MultiModulePackage::new(&[
+        ("main.ashe", "fn main() { print(p()) }\n"),
+        ("A.ashe", "fn p() -> Int { return 3 }\n"),
+    ]);
+    let foreign_check = foreign.check();
+    let private_check = private.check();
+    assert_eq!(
+        codes(&foreign_check),
+        ["semantic.unknown_function"],
+        "{}",
+        text(&foreign_check)
+    );
+    assert_eq!(
+        codes(&foreign_check),
+        codes(&private_check),
+        "{}",
+        text(&private_check)
+    );
+}
+
+/// The owning module calls its own foreign function, and a public wrapper
+/// exposes the result to an importer. The package builds and runs.
+#[test]
+fn the_owning_module_calls_its_foreign_function_and_the_package_runs() {
+    let wrapper = "public fn absolute(value: Int) -> Int { return unsafe { labs(value) } }\n\
+         foreign \"C\" from \"c\" {\n    fn labs(value: Int) -> Int\n}\n";
+    let package = MultiModulePackage::new(&[
+        (
+            "main.ashe",
+            "import Abs\nfn main() { print(absolute(-42)) }\n",
+        ),
+        ("Abs.ashe", wrapper),
+    ]);
+    let check = package.check();
+    assert_eq!(check.status.code(), Some(0), "{}", text(&check));
+    let (build, artifact) = package.build();
+    assert_eq!(build.status.code(), Some(0), "{}", text(&build));
+    let run = Command::new(&artifact).output().expect("run package");
+    assert_eq!(run.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
+}
+
+/// A local function may share a name with another module's foreign function.
+#[test]
+fn a_local_function_may_share_a_name_with_another_modules_foreign_function() {
+    let package = MultiModulePackage::new(&[
+        (
+            "main.ashe",
+            "import A\nfn g() -> Int { return 7 }\nfn main() { print(g()) }\n",
+        ),
+        ("A.ashe", FOREIGN_G),
+    ]);
+    let check = package.check();
+    assert_eq!(check.status.code(), Some(0), "{}", text(&check));
+}
+
+/// Two modules that declare one C symbol are rejected by the analyzer, as
+/// before. Whether they may share it is an open language decision.
+#[test]
+fn two_modules_declaring_one_foreign_symbol_keep_the_duplicate_diagnostic() {
+    let package = MultiModulePackage::new(&[
+        ("main.ashe", "fn main() {}\n"),
+        ("A.ashe", FOREIGN_G),
+        ("B.ashe", FOREIGN_G),
+    ]);
+    let check = package.check();
+    assert_eq!(check.status.code(), Some(1), "{}", text(&check));
+    assert_eq!(
+        codes(&check),
+        ["semantic.duplicate_foreign_symbol"],
+        "{}",
+        text(&check)
+    );
 }
 
 /// Runs `ashe check` on one source file outside any package.
