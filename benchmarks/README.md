@@ -31,6 +31,21 @@ python3 benchmarks/measure_async_polling.py --output benchmarks/results/<host>-v
 
 The harness builds a small internal example emitter, times Ashe frontend/LLVM emission and Clang compile/link separately from native process execution, and verifies stdout/stderr/status on all samples. The injected suspension is for measurement only. Keep its synthetic nature and process-startup costs visible when comparing results.
 
+The post-integration async compiler matrix at [`async-final-main-matrix-20261227.json`](results/async-final-main-matrix-20261227.json) uses `profile_async_codegen.py` on `main` at `fa2cb96b8ece89ad3f5fc66377aa83a917481f30`. It covers 1, 8, 16, 32, and 64 source operations across all nine checked-in workload shapes. It verifies each combination's exact output before timing, records three interleaved `ashe check` stage samples, and records one emitted LLVM module per combination. Its companion `.clang-time-report.txt.gz` is the raw Clang report for the 64-child simulated-provider case. It is a current integrated-head profile, not a paired baseline comparison; the report links the historical paired cleanup studies separately. Re-run on a matching macOS ARM64 toolchain with:
+
+```sh
+CARGO_TARGET_DIR=/private/tmp/ashe-final-target cargo build --locked -p ashe-cli --bin ashe --example emit_llvm_fixture
+CARGO_TARGET_DIR=/private/tmp/ashe-final-target python3 benchmarks/profile_async_codegen.py \
+  --binary /private/tmp/ashe-final-target/debug/ashe \
+  --emitter /private/tmp/ashe-final-target/debug/examples/emit_llvm_fixture \
+  --sizes 1,8,16,32,64 --repeats 3 --clang-profile-size 64 --clang clang-22 \
+  --output benchmarks/results/async-final-main-matrix-20261227.json
+```
+
+[`async-distribution-main-20261227.json`](results/async-distribution-main-20261227.json) records one exact-output build/run for sync, async without networking, timer, and private HTTP/1 GET consumers in Debug and Release. It records Mach-O executable bytes and checks bridge/HTTP/TLS symbols and strings. It is a link/size audit, not a latency comparison; the HTTP consumer uses the private C test adapter and loopback fixture.
+
+SHA-256: matrix JSON `1063cf95f8828cfe6f5e895168b0689f0082c0834f30e17e10ba045cfb49e51e`; Clang report gzip `cec04111c6486553a4e2c778b30199eb5e8566e0e2be9b4683052a7e468604a2`; distribution JSON `586eb3d36367a06738b2f210337afb184527df458560b1d54c50041cbabfcacb`.
+
 The taskgroup work pair prints `1250025001` through `1250375001` in increments of `50000`, followed by `joined`; both fixtures are checked for exact output by `benchmark_fixtures` and the measurement harness.
 
 ## IO2-1a Rust bridge comparison
