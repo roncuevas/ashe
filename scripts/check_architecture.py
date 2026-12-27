@@ -113,7 +113,8 @@ BRIDGE_ROOT = Path("crates/ashe-cli/io-bridge")
 BRIDGE_SOURCE = Path("crates/ashe-cli/src/io_bridge.rs")
 BRIDGE_PACKAGE = "ashe-io-bridge"
 BRIDGE_DIRECT = frozenset({"tokio", "reqwest"})  # tokio: provider runtime; reqwest: HTTP variant only
-BRIDGE_HTTP_TLS = ("reqwest", "hyper", "h2", "rustls", "ureq")  # forbidden in the plain variant
+# HTTP and TLS providers forbidden in the plain variant: every such name in DENIED_EXTERNAL.
+BRIDGE_HTTP_TLS = ("reqwest", "hyper", "h2", "rustls", "native-tls", "openssl", "ureq", "isahc")
 
 
 def _denied(name: str) -> bool:

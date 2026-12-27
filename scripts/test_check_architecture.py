@@ -311,6 +311,18 @@ class BridgeControls(unittest.TestCase):
         graph = bridge_graph([dep("tokio"), dep("reqwest")], ["tokio", "reqwest"])
         self.assertTrue(any("reaches HTTP or TLS crate reqwest" in v for v in self.violations(graph, "plain")))
 
+    def test_plain_bridge_transitively_reaching_tls_or_http_providers_fails(self):
+        for crate in ("native-tls", "openssl", "isahc"):
+            graph = bridge_graph([dep("tokio")], ["tokio", crate])
+            self.assertTrue(
+                any(f"reaches HTTP or TLS crate {crate}" in v for v in self.violations(graph, "plain")),
+                crate,
+            )
+
+    def test_bridge_http_tls_list_is_denied_externally(self):
+        missing = [name for name in arch.BRIDGE_HTTP_TLS if name not in arch.DENIED_EXTERNAL]
+        self.assertEqual(missing, [])
+
     def test_unclassified_direct_dependency_fails(self):
         graph = bridge_graph([dep("tokio"), dep("ureq")], ["tokio", "ureq"])
         self.assertTrue(any("ureq" in v and "not classified" in v for v in self.violations(graph, "http")))
