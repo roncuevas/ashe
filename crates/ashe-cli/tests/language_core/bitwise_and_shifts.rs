@@ -179,6 +179,22 @@ fn invalid_shift_counts_trap_before_printing_in_debug_and_release() {
             "negative count on unsigned",
             "var c: Int = -8\n    var a: UInt = 1\n    print(a >> c)",
         ),
+        (
+            "Int.max count on Int8",
+            "var c: Int = 9223372036854775807\n    var a: Int8 = 1\n    print(a << c)",
+        ),
+        (
+            "Int.max count on UInt8",
+            "var c: Int = 9223372036854775807\n    var a: UInt8 = 255\n    print(a >> c)",
+        ),
+        (
+            "Int.max count on Int",
+            "var c: Int = 9223372036854775807\n    var b: Int = 1\n    print(b << c)",
+        ),
+        (
+            "Int.min count on Int",
+            "var c: Int = -9223372036854775807 - 1\n    var b: Int = 1\n    print(b >> c)",
+        ),
     ];
     for (name, body) in cases {
         let source = SourceFile::new(&format!("fn main() {{\n    {body}\n}}"));

@@ -656,6 +656,18 @@ Scope: `& | ^ ~ << >>` for every integer kind, per the approved §6.3 precedence
 - **Validation on macOS arm64:** `cargo test --workspace --locked --no-fail-fast`: 877 passed, 0 failed. `cargo clippy --workspace --all-targets --locked -- -D warnings`: clean. `cargo fmt --all -- --check`: clean. No Rust file exceeds 1,000 lines.
 - **Fuzzing:** `lexer` 1,676,174 runs and `parser` 1,448,295 runs in 31 seconds each, with the documented flags. No crashes or timeouts.
 
+Guard placement and flags, checked on the emitted IR:
+- The count is compared as `i64` against the operand width before it is truncated to that width. The truncation and the shift sit in a `shift.count.ok` block whose only predecessor is the guard's branch.
+- No shift or bitwise instruction carries `nsw`, `nuw`, or `exact`, and the emitted shift code contains no `poison`.
+- Negative counts, counts equal to the width, counts above the width, and `Int.max` and `Int.min` counts trap, for narrow operands (`Int8`, `UInt8`) and for `Int` and `UInt`.
+
+Not in this stage, by decision:
+- `checkedShl` and checked right shift, and any borrowing form.
+- Constant folding of bitwise and shift operators. They are deliberately left to the runtime, because folding them in `i128` would disagree with the operand width and sign. Width- and sign-aware folding is **pending optimization** and must reproduce the runtime result exactly before it is added.
+
+Sanitizer scope:
+- AddressSanitizer and UndefinedBehaviorSanitizer instrument the generated LLVM IR, and they report the failures they can observe at run time. They show that the tested programs do not touch invalid memory and do not reach UB in the instrumented paths. They do not prove that the emitted IR is free of poison or of UB in every path. The poison and flag properties above are established by IR inspection and the guard-order test, not by the sanitizers.
+
 Known limits:
 - A trap carries no message, as in the existing division traps.
 - A literal shift count that is out of range is not a compile-time diagnostic; it traps at runtime.
