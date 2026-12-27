@@ -1,0 +1,124 @@
+# AI-2 slice 2b: references to locals, parameters and members (design proposal)
+
+**Status:** proposal, 2026-12-27. Nothing here is implemented or authorized. The decisions in section 11 need approval. Slice 2a is closed; the overall design and its constraints (E1–E6) stay in [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md).
+
+## 1. Scope
+
+Uses, in the root package, of:
+
+- local bindings and function parameters;
+- struct fields, enum cases and protocol property requirements.
+
+Not included, because Ashe does not support them: closures and methods. Not included by choice: built-in members (`count`, `append`, `checkedAt`, the wrapping, saturating and checked operations, `Result.success`/`failure`), tuple indices, argument labels, generic type parameters, expression types (2c), partial analysis, AI-3.
+
+## 2. One authority
+
+The semantic analyzer already decides all of these, and then discards the decision. An opt-in recorder, off by default, writes `name range -> target` where each decision is taken. Nothing re-derives a scope or a member outside the analyzer. `move_analysis` keeps its own name maps for ownership; it is **not** a source of records.
+
+| Decision today | Where (`ashe-semantics/src/analyzer`) |
+|---|---|
+| Parameter introduction | `statement_bindings.rs`, `check_function` |
+| Pattern bindings, `switch` payloads | `statement_bindings.rs`, `bind_pattern` |
+| Named `const`/`var`, `if const`, `for`, `catch` | `statements.rs` |
+| Identifier lookup and task capture | `expressions.rs` (`ExpressionKind::Identifier`), `statements.rs` (`Task`) |
+| Field access, enum case value | `expressions.rs` (`MemberAccess`) |
+| Assignment to a field | `statement_bindings.rs`, `check_assignment` path |
+| Enum constructor, built-in members | `calls.rs` |
+| Protocol property through a bound | `protocols.rs`, `protocol_property_type` |
+
+The list is where to start reading, not proof of completeness; section 9 is how completeness is tested.
+
+**What the recorder needs.** A `LocalBinding` is a type, mutability and a constant, keyed by name in a map that is cloned per scope. It does not know where it was declared. It gains its definition site, and so does the task-capture entry copied from it. The field exists whether recording is on or off, so its cost to `check` must be measured; if it is not negligible, the site goes in a side table kept only when recording.
+
+**Member owners.** The analyzer knows the receiver's type by canonical name. The resolver exports `canonical name -> (module, kind, name)`; the query must not parse `__ashe.` strings.
+
+## 3. Lexical scopes and shadowing
+
+Scopes come only from the analyzer's maps. Measured with `ashe check` on `d012895`:
+
+| Case | Result |
+|---|---|
+| `const x` in a nested `if` block under an outer `x` | rejected, name already declared |
+| `switch` payload binding over an outer local | rejected |
+| `if const x = x` | accepted: shadows |
+| `for i in …` over an outer `i`, or over a parameter `i` | accepted: shadows |
+| `catch e` over an outer `e` | accepted: shadows |
+| Same name in sibling blocks, or declared after an inner block | accepted: distinct bindings |
+
+So a name does not identify a binding, and neither does name plus function. In `if const x = x`, the value is a use of the outer `x` and the block's uses belong to the new one.
+
+## 4. Captures
+
+Ashe has no closures. The only captures are by `task` blocks, inside `taskgroup`/`concurrent`, of bindings from the surrounding scopes. A captured name is a **use of the outer definition**, not a new symbol; nested tasks chain to the same definition. A rejected capture (mutable, not `Copyable`) fails analysis, so no records exist. `async const` introduces an ordinary binding.
+
+## 5. Identity
+
+| Target | Canonical text | Notes |
+|---|---|---|
+| Parameter | `{function id}/parameter:{name}@{start}` | |
+| Local | `{function id}/local:{name}@{start}` | pattern, `if const`, `for`, `catch`, `switch` payload |
+| Field, case, requirement | `{owner id}.{name}` | owner id is a slice 1 `SymbolId`; a discriminator is reserved for overloads and absent |
+
+`{start}` is the byte offset of the defining name in the module of the function. `.` and `/` cannot occur in identifiers.
+
+**Stability.** Local and parameter ids are valid **only for the analyzed version**: any edit before the definition changes them. The `sha256` list of the response lets a consumer detect that; a consumer must discard local ids when a hash changes. Member ids are as stable as their owner's id and name.
+
+**Generics.** A generic body is analyzed once, with type parameters. Records name the generic declaration; specializations never appear. A field reached through a generic bound is a protocol requirement, not the field of whichever type is instantiated.
+
+**Owner of a member.**
+
+- Field access on a concrete struct: that struct. Through a `typealias`, the underlying struct, which is the type the analyzer computed.
+- Enum case in a value, constructor or `switch` pattern: the enum.
+- Property on a generic receiver: the protocol requirement. Two bounds may declare the same property (`T: A & C` is accepted), so one use then belongs to **both** requirements (F2).
+- A struct field that satisfies a requirement and the requirement itself are two symbols. Renaming one breaks conformance, so **the references of such a member are not a safe rename set** (F3).
+
+## 6. Name ranges
+
+As in 2a, the existing lexer only supplies ranges for a decision already taken: the name before `:` in a parameter, the identifier after `for` or `catch`, the name after `.` in a case pattern, the last matching token of a member access (which may end in `)`), the label of a struct literal field.
+
+**Technical debt.** `for`, `catch`, switch cases, members, parameters and every slice 2a reference would get their ranges from name spans in a future AST/CST (AI-4), removing this repeated lexing. Recorded; not a change to make for this slice, since CORE owns the AST.
+
+## 7. Interaction with known compiler defects
+
+- #111: in a package, `f()` calls a function even if a local `f` is in scope. The analyzer never sees a local use there, so none is recorded. The same rewrite applies to a local named like a visible enum used with `.`; records follow what the package compiler does.
+- #116: binding annotations naming declared types fail analysis, so such packages have no records.
+
+Neither is fixed here, and no test pins either behaviour: tests assert agreement with `check`.
+
+## 8. Surface and phases
+
+`references` keeps its two selectors. Locals and members are not listed by `symbols`, so a consumer obtains their ids with `--file`/`--offset`. The response needs the target's `kind` and `name`; adding fields to version 1 or issuing version 2 is F4.
+
+| Phase | Content | Compiler change |
+|---|---|---|
+| 2b-1 | Parameters and locals, captures included | definition site on bindings; recorder |
+| 2b-2 | Fields, cases, requirements | recorder at member decisions; resolver declaration table |
+
+Each is one pull request with its own gate.
+
+## 9. Acceptance criteria and tests
+
+1. Hand-written expected definition and uses for every introduction form and every member form in section 2, including each row of section 3, captures, nested tasks, `unsafe` blocks, string interpolation, parentheses and comments, generic functions, and root packages that use dependency types.
+2. Metamorphic rename of each local and parameter with exactly its uses: `check` still passes and the renamed symbol has the same uses. Not a completeness proof; with shadowing an omitted use can still compile.
+3. Completeness check: over every fixture, each identifier expression and member access the analyzer accepts has a record or is in an explicit list of excluded kinds (built-ins, tuple indices, top-level names recorded by 2a). A new expression form without a record fails this.
+4. A record key (module, name range) has one target, except the requirement case of F2; a debug assertion checks repeat visits.
+5. Recording off: identical `Analysis` and diagnostics. Recording on: the same errors in the same order.
+6. No internal name (`__ashe`, `__Ashe`) in any output.
+7. Fail closed, determinism, no writes, as in 2a. Ubuntu on the pull request and Fedora run manually.
+
+## 10. Performance
+
+- `check`, `build` and `symbols` against `main`, Debug and Release, latency and peak RSS, exact output, with an A/A control. The host could not resolve Debug `check` below 1 ms in 2a; say so again if it persists.
+- `references` on a local-dense and a field-dense fixture, expected documents not produced by the binary under test.
+- Report the cost of the binding field separately (off), since it is paid by every compilation.
+
+## 11. Decisions needed
+
+| # | Question | Recommendation |
+|---|---|---|
+| F1 | Split into 2b-1 and 2b-2 | Yes; start with 2b-1 |
+| F2 | A property declared by two bounds | Report the use under each requirement |
+| F3 | Field and requirement linked by conformance | Keep separate; add `relatedTo` with the linked ids so a consumer knows the set is not rename-safe |
+| F4 | Target `kind`/`name` in the response | Additive fields in version 1, since consumers key on `id`; document that unknown fields are allowed |
+| F5 | Generic type parameters and argument labels | Leave out of 2b |
+| F6 | Id form for locals | The readable form in section 5 |
