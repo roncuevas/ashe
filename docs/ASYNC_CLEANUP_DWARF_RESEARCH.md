@@ -21,7 +21,20 @@ The fixture family creates N independent async children, awaits each in a taskgr
 | 64 | 175.882 s | 2.265 s | -98.7% | 1,326.3 / 139.1 MB | 3,889,952 / 2,749,896 |
 | 64 Release | 156.716 s | 2.311 s | -98.5% | 1,311.9 / 140.4 MB | 3,889,952 / 2,749,896 |
 
-Each cell is a median of three samples; no tail percentile is claimed from three samples. Each built executable ran successfully with its expected sum and empty stderr. At 64, the DWARF bundles were 6,611,514 B and 6,611,456 B, a 58-byte difference. This indicates the compile-time and executable-size reduction did not come from dropping debug sections. The one-operation control showed no meaningful difference. The workload is a repeated taskgroup-await shape; it does not establish a universal compiler speedup.
+Each cell is a median of three samples. P95 is nearest-rank, so with three observations it is the maximum and is not a stable tail estimate. Each built executable ran successfully with its expected sum and empty stderr. At 64, the DWARF bundles were 6,611,514 B and 6,611,456 B, a 58-byte difference. This indicates the compile-time and executable-size reduction did not come from dropping debug sections. The one-operation control showed no meaningful difference. The workload is a repeated taskgroup-await shape; it does not establish a universal compiler speedup.
+
+The raw sweep artifact now includes p95 and round-paired bootstrap summaries for build time and direct-child RSS. With three pairs, nearest-rank p95 is the maximum. The intervals use 20,000 resamples of paired candidate-minus-baseline deltas; seeds are recorded per group in the JSON. Values below are p50 / p95, with the paired median delta and its 95% percentile interval:
+
+| Profile / operations | Build baseline → shared (s) | Paired build Δ (95% CI, s) | RSS baseline → shared (decimal MB) | Paired RSS Δ (95% CI, MB) |
+|---|---:|---:|---:|---:|
+| Debug / 1 | 0.806 / 1.071 → 0.801 / 0.928 | -0.005 [-0.143, 0.011] | 83.509 / 86.442 → 82.919 / 83.788 | -0.672 [-3.523, 0.279] |
+| Debug / 8 | 1.121 / 1.137 → 0.908 / 0.908 | -0.228 [-0.230, -0.213] | 80.708 / 82.117 → 80.970 / 81.199 | -0.033 [-1.147, 1.016] |
+| Debug / 16 | 2.355 / 2.380 → 1.067 / 1.072 | -1.309 [-1.312, -1.284] | 138.248 / 140.837 → 84.443 / 86.376 | -54.460 [-57.147, -53.658] |
+| Debug / 32 | 12.232 / 12.526 → 1.459 / 1.641 | -10.870 [-10.885, -10.282] | 415.433 / 423.494 → 94.274 / 96.027 | -321.782 [-329.220, -277.398] |
+| Debug / 64 | 175.882 / 177.897 → 2.265 / 2.474 | -173.709 [-175.423, -159.931] | 1,326.285 / 1,374.716 → 139.051 / 139.231 | -1,188.151 [-1,235.665, -1,155.187] |
+| Release / 64 | 156.716 / 185.636 → 2.311 / 2.353 | -154.406 [-183.284, -150.954] | 1,311.932 / 1,340.162 → 140.427 / 145.572 | -1,176.289 [-1,199.735, -1,088.504] |
+
+These are only three paired observations per group. The size-1 build-time and RSS intervals include zero; the remaining intervals describe these measured workloads and are not general compiler budgets.
 
 The fixture and per-pass reports for the separate no-DWARF throws comparison are historical evidence from PR #74. On that fallible workload, #71 emitted 16,753,373 B / 82,853 blocks / 271,446 instructions; #74 emitted 1,264,720 B / 6,248 blocks / 21,348 instructions. Three interleaved Clang 22 `-O2` pairs took 65.733–67.020 s for #71 and 1.945–2.027 s for #74, with peak RSS 1.61–1.69 GB versus 153–160 MB. Those are no-DWARF emitter measurements and are not current-main measurements. Normal CLI `ashe build` with DWARF did not benefit from #74 alone; #81 later enabled compatible error-tail sharing with DWARF.
 
@@ -62,6 +75,15 @@ Three alternating pairs compared `main@c5e8c07` with the pre-integration stacked
 |---|---|---|---:|---:|---:|
 | Debug (`-O0 -g`) | 41.638, 40.927, 44.567 s | 1.213, 1.169, 1.342 s | 41.638 s | 1.213 s | 2,711 → 135 MB |
 | Release (`-O2 -g`) | 286.448, 251.462, 253.435 s | 3.087, 3.027, 3.086 s | 253.435 s | 3.086 s | 2,773 → 211 MB |
+
+The artifact now records nearest-rank p95 (the maximum of three samples) and 20,000-resample paired bootstrap intervals for build-time and RSS deltas (seed 20261226 for Debug, 20261227 for Release):
+
+| Profile / metric | Baseline p50 / p95 | Candidate p50 / p95 | Paired median delta (95% CI) |
+|---|---:|---:|---:|
+| Debug build (s) | 41.638 / 44.567 | 1.213 / 1.342 | -40.424 [-43.225, -39.759] s |
+| Debug direct-child RSS (decimal MB) | 2,711.339 / 2,802.696 | 135.414 / 137.396 | -2,573.943 [-2,667.282, -2,334.294] MB |
+| Release build (s) | 253.435 / 286.448 | 3.086 / 3.087 | -250.349 [-283.361, -248.435] s |
+| Release direct-child RSS (decimal MB) | 2,772.976 / 2,858.861 | 210.633 / 211.173 | -2,562.343 [-2,647.687, -2,399.732] MB |
 
 Every command exited successfully, produced exact stdout `0\n`, and had empty stderr. The CLI hashes differed between revisions; the fixture SHA-256 is `2092768dac999df1f1f3ef2edb6769cccddf9d97fe54bd5b10a4647f32625862`. Timing is wall time for `ashe build`, including Clang compilation and linking; validation ran outside the timed interval. RSS is macOS `RUSAGE_CHILDREN.ru_maxrss` for the direct CLI child and does not sum descendant Clang RSS. The host was macOS 27.3.1 ARM64 with Rust 1.99.1 and Clang/LLVM 22.1.8. Three samples support medians and observed ranges, not tail percentiles or broad compiler claims. These results are for one unrolled 64-child fallible workload.
 
