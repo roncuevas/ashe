@@ -284,5 +284,83 @@ class RealGraphInjection(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stdout)
 
 
+def ext(name: str) -> dict:
+    """A dependency on an external (registry) package, even when its name starts with ashe-."""
+    return {"pkg": f"{name} 1.0.0 (registry)", "dep_kinds": [{"kind": None, "target": None}]}
+
+
+def bridge_graph(deps: list[dict], external: list[str]) -> dict:
+    """A synthetic bridge graph: one member, the bridge, with the given root dependencies."""
+    return metadata(["ashe-io-bridge"], external, {"ashe-io-bridge": deps})
+
+
+class BridgeControls(unittest.TestCase):
+    def violations(self, graph, variant):
+        found, _ = arch.check_bridge(graph, variant)
+        return found
+
+    def test_plain_bridge_with_tokio_only_passes(self):
+        graph = bridge_graph([dep("tokio")], ["tokio"])
+        self.assertEqual(self.violations(graph, "plain"), [])
+
+    def test_http_bridge_with_tokio_and_reqwest_passes(self):
+        graph = bridge_graph([dep("tokio"), dep("reqwest")], ["tokio", "reqwest"])
+        self.assertEqual(self.violations(graph, "http"), [])
+
+    def test_plain_bridge_reaching_reqwest_fails(self):
+        graph = bridge_graph([dep("tokio"), dep("reqwest")], ["tokio", "reqwest"])
+        self.assertTrue(any("reaches HTTP or TLS crate reqwest" in v for v in self.violations(graph, "plain")))
+
+    def test_plain_bridge_transitively_reaching_tls_or_http_providers_fails(self):
+        for crate in ("native-tls", "openssl", "isahc"):
+            graph = bridge_graph([dep("tokio")], ["tokio", crate])
+            self.assertTrue(
+                any(f"reaches HTTP or TLS crate {crate}" in v for v in self.violations(graph, "plain")),
+                crate,
+            )
+
+    def test_bridge_http_tls_list_is_denied_externally(self):
+        missing = [name for name in arch.BRIDGE_HTTP_TLS if name not in arch.DENIED_EXTERNAL]
+        self.assertEqual(missing, [])
+
+    def test_unclassified_direct_dependency_fails(self):
+        graph = bridge_graph([dep("tokio"), dep("ureq")], ["tokio", "ureq"])
+        self.assertTrue(any("ureq" in v and "not classified" in v for v in self.violations(graph, "http")))
+
+    def test_bridge_dev_dependency_fails(self):
+        graph = bridge_graph([dep("tokio"), dep("tokio", "dev")], ["tokio"])
+        self.assertTrue(any("must be a normal dependency" in v for v in self.violations(graph, "plain")))
+
+    def test_bridge_reaching_workspace_crate_through_external_node_fails(self):
+        graph = bridge_graph([dep("tokio"), dep("helper")], ["tokio", "helper", "ashe-lexer"])
+        graph["resolve"]["nodes"] = [
+            {**node, "deps": node["deps"] + [ext("ashe-lexer")]} if node["id"] == "helper 1.0.0 (registry)" else node
+            for node in graph["resolve"]["nodes"]
+        ]
+        self.assertTrue(any("reaches workspace crate ashe-lexer" in v for v in self.violations(graph, "plain")))
+
+    def test_bridge_reaching_llvm_binding_fails(self):
+        graph = bridge_graph([dep("tokio"), dep("helper")], ["tokio", "helper", "inkwell"])
+        graph["resolve"]["nodes"] = [
+            {**node, "deps": node["deps"] + [ext("inkwell")]} if node["id"] == "helper 1.0.0 (registry)" else node
+            for node in graph["resolve"]["nodes"]
+        ]
+        self.assertTrue(any("reaches LLVM binding inkwell" in v for v in self.violations(graph, "plain")))
+
+    def test_wrong_member_fails_closed(self):
+        graph = metadata(["ashe-io-bridge", "ashe-lexer"], ["tokio"], {})
+        self.assertTrue(any("expected one member" in v for v in self.violations(graph, "plain")))
+
+    def test_live_plain_bridge_passes_and_http_graph_fails_plain_rules(self):
+        plain = arch.bridge_metadata("plain", TOOLCHAIN)
+        http = arch.bridge_metadata("http", TOOLCHAIN)
+        self.assertEqual(arch.check_bridge(plain, "plain")[0], [])
+        self.assertEqual(arch.check_bridge(http, "http")[0], [])
+        # Real data: the HTTP graph evaluated with the plain rules must fail.
+        found, _ = arch.check_bridge(http, "plain")
+        self.assertTrue(any("reqwest" in v for v in found), found[:3])
+        self.assertTrue(any("hyper" in v for v in found), found[:3])
+
+
 if __name__ == "__main__":
     unittest.main()
