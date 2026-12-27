@@ -227,7 +227,7 @@ Desired CLI commands include:
 - `llvm-config` and `clang` work in the terminal.
 
 ### Fedora
-- Fedora 44 x86_64 container in GitHub Actions.
+- Fedora 44 x86_64 container in GitHub Actions, on pushes to `main` and manual runs. Pull requests are validated on Ubuntu 24.04; see [`PLATFORMS.md`](PLATFORMS.md#continuous-integration).
 - Rust 1.100.1, Cargo 1.100.1, Clang/LLVM 22.1.8, Git 2.56.1.
 - Native workspace format, test, Clippy, build, and run checks passed in CI at the recorded x86_64 baseline. The `bash scripts/test-fedora.sh` workflow passes in Fedora 44 aarch64 Docker and x86_64 Docker under emulation with Rust/Cargo 1.100.1 and Clang 22.1.8; it includes formatting, Clippy, benchmark harness tests, packaging/license checks, sanitizer coverage, sample execution, and fresh offline CLI installation. Both containers ran on an ARM64 Docker host; x86_64 used emulation. Earlier checks with Rust/Cargo 1.100.0 are historical evidence. Hosted run 49571489776 passed the Fedora job on commit `4f26874`; the separate Fedora 45 native closure evidence is recorded in [`releases/v0.1.0-report.md`](releases/v0.1.0-report.md).
 
