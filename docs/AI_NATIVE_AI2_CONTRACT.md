@@ -4,7 +4,7 @@
 
 - Phase 0a (loader extraction, no behavior change): merged to `main` through PR #73 (merge commit `e78307a87`). Adds `load_project_sources` and `LoadedProject` for queries.
 - PR #79 (package collision rules, merge commit `56b62c0`): packages now reject `fn` with `foreign fn` and `protocol` with `typealias` of one name, with `module.duplicate_declaration`, as a single file does. Section 4 describes the merged rules.
-- Slice 1 (`ashe symbols --format json <package-root>`): implemented in the `ashe-query` crate and the CLI, on branch `feat/ai2-symbols-slice1`, as draft PR #78, merged with `main` at `84c733e`. Corrections found while implementing it are in section 13.
+- Slice 1 (`ashe symbols --format json <package-root>`): merged to `main` through PR #78 (squash commit `42bfc23`), in the `ashe-query` crate and the CLI. Corrections found while implementing it are in section 13.
 - Phase 0b (read-only generated-module discovery): registered as work after slice 1, to be a separate PR from `main`. Not implemented.
 - Slice 2 (references): not authorized yet.
 - No grammar, AST, `Analysis`, or diagnostic code changes in slice 1.
