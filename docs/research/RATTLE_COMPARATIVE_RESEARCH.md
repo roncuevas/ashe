@@ -123,3 +123,23 @@ Published Rattle Debug-speed and sub-100 ms incremental statements are goals in 
 ### Recommendation
 
 **ADOPT** explicit trusted-base statements and internal contracts; **ADAPT** IR semantics/invariant tables and bounded translation validation; **EXPERIMENT** with generated differential tests for arithmetic, ownership/drop and cancellation; **DEFER** dependent types and end-to-end verification. Keep “verified”, “fuzzed”, “sanitized” and “tested” as distinct claims in release evidence.
+
+## Phase 3: independent reading
+
+**Disclosure:** Rattle is published by Anthropic, which also makes the model that wrote this section. Same commit as above. It was not built or run. Context is in [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md).
+
+| Earlier finding | Verdict | Detail |
+|---|---|---|
+| Not end-to-end verified; the frontend is trusted | CONFIRMED | Its documents say the frontend miscompiles some programs |
+| Speed statements are goals | CONFIRMED | No independent figures found |
+| Defer dependent types | CONFIRMED | They would reshape the whole language |
+| Validate IR transformations | COMPLEMENTED | Start with the cleanup-sharing change below |
+
+**Additional findings**
+
+- The repository states it is unmaintained. A community continuation exists at `rattle-foundation/rattle`; it was not reviewed.
+- Its borrow checker is outside the verified part, so its proofs do not vouch for that checker.
+- Its related-work notes describe two representation choices useful to Ashe: item identity based on a path, and spans relative to the enclosing item. Both fit a later incremental design.
+- It keeps drops and drop flags explicit in a control-flow IR. This supports settling Ashe's IR form before closures and `defer`.
+
+**A first use of validation in Ashe.** When cleanup is shared, generate small programs with random fallible calls, moves, and nested catches. Compare output and the test allocation registry before and after the change. Each value must be dropped exactly once. This applies Rattle's principle without a proof system.

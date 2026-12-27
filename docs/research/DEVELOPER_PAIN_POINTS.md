@@ -176,3 +176,22 @@ These are issue/survey themes backed by one or more sources above. They are not 
 There is no evidence that Ashe should trade away static safety, adopt GC, freeze an ABI early, or implement broad feature parity. Strongest evidence-backed product bets are: (1) good native performance with predictable semantics; (2) reduce edit-to-diagnostic latency and resource pressure; (3) make ownership errors teachable; (4) offer first-party tooling, documentation and a practical small ecosystem; (5) make interop/debugging and AI edits reviewable. The report does **not** establish that an agent syntax or JIT would address these needs.
 
 The new evidence does not change official roadmap priority. It makes AI-7's need for a representative edit trace and compiler phase accounting more urgent, and reinforces CORE's need for finite ownership/error UX tests. The Go and Rust surveys also show that toolchain, docs and libraries can be larger barriers than core syntax; Ashe should not respond to every adoption problem with new language constructs.
+
+## Phase 3: needs tested against the compiler
+
+The needs above come from surveys. This table checks how Ashe behaves for them. Evidence is in [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md).
+
+| Need | Best current reference | How it does it, and the cost | Ashe today | Could Ashe do better? |
+|---|---|---|---|---|
+| Know why a program stopped | Rust | Panic message with location; adds code size | Silent exit, earlier output lost | Match it first |
+| Fast builds | Go | Simple language and own toolchain; fewer optimizations | About 0.2–0.5 s for small programs; can reach 17 s with many fallible calls | Yes, once cleanup is shared |
+| Fix several mistakes per run | Rust, Swift | Parser recovery; some follow-on errors | Semantic errors: yes. Syntax errors: one | Match |
+| Memory safety without lifetimes | Swift, Hylo | Reference counts or call-scoped borrows; no stored references | Call-scoped borrows for whole locals | **Yes. This is the clearest opening** |
+| Compose errors across layers | Swift, Zig | Untyped or inferred errors; less exact types | Exact match only | Yes, with declared conversion |
+| Close resources reliably | Rust | Destructors on non-copyable types | Automatic for built-in memory only | Match |
+| Predictable run time | Rust | No collector; explicit costs | Matches Rust on integer and array loops here | Match |
+| Everyday text handling | Ruby | Rich library; dynamic and collected | Interpolation only; no `+` or length | Needs library work |
+
+**Verdicts.** Earlier themes are CONFIRMED. The Rust compiler survey was checked again: over 3,700 responses, 55% waiting more than ten seconds per rebuild. The twenty-item list is a synthesis and not a measured ranking, as it already says. Other survey percentages were not checked again. Demand for Ruby-like syntax remains INSUFFICIENT EVIDENCE.
+
+**New pain points to track:** silent traps, error conversion between layers, and compiler crashes on deeply nested input.

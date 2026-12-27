@@ -102,3 +102,26 @@ The upstream Blood README/workflow and benchmark folder provide project-specific
 - **Compatible without fundamental changes:** test-time service injection at existing IO boundaries; deterministic fake providers; replayable property tests; richer ownership diagnostics; measurement-led incremental-query research.
 - **Requires a broad new architecture or semantics:** a Blood-style compiler store with persistent query values, language-level `needs/provide` effects, extensive compile-time evaluation/derives, self-hosting, or adopting its ownership model wholesale.
 - **Not recommended:** using pre-alpha Blood code as a production compiler, runtime or proof of memory safety; importing its benchmark headline as an Ashe goal.
+
+## Phase 3: independent reading
+
+Read at `2be9cb629007127ce459b0fe6cb4359863f5cc9d`, 36 commits after the snapshot above. Blood was not built or run. Context is in [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md).
+
+| Earlier finding | Verdict | Detail |
+|---|---|---|
+| Pre-alpha, with an ownership checker that accepts some unsafe programs | CONFIRMED | Still stated in its security policy |
+| 0.2 s incremental check is the project's own figure | CONFIRMED | No independent reproduction found |
+| Adapt deterministic providers and replayable tests | CONFIRMED | The most transferable ideas |
+| Study its query engine | COMPLEMENTED | Its release notes mention fixing quadratic query work. Ashe has no matching need yet |
+| `needs` and `provide` as an experiment | DISAGREED | A service passed as a parameter gives the same test control without new type rules |
+
+**Additional findings**
+
+- `requires` and `ensures` are run-time checks, not proofs. Refined types such as `u64 where self <= 100` trap when violated.
+- It has linear and affine types. Ashe lacks a resource type, so this is a useful comparison for one.
+- It has a separate IR verifier and its own debug backends beside LLVM. The verifier is worth adapting; the backends are not justified for Ashe.
+- One outside port reports 0.21 to 1.11 times its Rust reference. Its author says the port was tuned while the reference used ordinary crates, so it does not compare the languages.
+- A [Hacker News](https://news.ycombinator.com/item?id=51013015) commenter reports builds 12.8 times slower than Rust after a small edit. This is one unverified report. It differs from the project's check figure partly because it measures a full build.
+- `jkindrix/blood` is an unrelated project with the same name.
+
+**Lesson:** Blood tries many ideas at once and has safety gaps it documents. That supports Ashe's narrow stages.

@@ -200,3 +200,19 @@ This is a target conditional on real consumers, not a plan to create every liste
 - No Rust, Swift, Go, Ruby, Blood or Rattle feature is treated as universally valued from one issue or forum thread.
 - No “implemented” status is inferred from a roadmap, a merged design, or a compile-only test. Main code plus behavior evidence is required.
 - No second syntax, persistent identity scheme, backend abstraction, JIT or MLIR design is approved by this comparison.
+
+## Phase 3: independent language findings
+
+Code examples and evidence are in section 7 of [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md).
+
+| Topic | Verdict | Finding |
+|---|---|---|
+| Do not claim "near Rust" performance | COMPLEMENTED | Checked integer and array loops now match Rust in five small workloads. Strings are 4 times slower. The general claim is still unsupported |
+| Preserve ownership forms | COMPLEMENTED | Keep borrows call-scoped as a stated design rule, not a temporary limit |
+| Typed errors are an advantage | DISAGREED in part | One exact error type per function does not compose. [SE-0413](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0413-typed-throws.md) prefers untyped errors in most Swift code |
+| `LookupError` example uses current syntax | CONFIRMED | It ran and printed `Ada` |
+| Ease of use comes from consistent APIs | CONFIRMED | Missing text and nested-mutation operations are the visible gap |
+| Resource types | NEW FINDING | Every source type except `Future` is copyable, so `own` protects little yet |
+| Unary minus | NEW FINDING | `-a * 2` means `-(a * 2)` and can trap when the true result fits |
+
+Decisions for the owner, from most to least expensive to delay: error conversion, unary minus, resource types. Nothing here approves a syntax change.
