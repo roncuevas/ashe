@@ -280,28 +280,41 @@ fn assert_sanitized_ir_execution(llvm_ir: &str, expected_stdout: &str) {
             .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
             .output()
             .expect("run sanitizer-instrumented program");
-        assert!(
-            output.status.success(),
-            "{profile} sanitizer run failed:\nstderr: {}\nstdout: {}",
-            String::from_utf8_lossy(&output.stderr),
-            String::from_utf8_lossy(&output.stdout)
-        );
-        assert_eq!(
-            String::from_utf8_lossy(&output.stdout),
-            expected_stdout,
-            "unexpected FFI consumer stderr: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(
-            output.stderr.is_empty(),
-            "unexpected FFI test stderr: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        assert_sanitized_run(&format!("{profile} sanitizer"), &output, expected_stdout);
     }
 }
 
+/// Fails with the exit status (which names a terminating signal) and both streams.
+fn assert_sanitized_run(label: &str, output: &std::process::Output, expected_stdout: &str) {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout == expected_stdout && stderr.is_empty(),
+        "{label} run failed: {}\nexpected stdout: {expected_stdout:?}\nstdout: {stdout:?}\nstderr: {stderr}",
+        output.status
+    );
+}
+
 pub(crate) fn assert_ffi_sanitized_execution(llvm_ir: &str, c_source: &str, expected_stdout: &str) {
-    assert_ffi_sanitized_execution_inner(llvm_ir, c_source, expected_stdout, false, &[]);
+    assert_ffi_sanitized_execution_inner(llvm_ir, c_source, expected_stdout, false, &[], "");
+}
+
+/// `runtime_prelude` is compiled ahead of the IO runtime, so a fixture can
+/// redirect the runtime's calls.
+pub(crate) fn assert_ffi_sanitized_execution_with_runtime_prelude(
+    llvm_ir: &str,
+    runtime_prelude: &str,
+    c_source: &str,
+    expected_stdout: &str,
+) {
+    assert_ffi_sanitized_execution_inner(
+        llvm_ir,
+        c_source,
+        expected_stdout,
+        false,
+        &[],
+        runtime_prelude,
+    );
 }
 
 pub(crate) fn assert_ffi_sanitized_execution_with_real_bridge(
@@ -309,7 +322,7 @@ pub(crate) fn assert_ffi_sanitized_execution_with_real_bridge(
     c_source: &str,
     expected_stdout: &str,
 ) {
-    assert_ffi_sanitized_execution_inner(llvm_ir, c_source, expected_stdout, true, &[]);
+    assert_ffi_sanitized_execution_inner(llvm_ir, c_source, expected_stdout, true, &[], "");
 }
 
 pub(crate) fn assert_ffi_sanitized_execution_with_real_bridge_and_env(
@@ -318,7 +331,7 @@ pub(crate) fn assert_ffi_sanitized_execution_with_real_bridge_and_env(
     expected_stdout: &str,
     environment: &[(&str, &str)],
 ) {
-    assert_ffi_sanitized_execution_inner(llvm_ir, c_source, expected_stdout, true, environment);
+    assert_ffi_sanitized_execution_inner(llvm_ir, c_source, expected_stdout, true, environment, "");
 }
 
 pub(crate) struct RealBridgeConsumer {
@@ -631,6 +644,7 @@ fn assert_ffi_sanitized_execution_inner(
     expected_stdout: &str,
     real_bridge: bool,
     environment: &[(&str, &str)],
+    runtime_prelude: &str,
 ) {
     let file_id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
     let stem = std::env::temp_dir().join(format!(
@@ -671,7 +685,7 @@ fn assert_ffi_sanitized_execution_inner(
         || llvm_ir.contains("call i1 @ashe_io_prepare_park(ptr")
     {
         format!(
-            "{ASYNC_RUNTIME_C}\n{}\n{c_source}",
+            "{runtime_prelude}{ASYNC_RUNTIME_C}\n{}\n{c_source}",
             if real_bridge { "" } else { IO_BRIDGE_TEST_STUB }
         )
     } else {
@@ -765,22 +779,10 @@ fn assert_ffi_sanitized_execution_inner(
             .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
             .output()
             .expect("run FFI sanitizer-instrumented program");
-        assert!(
-            output.status.success(),
-            "{profile} FFI sanitizer run failed:\nstderr: {}\nstdout: {}",
-            String::from_utf8_lossy(&output.stderr),
-            String::from_utf8_lossy(&output.stdout)
-        );
-        assert_eq!(
-            String::from_utf8_lossy(&output.stdout),
+        assert_sanitized_run(
+            &format!("{profile} FFI sanitizer"),
+            &output,
             expected_stdout,
-            "unexpected FFI consumer stderr: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(
-            output.stderr.is_empty(),
-            "unexpected FFI test stderr: {}",
-            String::from_utf8_lossy(&output.stderr)
         );
     }
 }
