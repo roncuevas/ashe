@@ -21,6 +21,7 @@ Evidence is cited by file and function on `origin/main` at the time of writing. 
 | Responsibility | Location | Substitution status |
 |---|---|---|
 | Semantic rules for taskgroup, errors, cancellation | `ashe-semantics`, `ashe-ir` (`Await`, `TaskGroup`), `docs/CONCURRENCY.md` | Semantic. Not a component. |
+| Executor driver loop | Generated code calls `ashe_io_queue_*` (`function_async_taskgroup.rs`, `async_runtime.rs`); queue storage and owner-thread binding are in `io_runtime.c` | Codegen calls and the C queue | Only behind an equivalent contract (section 3). |
 | Frame creation, suspension, destruction | `ashe-codegen-llvm/src/function_async.rs` (`llvm.coro.free` at line 483) and `async_runtime.rs` (`ashe_runtime_future_destroy`, and `llvm.coro.destroy` at lines 27–29) | Coupled to LLVM coroutines. |
 | Taskgroup emission: join, error observation, cleanup flags | `function_async_taskgroup.rs` | Coupled to codegen. It emits the calls below. |
 | Per-program ready queue, slots, frame and operation indexes | `ashe-cli/src/commands/io_runtime.c` (`ashe_io_queue_create/start/finish/destroy`) | C source, compiled into programs that use async. Candidate for substitution. |
@@ -37,6 +38,9 @@ These two ABIs are necessary for a replacement but do not form a complete execut
 4. **Thread manager.** The driver thread is created and joined inside `tokio_provider.rs`, per sink incarnation. No ABI exposes thread creation.
 5. **Shutdown orchestration.** `sink_close` refuses to close while operations remain (section 5). The order of retirement is decided by the caller, which is generated code.
 6. **Provider-specific state.** Timer and HTTP state is held in the Tokio driver and in `http_results`, which the sink removes on retire.
+7. **ABI version and owner thread.** `io_runtime.c` checks the ABI version and binds the queue to the thread that created it (`queue->owner`). A replacement must reproduce both.
+8. **Process-wide registry.** `io_bridge.rs` keeps a process-wide `REGISTRY` of sinks. Whether it stays global is an open decision (section 9).
+9. **Frame destruction hook.** `ashe_io_frame_destroying` (`async_runtime.rs`) runs before a frame is destroyed. It belongs to neither ABI.
 
 A replacement must therefore supply the semantic rules as tests (section 8), not only the ABI.
 
@@ -53,7 +57,7 @@ An operation is registered for a group (`operation_register`), receives an event
 
 ### 4.3 Concurrent wakeups, duplicates, and stale notifications
 
-`notify_inner` in `io_bridge.rs` is a state machine per operation with terminal states `Pending`, `CancelRequested`, `Complete`, `Cancelled`, and readiness as a flag:
+`notify_inner` in `io_bridge.rs` is a state machine per operation with states `Pending`, `CancelRequested`, `Complete`, and `Cancelled` (the last two are terminal), and readiness as a flag:
 
 - A readiness event for an operation already marked ready returns `STATUS_DUPLICATE`; for a terminal operation it returns `STATUS_STALE`.
 - A completion for an operation with a pending cancellation returns `STATUS_CANCEL_WON`; a second completion returns `STATUS_DUPLICATE`.
@@ -86,7 +90,7 @@ Frames are destroyed by `ashe_runtime_future_destroy` and by `llvm.coro.destroy`
 
 ### 4.7 Resource release
 
-`operation_retire` removes the operation, its id, its HTTP result (when the `http` feature is enabled), and decrements its group count. For operations that started a provider timer or HTTP request, it first calls `tokio_provider::retire`; if that fails, the sink is marked failed.
+`operation_retire` removes the operation, its id, its HTTP result (when the `http` feature is enabled), and decrements its group count. For operations that started a provider timer or HTTP request, it first calls `tokio_provider::retire`; if that fails, the sink is marked failed. This call is compiled only outside test builds (`cfg(not(test))`), so unit tests of the sink do not exercise it.
 
 ### 4.8 Ordered shutdown
 
@@ -133,7 +137,7 @@ Every `malloc` site checked requests at least one byte: the array write path all
 ### 5.4 Overflow
 
 - Array size computation is checked before the call (`checked_allocation_size`).
-- The reference count of an array or string aborts when it would reach `i64::MAX` (`ashe_array_retain`, lines 13–17 of `runtime.rs`).
+- The reference count of an array or string aborts when it would reach `i64::MAX` (`ashe_array_retain`, lines 12–17 of `runtime.rs`); the same runtime function also aborts when the count is zero or negative.
 - Overflow checks belong to generated code and the runtime, not to the allocator. An allocator must not be trusted to detect overflow.
 
 ### 5.5 Out of memory
