@@ -102,7 +102,7 @@ Neither is fixed here, and no test pins either behaviour: tests assert agreement
 
 | Phase | Content | Compiler change | Status |
 |---|---|---|---|
-| 2b-1 | Parameters and locals, captures included | definition index on bindings; recorder | authorized |
+| 2b-1 | Parameters and locals, captures included | definition index on bindings; recorder | implemented, not merged (section 13) |
 | 2b-2 | Fields, cases, requirements and their relations | recorder at member decisions; resolver declaration table | not authorized |
 
 Each is one pull request with its own gate.
@@ -141,3 +141,25 @@ Approved on 2026-12-27.
 - References to generic type parameters.
 - References to argument labels.
 - Name spans from a future AST/CST (section 6).
+
+## 13. 2b-1 implementation (2026-12-27, not merged)
+
+`analyze_recording` returns the unchanged `Analysis` plus the definitions and uses, recorded where `analyzer` introduces and looks up bindings. Storage is alternative B; a test fixes `LocalBinding` at 80 bytes. `references` records locals only when the query can name one (a position, or an id containing `/`). Bindings of dependency, `Std` and generated modules are not targets.
+
+Evidence: hand-annotated expectations for every introduction form, shadowing, copied and moved captures; unmarked offsets name no binding; rename of each binding; a text sweep over the repository's single-file programs that every token spelling a binding is accounted for; identical `Analysis` and errors with and without recording. The sweep and the rename are not proofs of completeness.
+
+Measurements: macOS ARM64, 60 interleaved rounds, exact output, load average 5 to 20, baseline `a8eb9df`; raw data in `benchmarks/ai-native/results/ai2-slice2b1-*`.
+
+| Comparison | Release | Debug |
+|---|---|---|
+| `check`, paired median delta | −0.11 to −0.03 ms | −0.02 to +0.21 ms |
+| `build` | −0.19 to +0.18 ms, intervals include zero | −0.04 to +0.16 ms, intervals include zero |
+| `symbols` | −0.06 to 0.00 ms, intervals include zero | −0.02 to +0.09 ms |
+| `references`, local against its function (1000 bindings, 3000 occurrences) | 8.6 against 7.6 ms p50, +0.9 MiB | 34.1 against 27.1 ms p50, +0.8 MiB |
+
+Limits:
+
+- An A/A control (two copies of the Debug baseline) showed +0.65 to +0.73 ms for `check`. Debug differences below about 1 ms cannot be resolved on this host, including the +0.21 ms of large `check`.
+- With recording off, peak RSS of Release `symbols` on the large package was +0.42 MiB (about 2 %). Cause not determined; Debug did not show it.
+- The local-query cost covers recording, identity and rendering together, not recording alone.
+
