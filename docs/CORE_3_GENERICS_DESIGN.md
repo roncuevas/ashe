@@ -1,26 +1,38 @@
 # CORE-3: generics design
 
-Status: **design proposal for owner review. No CORE-3 functionality is implemented or authorized.** Public syntax and limit decisions (D-G1 to D-G5 and mangling, §9) are open. Base: `main` at `6e2816c` (PR #148 merged; CORE-2 closure is tracked in `CORE_2_NUMERICS.md` §16.6).
+Status: **approved architectural decisions (owner, 2026-12-28), design document only.** Base: `main` at `13f6d90` (CORE-2 closed by PR #148 and PR #153). Implementation is authorized only for CORE-3a, the canonical identity and deterministic mangling infrastructure (§11). Everything else in this document is planned, not authorized.
 
-Related: `CORE_LANGUAGE_II.md` §3.1 (monomorphization), `CORE_2_NUMERICS.md`, `ARGUMENT_LABELS.md`, `MEMORY_MODEL.md`, and `docs/research/core-3/` (reproducible scripts and results).
+Related: `CORE_LANGUAGE_II.md` §3.1 (monomorphization), `CORE_2_NUMERICS.md`, `ARGUMENT_LABELS.md`, `MEMORY_MODEL.md`, `docs/research/core-3/` (reproducible scripts and raw results).
 
 ## 0. Executive summary
 
-- **Central finding.** No purely syntactic rule can make `name<T>(args)` a generic call and keep every existing comparison unchanged. The program `g(a < b, c > (d))` is valid and runs today as two comparisons (`Ashe` code at `4a13d90`, output `false`). A rule that reads `ident<list>(` as a generic call changes its meaning. Blood 0.0.26 reads the same text as a generic call and fails later, in name resolution. Swift's parser test suite treats this input as a generic parse. Go's design documents the same example and rejects angle brackets for this reason.
-- **Consequence for D-G1.** The owner's preference, `f<T>()` without `::<`, cannot be implemented without either breaking that program or consulting names. The options are in §2. This document recommends deferring explicit call arguments (option D) until contextual inference (D-G3) exists.
-- **Limits (D-G4).** The 512-instance and 16-level values are withdrawn as public constraints. Ashe already rejects type-growing recursion with a finite-growth diagnostic that does not depend on any count. Measured costs show 1,000 specializations build in about 0.6 s. Any resource guard should be internal and calibrated from measurement.
-- **Code generation.** Keep monomorphization. Swift (runtime metadata and witness tables) and Rattle (run-time tables, selective copying) show shared-code models. They need runtime metadata or tables, which are not justified for Ashe now. Keep identity keys and specialization data separate from IR so a shared model remains possible later.
-- **Guard.** The same-file declaration guard from the earlier prototype is withdrawn. It would make parsing depend on where a declaration lives, which the owner rejected.
-- **Pre-existing debt.** Long left-associative operator chains overflow the stack in the release CLI between 5,000 and 10,000 terms. Registered as #152. It is separate from #139 (parenthesized nesting).
+Approved decisions:
+
+| ID | Decision | Section |
+| --- | --- | --- |
+| D-G1 | Explicit generic arguments in function calls are **deferred**. Option D: contextual inference first. Explicit arguments in type positions are kept | §2 |
+| D-G1d | No `type_arguments` field in call nodes. Inferred arguments live in the semantic model | §2.4 |
+| D-G2 | `Result` stays builtin. Inferred `.success` and `.failure` are the CORE-3 target. No ABI change | §3 |
+| D-G3 | Contextual inference from arguments, expected types, return types, literals, `nil`, and struct and enum constructors. Deterministic, no implicit conversions | §4 |
+| D-G4 | Public limits of 512 instances and 16 levels are withdrawn. Structural detection stays where correct. Internal, evidence-based guards are required for termination and resources | §5 |
+| D-G5 | `extension Box: Equatable where T: Equatable`. Rules in §8 | §8 |
+| Identity | Canonical semantic identity of specializations, and deterministic mangling, before generic structs | §7, §11 (CORE-3a) |
+| Codegen | Monomorphization. Semantic identity, specialization, layout and codegen stay separate layers | §7 |
+| Security | #139 and #152 are independent. Blocker assessment for exposing generic surfaces to untrusted input is in §9 | §9 |
+
+Key evidence behind the decisions:
+
+- **No purely syntactic rule makes `name<T>(args)` a generic call and keeps every current comparison.** `g(a < b, c > (d))` is valid and runs today as two comparisons (`4a13d90`, output `false`). Reading `ident<list>(` as generic changes that program. Blood 0.0.26 reads it as generic and fails later, in name resolution.
+- The owner's motivations match this evidence: compatibility, no relational ambiguity, a parser independent of declarations and of semantic resolution, no turbofish, no second bracket syntax.
 
 ## 1. What exists today
 
-Measured on `main` `6e2816c` (the code of `4a13d90`), release CLI, macOS ARM64.
+Measured on `main` `13f6d90` (the code of `4a13d90`, release CLI, macOS ARM64).
 
 | Area | State | Evidence |
 | --- | --- | --- |
 | Generic functions `fn f<T>(...)` | Implemented, monomorphized | `identity<T>` builds and runs with a user struct argument, §6 |
-| Instance registry | Implemented | `register_generic_instance` in `crates/ashe-semantics/src/analyzer/generics.rs`: key `(name, type arguments)`, names `name$ashe$N`, hash index above `GENERIC_INSTANCE_INDEX_THRESHOLD = 64` (a lookup index, not a semantic limit) |
+| Instance registry | Implemented | `register_generic_instance` in `crates/ashe-semantics/src/analyzer/generics.rs`: key `(name, type arguments)`, names `name$ashe$N` (discovery-order ordinal), hash index above `GENERIC_INSTANCE_INDEX_THRESHOLD = 64` (a lookup index, not a semantic limit) |
 | Type-growing recursion | Rejected, finitely | `fn wrap<T>(value: T, depth: Int)` calling `wrap([value], depth - 1)` → `recursive generic instantiation of 'wrap' changes type arguments and cannot be monomorphized finitely` at depths 4, 16 and 64. Source: `crates/ashe-semantics/src/diagnostics.rs:444` |
 | Inference from arguments | Implemented | `generic_inference.rs`, `generic_calls.rs` |
 | Constraints `T: Copyable`, `T: Equatable` on functions | Implemented | runs |
@@ -31,13 +43,11 @@ Measured on `main` `6e2816c` (the code of `4a13d90`), release CLI, macOS ARM64.
 | `Optional` parameters `T?` | Partial | `pick(4)` works; `pick(nil)` cannot infer `T` |
 | `main` signature | No return type | `fn main() -> Int` → `main must not declare a return type` |
 
-Marginal cost of an instance is in §6, measured with a fixed generator.
+Marginal cost of an instance is in §6.
 
-## 2. The ambiguity and the decision it forces (D-G1)
+## 2. D-G1: explicit generic arguments
 
 ### 2.1 Evidence
-
-Real ambiguous inputs, checked against the real tools:
 
 | Input | Ashe `4a13d90` (release) | Blood 0.0.26 (`blood check`) | Swift (`test/Parse/generic_disambiguation.swift`) |
 | --- | --- | --- | --- |
@@ -48,77 +58,108 @@ Real ambiguous inputs, checked against the real tools:
 | `g(a < b, c > d)` | valid, comparisons | accepted | comparison |
 | `a << 2`, `c >> 1`, `(a < b) == (c > d)` | valid | accepted | comparison |
 
-Blood's parser decides from tokens with a lookahead: `expr_type_args_follow` in `compiler/syntax/parse/expr/type_args.blood` (read at `38d4a92c`) uses a 32-level delimiter stack and no symbol lookup. The same text is still ambiguous for it, and the load phase rejects the result, so Blood also depends on later checking for that input. Blood's own tests keep `a < b || c > (d)` as a comparison, but they do not cover the comma form.
+Simulation (`docs/research/core-3/rule_simulation.py`, a token-level model, not Ashe's parser): rules that let `f<T>(x)` work with bare `<` (R1–R3) all change `g(a < b, c > (d))`; `f[T](x)` (R4) changes `table[i](x)` unless names are consulted; `f::<T>(x)` (R5) and no explicit arguments (R6) keep every current meaning. Bounded lookahead (R3) removes the quadratic cost, not the change in meaning. Raw output: `docs/research/core-3/rule_simulation.results.txt`.
 
-### 2.2 Rules and simulation
+### 2.2 Decision (approved: option D)
 
-`docs/research/core-3/rule_simulation.py` runs six candidate rules on token streams. It is a model of the decision, not Ashe's parser. It only considers `ident <`, as a real rule must. Results are in `rule_simulation.results.txt`.
+- **Deferred:** explicit generic arguments in function calls (`f<Int>(x)`, `f::<Int>(x)`, `f[Int](x)`). No spelling is chosen. No turbofish. No second bracket syntax for generics.
+- **Kept:** explicit generic arguments in **type positions** (`Box<Int>` in annotations and in other types), which the parser already reads and which are needed by CORE-3b.
+- **Not a shortcut:** a name-based or same-file guard is not an option (§13).
 
-| Rule | `g(a < b, c > (d))` | `f<Int>(x)` | Cost on `a < a < …` (N=4000) | Semantic dependence |
-| --- | --- | --- | --- | --- |
-| R1 syntactic: type list closes, `(` follows | generic (changes valid program) | generic | 16,004,000 steps unbounded | none |
-| R2 C#-style follow-token set (simplified, no identifier context flags) | generic (changes valid program) | generic | same as R1 | none |
-| R3 R1 with a nesting bound of 64 | generic (changes valid program) | generic | 258,976 steps, linear in N | none, but the bound is part of the rule |
-| R4 `f[T](x)` (Go, Mojo, Nim style) | not a generic reading | not a generic reading | constant | a `[` suffix cannot be told from `table[i](x)` without names (`table[i](x)` is valid today) |
-| R5 `f::<T>(x)` (Rust) | comparison | comparison; generic only with `::<` | constant | none (Blood 0.0.26 rejects `::<` in expressions) |
-| R6 no explicit arguments (Swift-style) | comparison | comparison; inference only | constant | none |
+Three separate concepts are kept apart:
 
-Reading the table: R1–R3 are the only rules that let `f<T>(x)` work with bare `<`, and they all change `g(a < b, c > (d))`. R4 changes `table[i](x)` unless names are consulted. R5 and R6 are the only syntactic options that keep every current program's meaning. The simulation confirms that bounded lookahead (R3) removes the quadratic cost, but it does not remove the change in meaning.
+| Concept | Example | Status |
+| --- | --- | --- |
+| Type specialization | `Box<Int>` in `const b: Box<Int>` | Planned for CORE-3b (type position parsing) |
+| Generic value construction | `Box(value: 1)` with inferred `T` | Planned for CORE-3b, inference per §4 |
+| Generic function call | `identity(x)` with inferred `T` | Implemented today; explicit-argument form deferred |
 
-### 2.3 Options for the owner
+### 2.3 How to resolve insufficient inference without explicit arguments
 
-| Option | What it means | Breaks valid code | Uses names | Notes |
-| --- | --- | --- | --- | --- |
-| **A** `f<T>(x)` with R1 or R3 | Generic call whenever `ident<list>(` closes | Yes: `g(a < b, c > (d))` | No | Needs a pre-1.0 migration note. Blood takes this route. Swift's expression parser uses lookahead for generic *types* (`A<B>.c()`) but rejects explicit *function* specialization. Rust does not take this route |
-| **B** `f::<T>(x)` (Rust) | Turbofish | No | No | Zero ambiguity. The owner rejected it earlier; reopening needs a decision |
-| **C** `f[T](x)` | Index-shaped generic | Yes, for `table[i](x)`, unless names are consulted | Yes, to keep `table[i](x)` | Go and Mojo resolve this with types or names. A name-based guard is not acceptable under the owner's rule |
-| **D** Defer explicit call arguments; implement contextual inference first (D-G3) | `f(x)` with inference from arguments and expected type. Return-only parameters use an annotated expected type | No | No | Matches Swift's stated scope: explicit function arguments were deferred, not added. Cheapest to reverse |
+When inference cannot determine a parameter, the programmer uses one of these, in this order. Each is covered by a negative test (§11):
 
-**Recommendation: D.** It keeps every program's meaning, creates no name-based parse, and lets CORE-3 proceed through structs, enums, and inference. If explicit calls are needed later, B is the only option with no breakage and needs a reopened decision. A keeps the owner's preferred spelling but needs an explicit migration of `g(a < b, c > (d))`-shaped code.
+1. **Typed binding:** `const v: Int8 = identity(1)`. The expected type supplies `T` (D-G3).
+2. **Typed argument:** a value of the wanted type, or an annotated binding passed in: `const seed: Int8 = 1` then `identity(seed)`.
+3. **Return context:** a function whose declared return type fixes `T`: `fn pick8() -> Int8 { return identity(1) }`.
+4. **Otherwise:** a diagnostic naming the parameter and listing these three options.
 
-Parentheses (`(a) < b`) remain the user-facing escape hatch for comparisons in every option.
+The explicit form is revisited only when a real use case fails all three. Its reopening criteria: a corpus program or a language-level feature (for example, returning-only parameters in CORE-5 protocols) that cannot be written with 1–3.
+
+### 2.4 D-G1d: no AST field
+
+- No `type_arguments` field is added to call nodes now. This avoids a speculative public AST change.
+- Inferred arguments are recorded in the semantic model (`generic_inference.rs` output, keyed by call site identity), not in the syntax tree.
+- The field is added only when the deferred explicit form is approved, in the same PR that uses it.
 
 ## 3. D-G2: `Result`
 
-- Keep `Result` builtin during CORE-3. Do not migrate it to an Ashe prelude yet.
-- Target (owner-approved): inferred constructors `.success(value)` and `.failure(error)`, inferred from the expected type. Without an expected type the constructor is an error, never guessed.
-- The synthetic enum keeps one instance per `(T, E)`. Diagnostics must print `Result<T, E>`, not `__AsheResultN`.
-- Not verified against Swift's standard library in this investigation. No `Result` source was read.
-- Migration to a generic enum in a prelude waits for CORE-5. This document does not authorize it.
+- `Result` stays builtin. It is not migrated to an Ashe prelude during CORE-3.
+- Approved target for CORE-3d: `.success(value)` and `.failure(error)` inferred from the expected type. Without an expected type the constructor is an error, never guessed.
+- Diagnostics print `Result<T, E>`, not `__AsheResultN`.
+- One synthetic enum per `(T, E)` stays. Its ABI and representation do not change without demonstrated need.
+- Migration path preserved: a later prelude can define `Result` as a generic enum in Ashe. That is CORE-5 work and is not authorized here.
+- Not verified against Swift's standard library. No `Result` source was read.
 
 ## 4. D-G3: contextual inference
 
-Sources, in precedence order:
+### 4.1 Sources and precedence
 
-1. Explicit type arguments, only if D-G1 chooses A, B or C.
-2. Argument types.
-3. Expected type of the expression: binding annotation, parameter type, or enclosing return type.
+For each type parameter, sources are considered in this order. Only the sources listed are used:
 
-Rules:
+1. **Argument types** (concrete types of the arguments, after their own inference).
+2. **Expected type** of the expression: binding annotation, parameter type of the enclosing call, or the declared return type of the enclosing function.
+3. **Constructor context:** a struct or enum constructor whose result is expected to have a known generic type.
 
-- **Literals** take the first concrete candidate from the expected type. They never widen across established types. No implicit conversion is added (`Int8` to `Int` stays an error).
-- **Ambiguity:** two sources giving different concrete types for one parameter produce an error naming both sources.
-- **Missing source:** a parameter with no source is an error naming the parameter and suggesting an annotated expected type.
-- **Determinism:** unification is order-independent.
-- **Return-only parameters** with no expected type are an error, for example `fn make<T>() -> T?` used unannotated.
+Literals, `nil`, and `Optional` are handled as follows:
 
-Evidence: Swift's Generics Manifesto (`docs/GenericsManifesto.md`, commit `6228f6664b`) states that the type arguments of a generic function "are always determined via type inference", and defers `let x = f<Int>` as not in scope. The probe in §6 confirms Ashe's current inference from arguments works.
+- An integer or float literal takes its concrete type from the first source that provides one. Without any source it keeps its default type (`Int` or `Float64`), as today.
+- `nil` needs an `Optional` expected type. Otherwise it is an error. `pick(nil)` infers `T` from an expected `T?`.
+- `.success(v)` and `.failure(e)` (CORE-3d) need an expected `Result` type.
 
-## 5. D-G4: recursion and expansion
+### 4.2 Rules
 
-Three things share the word "recursion". They are diagnosed separately.
+- **Determinism:** unification is order-independent. The result must not change with argument order.
+- **No implicit conversion** between established types. `Int8` to `Int` stays an error. A literal never widens across a concrete type.
+- **No arbitrary inference:** a parameter with no source is an error. The diagnostic names the parameter and lists the three options of §2.3.
 
-1. **Layout recursion** (`struct Node { next: Node }`): stays rejected. Recursive layout needs indirection, which belongs to `MEMORY_MODEL.md`.
-2. **Same-instance generic recursion** (`fn f<T>(x: T)` calling `f(x)`): allowed. The instance is found in the registry.
-3. **Type-growing recursion** (`wrap<T>` calling `wrap([value])`): already rejected finitely by a semantic rule, at depths 4 to 64 (§1). The rule does not depend on a count, so it needs no public number.
+### 4.3 Diagnostics
 
-Resource limits are a separate question:
+| Case | Diagnostic content |
+| --- | --- |
+| Argument and expected type disagree (`identity(x)` where `x: Int` and the binding expects `Int8`) | Names both sources and both types; no partial result |
+| Parameter not inferable (`make<T>() -> T?` used unannotated) | Names the parameter; lists the options of §2.3 |
+| Incompatible constraints (`T: Copyable` with a non-`Copyable` argument, or conflicting bounds from two arguments) | Names the parameter, the constraint and the argument that fails it |
+| `nil` without `Optional` expected type | Names the expected type or its absence |
 
-- Instance count and nesting depth can still be large in practice, for example through many distinct non-recursive types. Measured: 1,000 instances build in 0.6 s, 165 KB, 96 MB peak RSS (§6). A guard is needed only if these costs become a problem.
-- **Proposal:** no public constant. An internal resource guard, if added, reports a diagnostic at the call site with the instance chain. Its threshold is set from measurement on representative programs, and is not part of the language.
-- The earlier proposals (512 instances, 16 levels) are withdrawn. They were not derived from measurement.
+Each row needs a negative test in CORE-3c or CORE-3d.
 
-Separately: deep expressions overflow the stack (#139 for parentheses, #152 for operator chains). Generic chains would reach the same limit, so the parser depth issue should be handled before CORE-3 expression work.
+## 5. D-G4: recursion, expansion and resource limits
+
+### 5.1 Five distinct cases
+
+| Case | Example | Rule |
+| --- | --- | --- |
+| Same-instance recursion | `fn f<T>(x: T) { f(x) }` | Allowed. The instance is found in the registry |
+| Independent specializations | N distinct struct arguments to `identity` | Allowed. Each is a separate instance. Bounded only by resources (below) |
+| Recursive type expansion | `wrap<T>` calling `wrap([value])` | Rejected by the existing structural rule (§1) when it is correct. Not the only guarantee of termination |
+| Infinite inline layout | `struct Node { next: Node }` | Rejected. Recursive layout needs indirection (`MEMORY_MODEL.md`) |
+| Resource exhaustion | Very many or very large instances, deep expressions | Controlled by internal guards (below) |
+
+### 5.2 Termination does not depend on the structural rule
+
+The structural rule (`recursive generic instantiation ... cannot be monomorphized finitely`) is kept because it is correct where it applies. It is not sufficient to guarantee termination, because a finite-looking chain can still generate unboundedly many instances through paths it does not model. Termination therefore needs an internal guard as well.
+
+### 5.3 Internal guards
+
+- **Purpose:** keep the compiler terminating and within resource bounds. Not a language rule.
+- **Form:** a per-compilation budget on specialization count and on specialization depth (the chain length of instances created from instances). Exceeding it reports a controlled diagnostic at the originating call site, with the instance chain. It never aborts.
+- **Thresholds:** set from measurement on representative programs, recorded with host and toolchain. No threshold is documented as a language constant. The threshold is not visible in the public diagnostic text beyond the category.
+- **Test-only overrides:** the budget can be lowered by a test-only configuration to prove the diagnostic path.
+- **Stack:** deep expression recursion is outside this guard. It is covered by §9.
+
+### 5.4 Withdrawn
+
+The 512-instance and 16-level values are withdrawn as public constraints. They were not derived from measurement.
 
 ## 6. Scaling measurements
 
@@ -127,7 +168,7 @@ Generator: `docs/research/core-3/scale_generator.py`. Two programs:
 - **independent**: N distinct structs `S0..S(N-1)`, each passed to `identity<T>`. N unique specializations.
 - **repeated**: one struct, N call sites. One specialization.
 
-Results (`docs/research/core-3/scale_results.tsv`, release CLI at `4a13d90`, single sample unless stated):
+Results (`docs/research/core-3/scale_results.tsv`, release CLI at `4a13d90`):
 
 | Mode | N | Build (s) | Peak RSS (MB) | Executable (bytes) | Unique specializations (`nm`) |
 | --- | --- | --- | --- | --- | --- |
@@ -142,136 +183,226 @@ Results (`docs/research/core-3/scale_results.tsv`, release CLI at `4a13d90`, sin
 Five samples at 1,000 (wall time): independent p50 0.62 s, p95 0.69 s; repeated p50 0.31 s, p95 0.44 s. The independent 1,000 binary prints exactly 0 to 999.
 
 Notes:
-- Single-sample rows are indicative. The 1,000 rows have five samples.
-- Peak RSS and build time include a fixed cost of about 47 MB, which dominates small N.
-- The earlier "3 KB per instance" figure did not reproduce with this generator. Marginal size here is about 130 bytes per trivial instance, for this program only.
-- **Not measured:** cross-module specializations, recursive expansion within the limits of §5, and IR size. Cross-module needs package fixtures, and IR size needs an emit option. Both belong to CORE-3g.
+- Single-sample rows are indicative. Only the 1,000 rows have five samples.
+- Peak RSS includes a fixed cost of about 47 MB, which dominates small N.
+- The earlier "3 KB per instance" figure did not reproduce. Marginal size here is about 130 bytes per trivial instance, for this program only.
+- **Pending for CORE-3g (approved requirement):** cross-module specializations, recursive expansion inside the guards of §5.3, IR size, compile-time per phase, and compiler memory on realistic bodies. Each needs a fixture and an emit or phase-timing option.
 
 ## 7. Architecture
 
-Model comparison (sources in §10):
+### 7.1 Layers
 
-| Model | Used by | Mechanism | Fit for Ashe now |
+Kept separate, so that a later hybrid model can be evaluated without rewriting them:
+
+| Layer | Responsibility | Input | Output |
 | --- | --- | --- | --- |
-| A. Full monomorphization | Rust, Zig, Nim (Nim verified only at parser level) | One copy per distinct type-argument set | **Chosen.** Matches the current registry, native layout and ownership glue |
-| B. Shared generic code with runtime metadata | Swift (metadata records and witness tables per argument), Rattle (compiled once; size and method tables built at run time) | One copy plus tables passed or built at run time | Requires runtime metadata and table management. Not justified now |
-| C. Hybrid | Rattle (fuel-based copying, shared otherwise), Go (shape-based sharing with compile-time dictionaries) | Share by shape or budget, copy selectively | Future option. Do not design it in now |
+| Semantic identity | What a generic declaration and its normalized arguments are | Declarations, types | Canonical key |
+| Specialization | Which instances exist and their semantic types | Canonical keys, call sites | Instance table |
+| Layout | Size, alignment and field offsets of a concrete type | Instance table | Layout table |
+| Code generation | IR for each instance | Instance table, layouts | LLVM IR |
 
-Notes on GC-dependent parts. Go names its sharing groups "gcshapes" and its dictionaries carry type information used by the runtime. Ashe has no GC, so only the sharing idea transfers, keyed on layout and ownership operations, not on GC shape. Swift's metadata serves runtime casts and reflection, which Ashe's static model does not need.
+Monomorphization is the approved strategy (§7.3). No dynamic metadata, no new witness tables, no mandatory type erasure, and no second execution model are introduced.
 
-Architecture items:
+### 7.2 Canonical identity and mangling (CORE-3a)
 
-- **Canonical identity:** `(declaration id, canonical type arguments)`. Two spellings of one type map to one identity.
-- **Cross-module dedup:** keys must not depend on module order. Key = canonical type string plus package-qualified declaring module.
-- **Deterministic mangling:** today `name$ashe$N` uses discovery order. Propose a stable hash of the identity key, with the ordinal only in debug output. Decide before generic structs, because layout names depend on it.
-- **Specialized layout:** one LLVM named type per struct instance (for example `%ashe.struct.Box.Int`), from substituted fields.
+Semantic identity of a specialization is a structured value, not a hash:
+
+- Declaration identity: the generic declaration's package-qualified module path and name, plus its declaration position within the module.
+- Normalized type arguments: aliases resolved to their targets; nominal types by package-qualified declaration; `T?` normalized to `Optional<T>`; tuples and arrays in a fixed form; no source spelling, no spans, no ordinals.
+- Two spellings of the same type (for example an alias and its target) produce equal keys.
+
+Mangling is derived from the key:
+
+- Form: `name$ashe$<digest>`, where the digest is a truncated SHA-256 of the canonical key's serialized bytes. The digest is a naming device.
+- **The digest is never the identity.** The registry stores the full canonical key. Lookups compare keys, not digests.
+- **Collisions:** if two different keys produce the same digest, the registry reports an internal compiler diagnostic with both keys. Tests inject a colliding digest function to prove the path. The fallback is to lengthen the digest deterministically, not to add a discovery-order counter.
+- Discovery order does not affect names or identity. Debug output may show the ordinal, but it is not part of the mangled name.
+- Mangling is internal. It is not an ABI guarantee. `@export` and FFI keep their current rules, and generic `@export` remains rejected.
+- SHA-256 is an existing dependency to check before use (`docs/reuse-decisions.md`), not a new one.
+
+Required properties, each with a test in CORE-3a:
+
+1. Equal keys for equivalent aliases.
+2. Distinct keys for distinct nominal types, including same-named types in different modules or packages.
+3. Module and package separation.
+4. Deduplication: one instance per key across call sites and across modules.
+5. Determinism under reordering of discovery (same program, changed order of declarations and call sites, same names).
+6. Reproducibility across compilations (same names on repeated builds, and on different working directories).
+7. No dependency on memory addresses, absolute paths, or arbitrary counters.
+8. Collision detection and treatment (injected collision).
+9. The existing semantic behavior is preserved: the program corpus and existing generic tests give the same results and outputs.
+
+### 7.3 Code generation strategy
+
+- **Monomorphization** for CORE-3. Each distinct key yields one instance.
+- Measurements in §6 do not justify shared generic code.
+- Layers in §7.1 keep the hybrid option open. The option is evaluated later from CORE-3g data, not designed now.
+
+### 7.4 Alternatives considered for codegen
+
+| Model | Used by | Fit now |
+| --- | --- | --- |
+| Full monomorphization | Rust, Zig, Nim (Nim verified only at parser level) | **Chosen** |
+| Shared code with runtime metadata and witness tables | Swift (metadata records, witness tables per argument, `TypeMetadata.rst`) | Not approved now (§7.3) |
+| Hybrid | Rattle (fuel-based copying, shared otherwise, run-time tables); Go (shape-based sharing with compile-time dictionaries) | Future option; evaluate after CORE-3g |
+
+Go's gcshapes and dictionaries carry GC-related information. Ashe has no GC. Only the sharing idea transfers, keyed on layout and ownership operations.
+
+### 7.5 Other architecture items
+
+- **Specialized layout:** one LLVM named type per struct instance, from substituted fields (CORE-3b).
 - **Ownership:** generic parameters carry the existing modes. `copy T` requires `T: Copyable` at the instance. Drop glue and owned-storage predicates work per concrete type. `Copyable` does not mean "no cleanup" (`AGENTS.md`).
 - **Async:** the conservative rule (own or valid copy parameters) applies unchanged to generic parameters.
-- **AI-native:** explicit arguments live in the AST, inferred arguments in the semantic model, and instances in the specialization table. `ashe-query` prints declarations and lists instances on demand, without duplicating generic declarations in its output.
+- **AI-native:** explicit type arguments in type positions live in the AST. Inferred arguments live in the semantic model. Instances live in the specialization table. `ashe-query` lists instances on demand and does not duplicate generic declarations in output.
 
-## 8. Conditional conformance (D-G5)
+## 8. D-G5: conditional conformance
 
-Goal (owner-approved for CORE-3f). Proposed syntax: `extension Box: Equatable where T: Equatable`.
+### 8.1 Syntax
 
-Evidence:
-- **Mojo** (verified at `modular/modular@30aec8972`, `Mojo/docs/site/code/manual/parameters/index/conditional_conformance.mojo`): `def __str__[StrElementType: Writable & Copyable & Deinitable, //](self: Container[StrElementType])`. The `//` marks a parameter that is inferred only. Conditional behavior is written on the method's self type, not with a `where` clause.
-- **Swift** (search snippet, not a full page read): `extension Array: TextRepresentable where Element: TextRepresentable`. The Swift type-metadata ABI document was read, but not the conformance chapter.
-- **Rust, Blood:** not verified for conditional conformances in this investigation.
+`extension Box: Equatable where T: Equatable`.
 
-Conformance kinds:
-- **Synthesized:** `Copyable` and `Equatable` derived from fields.
-- **Explicit:** user-written, for non-generic structs.
-- **Conditional:** holds when the listed constraints hold for the instance. Checked per instantiation.
+### 8.2 Rules
 
-Open: whether an `extension ... where` form or a Mojo-style self-type form is preferred. The owner should choose before CORE-3f.
+- **Conjunction only.** `where T: A, U: B` requires both. There is no disjunction in CORE-3.
+- **Per instance.** A conditional conformance holds for an instance when its constraints hold for that instance's concrete arguments. It is checked when the instance is formed, or when a use requires the conformance.
+- **Missing constraint:** a located error naming the conformance, the constraint and the instance (`Box<Own>` used as `Equatable` without `Own: Equatable`).
+- **Synthesis:** `Equatable` is synthesized for a struct only if each field type conforms at the instance. `Copyable` is structural: an instance is `Copyable` when every substituted field is. Synthesis is never silent for an unconditional conformance on a generic type.
+- **Explicit conformances on generic types** are written only as `extension ... where`. An unconditional conformance on a generic type is allowed only when no constraint is needed.
+- **Coherence across modules:** a conformance `Box: P` may be declared only in the module that declares `Box` or the module that declares `P`. Otherwise it is rejected (orphan rule). The conformance set of an instance is the same regardless of which module asks, because the rule admits one declaring module per pair.
+- **Overlapping conformances rejected:** two conformances for the same `(type, protocol)` pair are rejected even when their `where` clauses differ, unless they provably cannot both hold for any instance. CORE-3f uses the conservative form: any second conformance for the same pair is rejected.
+- **Scope:** `Copyable` and `Equatable` only. `Hashable` and numeric protocols are not part of CORE-3 (they belong to CORE-5 and later).
 
-## 9. Decisions requiring the owner
+### 8.3 Evidence
 
-| ID | Decision | Options | Recommendation |
-| --- | --- | --- | --- |
-| D-G1 | Explicit call arguments | A (`f<T>`, breaks `g(a < b, c > (d))`), B (`f::<T>`, reopens turbofish), C (`f[T]`, needs names), D (defer; contextual inference first) | **D**, with B as the only breakage-free fallback |
-| D-G2 | `Result` constructors | inferred `.success`/`.failure` | Approved as target. Details in §3 |
-| D-G3 | Inference sources | arguments, expected type, literals | Approved direction, §4 |
-| D-G4 | Limits | public 512/16 (withdrawn), internal guard, no guard | **No public number.** Internal guard only if measurement demands it |
-| D-G5 | Conditional conformance syntax | `extension ... where` (Swift-like) or self-type (Mojo-like) | Decide before CORE-3f. The owner asked for `where`; Mojo's form is evidence for the alternative |
-| Mangling | Suffix scheme | ordinal or stable hash of the identity key | Stable hash before generic structs |
+- Mojo (verified at `modular/modular@30aec8972`, `Mojo/docs/site/code/manual/parameters/index/conditional_conformance.mojo`): a method-level `[StrElementType: Writable & Copyable & Deinitable, //]` with `self: Container[StrElementType]`. Conditional behavior is written on the self type, not with `where`. Kept as an alternative, not chosen.
+- Swift (search snippet, not a full page read): `extension Array: TextRepresentable where Element: TextRepresentable`.
+- Rust and Blood: not verified for conditional conformances. No claims are made from them.
 
-## 10. Verified sources
+## 9. Compiler security and depth
 
-Each source was read in this session. Commit SHAs are the default-branch heads at the time of reading (2026-12-28).
+Independent investigations, not fixed in CORE-3: **#139** (deeply nested parentheses abort) and **#152** (long binary-operator chains abort, between 5,000 and 10,000 terms in the release CLI).
 
-| Language | Source | Commit | What was verified |
-| --- | --- | --- | --- |
-| Rust | `compiler/rustc_parse/src/parser/path.rs` (`rust-lang/rust`) | `be2bf37fd7` | `PathStyle::Expr` doc: in expressions `x<y>` is a comparison by default "for practical reasons", and `x::<y>` is "unambiguously a path" |
-| C# | `src/Compilers/CSharp/Portable/Parser/LanguageParser.cs` (`dotnet/roslyn`) | `3d56c95bad` | `ScanTypeArgumentList`: after the closing `>`, the tokens `( ) ] } : ; , . ? == != \| ^` make the list definite; `&& \|\| & [ < <= >= is as` and `{` do too. An identifier counts only in pattern, `is`, `out` and tuple contexts. The scan is token-based, with no symbol lookup |
-| Go | `src/go/parser/parser.go` (`golang/go`) | `54e67ef56b` | `parseIndexOrSliceOrInstance`: a single index is always parsed as an index; an instance is recognized only with a comma list; the type checker decides the rest |
-| Go | `design/43651-type-parameters.md` (`golang/proposal`) | `83ee2aaf9f` | "Why not `F<T>`": `w < x, y > (z)` cannot be decided without type information, so the design needs parseability without types |
-| Go | `design/generics-implementation-dictionaries-go1.18.md` | `83ee2aaf9f` | Shapes ("gcshapes") group types with the same underlying type, or pointer types. Dictionaries are created at compile time; a hash table caches shape instantiations per package; unbounded type creation through recursion is unsupported |
-| Swift | `test/Parse/generic_disambiguation.swift` (`swiftlang/swift`) | `6228f6664b` | `(a < b, c > (d))` is tested as a generic-parse case; `generic<Int>(0)` gives a warning in Swift 5 and an error in Swift 6 |
-| Swift | `lib/Parse/ParseType.cpp` | `6228f6664b` | `canParseAsGenericArgumentList` and `isGenericTypeDisambiguatingToken`: `( ) ] } . , ; :` and `&` accept a generic reading; other tokens use statement-start checks |
-| Swift | `docs/ABI/TypeMetadata.rst` | `6228f6664b` | Generic metadata stores per-argument metadata and witness tables, laid out as a parameter vector |
-| Swift | `docs/GenericsManifesto.md` | `6228f6664b` | Type arguments of generic functions are determined by inference; explicit `f<Int>` is "not in scope" |
-| Swift | `lib/Parse/ParseExpr.cpp` | `6228f6664b` | Expression parser calls `canParseAsGenericArgumentList` for postfix generic references |
-| Nim | `compiler/parser.nim` (`nim-lang/Nim`) | `ec37ba09b7` | `primarySuffix`: `[` directly after a primary is an `nkBracketExpr` suffix; with leading space it begins a command argument. Instantiation versus indexing is not verified past parsing |
-| Zig | `doc/langref.html.in` (`ziglang/zig`) | `18ce961fca` | Generics are `comptime` parameters and functions returning `type`, for example `List(i32)`. No angle brackets exist, so no ambiguity arises. The sentence that each distinct argument set is a separate instance was not located; treat as inference |
-| Mojo | `Mojo/docs/site/code/manual/parameters/index/*.mojo` and `Mojo/docs/compiler/manual/ParameterSugar.md` (`modular/modular`) | `30aec89727` | Parameters in `[ ]` on declarations and calls (`Fudge[5, 5, 7]()`), `_` for partial binding, `//` for inferred-only parameters, conditional conformance on a method's self type. How `Name[...]` is separated from subscripting was not verified |
-| Blood | `compiler/syntax/parse/expr/type_args.blood` (`anomalyco/blood`) | read at `38d4a92c`; current `dev` is `06ab12b334` | Token-based `expr_type_args_follow` with a 32-level stack and no symbol lookup. Binary `blood` v0.0.26, macOS arm64, SHA256 verified; `check` results in §2.1 |
-| Rattle | `docs/REFERENCE.md`, `docs/GUIDE.md`, `rattle/compiler/backend/passes/quick-specialize/README.md`, `compiler/backend/abi/tables/README.md` (`anthropics/rattle`) | `3237c1496b` (single "Initial release" commit, 2026-12-17, Apache-2.0) | "Generic code is compiled once" and passes size and method tables at run time; a fuel-based specializer copies instances selectively; runtime tables are never freed. The compiler and backend are written in Rattle's own languages (`.rt`, `.antt`). LLVM appears only in notices and a comparison paragraph. Rattle is a research release |
+Blocker assessment, as requested, for exposing generic surfaces to untrusted input (`ashe-query`, MCP, future AI-native interfaces):
 
-Not verified and therefore not used as evidence: Rust's conditional conformances, Blood's generic conformance rules, Nim's instantiation step, Zig's per-instance rule, and any Swift claim beyond the files above.
-
-### 10.1 Adopt or avoid, per language
-
-| Language | Adopt | Avoid |
+| Surface | Affected by #139 or #152 | Blocker? |
 | --- | --- | --- |
-| Rust | Turbofish reasoning (option B) and monomorphization | Angle-bracket calls without `::` in expressions |
-| Swift | Inference-first scope; explicit function arguments deferred | Shared generic code with runtime metadata for now |
-| Go | The documented reasoning about parseability; compile-time dictionaries as a later model | `F[T]` for values that look like indexing, without names |
-| C# | Token-follow lookahead as a model, with its identifier context flags | Treating an identifier after `>` as a generic cue |
-| Zig | Parenthesized comptime parameters as an option for future value parameters | Inferring instances without a documented rule |
-| Nim | Suffix-based parsing with `[` after a primary | Relying on later semantics to split indexing from instantiation without a verified rule |
-| Mojo | `[ ]` parameter syntax, `_` partial binding, `//` inferred parameters, self-type conditional conformance | Syntax identical to indexing without verification |
-| Blood | Token lookahead without symbol lookup | Reading `g(a<b,c>(d))` as generic and deferring the error |
-| Rattle | Separation of compile-time and run-time generic costs; per-instance copy budget | Runtime tables that are never freed, given Ashe's memory model |
+| `ashe check`, `ashe build` on untrusted files | Yes: a crash on valid-looking input | Not a blocker for local CLI use with trusted files. A blocker for any service that accepts untrusted source |
+| `ashe symbols`, `ashe types`, `ashe references` (query) | Yes: the documented #139 reproduction aborts `symbols` and `types` too | Blocker for an MCP or LSP server that accepts untrusted packages. Not a blocker for trusted local use |
+| Generic declarations in queries (CORE-3) | Same parser and analyzer paths | Inherits the same blocker |
+
+Rules:
+- Do not expose query or MCP access to untrusted source before #139 and #152 are fixed, or until the server runs each request in an isolated process with a crash boundary.
+- Fixes to #139 and #152 are separate PRs, separate from CORE-3. Mixing them requires an explicit justification in that PR's description.
+- CORE-3 generic expressions are expected to reach the same depth. The stage that adds generic expression parsing (CORE-3e, if ever authorized) waits for the depth fix.
+
+## 10. Decisions and their status
+
+| ID | Decision | Status |
+| --- | --- | --- |
+| D-G1 | Explicit generic arguments in calls: option D | **Approved.** Explicit form deferred with reopening criteria (§2.2) |
+| D-G1d | No `type_arguments` field now | **Approved** (§2.4) |
+| D-G2 | `Result` builtin; inferred `.success` and `.failure` as target | **Approved** (§3) |
+| D-G3 | Contextual inference sources, rules, diagnostics | **Approved** (§4) |
+| D-G4 | Withdraw public limits; internal evidence-based guards | **Approved** (§5). Thresholds pending measurement in CORE-3g |
+| D-G5 | `extension Box: Equatable where T: Equatable` with the rules of §8 | **Approved** (§8) |
+| Identity and mangling | Canonical semantic identity, deterministic mangling, collision handling | **Approved** (§7.2). Implemented in CORE-3a |
+| Codegen | Monomorphization | **Approved** (§7.3) |
+| Security | #139 and #152 independent | **Approved** (§9) |
 
 ## 11. CORE-3 plan (revised)
 
-Each stage is a separate PR, validated on `main` before the next starts. Nothing here is authorized for implementation yet.
+Each stage is a separate PR, validated on `main` before the next starts. Only CORE-3a is authorized for implementation.
 
-Gate before any stage: **CORE-3-0 decision.** The owner approves D-G1 (A, B, C or D), D-G4, D-G5 and mangling.
+### 11.1 Order change and reason
+
+The approved first stage, canonical identity and deterministic mangling, was not a separate stage in the previous plan. Its dependencies were implicit in CORE-3b (layout names depend on mangling). It is now CORE-3a and comes before any parser or language change. The remaining stages are renumbered. Explicit call arguments are no longer a stage (D-G1 option D).
+
+### 11.2 Stages
 
 | Stage | Scope | Dependencies | Acceptance criteria | Tests |
 | --- | --- | --- | --- | --- |
-| CORE-3a | Parser: type parameters on `struct` and `enum`, and `Name<Args>` in type positions. No explicit call syntax yet | CORE-3-0 | Existing programs parse identically; no expression parse change | Parser unit tests; lexer and parser fuzzing |
-| CORE-3b | Generic `struct` with inferred and annotated arguments; field access; per-instance layout and drop | 3a, mangling | Runs in Debug and Release; layout probe matches Clang per instance | Language tests; ASan and UBSan on heap fields |
-| CORE-3c | Generic `enum` with payload bindings in `switch`; `nil` and `Optional` inference from expected type | 3b, D-G3 | Exhaustiveness per instance; `pick(nil)` infers from expected type | Per-instance tests; negative ambiguity tests |
-| CORE-3d | `Result` constructors `.success`/`.failure` from expected type | 3c, D-G2 | Inference works; no expected type is an error; diagnostics print `Result<T, E>` | Tests per `(T, E)` used |
-| CORE-3e | Explicit call arguments, **only if D-G1 chooses A, B or C** | CORE-3-0 (D-G1), 3a | The chosen form runs. Under B, `g(a < b, c > (d))` keeps its meaning. Under A, its migration is documented | Corpus probe over all `.ashe` files; ambiguity suite |
-| CORE-3f | Conditional conformance and synthesized `Equatable` for instances | 3b, D-G5 | `Box<Int>: Equatable` holds; `Box<Own>` without `Equatable` fails with a located error | Conformance tests; `symbols` fixtures |
-| CORE-3g | Compile-time, binary size, and IR size on fixed fixtures, including cross-module and recursive cases | 3b–3f | Recorded with all samples, p50/p95, host and toolchain | `docs/performance.md` method; exact-output checks |
+| **CORE-3a** | Canonical identity of specializations (§7.2): semantic key, alias normalization, nominal identity by package and module, deterministic digest mangling, collision handling, registry keyed by full key. No language change | Approved §7.2; `reuse-decisions.md` entry for SHA-256 if a new dependency is needed | Properties 1–9 of §7.2 hold. Corpus and existing generic tests produce identical output. No public syntax, AST, ABI or diagnostic text change except the internal names | Unit tests for key normalization and collisions; cross-module and reordering tests; reproducibility test across two builds in different directories; existing `cargo test --workspace` |
+| CORE-3b | Parser: type parameters on `struct` and `enum`; `Name<Args>` in type positions. No expression change | 3a | Existing programs parse identically; no expression parse change | Parser unit tests; lexer and parser fuzzing; corpus probe |
+| CORE-3c | Generic `struct`: inferred and annotated construction, field access, per-instance layout and drop | 3a, 3b, §4 | Runs in Debug and Release; layout probe matches Clang per instance | Language tests; ASan and UBSan on heap fields; negative tests of §4.3 |
+| CORE-3d | Generic `enum` with payload bindings in `switch`; `nil` and `Optional` inference; `Result` constructors `.success`/`.failure` (D-G2) | 3c, §4 | Exhaustiveness per instance; `pick(nil)` infers; no expected type is an error; diagnostics print `Result<T, E>` | Per-instance tests; negative ambiguity tests; size measured |
+| CORE-3e | Conditional conformance and synthesized `Equatable`/`Copyable` for instances (§8) | 3c, 3d | `Box<Int>: Equatable` holds; `Box<Own>` without `Equatable` fails with a located error; overlapping and orphan conformances rejected | Conformance tests; `symbols` fixtures |
+| CORE-3f | Query and AI-native output for generic declarations and instances | 3c–3e; §9 blocker assessment for query exposure | Instances listed on demand; no duplication of declarations | `ashe-query` fixtures |
+| CORE-3g | Measurements (§6): compile time per phase, IR size, executable size, compiler memory, cross-module and recursive cases, guard thresholds | 3c–3e | All samples, p50/p95, host and toolchain recorded; guard thresholds set from data | `docs/performance.md` method; exact-output checks |
 
-If D-G1 is D, CORE-3e is removed and explicit arguments wait for a separate decision.
+Deferred, not a stage: explicit generic arguments in calls (§2.2). Reopened only by a real use case that §2.3 cannot express.
+
+### 11.3 Dependency graph
+
+```
+3a identity ── 3b parse type params ── 3c struct ── 3d enum + Result ── 3e conformance ── 3f query
+                                          └──────────────────────────────┘ 3g measurements
+```
 
 ## 12. Risks
 
-- **Silent meaning change.** Any `<` rule that reads a call as generic changes valid programs. Mitigation: D-G1 decided first; corpus probe in every parser stage.
-- **Stack depth.** Operator chains overflow between 5,000 and 10,000 terms (#152). Parentheses overflow at about 10,000 (#139). Generic type nesting adds depth.
-- **Instance growth.** Measured costs are modest for 1,000 trivial instances. Real generic bodies are larger and unmeasured.
-- **Mangling churn.** Names change once the scheme changes. Cheap now, costly after generic structs ship.
-- **Cross-module behavior.** Unmeasured. Needs package fixtures.
-- **Unverified comparisons.** Swift's standard-library claims (`Result`, conformance chapter) and Rust's conditional conformances are not verified.
+- **Silent meaning change.** Not applicable while explicit call arguments are deferred. Any future explicit-argument work repeats §2.
+- **Stack depth.** Operator chains (#152) and parentheses (#139). Generic expression work waits for the fix (§9).
+- **Identity mistakes.** Two spellings treated as different types, or two different types merged. Mitigated by the properties of §7.2 and by tests in 3a.
+- **Digest collisions.** Mitigated by full-key storage and an injected-collision test. A collision in practice is reported, not silently merged.
+- **Instance growth.** Costs measured for trivial bodies only. Realistic bodies are measured in 3g.
+- **Guard thresholds.** Set from data in 3g. A threshold set too low would reject valid programs; the diagnostic must say that the limit is internal and how to reduce instances.
+- **Unverified external claims.** Rust and Blood conditional conformances, Nim instantiation, Zig per-instance rule, and Swift's `Result` and conformance chapter are not verified. No decision depends on them.
 
 ## 13. Discarded alternatives
 
-- **Same-file declaration guard** (the earlier prototype). Rejected by the owner: moving a declaration between files would change parsing.
-- **Turbofish as default**, without owner approval. The owner rejected it earlier; it remains option B.
+- **Same-file declaration guard.** Rejected by the owner. Moving a declaration between files would change parsing.
+- **Turbofish `f::<T>()`** as the explicit form. Rejected by the owner.
+- **`f[T]()` without names.** Indistinguishable from indexing (`table[i](x)`).
 - **`F(T)` call-shaped generics.** Go rejected it for ambiguity with conversions and function types (`golang/proposal` 43651).
-- **`f[T]` without names.** Indistinguishable from indexing (`table[i](x)`).
-- **Runtime dictionaries or metadata now.** Adds a second execution model. Not justified by measurements.
-- **Public instance and depth limits** (512 and 16). Withdrawn: not derived from measurement, and not a language rule.
+- **Turbofish-free `f<T>()` with a purely syntactic rule.** Changes valid programs (§2.1).
+- **Runtime dictionaries or metadata now.** A second execution model. Not justified by measurements (§7.3).
+- **Public instance and depth limits** (512 and 16). Withdrawn (§5.4).
+- **Hash as identity.** Rejected: the digest is a naming device only (§7.2).
+- **Discovery-order ordinals in names.** Rejected: names must not depend on discovery order (§7.2, property 5).
 
-## 14. Prototype record
+## 14. Verified sources
 
-The earlier isolated worktree (`proto/core-3-d-g1`, local, unpushed) contains a same-file speculative parser. It is superseded by this document and must not be merged. Its earlier results are not part of the current evidence. The current evidence is the simulation and scaling data in `docs/research/core-3/`.
+Each source was read in this investigation. SHAs are default-branch heads on 2026-12-28, unless stated.
 
-Pre-existing parser overflow is tracked separately: #152 (operator chains) and #139 (parentheses).
+| Language | Source | Commit | Verified |
+| --- | --- | --- | --- |
+| Rust | `compiler/rustc_parse/src/parser/path.rs` (`rust-lang/rust`) | `be2bf37fd7` | `PathStyle::Expr`: in expressions `x<y>` is a comparison by default; `x::<y>` is "unambiguously a path" |
+| C# | `src/Compilers/CSharp/Portable/Parser/LanguageParser.cs` (`dotnet/roslyn`) | `3d56c95bad` | `ScanTypeArgumentList`: follow-token set after the closing `>`; identifier counts only in pattern, `is`, `out`, tuple contexts; token-based, no symbol lookup |
+| Go | `src/go/parser/parser.go` (`golang/go`) | `54e67ef56b` | `parseIndexOrSliceOrInstance`: a single index is an index; instance recognized only with a comma list |
+| Go | `design/43651-type-parameters.md` (`golang/proposal`) | `83ee2aaf9f` | "Why not `F<T>`": `w < x, y > (z)` cannot be decided without types |
+| Go | `design/generics-implementation-dictionaries-go1.18.md` | `83ee2aaf9f` | gcshapes; compile-time dictionaries; instance cache per package; unbounded type creation unsupported |
+| Swift | `test/Parse/generic_disambiguation.swift` (`swiftlang/swift`) | `6228f6664b` | `(a < b, c > (d))` tested as generic parse; `generic<Int>(0)` warning in Swift 5, error in Swift 6 |
+| Swift | `lib/Parse/ParseType.cpp` | `6228f6664b` | `canParseAsGenericArgumentList`, `isGenericTypeDisambiguatingToken` |
+| Swift | `docs/ABI/TypeMetadata.rst` | `6228f6664b` | Generic metadata stores per-argument metadata and witness tables |
+| Swift | `docs/GenericsManifesto.md` | `6228f6664b` | Type arguments determined by inference; explicit `f<Int>` "not in scope" |
+| Swift | `lib/Parse/ParseExpr.cpp` | `6228f6664b` | Postfix generic references use `canParseAsGenericArgumentList` |
+| Nim | `compiler/parser.nim` (`nim-lang/Nim`) | `ec37ba09b7` | `[` after a primary is a suffix; instantiation versus indexing not verified past parsing |
+| Zig | `doc/langref.html.in` (`ziglang/zig`) | `18ce961fca` (2026-12-09) | Generics as `comptime` parameters, for example `List(i32)`. Per-instance rule not located |
+| Mojo | `Mojo/docs/site/code/manual/parameters/index/*.mojo`, `Mojo/docs/compiler/manual/ParameterSugar.md` (`modular/modular`) | `30aec89727` | `[ ]` parameters on declarations and calls; `_` partial binding; `//` inferred parameters; self-type conditional conformance. Separation from subscripting not verified |
+| Blood | `compiler/syntax/parse/expr/type_args.blood` (`anomalyco/blood`) | read at `38d4a92c`; `dev` now `06ab12b334` | Token lookahead with no symbol lookup. Binary v0.0.26 (SHA256 verified); results in §2.1 |
+| Rattle | `docs/REFERENCE.md`, `docs/GUIDE.md`, `compiler/backend/passes/quick-specialize/README.md`, `compiler/backend/abi/tables/README.md` (`anthropics/rattle`) | `3237c1496b` (2026-12-17, Apache-2.0) | "Generic code is compiled once"; fuel-based copying; run-time tables never freed. Research release. Compiler written in Rattle's own languages; LLVM only in notices |
+
+Not verified: Rust and Blood conditional conformances, Nim instantiation, Zig per-instance rule, Swift `Result` and conformance chapter.
+
+### 14.1 Adopt or avoid
+
+| Language | Adopt | Avoid |
+| --- | --- | --- |
+| Rust | Turbofish reasoning; monomorphization | Angle-bracket calls in expressions without `::` |
+| Swift | Inference-first scope; explicit function arguments deferred | Runtime metadata for now |
+| Go | Documented parseability reasoning; compile-time dictionaries as a later model | `F[T]` without names |
+| C# | Token-follow lookahead as a model | Treating an identifier after `>` as a generic cue |
+| Zig | Comptime parameters as a future option for value parameters | Undocumented per-instance rules |
+| Nim | Suffix parsing with `[` after a primary | Splitting indexing from instantiation without verified rules |
+| Mojo | `[ ]` parameters, `_` partial binding, `//` inferred parameters | Syntax identical to indexing without verification |
+| Blood | Token lookahead without symbol lookup | Reading `g(a<b,c>(d))` as generic and deferring the error |
+| Rattle | Separation of compile-time and run-time costs | Never-freed runtime tables for Ashe's memory model |
+
+## 15. Prototype and measurement record
+
+- `proto/core-3-d-g1` (local, never pushed) contained a same-file speculative parser. Rejected by the owner. Superseded; must not be merged. Its negative results are recorded here: the unguarded rule was quadratic on `a < a < …` and overflowed at 1,600 terms in a 2 MiB test thread, and it misread `pair(x < y, z > (w))`.
+- `docs/research/core-3/rule_simulation.py`: token-level comparison of R1–R6. Negative results: R1–R3 change valid programs; R3 needs a nesting bound.
+- `docs/research/core-3/scale_generator.py` and `scale_results.tsv`: scaling measurements of §6.
+- Negative result on Ashe syntax: `struct Box<T>` is not parseable; `wrap([value])` recursion is rejected finitely.
+
+Pre-existing parser overflow is tracked by #139 and #152.
