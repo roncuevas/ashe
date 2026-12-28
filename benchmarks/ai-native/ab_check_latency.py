@@ -14,7 +14,7 @@ large class to see how costs scale.
 
 Usage:
   ab_check_latency.py --baseline BIN --candidate BIN --output OUT.json
-                      [--command NAME] [--large-modules N]
+                      [--command NAME] [--large-modules N] [--same-binary]
                       [--warmup 5] [--repeats 60]
 """
 
@@ -82,6 +82,22 @@ def stdout_of(command: list[str]) -> str:
     return str(measurement["stdout"])
 
 
+def binary_hashes(binaries: dict[str, Path], same_binary: bool) -> dict[str, str]:
+    """SHA-256 of both binaries, refusing a comparison that is not what it says.
+
+    Two equal binaries are a control (A/A, or two commands of one build) and must
+    be declared with `--same-binary`; otherwise they are a build mistake.
+    """
+    hashes = {label: sha256_file(path) for label, path in binaries.items()}
+    equal = hashes["baseline"] == hashes["candidate"]
+    if equal and not same_binary:
+        raise ValueError("baseline and candidate are the same binary; "
+                         "pass --same-binary for an intended A/A control")
+    if same_binary and not equal:
+        raise ValueError("--same-binary was passed, but the binaries differ")
+    return hashes
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--baseline", type=Path, required=True)
@@ -91,6 +107,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--warmup", type=int, default=5)
     p.add_argument("--repeats", type=int, default=60)
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--same-binary", action="store_true",
+                   help="the two binaries are intentionally identical (A/A control)")
     a = p.parse_args(argv)
     if a.repeats < 1 or a.warmup < 0:
         p.error("--repeats must be at least 1 and --warmup at least 0")
@@ -98,6 +116,10 @@ def main(argv: list[str] | None = None) -> int:
         if not path.is_file():
             p.error(f"{flag} is not a file: {path}")
     binaries = {"baseline": a.baseline.resolve(), "candidate": a.candidate.resolve()}
+    try:
+        hashes = binary_hashes(binaries, a.same_binary)
+    except ValueError as error:
+        p.error(str(error))
 
     with tempfile.TemporaryDirectory(prefix="ashe-ab-") as d:
         work = Path(d)
@@ -194,6 +216,7 @@ def main(argv: list[str] | None = None) -> int:
         report: dict = {
             "command": a.command,
             "large_modules": a.large_modules,
+            "same_binary": a.same_binary,
             "loadavg_before_run": load_before,
             "repeats": a.repeats,
             "warmup": a.warmup,
@@ -201,7 +224,7 @@ def main(argv: list[str] | None = None) -> int:
                 "repository_revision": measure_cli.repository_revision(ROOT),
                 "host": platform.platform(),
                 "machine": platform.machine(),
-                "binaries": {label: {"path": str(path), "sha256": sha256_file(path)}
+                "binaries": {label: {"path": str(path), "sha256": hashes[label]}
                              for label, path in binaries.items()},
             },
             "classes": {},

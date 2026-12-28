@@ -25,7 +25,8 @@ benchmark result.
 
 To compare two revisions, build each in its own `CARGO_TARGET_DIR` and check that
 the two binaries differ: with a shared one, Cargo can take the second revision as
-up to date and leave the first one's binary in place.
+up to date and leave the first one's binary in place. The A/B scripts refuse two
+identical binaries unless `--same-binary` declares an A/A control.
 
 Use the pinned tokenizer environment and write raw outputs outside the repository.
 The paths below are examples.
