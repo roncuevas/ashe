@@ -1,6 +1,6 @@
 # AI-2 slice 2b-2: members and protocol requirements (design proposal)
 
-**Status:** G1, G2, G3 and G5 approved on 2026-12-27 with the conditions recorded below (section 11). **G4, the performance budgets of section 10, awaits approval.** Nothing here is implemented or authorized. It refines [`AI_NATIVE_AI2_SLICE2B_DESIGN.md`](AI_NATIVE_AI2_SLICE2B_DESIGN.md) under the approved F1–F6.
+**Status:** G1–G5 approved on 2026-12-27 with the conditions recorded below (sections 10 and 11). Implementation of 2b-2 is authorized in its own pull request, after the post-merge CI of this design; that pull request is not to be merged without authorization. 2c, partial analysis and AI-3 are not authorized. It refines [`AI_NATIVE_AI2_SLICE2B_DESIGN.md`](AI_NATIVE_AI2_SLICE2B_DESIGN.md) under the approved F1–F6.
 
 ## 1. Scope
 
@@ -106,7 +106,7 @@ Schema version 1. `relatedTo` is added and is present only for `field` and `requ
 9. Determinism, no writes, no `__ashe` or declaration offsets in ids, fail closed. Schema: every 2b-1 answer is unchanged.
 10. Ubuntu on the pull request, Fedora manually, three fuzzers, independent review of the final HEAD.
 
-## 10. Performance budgets (G4, awaiting approval)
+## 10. Performance budgets (G4, approved)
 
 ### Limits
 
@@ -152,7 +152,15 @@ Debug latency is not gated because two copies of one binary differed by 0.5 to 0
 
 ### Verdict
 
-A limit is met when the measured delta is at most the limit in a conclusive run. A delta above it is measured once more; above it twice is a miss, reported with both runs, and needs a decision. No safety check is weakened to meet a limit.
+A limit is met when the measured delta is at most the limit in a conclusive run. A delta above it is measured once more; above it twice is a miss and needs a decision. If two valid runs disagree, a third is made, all three are reported with the discrepancy, and the verdict follows two of the three. No safety check is weakened to meet a limit.
+
+### Reporting and further measurements
+
+- Report p50 and p95 of each variant and the confidence interval of the paired differences. Keep every sample and every valid run.
+- A run is discarded only for the invalidity criteria stated above, or for a wrong or failed output, never for its result. If the environment does not allow a valid run, the result is reported as inconclusive.
+- Report accumulated drift against `d012895` and against `8117365`, the reference before slice 2a.
+- Exploratory scalability with 100, 1 000 and 10 000 uses of a member, looking in particular for quadratic behaviour.
+- The requirement-query budget is approved as an experimental acceptance criterion, not as a lasting performance guarantee.
 
 ## 11. Decisions
 
@@ -161,7 +169,7 @@ A limit is met when the measured delta is at most the limit in a conclusive run.
 | G1 | `relatedTo` holds direct conformance links only, apart from `references`; no transitive closure; none inferred from names | approved |
 | G2 | A position with several semantic targets fails with `query.ambiguous_position`, all candidate ids in deterministic order, each queryable by id | approved |
 | G3 | Relations with dependencies and `Std` included and marked; current query scope; no wider filesystem access | approved |
-| G4 | The budgets of section 10 | **awaiting approval** |
+| G4 | The budgets and measurement conditions of section 10 | approved |
 | G5 | Owners identified internally by declaration span; public ids from canonical owner and member names | approved |
 
 One analyzer authority, recording off by default, no second resolver and a compatible version 1 schema are conditions of all of them.
