@@ -189,7 +189,7 @@ With `n` names to report and a file of `L` bytes:
 
 Positions are checked against the direct computation at every character boundary of sources that are empty, LF only, CRLF, a lone CR, multi-byte, with and without a final newline, and with lines and characters across checkpoints; the CLI tests compare the lines and columns of every member result with the text, and a CRLF package with an empty module. The printed array is checked byte for byte against printing the whole document with `serde_json`.
 
-`symbols` still computes each declaration's position by the direct scan. That is older than this slice, was not touched, and is follow-up work.
+`symbols` still computes each declaration's position by the direct scan. That is older than this slice, was not touched, and is follow-up work (issue #124).
 
 ### Limits of what is validated
 
@@ -198,7 +198,7 @@ Positions are checked against the direct computation at every character boundary
 
 ### Measurements
 
-Code at `54115fd` against `main` `ae24c80`, macOS ARM64, toolchain and method of section 10. Raw data: `benchmarks/ai-native/results/ai2-slice2b2-*`, without the `3d9c5eb` prefix. Every run started with a one-minute load of at most 8 and the three Release A/A controls stayed under half of each limit, so all are conclusive. The load rose during some runs; their spread shows it (`references-cost-debug`, `drift-pre2a-build-*`).
+Code at `54115fd` against `main` `ae24c80`, macOS ARM64, toolchain and method of section 10. Raw data: `benchmarks/ai-native/results/ai2-slice2b2-54115fd-*`. Every run started with a one-minute load of at most 8 and the three Release A/A controls stayed under half of each limit, so all are conclusive. The load rose during some runs; their spread shows it (`references-cost-debug`, `drift-pre2a-build-*`).
 
 | G4 limit (worst size) | Release measured / limit | Debug measured / limit |
 |---|---|---|
@@ -235,4 +235,19 @@ Doubling the uses from 10 000 to 20 000 now about doubles the time.
 
 **Accumulated drift** (not gated). `check` Release: +0.16 to +0.27 ms against `d012895` and +0.22 to +0.25 ms against `8117365`. An earlier session, with the same `check` code, gave −0.28 to +0.10 ms, so this drift is not reproducible across sessions and is not attributed. `build` is within noise. `symbols` peak RSS reaches +0.66 MiB against `d012895` (Debug, large).
 
-**The limits of 2b-1, rechecked** (local query against its function, 1 000 bindings): +1.01 ms and +0.89 MiB in Release, +6.8 ms in Debug, against +1.0 ms, +0.9 MiB and +7 ms. The Release latency is 0.01 ms over that earlier figure; the same query costs −0.03 ms more with the feature than without it, so 2b-2 does not add it.
+**The limits of 2b-1, rechecked** (local query against its function, 1 000 bindings): +1.01 ms and +0.89 MiB in Release and +6.8 ms in Debug, against +1.0 ms, +0.9 MiB and +7 ms. Both sides of that difference build the checkpoints, so it does not include their cost, and the feature adds nothing to it (candidate − fixes alone: −0.03 ms). What this pull request adds to a local query in absolute terms is the candidate − `main` row above.
+
+### After merging `main`
+
+`main` then advanced with native backend changes (CORE-2B-0). After the merge (`b897792`) the gated measurements were repeated against that `main` (`37ba813`), up to three times. Raw data: `ai2-slice2b2-*-run{1,2,3}-*` without a commit prefix. All runs started with a load of at most 8.
+
+The Release A/A control (a copy of `main`'s binary against it) exceeded half of the +0.25 ms limit in all three sessions: up to −0.31, −0.28 and −0.18 ms. By section 10, **`check` and `symbols` latency at small and medium sizes is inconclusive on the merged code**. It is not declared met. For reference, not as a verdict:
+
+| Candidate − `main`, Release, small / medium | run 1 | run 2 | run 3 |
+|---|---|---|---|
+| `check` | +0.08 / +0.13 ms | −0.26 / −0.27 ms | +0.00 / −0.00 ms |
+| `symbols` | −0.05 / +0.03 ms | −0.04 / +0.04 ms | +0.02 / −0.04 ms |
+
+The other limits tolerate that control error and are met on the merged code (worst of the runs): `build` +0.65 ms; `check`, `build` and `symbols` peak RSS +0.32 MiB in Release and +0.29 MiB in Debug; field query +0.95 ms and +0.50 MiB in Release, +5.96 ms and +0.52 MiB in Debug; requirement query +0.31 ms and +0.50 MiB, +1.85 ms and +0.53 MiB. Large `check` and `symbols` are within +0.50 ms with a conclusive control in run 3 (+0.02 and +0.01 ms).
+
+The local query against its function read +1.02 and +1.06 ms in Release and +7.0 ms in Debug in these sessions, at or just above the 2b-1 figures of +1.0 and +7 ms.
