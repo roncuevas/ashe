@@ -345,7 +345,7 @@ IO depends on byte buffers and typed async errors. `UInt8`, `Bytes`, and error p
 | **CORE-2A-2** | Bitwise operators and shifts per §6 | **Merged** via PR #97 (`1b88ca44`, merge commit on main); §6.2 and §6.4 approved by the owner. Post-merge CI and fuzzing on `1b88ca44` passed; Fedora 44 runs on main only per #103. Evidence: section 15 |
 | **CORE-2B-0** | Shortest round-trip `Float64` printing; exact integer printing | **Integrated** (PR #119, merge `5c533b0`): vendored Ryu digit core, Ashe layout, tests. Validated on Fedora ARM64, Ubuntu x86_64 and macOS ARM64; post-merge CI and Fedora 44 pass on `main`. Reuse record: `docs/reuse-decisions.md`. Debt: `docs/FLOAT64_TEXT_FORMAT.md` §8 |
 | **CORE-2B-1** | `Float32`, literals, explicit rounding, `Float32(exactly:)` | not started |
-| **CORE-2B-2** | `%` for integers; `checkedRemainder`; `MIN % -1` per D3 | not started |
+| **CORE-2B-2** | `%` for integers; `checkedRemainder`; `MIN % -1` per D3 | **Implemented** (branch `impl/core-2b-2-remainder`): `srem`/`urem` with the division guards, `checkedRemainder`, integer-only typing; PR pending review |
 | **CORE-2B-3** | NaN, infinity, negative zero; float not `Hashable`; `truncatingRemainder` only if needed | not started |
 
 ### 10.1 Acceptance criteria
