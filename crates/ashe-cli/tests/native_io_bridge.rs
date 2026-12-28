@@ -132,6 +132,34 @@ fn assert_output(path: &Path, expected: &str) {
     assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
 }
 
+/// True when `text` names a path under `checkout`. The separator is part of
+/// the match: a bare `/work` also matches unrelated text such as
+/// `.../metrics/worker.rs` from crates.io.
+fn references_checkout(text: &str, checkout: &str) -> bool {
+    text.contains(&format!("{checkout}/"))
+}
+
+#[test]
+fn checkout_detection_matches_paths_under_the_checkout() {
+    assert!(references_checkout(
+        "/work/crates/ashe-cli/src/main.rs",
+        "/work"
+    ));
+    assert!(references_checkout(
+        "DW_AT_name /home/ci/ashe/benchmarks/x.ashe",
+        "/home/ci/ashe"
+    ));
+}
+
+#[test]
+fn checkout_detection_ignores_sibling_names_that_share_a_prefix() {
+    assert!(!references_checkout(
+        ".cargo-home/registry/src/tokio-1.54.2/src/runtime/metrics/worker.rs",
+        "/work"
+    ));
+    assert!(!references_checkout("/workspace/other/file.rs", "/work"));
+}
+
 #[test]
 fn native_consumers_link_the_bundled_bridge_only_when_async_runtime_is_used() {
     let directory = TempDirectory::new();
@@ -157,9 +185,6 @@ fn native_consumers_link_the_bundled_bridge_only_when_async_runtime_is_used() {
             .expect("read synchronous consumer output fixture");
     let ashe = Path::new(env!("CARGO_BIN_EXE_ashe"));
     let checkout = root.to_string_lossy();
-    // Match the checkout as a directory prefix. A bare `/work` substring also
-    // matches unrelated paths such as `.../metrics/worker.rs` from crates.io.
-    let checkout_prefix = format!("{checkout}/");
     for release in [false, true] {
         let profile = if release { "release" } else { "debug" };
         let async_binary = directory.0.join(format!("async-{profile}"));
@@ -192,7 +217,7 @@ fn native_consumers_link_the_bundled_bridge_only_when_async_runtime_is_used() {
             "the timer-only consumer unexpectedly links HTTP/TLS code"
         );
         assert!(
-            !async_strings.contains(checkout_prefix.as_str()),
+            !references_checkout(&async_strings, &checkout),
             "the generated async consumer contains an absolute checkout path"
         );
 
@@ -222,7 +247,7 @@ fn native_consumers_link_the_bundled_bridge_only_when_async_runtime_is_used() {
             "the synchronous consumer unexpectedly depends on the Rust bridge: {sync_dependencies}"
         );
         assert!(
-            !strings(&sync_binary).contains(checkout_prefix.as_str()),
+            !references_checkout(&strings(&sync_binary), &checkout),
             "the generated synchronous consumer contains an absolute checkout path"
         );
     }
