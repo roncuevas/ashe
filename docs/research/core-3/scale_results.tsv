@@ -1,17 +1,12 @@
-# Ashe 4a13d90 release CLI, macOS ARM64. Build: ashe build <file> -o <bin> --release.
-# identity_symbols = nm count of `identity` symbols in the executable (unique specializations).
-mode	n	rc	build_real_s	maxrss_bytes	exe_bytes	identity_symbols
-independent	1	0	0.66	47382528	34080	1
-independent	10	0	0.39	46825472	35088	10
-independent	100	0	0.47	51691520	45328	100
-independent	512	0	1.65	72728576	92672	512
-independent	1000	0	1.20	96485376	165240	1000
-repeated	1	0	0.40	47300608	34064	1
-repeated	10	0	0.33	47398912	34080	1
-repeated	100	0	0.44	47316992	34080	1
-repeated	512	0	0.53	54771712	34080	1
-repeated	1000	0	0.67	62701568	50592	1
-# 1000-instance p50/p95 over 5 samples (wall time, /usr/bin/time -p):
-independent_1000	p50=0.62	p95=0.69	samples=0.55,0.56,0.62,0.68,0.69
-repeated_1000	p50=0.31	p95=0.44	samples=0.31,0.31,0.31,0.32,0.44
-# Output check: independent_1000 binary prints 0..999, one per line (exact match).
+# host: Darwin arm64; ashe: ashe 0.1.0
+mode	n	samples	p50_build_s	p95_build_s	peak_rss_bytes	exe_bytes	unique_identity_symbols	stdout_check	sample_list_s
+independent	1	5	0.282	0.293	47316992	34040	1	PASS	0.282,0.293,0.238,0.225,0.283
+independent	10	5	0.267	0.580	47497216	35048	10	PASS	0.287,0.267,0.235,0.580,0.254
+independent	100	5	0.276	0.287	51527680	45288	100	PASS	0.261,0.276,0.287,0.266,0.277
+independent	512	5	0.410	0.474	76333056	92632	512	PASS	0.403,0.474,0.415,0.410,0.397
+independent	1000	5	0.574	0.742	102973440	165192	1000	PASS	0.584,0.574,0.742,0.570,0.572
+repeated	1	5	0.237	0.240	47562752	34040	1	PASS	0.227,0.237,0.240,0.234,0.237
+repeated	10	5	0.256	0.261	47497216	34040	1	PASS	0.238,0.256,0.261,0.230,0.259
+repeated	100	5	0.240	0.241	47316992	34040	1	PASS	0.241,0.241,0.240,0.232,0.232
+repeated	512	5	0.269	0.271	54493184	34040	1	PASS	0.268,0.270,0.265,0.271,0.269
+repeated	1000	5	0.331	0.337	62603264	50568	1	PASS	0.327,0.321,0.331,0.331,0.337

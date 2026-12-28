@@ -13,10 +13,15 @@ comparison then call           truth=comparison comparison:ok | comparison:ok | 
 nested generic in call         truth=generic    generic:ok | generic:ok | generic:ok | comparison:WRONG | comparison:WRONG | comparison:WRONG
 generic with array arg         truth=generic    generic:ok | generic:ok | generic:ok | comparison:WRONG | comparison:WRONG | comparison:WRONG
 
+## Wide list (33 arguments, depth 1): f<Int, Int, Int, Int...
+  R1 syntactic '(' after >         generic=True
+  R2 C#-style follow set           generic=True
+  R3 bounded lookahead (64)        generic=True
+
 ## Cost on adversarial input 'a < a < a ...' (N operators, no closing '>')
-N=  250 R1 unbounded     steps=     62750 time_ms=    17.25
-N=  250 R3 bounded 64    steps=     15226 time_ms=     6.26
-N= 1000 R1 unbounded     steps=   1001000 time_ms=   149.75
-N= 1000 R3 bounded 64    steps=     63976 time_ms=     8.87
-N= 4000 R1 unbounded     steps=  16004000 time_ms=  3411.47
-N= 4000 R3 bounded 64    steps=    258976 time_ms=    38.75
+N=  250 R1 unbounded     steps=     62750 time_ms=     8.75
+N=  250 R3 bounded 64    steps=     28154 time_ms=     3.97
+N= 1000 R1 unbounded     steps=   1001000 time_ms=   140.44
+N= 1000 R3 bounded 64    steps=    124904 time_ms=    17.94
+N= 4000 R1 unbounded     steps=  16004000 time_ms=  2334.93
+N= 4000 R3 bounded 64    steps=    511904 time_ms=    73.36

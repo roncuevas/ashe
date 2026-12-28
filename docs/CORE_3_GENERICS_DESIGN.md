@@ -58,7 +58,7 @@ Marginal cost of an instance is in §6.
 | `g(a < b, c > d)` | valid, comparisons | accepted | comparison |
 | `a << 2`, `c >> 1`, `(a < b) == (c > d)` | valid | accepted | comparison |
 
-Simulation (`docs/research/core-3/rule_simulation.py`, a token-level model, not Ashe's parser): rules that let `f<T>(x)` work with bare `<` (R1–R3) all change `g(a < b, c > (d))`; `f[T](x)` (R4) changes `table[i](x)` unless names are consulted; `f::<T>(x)` (R5) and no explicit arguments (R6) keep every current meaning. Bounded lookahead (R3) removes the quadratic cost, not the change in meaning. Raw output: `docs/research/core-3/rule_simulation.results.txt`.
+Simulation (`docs/research/core-3/rule_simulation.py`, a token-level model, not Ashe's parser): rules that let `f<T>(x)` work with bare `<` (R1–R3) all change `g(a < b, c > (d))`; `f[T](x)` (R4) changes `table[i](x)` unless names are consulted; `f::<T>(x)` (R5) and no explicit arguments (R6) keep every current meaning. R3 caps **nesting depth** at 64 (not total tokens; a 33-argument list is still recognized). Its cost on `a < a < …` is linear: 511,904 steps at N=4000, against 16,004,000 for R1. The bound removes the quadratic cost, not the change in meaning. Raw output: `docs/research/core-3/rule_simulation.results.txt`.
 
 ### 2.2 Decision (approved: option D)
 
@@ -163,27 +163,31 @@ The 512-instance and 16-level values are withdrawn as public constraints. They w
 
 ## 6. Scaling measurements
 
-Generator: `docs/research/core-3/scale_generator.py`. Two programs:
+Generator and harness: `docs/research/core-3/scale_bench.py`. Two programs:
 
 - **independent**: N distinct structs `S0..S(N-1)`, each passed to `identity<T>`. N unique specializations.
 - **repeated**: one struct, N call sites. One specialization.
 
-Results (`docs/research/core-3/scale_results.tsv`, release CLI at `4a13d90`):
+The harness generates the source, computes the exact expected stdout, builds with `ashe build --release`, runs the executable, and records a sample **only** when stdout equals the expected bytes, stderr is empty and the exit status is 0. Any failure aborts that configuration (no timing is recorded). Five samples per configuration.
 
-| Mode | N | Build (s) | Peak RSS (MB) | Executable (bytes) | Unique specializations (`nm`) |
-| --- | --- | --- | --- | --- | --- |
-| independent | 1 | 0.66 | 47.4 | 34,080 | 1 |
-| independent | 10 | 0.39 | 46.8 | 35,088 | 10 |
-| independent | 100 | 0.47 | 51.7 | 45,328 | 100 |
-| independent | 512 | 1.65 | 72.7 | 92,672 | 512 |
-| independent | 1000 | 1.20 | 96.5 | 165,240 | 1000 |
-| repeated | 1 | 0.40 | 47.3 | 34,064 | 1 |
-| repeated | 1000 | 0.67 | 62.7 | 50,592 | 1 |
+Results (`docs/research/core-3/scale_results.tsv`, release CLI at `4a13d90`, Darwin arm64, all PASS):
 
-Five samples at 1,000 (wall time): independent p50 0.62 s, p95 0.69 s; repeated p50 0.31 s, p95 0.44 s. The independent 1,000 binary prints exactly 0 to 999.
+| Mode | N | Build p50 (s) | Build p95 (s) | Peak RSS (MB) | Executable (bytes) | Unique specializations (`nm`) |
+| --- | --- | --- | --- | --- | --- | --- |
+| independent | 1 | 0.282 | 0.293 | 47.3 | 34,040 | 1 |
+| independent | 10 | 0.267 | 0.580 | 47.5 | 35,048 | 10 |
+| independent | 100 | 0.276 | 0.287 | 51.5 | 45,288 | 100 |
+| independent | 512 | 0.410 | 0.474 | 76.3 | 92,632 | 512 |
+| independent | 1000 | 0.574 | 0.742 | 103.0 | 165,192 | 1000 |
+| repeated | 1 | 0.237 | 0.240 | 47.6 | 34,040 | 1 |
+| repeated | 10 | 0.256 | 0.261 | 47.5 | 34,040 | 1 |
+| repeated | 100 | 0.240 | 0.241 | 47.3 | 34,040 | 1 |
+| repeated | 512 | 0.269 | 0.271 | 54.5 | 34,040 | 1 |
+| repeated | 1000 | 0.331 | 0.337 | 62.6 | 50,568 | 1 |
 
 Notes:
-- Single-sample rows are indicative. Only the 1,000 rows have five samples.
+- Five samples per row; p95 is nearest-rank over five values, so it is the maximum sample. Full sample lists are in the TSV.
+- An earlier single-sample run on the same code gave higher build times (for example 1.20 s at N=1000). The machine state varies between runs; the table above is the harness output and supersedes the earlier figures. Interleaved runs and longer sampling are part of CORE-3g.
 - Peak RSS includes a fixed cost of about 47 MB, which dominates small N.
 - The earlier "3 KB per instance" figure did not reproduce. Marginal size here is about 130 bytes per trivial instance, for this program only.
 - **Pending for CORE-3g (approved requirement):** cross-module specializations, recursive expansion inside the guards of §5.3, IR size, compile-time per phase, and compiler memory on realistic bodies. Each needs a fixture and an emit or phase-timing option.
@@ -207,7 +211,7 @@ Monomorphization is the approved strategy (§7.3). No dynamic metadata, no new w
 
 Semantic identity of a specialization is a structured value, not a hash:
 
-- Declaration identity: the generic declaration's package-qualified module path and name, plus its declaration position within the module.
+- Declaration identity: the package-qualified module path plus the declaration's **overload signature**, as defined in `ARGUMENT_LABELS.md` (base name, arity, ordered labels, parameter types). Source position, file order and internal names are not part of it, so reordering declarations does not change identity (property 5).
 - Normalized type arguments: aliases resolved to their targets; nominal types by package-qualified declaration; `T?` normalized to `Optional<T>`; tuples and arrays in a fixed form; no source spelling, no spans, no ordinals.
 - Two spellings of the same type (for example an alias and its target) produce equal keys.
 
@@ -402,7 +406,7 @@ Not verified: Rust and Blood conditional conformances, Nim instantiation, Zig pe
 
 - `proto/core-3-d-g1` (local, never pushed) contained a same-file speculative parser. Rejected by the owner. Superseded; must not be merged. Its negative results are recorded here: the unguarded rule was quadratic on `a < a < …` and overflowed at 1,600 terms in a 2 MiB test thread, and it misread `pair(x < y, z > (w))`.
 - `docs/research/core-3/rule_simulation.py`: token-level comparison of R1–R6. Negative results: R1–R3 change valid programs; R3 needs a nesting bound.
-- `docs/research/core-3/scale_generator.py` and `scale_results.tsv`: scaling measurements of §6.
+- `docs/research/core-3/scale_bench.py` and `scale_results.tsv`: correctness-gated scaling harness and its output (§6). An earlier generator and single-sample run were superseded and removed.
 - Negative result on Ashe syntax: `struct Box<T>` is not parseable; `wrap([value])` recursion is rejected finitely.
 
 Pre-existing parser overflow is tracked by #139 and #152.

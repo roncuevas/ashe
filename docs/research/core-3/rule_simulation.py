@@ -47,8 +47,11 @@ def scan_generic(toks, i, budget=None):
         return False, cost
     return None, cost  # caller inspects token after the closing '>'
 
-def close_index(toks, i, budget):
-    """Walk the type-argument list starting at '<' (index i). Return (index_after_close, steps)."""
+NESTING_BOUND = 64  # R3 bounds nesting depth, not total tokens scanned
+
+def close_index(toks, i, budget, nesting_bound=None):
+    """Walk the type-argument list starting at '<' (index i). Return (index_after_close, steps).
+    budget caps total tokens scanned; nesting_bound caps delimiter depth."""
     depth = 0
     steps = 0
     k = i
@@ -59,6 +62,8 @@ def close_index(toks, i, budget):
         t = toks[k]
         if t == ("op", "<"):
             depth += 1
+            if nesting_bound is not None and depth > nesting_bound:
+                return None, steps
         elif t == ("op", ">"):
             depth -= 1
             if depth == 0:
@@ -98,9 +103,9 @@ def rule_csharp(toks, i, budget=10**9):
         return True, steps  # C# definite follow-tokens
     return False, steps
 
-def rule_bounded_memo(toks, i, budget=64):
-    """R3: Blood-like bounded lookahead: same decision as syntactic, nesting bounded."""
-    end, steps = close_index(toks, i, budget)
+def rule_bounded_memo(toks, i, budget=10**9):
+    """R3: R1 with nesting depth capped at NESTING_BOUND. Wide lists are not capped."""
+    end, steps = close_index(toks, i, budget, nesting_bound=NESTING_BOUND)
     if end is None:
         return False, steps
     return end < len(toks) and toks[end] == ("(",), steps
@@ -174,6 +179,12 @@ if __name__ == "__main__":
             row.append("generic" if g else "comparison")
         ok = ["ok" if r == truth else "WRONG" for r in row]
         print(f"{label:30s} truth={truth:10s} " + " | ".join(f"{r}:{o}" for r, o in zip(row, ok)))
+    print()
+    wide = "f<" + ", ".join(["Int"] * 33) + ">(x)"
+    wt = tokenize(wide)
+    print("## Wide list (33 arguments, depth 1):", wide[:20] + "...")
+    for name, fn in rules[:3]:
+        print(f"  {name:32s} generic={fn(wt, 1)[0]}")
     print()
     print("## Cost on adversarial input 'a < a < a ...' (N operators, no closing '>')")
     for n in [250, 1000, 4000]:
