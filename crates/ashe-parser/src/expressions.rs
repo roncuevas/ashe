@@ -16,10 +16,11 @@ const BITWISE_AND: u8 = 14;
 const SHIFT: u8 = 16;
 const ADDITIVE: u8 = 18;
 const MULTIPLICATIVE: u8 = 20;
-/// Operand of prefix `-` and `!`: takes multiplicative operators, not additive.
-const NEGATION_OPERAND: u8 = ADDITIVE + 1;
-/// Operand of prefix `~`: takes no binary operator, so `~a * b` is `(~a) * b`.
-const BITWISE_NOT_OPERAND: u8 = MULTIPLICATIVE + 1;
+/// Operand of prefix `!`: takes multiplicative operators, not additive.
+const NOT_OPERAND: u8 = ADDITIVE + 1;
+/// Operand of prefix `-`, `+`, and `~`: takes no binary operator, so `-a * b`
+/// is `(-a) * b`.
+const SIGN_OPERAND: u8 = MULTIPLICATIVE + 1;
 /// Postfix call, subscript, and member access apply to a right side of at most this power.
 const POSTFIX: u8 = MULTIPLICATIVE + 2;
 
@@ -221,7 +222,7 @@ impl Parser<'_, '_> {
                 } else {
                     UnaryOperator::Negative
                 };
-                let operand = self.expression(NEGATION_OPERAND)?;
+                let operand = self.expression(SIGN_OPERAND)?;
                 Ok(Expression {
                     span: Span {
                         start: token.span.start,
@@ -235,7 +236,7 @@ impl Parser<'_, '_> {
             }
             TokenKind::Tilde => {
                 self.advance();
-                let operand = self.expression(BITWISE_NOT_OPERAND)?;
+                let operand = self.expression(SIGN_OPERAND)?;
                 Ok(Expression {
                     span: Span {
                         start: token.span.start,
@@ -249,7 +250,7 @@ impl Parser<'_, '_> {
             }
             TokenKind::Bang => {
                 self.advance();
-                let operand = self.expression(NEGATION_OPERAND)?;
+                let operand = self.expression(NOT_OPERAND)?;
                 Ok(Expression {
                     span: Span {
                         start: token.span.start,

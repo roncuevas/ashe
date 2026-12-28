@@ -674,7 +674,7 @@ The following direction index is separate from the numbered CORE decisions and d
 
 | Direction | Status in CORE | Required next design/evidence |
 |---|---|---|
-| D1 — unary minus precedence | Approved direction: tighter than multiplication; current behavior remains until specified | Grammar, associativity, `Int.min`, overflow, division/remainder edge cases and compatibility tests before remainder (`%`) implementation |
+| D1 — unary minus precedence | Approved and implemented: tighter than multiplication, specified in [the A1 specification](research/A1_UNARY_PRECEDENCE_SPEC.md) | Grammar, associativity, `Int.min`, overflow, division/remainder edge cases and compatibility tests before remainder (`%`) implementation |
 | D2 — informative traps | Approved direction for Debug and Release | Reason encoding, optional source location, success-path cost, flush/order, concurrent output, FFI/runtime sources and path privacy |
 | D3 — typed error values | Approved direction to extend CORE-6 | Representation/payload ownership/ABI, propagation/destruction/composition/conversion/exhaustivity; no implicit conversions or unions approved |
 | D4 — noncopyable resources | Design approved | Move/partial initialization, exactly-once destruction, error/early exits, async/cancel/taskgroups, FFI and `defer`; syntax not fixed |
