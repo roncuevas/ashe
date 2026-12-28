@@ -279,7 +279,7 @@ PR #126 was authorized for merge at `d1afd73` on 2026-12-28, accepting the docum
 
 Follow-ups:
 
-- #124: cost quadratic in the number of declarations per file, pre-existing.
-- #129: the async runtime race above.
+- #124: cost quadratic in the number of declarations per file, pre-existing. Fixed by #131 (`8e645af`).
+- #129: the async runtime race above. Open: a later green run does not resolve it.
 - G3 is validated through dependencies only, because `Std` declares no struct, enum or protocol.
-- The cause of the unstable A/A control is not established (section 12).
+- #133: the cause of the unstable A/A control is not established (section 12).
