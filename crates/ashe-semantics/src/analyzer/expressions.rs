@@ -579,9 +579,19 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     }
                     // Bitwise operators are integer-only, so they never reach the
                     // numeric arm, which would accept two `Float64` operands.
+                    // `%` is integer-only: floating-point remainder is not part of
+                    // CORE-2B-2, so the numeric arm must not accept it.
+                    (Some(left_type), Some(right_type))
+                        if left_type == right_type
+                            && *operator == BinaryOperator::Remainder
+                            && matches!(left_type, Type::Integer(_)) =>
+                    {
+                        Some(left_type)
+                    }
                     (Some(left_type), Some(right_type))
                         if left_type == right_type
                             && !is_bitwise(*operator)
+                            && *operator != BinaryOperator::Remainder
                             && is_numeric(&left_type) =>
                     {
                         Some(left_type)
@@ -812,6 +822,7 @@ fn is_literal_like(expression: &Expression) -> bool {
                 | BinaryOperator::Subtract
                 | BinaryOperator::Multiply
                 | BinaryOperator::Divide
+                | BinaryOperator::Remainder
                 | BinaryOperator::BitwiseOr
                 | BinaryOperator::BitwiseXor
                 | BinaryOperator::BitwiseAnd,

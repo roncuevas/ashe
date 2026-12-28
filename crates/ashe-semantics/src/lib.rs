@@ -375,6 +375,13 @@ fn const_integer_value<S>(
                     return Err(ConstIntError::DivisionByZero(expression.span));
                 }
                 BinaryOperator::Divide => left.checked_div(right),
+                BinaryOperator::Remainder if right == 0 => {
+                    return Err(ConstIntError::DivisionByZero(expression.span));
+                }
+                // `MIN % -1` depends on the operand's width, which this i128
+                // evaluation does not model, so the runtime guard decides it.
+                BinaryOperator::Remainder if right == -1 => return Ok(None),
+                BinaryOperator::Remainder => left.checked_rem(right),
             }
             .ok_or(ConstIntError::Overflow(expression.span))?;
             Ok(Some(value))
@@ -582,6 +589,7 @@ fn binary_name(operator: BinaryOperator) -> &'static str {
         BinaryOperator::Subtract => "-",
         BinaryOperator::Multiply => "*",
         BinaryOperator::Divide => "/",
+        BinaryOperator::Remainder => "%",
     }
 }
 

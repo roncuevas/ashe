@@ -43,9 +43,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
     }
 
+    /// Emits `left / right`, or `left % right` when `remainder` is set. Both
+    /// trap on a zero divisor, and signed operations also trap on `MIN` with `-1`
+    /// before the instruction, because LLVM leaves that case undefined.
     pub(super) fn checked_integer_division(
         &mut self,
         kind: IntegerKind,
+        remainder: bool,
         left: &str,
         right: &str,
         _span: Span,
@@ -102,7 +106,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
 
         self.start_block(&success_label);
-        let opcode = if kind.signed { "sdiv" } else { "udiv" };
+        let opcode = match (kind.signed, remainder) {
+            (true, false) => "sdiv",
+            (false, false) => "udiv",
+            (true, true) => "srem",
+            (false, true) => "urem",
+        };
         let result = self.temp();
         let _ = writeln!(self.output, "  {result} = {opcode} {ty} {left}, {right}");
         Value {

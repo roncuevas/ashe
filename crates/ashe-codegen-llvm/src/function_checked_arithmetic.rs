@@ -33,6 +33,7 @@ impl FunctionEmitter<'_, '_, '_> {
             "__ashe_int_checkedSubtract" => "sub",
             "__ashe_int_checkedMultiply" => "mul",
             "__ashe_int_checkedDivide" => "div",
+            "__ashe_int_checkedRemainder" => "rem",
             _ => {
                 self.report(
                     CodegenErrorKind::UnsupportedExpression("unknown checked integer operation"),
@@ -48,7 +49,7 @@ impl FunctionEmitter<'_, '_, '_> {
         let failure_label = self.label("checked.integer.failure");
         let success_label = self.label("checked.integer.success");
         let merge_label = self.label("checked.integer.end");
-        if operation == "div" {
+        if operation == "div" || operation == "rem" {
             let zero = self.temp();
             let _ = writeln!(self.output, "  {zero} = icmp eq {ty} {}, 0", right.operand);
             // Unsigned quotients cannot overflow, so only division by zero fails.
@@ -104,10 +105,15 @@ impl FunctionEmitter<'_, '_, '_> {
 
             self.start_block(&success_label);
             let quotient = self.temp();
-            let division = if kind.signed { "sdiv" } else { "udiv" };
+            let instruction = match (operation, kind.signed) {
+                ("rem", true) => "srem",
+                ("rem", false) => "urem",
+                (_, true) => "sdiv",
+                (_, false) => "udiv",
+            };
             let _ = writeln!(
                 self.output,
-                "  {quotient} = {division} {ty} {}, {}",
+                "  {quotient} = {instruction} {ty} {}, {}",
                 left.operand, right.operand
             );
             let success_value = self.emit_checked_result_success(

@@ -161,6 +161,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     | "checkedSubtract"
                     | "checkedMultiply"
                     | "checkedDivide"
+                    | "checkedRemainder"
             )
         {
             let receiver_type = self.expression_type(target, symbols);
