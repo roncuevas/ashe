@@ -333,6 +333,18 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 }
             }
             (Type::Float64, Type::Float32) => self.widen_float32(value),
+            (Type::Float32, Type::Float64) => {
+                let result = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {result} = fptrunc double {} to float",
+                    value.operand
+                );
+                Value {
+                    type_: target,
+                    operand: result,
+                }
+            }
             (Type::Float32, Type::Float32) | (Type::Float64, Type::Float64) => value,
             _ => {
                 self.report(

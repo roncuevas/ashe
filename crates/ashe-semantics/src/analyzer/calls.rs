@@ -5,8 +5,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     /// Types the explicit floating-point conversions `Float(...)`,
     /// `Float64(...)`, and `Float32(...)`. `Int` converts to either width,
     /// rounding to nearest with ties to even; `Float32` widens exactly to
-    /// `Float64`. Narrowing `Float64` to `Float32` is not decided yet and is
-    /// rejected with a diagnostic.
+    /// `Float64`; `Float64` narrows to `Float32` by IEEE 754 rounding (D17).
     fn float_conversion(
         &mut self,
         name: &str,
@@ -47,15 +46,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
         let argument_type = self.expression_type_expected(&arguments[0], symbols, Some(&target))?;
         match (&target, argument_type) {
-            (Type::Float32, Type::Float64) => {
-                self.error(
-                    SemanticErrorKind::UnsupportedFloatConversion(
-                        "narrowing from Float64 to Float32 is not available yet".to_owned(),
-                    ),
-                    call_span,
-                );
-                None
-            }
             (_, Type::Integer(IntegerKind::INT))
             | (Type::Float64, Type::Float32)
             | (_, Type::Float32 | Type::Float64) => Some(target),
