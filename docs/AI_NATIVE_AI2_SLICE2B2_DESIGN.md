@@ -239,7 +239,7 @@ Doubling the uses from 10 000 to 20 000 now about doubles the time.
 
 ### After merging `main`
 
-`main` then advanced with native backend changes (CORE-2B-0). After the merge (`b897792`) the gated measurements were repeated against that `main` (`37ba813`), up to three times. Raw data: `ai2-slice2b2-*-run{1,2,3}-*` without a commit prefix. All runs started with a load of at most 8.
+`main` then advanced with native backend changes (CORE-2B-0). After the merge (`b897792`) the gated measurements were repeated against that `main` (`37ba813`), up to three times. Raw data: `ai2-slice2b2-b897792-*`. All runs started with a load of at most 8.
 
 The Release A/A control (a copy of `main`'s binary against it) exceeded half of the +0.25 ms limit in all three sessions: up to −0.31, −0.28 and −0.18 ms. By section 10, **`check` and `symbols` latency at small and medium sizes is inconclusive on the merged code**. It is not declared met. For reference, not as a verdict:
 
@@ -251,3 +251,22 @@ The Release A/A control (a copy of `main`'s binary against it) exceeded half of 
 The other limits tolerate that control error and are met on the merged code (worst of the runs): `build` +0.65 ms; `check`, `build` and `symbols` peak RSS +0.32 MiB in Release and +0.29 MiB in Debug; field query +0.95 ms and +0.50 MiB in Release, +5.96 ms and +0.52 MiB in Debug; requirement query +0.31 ms and +0.50 MiB, +1.85 ms and +0.53 MiB. Large `check` and `symbols` are within +0.50 ms with a conclusive control in run 3 (+0.02 and +0.01 ms).
 
 The local query against its function read +1.02 and +1.06 ms in Release and +7.0 ms in Debug in these sessions, at or just above the 2b-1 figures of +1.0 and +7 ms.
+
+### Definitive code (`96e98c0`)
+
+Codex's review found that a requirement use was recorded over the whole access, so a receiver spelled like the requirement (`name.name`) was reported as the use. `96e98c0` records the name after the receiver, with a regression test. The gated measurements were repeated against `main` `d39aefe`; raw data: `ai2-slice2b2-*-run{1,2}-*` without a commit prefix.
+
+The first Release session was again inconclusive for `check` and `symbols` at small and medium sizes (A/A −0.21 ms). Its repetition is valid: the A/A controls before and after stay within ±0.04 ms, at a load of 2.5. **Every G4 limit is met.**
+
+| G4 limit (worst size) | Release measured / limit | Debug measured / limit |
+|---|---|---|
+| `check` latency, run 2 (run 1) | −0.20 ms (+0.03) / 0.25 | reported: at most −0.01 ms |
+| `symbols` latency, run 2 (run 1) | −0.01 ms (+0.05) / 0.25 | reported: at most +0.02 ms |
+| `build` latency | +0.45 ms / 3 and 5 | reported: at most +0.17 ms |
+| Peak RSS, `check`, `build`, `symbols` | +0.28 MiB / 0.50 | +0.54 MiB / 1.0 |
+| Field query against its struct | +0.77 ms / 2.0; +0.45 MiB / 2.0 | +5.64 ms / 15; +0.50 MiB / 2.0 |
+| Requirement query against its protocol | +0.21 ms / 2.0; +0.47 MiB / 2.0 | +1.88 ms / 15; +0.53 MiB / 2.0 |
+
+The local query against its function reads +0.96 ms and +0.88 MiB in Release and +6.8 ms in Debug, within the 2b-1 figures.
+
+The A/A control failed in several sessions with the second control negative (the copy of `main`'s binary faster than the binary itself) and held in others. The cause was not established.
