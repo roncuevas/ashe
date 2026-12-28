@@ -12,9 +12,7 @@ use std::path::Path;
 use ashe_ast::Span;
 use ashe_loader::{GeneratedModules, LoadedProject, LockPolicy, load_project_sources};
 use ashe_modules::{ModuleSource, Reference, ResolvedModules, SourceFile};
-use ashe_semantics::{
-    Analysis, Recorded, SemanticError, analyze, analyze_library, analyze_recording,
-};
+use ashe_semantics::{Analysis, Recorded, analyze, analyze_library, analyze_recording};
 
 use crate::collect::package_declarations;
 use crate::references::file_digest;
@@ -80,7 +78,7 @@ impl Snapshot {
     }
 
     /// Resolves and analyzes sources already read.
-    pub(crate) fn analyze(project: LoadedProject, facts: Facts) -> Result<Self, QueryError> {
+    fn analyze(project: LoadedProject, facts: Facts) -> Result<Self, QueryError> {
         let (resolved, references) = if facts.references || facts.bindings {
             project.clone().resolve_recording()
         } else {
@@ -90,25 +88,18 @@ impl Snapshot {
                 .map(|resolved| (resolved, Vec::new()))
         }
         .map_err(QueryError::Load)?;
-        let (analysis, recorded) = match gate(&resolved, facts.bindings) {
-            Ok(passed) => passed,
-            Err(errors) => {
-                return Err(QueryError::Semantic {
-                    errors,
-                    files: resolved.files,
-                });
-            }
-        };
+        let (analysis, recorded, files) = check(resolved, facts.bindings)?;
         Ok(Self {
             project,
             facts,
             references,
             recorded,
             analysis: facts.types.then_some(analysis),
+            // Only answers about analyzed spans need the bundled sources.
             files: if facts == Facts::default() {
                 Vec::new()
             } else {
-                resolved.files
+                files
             },
         })
     }
@@ -146,21 +137,31 @@ pub(crate) fn read(
     load_project_sources(root, LockPolicy::Ignore, generated).map_err(QueryError::Load)
 }
 
-/// The semantic gate every query shares. A package with `fn main` is checked as
-/// `check` checks it. A library package is queryable without one, and must use
-/// library mode: with a missing-entry error in the list, `analyze` skips generic
-/// instance expansion.
-fn gate(
-    resolved: &ResolvedModules,
+/// The semantic gate every query shares, with what it established. A package
+/// with `fn main` is checked as `check` checks it. A library package is
+/// queryable without one, and must use library mode: with a missing-entry error
+/// in the list, `analyze` skips generic instance expansion.
+///
+/// The bundled program is released on return, before the caller releases the
+/// analysis: the other order raises the peak memory of a listing.
+pub(crate) fn check(
+    resolved: ResolvedModules,
     bindings: bool,
-) -> Result<(Analysis, Recorded), Vec<SemanticError>> {
+) -> Result<(Analysis, Recorded, Vec<SourceFile>), QueryError> {
     let library = !resolved.program.functions.iter().any(|f| f.name == "main");
     let (source, program) = (&resolved.source, &resolved.program);
-    if bindings {
+    let passed = if bindings {
         analyze_recording(source, program, library)
     } else if library {
         analyze_library(source, program).map(|analysis| (analysis, Recorded::default()))
     } else {
         analyze(source, program).map(|analysis| (analysis, Recorded::default()))
+    };
+    match passed {
+        Ok((analysis, recorded)) => Ok((analysis, recorded, resolved.files)),
+        Err(errors) => Err(QueryError::Semantic {
+            errors,
+            files: resolved.files,
+        }),
     }
 }

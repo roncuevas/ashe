@@ -69,6 +69,7 @@ pub fn package_symbols(
     // Listed before the analysis: records built after it land in new pages and
     // raise the peak memory of a listing.
     let records = collect::package_declarations(project.modules(), project.root_name());
-    Snapshot::analyze(project, Facts::default())?;
+    let resolved = project.clone().resolve().map_err(QueryError::Load)?;
+    snapshot::check(resolved, false)?;
     Ok(records)
 }

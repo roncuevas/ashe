@@ -119,6 +119,11 @@ def main(argv: list[str] | None = None) -> int:
             })
             classes["small"] = package
             expected = measure_symbols.expected_outputs()
+            if a.large_modules != mcl.LARGE_MODULES:
+                # The committed expected document is for the default size only.
+                expected["large"] = stdout_of(
+                    measure_symbols.symbols_command(binaries["baseline"], large)
+                ).encode()
             for name, target in classes.items():
                 for binary in binaries.values():
                     measure_symbols.verify(binary, target, expected[name])
