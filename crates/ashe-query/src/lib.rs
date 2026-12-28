@@ -70,6 +70,8 @@ pub fn package_symbols(
     // raise the peak memory of a listing.
     let records = collect::package_declarations(project.modules(), project.root_name());
     let resolved = project.clone().resolve().map_err(QueryError::Load)?;
-    snapshot::check(resolved, false)?;
+    let (_analysis, _, resolved) = snapshot::check(resolved, false)?;
+    // A listing releases the program before the analysis.
+    drop(resolved);
     Ok(records)
 }

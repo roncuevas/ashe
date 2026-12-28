@@ -88,18 +88,20 @@ impl Snapshot {
                 .map(|resolved| (resolved, Vec::new()))
         }
         .map_err(QueryError::Load)?;
-        let (analysis, recorded, files) = check(resolved, facts.bindings)?;
+        let (analysis, recorded, resolved) = check(resolved, facts.bindings)?;
+        // Released before the bundled program, as these queries always did.
+        let analysis = facts.types.then_some(analysis);
         Ok(Self {
             project,
             facts,
             references,
             recorded,
-            analysis: facts.types.then_some(analysis),
+            analysis,
             // Only answers about analyzed spans need the bundled sources.
             files: if facts == Facts::default() {
                 Vec::new()
             } else {
-                files
+                resolved.files
             },
         })
     }
@@ -142,12 +144,12 @@ pub(crate) fn read(
 /// queryable without one, and must use library mode: with a missing-entry error
 /// in the list, `analyze` skips generic instance expansion.
 ///
-/// The bundled program is released on return, before the caller releases the
-/// analysis: the other order raises the peak memory of a listing.
+/// The bundled program comes back so that each caller chooses what to release
+/// first: peak memory depends on that order.
 pub(crate) fn check(
     resolved: ResolvedModules,
     bindings: bool,
-) -> Result<(Analysis, Recorded, Vec<SourceFile>), QueryError> {
+) -> Result<(Analysis, Recorded, ResolvedModules), QueryError> {
     let library = !resolved.program.functions.iter().any(|f| f.name == "main");
     let (source, program) = (&resolved.source, &resolved.program);
     let passed = if bindings {
@@ -158,7 +160,7 @@ pub(crate) fn check(
         analyze(source, program).map(|analysis| (analysis, Recorded::default()))
     };
     match passed {
-        Ok((analysis, recorded)) => Ok((analysis, recorded, resolved.files)),
+        Ok((analysis, recorded)) => Ok((analysis, recorded, resolved)),
         Err(errors) => Err(QueryError::Semantic {
             errors,
             files: resolved.files,
