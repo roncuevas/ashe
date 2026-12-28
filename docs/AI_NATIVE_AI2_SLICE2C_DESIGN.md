@@ -128,9 +128,9 @@ Approved on 2026-12-28.
 
 ## 9. Results (2026-12-28)
 
-- **Delivered:** `ashe types` as in sections 3 and 4. `ashe-semantics` gains only the debug assertion of criterion 3; no span was typed twice in the workspace suite. `ashe-modules` also gets a one-line fix: `SourceFile::local_offset` overflowed in debug builds for an offset before the file.
-- **Criteria:** `crates/ashe-cli/tests/symbols/types.rs` covers 1–5 and 7. For 6, 467 `check`, `symbols` and `references` comparisons against `main` at `4e8eea0` over the repository's `.ashe` files gave no difference; `build` behaviour is covered by the existing suite.
-- **Cost**, Release, macOS ARM64, shared host under load, Rust 1.100.1; files `results/ai2-slice2c-*` under `benchmarks/ai-native/`:
+- **Delivered:** `ashe types` as in sections 3 and 4. `ashe-semantics` gains only the debug assertion of criterion 3, made at the end of an analysis that reported no error: recovery from an error may type a span twice (a method on the wrong receiver does), so an assertion at each insertion panicked in debug builds where diagnostics were due. Review found it; a regression test covers it. `ashe-modules` also gets a one-line fix: `SourceFile::local_offset` overflowed in debug builds for an offset before the file.
+- **Criteria:** `crates/ashe-cli/tests/symbols/types.rs` covers 1–5 and 7. For 6, 467 `check`, `symbols` and `references` comparisons against `main` at `5b50a58` over the repository's `.ashe` files gave no difference; `build` behaviour is covered by the existing suite.
+- **Cost**, taken against `main` at `4e8eea0`, before #135 was merged into this branch and before the assertion moved; Release, macOS ARM64, shared host under load, Rust 1.100.1; files `results/ai2-slice2c-*` under `benchmarks/ai-native/`:
 
 | Measurement | Result (paired median) | Limit |
 |---|---|---|
