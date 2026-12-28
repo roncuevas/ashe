@@ -1,58 +1,8 @@
 //! Precedence and shape of `& | ^ ~ << >>`, and the `>>` split in generic closers.
 
+use super::shape::{render, shape};
 use crate::parse;
 use ashe_ast::*;
-
-/// Parses `const result = <source>` and renders the initializer as an
-/// s-expression, so precedence and associativity are visible in the assertion.
-fn shape(source: &str) -> String {
-    let program = parse(&format!("fn main() {{ const result = {source} }}"))
-        .expect("expression should parse");
-    let Statement::Binding(binding) = &program.functions[0].body.statements[0] else {
-        panic!("expected binding")
-    };
-    render(&binding.initializer)
-}
-
-fn render(expression: &Expression) -> String {
-    match &expression.kind {
-        ExpressionKind::Identifier(name) => name.clone(),
-        ExpressionKind::IntegerLiteral(digits) => digits.clone(),
-        ExpressionKind::Unary { operator, operand } => {
-            let symbol = match operator {
-                UnaryOperator::BitwiseNot => "~",
-                UnaryOperator::Negative => "-",
-                UnaryOperator::Positive => "+",
-                UnaryOperator::Not => "!",
-            };
-            format!("({symbol} {})", render(operand))
-        }
-        ExpressionKind::Binary {
-            left,
-            operator,
-            right,
-        } => {
-            let symbol = match operator {
-                BinaryOperator::BitwiseOr => "|",
-                BinaryOperator::BitwiseXor => "^",
-                BinaryOperator::BitwiseAnd => "&",
-                BinaryOperator::ShiftLeft => "<<",
-                BinaryOperator::ShiftRight => ">>",
-                BinaryOperator::Equal => "==",
-                BinaryOperator::Add => "+",
-                BinaryOperator::Subtract => "-",
-                BinaryOperator::Multiply => "*",
-                BinaryOperator::Divide => "/",
-                BinaryOperator::Less => "<",
-                BinaryOperator::LogicalOr => "||",
-                BinaryOperator::LogicalAnd => "&&",
-                other => panic!("unexpected operator in shape test: {other:?}"),
-            };
-            format!("({symbol} {} {})", render(left), render(right))
-        }
-        other => panic!("unexpected expression in shape test: {other:?}"),
-    }
-}
 
 #[test]
 fn bitwise_and_binds_tighter_than_equality_and_bitwise_or_loosest() {
@@ -79,9 +29,11 @@ fn bitwise_not_binds_tighter_than_multiplication() {
 }
 
 #[test]
-fn negation_keeps_its_existing_precedence_relative_to_shifts_and_bitwise() {
-    // Prefix minus takes multiplicative operators, as before, and binds tighter than shifts.
-    assert_eq!(shape("-a * b"), "(- (* a b))");
+fn negation_binds_tighter_than_multiplication_and_shifts() {
+    // Before A1, prefix minus took multiplicative operators and `-a * b` was
+    // `-(a * b)`. The approved grammar gives it the binding of `~`; see
+    // docs/research/A1_UNARY_PRECEDENCE_SPEC.md section 3.3.
+    assert_eq!(shape("-a * b"), "(* (- a) b)");
     assert_eq!(shape("-a << 1"), "(<< (- a) 1)");
 }
 

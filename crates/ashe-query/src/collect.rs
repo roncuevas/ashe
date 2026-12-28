@@ -1,11 +1,14 @@
 //! Top-level declarations of one package, read from the pristine per-module
 //! programs (contract sections 6 and 8).
 
+use std::cell::OnceCell;
+
 use ashe_ast::{Span, Visibility};
 use ashe_modules::ModuleSource;
 
+use crate::positions::Positions;
 use crate::signature::{Callable, callable};
-use crate::symbol::{Kind, Location, SymbolId, SymbolRecord};
+use crate::symbol::{Kind, SymbolId, SymbolRecord};
 
 /// Lists every top-level declaration of `package`, sorted by
 /// `(package, module, file, range.start)`. Std and dependency modules are
@@ -13,7 +16,7 @@ use crate::symbol::{Kind, Location, SymbolId, SymbolRecord};
 pub(crate) fn package_declarations(modules: &[ModuleSource], package: &str) -> Vec<SymbolRecord> {
     let mut records = Vec::new();
     for module in modules.iter().filter(|module| module.id.package == package) {
-        push_module(module, &mut records);
+        push_module(module, &OnceCell::new(), &mut records);
     }
     records.sort_by(|left, right| {
         (
@@ -32,8 +35,13 @@ pub(crate) fn package_declarations(modules: &[ModuleSource], package: &str) -> V
     records
 }
 
-/// Every top-level declaration of one module.
-pub(crate) fn push_module(module: &ModuleSource, records: &mut Vec<SymbolRecord>) {
+/// Every top-level declaration of one module. `positions` belongs to the
+/// module's source and is filled by its first declaration.
+pub(crate) fn push_module(
+    module: &ModuleSource,
+    positions: &OnceCell<Positions>,
+    records: &mut Vec<SymbolRecord>,
+) {
     let program = &module.program;
     for function in &program.functions {
         let signature = callable(&Callable {
@@ -46,6 +54,7 @@ pub(crate) fn push_module(module: &ModuleSource, records: &mut Vec<SymbolRecord>
         });
         records.push(record(
             module,
+            positions,
             Declaration {
                 kind: Kind::Function,
                 name: &function.name,
@@ -68,6 +77,7 @@ pub(crate) fn push_module(module: &ModuleSource, records: &mut Vec<SymbolRecord>
             });
             records.push(record(
                 module,
+                positions,
                 Declaration {
                     kind: Kind::ForeignFunction,
                     name: &function.name,
@@ -82,6 +92,7 @@ pub(crate) fn push_module(module: &ModuleSource, records: &mut Vec<SymbolRecord>
     for structure in &program.structs {
         records.push(type_declaration(
             module,
+            positions,
             Kind::Struct,
             &structure.name,
             structure.span,
@@ -91,6 +102,7 @@ pub(crate) fn push_module(module: &ModuleSource, records: &mut Vec<SymbolRecord>
     for enumeration in &program.enums {
         records.push(type_declaration(
             module,
+            positions,
             Kind::Enum,
             &enumeration.name,
             enumeration.span,
@@ -100,6 +112,7 @@ pub(crate) fn push_module(module: &ModuleSource, records: &mut Vec<SymbolRecord>
     for alias in &program.type_aliases {
         records.push(type_declaration(
             module,
+            positions,
             Kind::TypeAlias,
             &alias.name,
             alias.span,
@@ -109,6 +122,7 @@ pub(crate) fn push_module(module: &ModuleSource, records: &mut Vec<SymbolRecord>
     for protocol in &program.protocols {
         records.push(type_declaration(
             module,
+            positions,
             Kind::Protocol,
             &protocol.name,
             protocol.span,
@@ -119,6 +133,7 @@ pub(crate) fn push_module(module: &ModuleSource, records: &mut Vec<SymbolRecord>
 
 fn type_declaration(
     module: &ModuleSource,
+    positions: &OnceCell<Positions>,
     kind: Kind,
     name: &str,
     span: Span,
@@ -126,6 +141,7 @@ fn type_declaration(
 ) -> SymbolRecord {
     record(
         module,
+        positions,
         Declaration {
             kind,
             name,
@@ -148,7 +164,11 @@ struct Declaration<'a> {
     foreign: Option<(&'a str, &'a str)>,
 }
 
-fn record(module: &ModuleSource, declaration: Declaration<'_>) -> SymbolRecord {
+fn record(
+    module: &ModuleSource,
+    positions: &OnceCell<Positions>,
+    declaration: Declaration<'_>,
+) -> SymbolRecord {
     let (abi, library) = match declaration.foreign {
         Some((abi, library)) => (Some(abi.to_owned()), Some(library.to_owned())),
         None => (None, None),
@@ -168,32 +188,8 @@ fn record(module: &ModuleSource, declaration: Declaration<'_>) -> SymbolRecord {
         library,
         file: module.display_path.clone(),
         range: declaration.span,
-        location: location(&module.source, declaration.span.start),
-    }
-}
-
-/// Converts a byte offset to a one-based line and scalar-value column.
-pub(crate) fn location(source: &str, offset: usize) -> Location {
-    let before = source
-        .get(..offset)
-        .expect("declaration span lies on a char boundary of its source");
-    let line_start = before.rfind('\n').map_or(0, |index| index + 1);
-    Location {
-        line: before.matches('\n').count() + 1,
-        column: before[line_start..].chars().count() + 1,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::location;
-
-    #[test]
-    fn columns_count_scalar_values_not_bytes() {
-        // Line 2 is `éé fn`: `fn` is at scalar column 4, though at byte 8.
-        let source = "é\néé fn";
-        let offset = source.find("fn").expect("fn present");
-        assert_eq!(location(source, offset).line, 2);
-        assert_eq!(location(source, offset).column, 4);
+        location: positions
+            .get_or_init(|| Positions::new(&module.source))
+            .location(&module.source, declaration.span.start),
     }
 }

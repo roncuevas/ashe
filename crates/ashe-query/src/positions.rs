@@ -1,8 +1,7 @@
 //! Line and column of many offsets in one file.
 //!
-//! [`crate::collect::location`] reads the file from its start, so placing `n`
-//! names in a file of `L` bytes costs O(n·L), quadratic when the names grow
-//! with the file. Here one pass of O(L) keeps a checkpoint every `SPACING`
+//! Counting from the start of the file for each name would cost O(n·L) for `n`
+//! names in `L` bytes, quadratic when the names grow with the file. One pass of O(L) keeps a checkpoint every `SPACING`
 //! bytes, and each offset then costs O(log(L / SPACING) + SPACING), whatever the
 //! length of its line. Memory is one checkpoint per `SPACING` bytes of a file.
 
@@ -45,7 +44,8 @@ impl Positions {
         Self { checkpoints }
     }
 
-    /// As [`crate::collect::location`], for the source this was built from.
+    /// The one-based line and scalar-value column of `offset` in `source`,
+    /// which must be the source this was built from.
     pub(crate) fn location(&self, source: &str, offset: usize) -> Location {
         let after = self
             .checkpoints
@@ -63,7 +63,26 @@ impl Positions {
 #[cfg(test)]
 mod tests {
     use super::{Positions, SPACING};
-    use crate::collect::location;
+    use crate::symbol::Location;
+
+    /// The definition: count from the start of the file.
+    fn location(source: &str, offset: usize) -> Location {
+        let before = &source[..offset];
+        let line_start = before.rfind('\n').map_or(0, |index| index + 1);
+        Location {
+            line: before.matches('\n').count() + 1,
+            column: before[line_start..].chars().count() + 1,
+        }
+    }
+
+    #[test]
+    fn columns_count_scalar_values_not_bytes() {
+        // Line 2 is `éé fn`: `fn` is at scalar column 4, though at byte 8.
+        let source = "é\néé fn";
+        let offset = source.find("fn").expect("fn present");
+        let found = Positions::new(source).location(source, offset);
+        assert_eq!((found.line, found.column), (2, 4));
+    }
 
     /// Every char boundary of each source, against the direct computation.
     #[test]
