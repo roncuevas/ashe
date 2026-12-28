@@ -119,3 +119,10 @@
 | other source | cases | byte-identical |
 |---|---|---|
 | 6f880d12c6cd752cfd3879ca75d3e72a1f552046 | 172 | 172 |
+
+<!-- compare-cd89fe1.jsonl -->
+## IR comparison
+
+| other source | cases | byte-identical |
+|---|---|---|
+| cd89fe1192b6a384cd4e9aec41563fdeb0b593af | 172 | 172 |
