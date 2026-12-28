@@ -15,25 +15,32 @@ pub(crate) struct Positions {
     checkpoints: Vec<(usize, usize, usize)>,
 }
 
-/// The position after `character`, which is at `(line, column)`.
-fn advance((line, column): (usize, usize), character: char) -> (usize, usize) {
-    if character == '\n' {
-        (line + 1, 1)
-    } else {
-        (line, column + 1)
+/// A byte that starts a character; the others only continue one.
+fn starts_character(byte: u8) -> bool {
+    byte & 0b1100_0000 != 0b1000_0000
+}
+
+/// The position after `byte`, whose character is at `(line, column)`.
+fn advance((line, column): (usize, usize), byte: u8) -> (usize, usize) {
+    match byte {
+        b'\n' => (line + 1, 1),
+        byte if starts_character(byte) => (line, column + 1),
+        _ => (line, column),
     }
 }
 
 impl Positions {
+    /// Counts over bytes: cheaper than decoding, which shows in unoptimized
+    /// builds when a large file has only a few names to place.
     pub(crate) fn new(source: &str) -> Self {
         let mut checkpoints = vec![(0, 1, 1)];
         let (mut position, mut last) = ((1, 1), 0);
-        for (offset, character) in source.char_indices() {
-            if offset - last >= SPACING {
+        for (offset, byte) in source.bytes().enumerate() {
+            if offset - last >= SPACING && starts_character(byte) {
                 checkpoints.push((offset, position.0, position.1));
                 last = offset;
             }
-            position = advance(position, character);
+            position = advance(position, byte);
         }
         Self { checkpoints }
     }
@@ -47,7 +54,7 @@ impl Positions {
         let (line, column) = source
             .get(start..offset)
             .expect("an offset lies on a char boundary of its source")
-            .chars()
+            .bytes()
             .fold((line, column), advance);
         Location { line, column }
     }
