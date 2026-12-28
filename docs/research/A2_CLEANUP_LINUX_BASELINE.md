@@ -1,8 +1,10 @@
 # A2: cleanup scaling on Linux
 
-Status: **A2 characterized on Fedora 44 aarch64 in a container. Cross-platform validation is
-pending**: native Fedora x86_64 has not been measured, so A2 is not validated on every
-supported platform. Measured 2026-12-28. No compiler code changed. Nothing here selects a
+Status: **A2-REPRO completed as an experimental characterization on Fedora 44 aarch64 in a
+container** (accepted by the maintainer and merged in
+[#138](https://github.com/roncuevas/ashe/pull/138), `c086a57`). **Native Fedora x86_64
+reproduction is pending** as an independent cross-platform validation, required before the
+performance conclusions are treated as general. Measured 2026-12-28. No compiler code changed. Nothing here selects a
 cleanup representation (A3).
 
 ## Summary
@@ -220,7 +222,9 @@ The preliminary file stays marked inconclusive and is not mixed with this baseli
 
 For all **172 cases**, the compilers built from `729bb8f` and `16e9f71` emit **byte-identical
 IR** (`compare.jsonl`). The same holds for the later `5b50a58`
-(`compare-5b50a58.jsonl`) and for `6f880d1` (`compare-6f880d1.jsonl`). The IR, pass and size
+(`compare-5b50a58.jsonl`) and for `6f880d1` (`compare-6f880d1.jsonl`).
+At merge time it was also identical for `cd89fe1` (`compare-cd89fe1.jsonl`), which adds
+`Float32` support in codegen and linking that these fixtures do not reach. The IR, pass and size
 results therefore hold on all three.
 
 Frontend code did change (parser, semantics, query). The interleaved timing control
@@ -231,9 +235,8 @@ two populations are not mixed.
 
 ## Criteria for evaluating A3
 
-C1–C7 were approved by the maintainer on 2026-12-28 with the qualifications below. C8 was
-requested in the same review; its 10 % threshold is **proposed**. None of them selects a
-representation. Compare paired and interleaved on one host and toolchain with these fixtures.
+C1–C8 are **approved** by the maintainer (2026-12-28) for evaluating A3, with the
+qualifications below. C7 has no regression tolerance. None of them selects a representation. Compare paired and interleaved on one host and toolchain with these fixtures.
 
 | # | Kind | Criterion | Today |
 |---|---|---|---|
@@ -252,6 +255,9 @@ representation. Compare paired and interleaved on one host and toolchain with th
   path once: their run time and RSS are recorded, but cannot detect a runtime regression.
   The workloads must exercise the success, error, early-exit and cancellation paths
   repeatedly, with live owned values.
+  Measurements must be long enough, repeated and interleaved under equivalent conditions, with
+  compile time kept separate from run time. When noise prevents a conclusion, claim neither a
+  regression nor an improvement. The 10 % is an upper limit, not a performance target.
 - A smaller IR is not evidence of a faster Release build. The counterfactual made Release
   `Int` builds about 20 % slower with far less IR, so A3 should not be judged on an absolute
   Release time for async code while the second cause is open.

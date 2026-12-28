@@ -60,6 +60,10 @@ ashe/
 
 The compiler crates listed above are implemented. The v0.5 bundled standard-library sources live under `crates/ashe-loader/std/`, and `ashe-loader` loads package and module sources without printing; the CLI maps its errors to diagnostics; `ashe-runtime` and broader examples remain planned. Keep this sketch aligned with the actual workspace as it evolves.
 
+### AI-Native crates
+
+Dependencies run one way: `ashe-cli` → `ashe-query` → loader, resolver and analyzer. `ashe-query` is the shared semantic engine of the query commands. The approved [AI-3 design](AI_NATIVE_AI3_DESIGN.md) adds, after the reusable snapshot, an optional `ashe-context` between `ashe-cli` and `ashe-query`; it does not exist yet. No compiler crate depends on these, on MCP, on LSP or on an AI provider, and Ashe works fully without them.
+
 ## Responsibilities
 
 ### `ashe-cli`
@@ -241,7 +245,7 @@ The following proposals overlap at boundaries but make different claims. Status 
 
 | PR | Scope and relation to this proposal | Integration constraint |
 |---|---|---|
-| #78, #114, #117, #118, #120, #126 | AI-2 uses the current human frontend and shared analyzer. #114 integrated top-level references; #117 recorded the 2a closure and 2b design; #118 integrated root-package parameter/local references (2b-1); #120 integrated the 2b-2 design and its recorded implementation authorization and conditions; #126 integrated field, case and protocol-requirement references with direct `relatedTo` links (2b-2). | Parameter/local IDs remain snapshot-local. 2b-2 does not establish persistent IDs, cross-syntax correspondence, safe rename, or an agent syntax; partial analysis and AI-3 remain unauthorized (2c is authorized and not yet implemented). Keep AI-2 separate from AI-5. |
+| #78, #114, #117, #118, #120, #126, #136 | AI-2 uses the current human frontend and shared analyzer. #114 integrated top-level references; #117 recorded the 2a closure and 2b design; #118 integrated root-package parameter/local references (2b-1); #120 integrated the 2b-2 design and its recorded implementation authorization and conditions; #126 integrated field, case and protocol-requirement references with direct `relatedTo` links (2b-2); #136 added expression types (2c) and closed the functional scope of AI-2. | Parameter/local IDs remain snapshot-local. 2b-2 does not establish persistent IDs, cross-syntax correspondence, safe rename, or an agent syntax; partial analysis remains unauthorized; AI-3 is [designed](AI_NATIVE_AI3_DESIGN.md) with only its snapshot authorized. Keep AI-2 separate from AI-5. |
 | #92 | Integrated CI check of workspace dependency layering (`804704c`). | `ashe-query` is explicitly classified and was integrated by #78. The check retains fail-closed behavior for unclassified crates. |
 | #94 | Integrated bridge dependency audit (`e6a96aa`), originally stacked on #92. | It checks workspace and bridge dependency graphs, not runtime selection or syntax equivalence. |
 | #93 | Substitutable-component audit and this syntax-independent frontend architecture proposal. Its §8 describes the current `.ashe` implementation, classifies `ashe symbols` as a query, and leaves future source authority open. | Compatible with the first-class alternate-syntax principle. The original `b2e5d67` content was recovered locally and its five-document change is present in this proposal; remaining measurements and reviews are listed as backlog. |
