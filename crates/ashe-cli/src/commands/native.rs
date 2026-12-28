@@ -122,7 +122,7 @@ pub(super) fn compile_native(
             .arg(llvm_file)
             .arg("-o")
             .arg(&object_file);
-        append_debug_prefix_map(&mut compiler);
+        append_debug_prefix_map(&mut compiler, staging_directory);
         run_tool(&mut compiler, "clang", "compiling LLVM IR")?;
 
         let async_runtime_object = if let Some(source) = &async_runtime_source {
@@ -136,7 +136,7 @@ pub(super) fn compile_native(
                 .arg(source)
                 .arg("-o")
                 .arg(&object);
-            append_debug_prefix_map(&mut compiler);
+            append_debug_prefix_map(&mut compiler, staging_directory);
             run_tool(&mut compiler, "clang", "compiling async runtime support")?;
             Some(object)
         } else {
@@ -222,7 +222,7 @@ pub(super) fn compile_native(
             append_libraries(&mut clang, libraries);
         }
         clang.args(io_bridge_archive.iter());
-        append_debug_prefix_map(&mut clang);
+        append_debug_prefix_map(&mut clang, staging_directory);
         if uses_async_runtime {
             clang.arg("-pthread");
             append_io_bridge_native_libs(&mut clang, uses_http_runtime);
@@ -296,7 +296,7 @@ fn compile_library(
         .arg(llvm_file)
         .arg("-o")
         .arg(&object_file);
-    append_debug_prefix_map(&mut compiler);
+    append_debug_prefix_map(&mut compiler, staging_directory);
     run_tool(
         &mut compiler,
         "clang",
@@ -327,7 +327,7 @@ fn compile_library(
             .arg(&source)
             .arg("-o")
             .arg(&object);
-        append_debug_prefix_map(&mut compiler);
+        append_debug_prefix_map(&mut compiler, staging_directory);
         run_tool(&mut compiler, "clang", "compiling async runtime support")?;
         Some(object)
     } else {
@@ -413,7 +413,7 @@ fn stage_float64_text_object(
         .arg(&source)
         .arg("-o")
         .arg(&object);
-    append_debug_prefix_map(&mut compiler);
+    append_debug_prefix_map(&mut compiler, staging_directory);
     run_tool(&mut compiler, "clang", "compiling Float64 text support")?;
     Ok(object)
 }
@@ -452,13 +452,20 @@ fn append_io_bridge_native_libs(command: &mut Command, uses_http_runtime: bool) 
     command.args(native_libs.split_whitespace());
 }
 
-fn append_debug_prefix_map(command: &mut Command) {
+/// Maps the working directory and the per-build staging directory to stable
+/// names. The staging name contains the process id and a counter, so without
+/// the second mapping every build embeds a different path in debug information.
+fn append_debug_prefix_map(command: &mut Command, staging_directory: &Path) {
     if let Ok(directory) = std::env::current_dir() {
         let mut mapping = std::ffi::OsString::from("-fdebug-prefix-map=");
         mapping.push(directory.as_os_str());
         mapping.push("=.");
         command.arg(mapping);
     }
+    let mut mapping = std::ffi::OsString::from("-fdebug-prefix-map=");
+    mapping.push(staging_directory.as_os_str());
+    mapping.push("=.");
+    command.arg(mapping);
 }
 
 fn append_libraries(command: &mut Command, libraries: &[String]) {
