@@ -143,3 +143,19 @@ Approved on 2026-12-28.
 - **Output size:** 461 bytes for one expression and 193,729 bytes for the 1,000-expression file, about 194 bytes per entry.
 - **Outside 2c:** diagnostics can still print internal names such as `__ashe…`; the queries' own output does not.
 
+### Final measurement before merge
+
+`4fea779` against `main` at `5b50a58`, Release, load 4–13; files `results/ai2-slice2c-final-4fea779-*`. The measurements above are kept as taken.
+
+| Measurement | Result (paired median) | Limit |
+|---|---|---|
+| `types --offset` against `symbols` | +0.04 ms, +0.05 MiB | +2 ms, +2 MiB |
+| whole file, 1,000 typed expressions, against `symbols` | +1.31 ms, +0.20 MiB | +5 ms, +4 MiB |
+| `check` RSS, large | +0.44 MiB; +0.45 MiB when repeated (95% interval +0.44 to +0.48) | +0.5 MiB |
+| `references` RSS, large | +0.36 MiB | +0.5 MiB |
+| every other RSS delta of the four commands | at most +0.20 MiB | +0.5 MiB |
+
+- **Narrow margin.** The budget passes. In a separate 30-sample run with `/usr/bin/time -l` on the large `check` fixture, peak memory footprint rose 0.50 MiB and RSS 0.47 MiB; a build with `ashe-semantics` as in `main` rose 0.18 and 0.15. So about 0.3 MiB comes from recording repeated typing for the debug assertion, in Release too, where nothing reads it. Why a flag costs that much is not established. Compiling the flag only under `debug_assertions` is left as technical debt.
+- **Latency** of the existing commands stays **inconclusive** (gate suspended, #133): large `check` read +0.29 and +0.24 ms; `build` paired medians ranged from -3.7 to +2.1 ms with intervals several ms wide. Neither is evidence that there is no regression.
+- **Raw data** of all `ai2-slice2c-*` files was scanned: no user or host names, home paths, addresses or credentials; they hold timings, hashes, the OS version and temporary binary paths.
+
