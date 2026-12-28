@@ -29,6 +29,46 @@ class BootstrapTests(unittest.TestCase):
                          ab.bootstrap_median_ci(values, iterations=500))
 
 
+class QueryCommandTests(unittest.TestCase):
+    def test_position_points_at_the_name_inside_the_declaration(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "a.ashe").write_text("// total\nfn total() {}\n")
+            symbol = {"id": "P.a#function:total", "name": "total", "file": "a.ashe",
+                      "range": {"start": 9, "end": 22}}
+            command = ab.query_command("ashe", "references-position", Path(d), symbol)
+            self.assertEqual(command[-4:], ["--file", "a.ashe", "--offset", "12"])
+            self.assertEqual(ab.query_command("ashe", "references", Path(d), symbol)[-1], symbol["id"])
+
+
+class SameBinaryTests(unittest.TestCase):
+    def _binaries(self, directory: str, first: str, second: str) -> dict:
+        paths = {"baseline": Path(directory) / "a", "candidate": Path(directory) / "b"}
+        paths["baseline"].write_text(first)
+        paths["candidate"].write_text(second)
+        return paths
+
+    def test_two_different_builds_are_compared(self):
+        with tempfile.TemporaryDirectory() as d:
+            hashes = ab.binary_hashes(self._binaries(d, "one", "two"), same_binary=False)
+            self.assertNotEqual(hashes["baseline"], hashes["candidate"])
+
+    def test_an_undeclared_copy_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            paths = self._binaries(d, "one", "one")
+            with self.assertRaises(ValueError):
+                ab.binary_hashes(paths, same_binary=False)
+            with self.assertRaises(SystemExit):
+                ab.main(["--baseline", str(paths["baseline"]), "--candidate", str(paths["candidate"]),
+                         "--output", str(Path(d) / "out.json")])
+            self.assertFalse((Path(d) / "out.json").exists())
+
+    def test_a_declared_control_must_be_identical(self):
+        with tempfile.TemporaryDirectory() as d:
+            ab.binary_hashes(self._binaries(d, "one", "one"), same_binary=True)
+            with self.assertRaises(ValueError):
+                ab.binary_hashes(self._binaries(d, "one", "two"), same_binary=True)
+
+
 class ArgumentTests(unittest.TestCase):
     def test_rejects_zero_repeats(self):
         with tempfile.TemporaryDirectory() as d:

@@ -12,7 +12,7 @@ benchmark result.
 |---|---|
 | `reproduce_baseline.py` | Runs validation and both counters into a new output directory, records provenance, and compares every record with `benchmarks/results/*-20261217.json`. |
 | `measure_references.py` | Cost of `ashe references` (recording on) against `ashe symbols` (recording off) for one binary, with exact expected documents built from the fixture text. `--suite types` does the same for `ashe types`. |
-| `ab_check_latency.py` | Interleaved A/B latency of `ashe check`, `build` or `symbols` (`--command`) for a baseline and a candidate binary, with p50/p95, RSS, a 95 % bootstrap interval for the paired median difference, and binary SHA-256 plus repository revision in the output. |
+| `ab_check_latency.py` | Interleaved A/B latency of `ashe check`, `build`, `run`, `symbols`, `references`, `references-position` or `types` (`--command`; `--large-modules` scales the large input) for a baseline and a candidate binary, with p50/p95, RSS, a 95 % bootstrap interval for the paired median difference, and binary SHA-256 plus repository revision in the output. |
 | `ab_bridge_queries.py` | Interleaved A/B of `ashe symbols` and `ashe check` for AI-2 phase 0b, including generated recipe v1 and v2 packages (needs Cargo and the pinned nightly). Exact expected output for every run; binary and recipe hashes in the report. |
 | `summarize_counts.py` | Renders token counts and validation status as Markdown. Missing records for a present language appear as `n/a`, never as `0`; a language with no records is absent from the table. |
 | `test_*.py` | Positive and negative tests for each harness, including a real comparison against the committed snapshot. Files: `test_reproduce_baseline.py`, `test_summarize_counts.py`, `test_savings_analysis.py`, `test_validate_corpus.py`, `test_measure_check_latency.py`, `test_ab_check_latency.py`, `test_ab_bridge_queries.py`, `test_measure_references.py`. |
@@ -22,6 +22,11 @@ benchmark result.
 | `results/baseline-token-counts-2026-12-25.md` | Generated tables: 3 tokenizer identities x 4 variants x 8 languages x 5 tasks. |
 
 ## Reproduce
+
+To compare two revisions, build each in its own `CARGO_TARGET_DIR` and check that
+the two binaries differ: with a shared one, Cargo can take the second revision as
+up to date and leave the first one's binary in place. The A/B scripts refuse two
+identical binaries unless `--same-binary` declares an A/A control.
 
 Use the pinned tokenizer environment and write raw outputs outside the repository.
 The paths below are examples.
