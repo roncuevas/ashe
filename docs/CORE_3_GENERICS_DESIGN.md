@@ -170,24 +170,27 @@ Generator and harness: `docs/research/core-3/scale_bench.py`. Two programs:
 
 The harness generates the source, computes the exact expected stdout, builds with `ashe build --release`, runs the executable, and records a sample **only** when stdout equals the expected bytes, stderr is empty and the exit status is 0. Any failure aborts that configuration (no timing is recorded). Five samples per configuration.
 
-Results (`docs/research/core-3/scale_results.tsv`, release CLI at `4a13d90`, Darwin arm64, all PASS):
+Results (`docs/research/core-3/scale_results.tsv`, all PASS). Provenance recorded in the file header:
+
+- Host: Darwin 27.3.1, arm64. Clang: Homebrew `clang version 22.1.8`. Ashe: `ashe 0.1.0`, binary SHA-256 `427d556b…56db16`, built from `4a13d90`.
+- Per row, the TSV also records the source SHA-256, the executable SHA-256, and every sample.
 
 | Mode | N | Build p50 (s) | Build p95 (s) | Peak RSS (MB) | Executable (bytes) | Unique specializations (`nm`) |
 | --- | --- | --- | --- | --- | --- | --- |
-| independent | 1 | 0.282 | 0.293 | 47.3 | 34,040 | 1 |
-| independent | 10 | 0.267 | 0.580 | 47.5 | 35,048 | 10 |
-| independent | 100 | 0.276 | 0.287 | 51.5 | 45,288 | 100 |
-| independent | 512 | 0.410 | 0.474 | 76.3 | 92,632 | 512 |
-| independent | 1000 | 0.574 | 0.742 | 103.0 | 165,192 | 1000 |
-| repeated | 1 | 0.237 | 0.240 | 47.6 | 34,040 | 1 |
-| repeated | 10 | 0.256 | 0.261 | 47.5 | 34,040 | 1 |
-| repeated | 100 | 0.240 | 0.241 | 47.3 | 34,040 | 1 |
-| repeated | 512 | 0.269 | 0.271 | 54.5 | 34,040 | 1 |
-| repeated | 1000 | 0.331 | 0.337 | 62.6 | 50,568 | 1 |
+| independent | 1 | 0.236 | 0.538 | 47.5 | 34,040 | 1 |
+| independent | 10 | 0.234 | 0.236 | 47.4 | 35,048 | 10 |
+| independent | 100 | 0.267 | 0.275 | 51.5 | 45,288 | 100 |
+| independent | 512 | 0.424 | 0.530 | 76.5 | 92,632 | 512 |
+| independent | 1000 | 0.629 | 1.086 | 103.4 | 165,192 | 1000 |
+| repeated | 1 | 0.274 | 0.290 | 47.4 | 34,040 | 1 |
+| repeated | 10 | 0.346 | 0.395 | 47.5 | 34,040 | 1 |
+| repeated | 100 | 0.268 | 0.334 | 47.6 | 34,040 | 1 |
+| repeated | 512 | 0.281 | 0.342 | 54.7 | 34,040 | 1 |
+| repeated | 1000 | 0.327 | 0.405 | 62.9 | 50,568 | 1 |
 
 Notes:
-- Five samples per row; p95 is nearest-rank over five values, so it is the maximum sample. Full sample lists are in the TSV.
-- An earlier single-sample run on the same code gave higher build times (for example 1.20 s at N=1000). The machine state varies between runs; the table above is the harness output and supersedes the earlier figures. Interleaved runs and longer sampling are part of CORE-3g.
+- Five samples per row; p95 is nearest-rank over five values, so with five samples it is the maximum. Full sample lists are in the TSV.
+- Build times drift between runs on this host (an earlier run gave 1.20 s at N=1000 and a later one 0.57 s). The table is one harness run, not a benchmark claim. Interleaved, repeated runs with a fixed host state belong to CORE-3g.
 - Peak RSS includes a fixed cost of about 47 MB, which dominates small N.
 - The earlier "3 KB per instance" figure did not reproduce. Marginal size here is about 130 bytes per trivial instance, for this program only.
 - **Pending for CORE-3g (approved requirement):** cross-module specializations, recursive expansion inside the guards of §5.3, IR size, compile-time per phase, and compiler memory on realistic bodies. Each needs a fixture and an emit or phase-timing option.

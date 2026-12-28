@@ -9,7 +9,7 @@ Usage: python3 scale_bench.py <ashe-binary> <work-dir> [samples]
 Build wall time is measured with the harness clock; peak RSS and exit codes come
 from /usr/bin/time -l. Host and toolchain are printed at the top of the output.
 """
-import os, re, statistics, subprocess, sys, time
+import hashlib, os, re, statistics, subprocess, sys, time
 
 ASHE, WORK = sys.argv[1], sys.argv[2]
 SAMPLES = int(sys.argv[3]) if len(sys.argv) > 3 else 5
@@ -54,8 +54,23 @@ def pct(values, q):
     k = max(0, min(len(v) - 1, int(-(-q * len(v) // 1)) - 1))  # nearest rank
     return v[k]
 
-print(f"# host: {os.uname().sysname} {os.uname().machine}; ashe: {subprocess.run([ASHE, '--version'], capture_output=True, text=True).stdout.strip()}")
-print("mode\tn\tsamples\tp50_build_s\tp95_build_s\tpeak_rss_bytes\texe_bytes\tunique_identity_symbols\tstdout_check\tsample_list_s")
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 16), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+def first_line(cmd):
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    return (p.stdout or p.stderr).strip().splitlines()[0]
+
+# Provenance: host, toolchain and compiler identity, so later runs can be matched.
+print(f"# host: {os.uname().sysname} {os.uname().machine} {first_line(['sw_vers', '-productVersion'])}")
+print(f"# ashe: {first_line([ASHE, '--version'])}  binary_sha256={sha256(ASHE)}")
+print(f"# clang: {first_line(['clang', '--version'])}")
+print(f"# git: {first_line(['git', '-C', os.path.dirname(os.path.abspath(ASHE)), 'rev-parse', 'HEAD'])}")
+print("mode\tn\tsamples\tp50_build_s\tp95_build_s\tpeak_rss_bytes\texe_bytes\tunique_identity_symbols\tstdout_check\tsource_sha256\texe_sha256\tsample_list_s")
 os.makedirs(WORK, exist_ok=True)
 for mode, n in CONFIGS:
     d = os.path.join(WORK, f"{mode}_{n}")
@@ -75,8 +90,8 @@ for mode, n in CONFIGS:
         if r.stdout != expected or r.stderr != "" or r.returncode != 0:
             print(f"REJECTED output {mode} {n}: rc={r.returncode}", file=sys.stderr); ok = False; break
     if not ok:
-        print(f"{mode}\t{n}\t-\t-\t-\t-\t-\t-\tFAILED\t-")
+        print(f"{mode}\t{n}\t-\t-\t-\t-\t-\t-\tFAILED\t-\t-\t-")
         continue
     nm = subprocess.run(["nm", exe], capture_output=True, text=True).stdout
     uniq = sum(1 for l in nm.splitlines() if "identity" in l and " T " in l or ("identity" in l and " t " in l))
-    print(f"{mode}\t{n}\t{len(builds)}\t{pct(builds,0.5):.3f}\t{pct(builds,0.95):.3f}\t{max(rss_values)}\t{os.path.getsize(exe)}\t{uniq}\tPASS\t{','.join(f'{b:.3f}' for b in builds)}")
+    print(f"{mode}\t{n}\t{len(builds)}\t{pct(builds,0.5):.3f}\t{pct(builds,0.95):.3f}\t{max(rss_values)}\t{os.path.getsize(exe)}\t{uniq}\tPASS\t{sha256(src)}\t{sha256(exe)}\t{','.join(f'{b:.3f}' for b in builds)}")
