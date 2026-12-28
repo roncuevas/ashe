@@ -238,6 +238,40 @@ These are IEEE 754 rules and do not trap:
 - **Float is not `Hashable` (D6).** Reason: `NaN != NaN` breaks `k == k`, and equal values with different bit patterns (`-0.0`, `0.0`) need a normalization rule that is not yet specified or tested. Swift's `Double` is `Hashable`; Ashe waits for an explicit normalization rule before accepting it.
 - Printing: `-0.0` prints `-0.0` after CORE-2B-0 (see D9). NaN prints `nan`; infinities print `inf` and `-inf`.
 
+### 5.5a CORE-2B-3 evidence
+
+- **Rules (D18, D19):** a `Float64` literal that rounds to infinity is `semantic.float_literal_out_of_range` at the literal's span; check, build and run agree. IEEE 754 runtime semantics in both profiles. The frontend has no float constant evaluator; LLVM may fold when results are observably identical.
+- **Matrix:** every case prints one expression over constant operands and again over operands returned by an external C function, which LLVM cannot inline or fold. Both prints equal an oracle computed without Ashe or LLVM: binary64 with hardware arithmetic, binary32 with exact rational rounding (ties to even). Covered: division by zero, signed zeros, NaN and infinity from arithmetic, all six comparisons over NaN, infinities and signed zeros, overflow, gradual underflow to subnormals and to signed zero, rounding ties, and ordinary rounding. NaN is checked by comparison and printed as `nan`; NaN payload and sign are not asserted.
+- **IR:** emitted float operations carry no fast-math flags (`fast`, `nnan`, `ninf`, `nsz`, `arcp`, `contract`, `afn`, `reassoc`). Under `clang -O2` the calls into the opaque library are kept.
+- **Checked conversion:** `Int(Float64)` and `Int(Float32)` raise `ConversionError` for NaN and infinities and return `0` for `-0.0`.
+- **Limits:** `Float32` cannot cross the FFI boundary (rejected, §5.1), so the dynamic `Float32` variant passes through `Float64` and then `Float32(...)`. That conversion is correctly rounded, and the test inputs were checked to round the same way directly. Only one host was exercised for this slice; no performance claim is made.
+
+### 5.5b CORE-2B-3 audit classification
+
+Each item was checked against the code and by running probes in Debug and Release before implementation. Classes: **implemented** (behaviour already correct), **tests** (behaviour correct, test added), **functional** (behaviour changed).
+
+| Item | Class | Result |
+| --- | --- | --- |
+| NaN comparisons | tests | IEEE: `==`, `<`, `<=`, `>`, `>=` false and `!=` true for NaN |
+| Infinities | tests | `inf - inf` and `0 * inf` are NaN; `inf == inf` is true |
+| Signed zero | tests | `-0.0 == 0.0`; `-0.0` prints `-0.0`; `1 / -0.0` is `-inf` |
+| Division by zero | tests | no trap; `±inf` or NaN |
+| Overflow | tests | to signed infinity |
+| Underflow, subnormals | tests | gradual; `min * 0.5` is `0.0` (tie to even); signed zero from underflow |
+| Rounding ties | tests | binary64 and binary32 add, mul, div round to nearest, ties to even |
+| Literal overflow | **functional** | `Float64` literal rounding to infinity was a codegen error; now semantic (D18), same rule as `Float32` |
+| Debug and Release | tests | the matrix runs in both profiles |
+| Fast-math and contraction | implemented, tests | no flags in emitted IR; checked by an IR assertion |
+| Constant vs runtime | tests | the frontend has no float folder; LLVM folding is checked against dynamic results |
+| Int to Float | implemented | rounds to nearest, ties to even (`Float(9007199254740993) == 9007199254740992.0`) |
+| Float to Int | implemented, tests | checked; NaN, infinities and fractions throw `ConversionError`; `-0.0` gives `0` |
+| `Hashable` for Float | deferred | D6 |
+| `truncatingRemainder` | deferred | D4 |
+| `Float(exactly:)`, `Float32(exactly:)` | deferred | D10, D17 |
+| NaN payload and sign | not guaranteed | D19; only the class `nan` is asserted |
+
+References used for comparison: Rust's `f64` documentation (`as` saturates and maps NaN to `0`; `to_int_checked` returns `None` on NaN, infinity, fraction or range); Swift's stdlib (`Int(_:)` traps on NaN, infinity or out of range and truncates; `Int(exactly:)` returns `nil` for fractions); IEEE 754 for the arithmetic rules. The Rust and Swift sources were fetched in this audit. The IEEE rules come from the standard, not from a fetched copy.
+
 ### 5.6 Float to integer, full table
 
 | Input | `Int(x)` (existing) | `try UInt8(x)` (new, typed) | `UInt8(exactly: x)` |
@@ -350,7 +384,7 @@ IO depends on byte buffers and typed async errors. `UInt8`, `Bytes`, and error p
 | **CORE-2B-0** | Shortest round-trip `Float64` printing; exact integer printing | **Integrated** (PR #119, merge `5c533b0`): vendored Ryu digit core, Ashe layout, tests. Validated on Fedora ARM64, Ubuntu x86_64 and macOS ARM64; post-merge CI and Fedora 44 pass on `main`. Reuse record: `docs/reuse-decisions.md`. Debt: `docs/FLOAT64_TEXT_FORMAT.md` §8 |
 | **CORE-2B-1** | `Float32`, literals, explicit rounding, `Float32(exactly:)` | **Integrated** (PR #134, merge `cd89fe1`, 2026-12-28; post-merge CI and fuzzing on `main` passed): binary32 type, contextual literals rounded once, arithmetic, comparisons, `Float64(x)` widening, `Float32(Int)`, shortest binary32 text from vendored `ryu_f2s.c`, composition with locals, parameters, structs, arrays, optionals, generics and values live across `await`. Explicit `Float64` to `Float32` narrowing per D17 (IEEE 754 rounding, no `Result`, `fptrunc`). Deferred: `Float32(exactly:)`, FFI/C-module/Rust boundaries (rejected with diagnostics) |
 | **CORE-2B-2** | `%` for integers; `checkedRemainder`; `MIN % -1` per D3 | **Integrated** (PR #125, merge `729bb8f`): `srem`/`urem` behind the zero and `MIN`/`-1` guards in Debug and Release, `checkedRemainder`, integer-only typing; float `%` rejected. Post-merge CI and fuzzing on `main` passed. Debt: width- and sign-aware constant folding (§5.3) |
-| **CORE-2B-3** | NaN, infinity, negative zero; float not `Hashable`; `truncatingRemainder` only if needed | not started |
+| **CORE-2B-3** | NaN, infinity, negative zero; IEEE special cases in Debug and Release; float not `Hashable`; `truncatingRemainder` only if needed | **Implemented** on `feat/core-2b-3-ieee-semantics`: D18 literal diagnostic for `Float64` (same rule as `Float32`, now reporting the literal's type); IEEE matrix in `crates/ashe-cli/tests/float_ieee.rs` (89 cases × 2 widths × 2 profiles, independent oracle, constant and dynamic variants, optimizer and fast-math checks). Audit classification in §5.5b. `Hashable` and `truncatingRemainder` stay deferred |
 
 ### 10.1 Acceptance criteria
 
