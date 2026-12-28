@@ -65,5 +65,5 @@ pub fn package_symbols(
     root: &Path,
     generated: GeneratedModules<'_>,
 ) -> Result<Vec<SymbolRecord>, QueryError> {
-    Ok(Snapshot::load(root, generated, Facts::default())?.symbols())
+    Ok(Snapshot::load(root, generated, Facts::default())?.declarations)
 }

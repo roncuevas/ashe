@@ -51,6 +51,9 @@ impl Facts {
 
 /// A package that loaded, resolved and passed analysis.
 pub struct Snapshot {
+    /// Built before the analysis: built after it, they land in new pages and
+    /// raise the peak memory of a listing.
+    pub(crate) declarations: Vec<SymbolRecord>,
     pub(crate) project: LoadedProject,
     pub(crate) facts: Facts,
     /// Empty unless references were recorded.
@@ -78,6 +81,7 @@ impl Snapshot {
     ) -> Result<Self, QueryError> {
         let project =
             load_project_sources(root, LockPolicy::Ignore, generated).map_err(QueryError::Load)?;
+        let declarations = package_declarations(project.modules(), project.root_name());
         let (resolved, references) = if facts.references || facts.bindings {
             project.clone().resolve_recording()
         } else {
@@ -98,6 +102,7 @@ impl Snapshot {
         };
         Ok(Self {
             project,
+            declarations,
             facts,
             references,
             recorded,
@@ -112,8 +117,8 @@ impl Snapshot {
 
     /// The top-level declarations of the root package, sorted by
     /// `(package, module, file, range.start)`.
-    pub fn symbols(&self) -> Vec<SymbolRecord> {
-        package_declarations(self.project.modules(), self.project.root_name())
+    pub fn symbols(&self) -> &[SymbolRecord] {
+        &self.declarations
     }
 
     /// The analyzed text of `range` in `file`, named as query results name it.

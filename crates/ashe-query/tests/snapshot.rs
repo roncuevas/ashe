@@ -108,7 +108,7 @@ fn a_later_edit_does_not_reach_a_loaded_snapshot() {
     let root = package("edited", true);
     let snapshot = ok(Snapshot::load(&root, &nothing, Facts::ALL));
     let before = answers(&snapshot);
-    let symbols = snapshot.symbols();
+    let symbols = snapshot.symbols().to_vec();
 
     fs::remove_dir_all(&root).expect("the package goes away");
 
