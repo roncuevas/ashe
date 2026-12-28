@@ -80,24 +80,26 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     }
                 }
             }
-            ExpressionKind::FloatLiteral(value) => match value.parse::<f64>() {
-                Ok(value) if value.is_finite() => Value {
-                    type_: expression.type_.clone(),
-                    operand: format!("0x{:016X}", value.to_bits()),
-                },
-                _ => {
-                    self.report(
-                        CodegenErrorKind::InvalidLiteral(
-                            "floating-point literal is not finite or valid",
-                        ),
-                        expression.span,
-                    );
-                    Value {
-                        type_: Type::Float64,
-                        operand: "0x0000000000000000".to_owned(),
+            ExpressionKind::FloatLiteral(value) => {
+                match float_literal_bits(&expression.type_, value) {
+                    Some(bits) => Value {
+                        type_: expression.type_.clone(),
+                        operand: format!("0x{bits:016X}"),
+                    },
+                    _ => {
+                        self.report(
+                            CodegenErrorKind::InvalidLiteral(
+                                "floating-point literal is not finite or valid",
+                            ),
+                            expression.span,
+                        );
+                        Value {
+                            type_: Type::Float64,
+                            operand: "0x0000000000000000".to_owned(),
+                        }
                     }
                 }
-            },
+            }
             ExpressionKind::CharacterLiteral(value) => Value {
                 type_: Type::Char,
                 operand: (*value as u32).to_string(),
@@ -335,7 +337,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                             expression.span,
                         );
                     }
-                    (UnaryOperator::Negative, Type::Float64) => "fneg",
+                    (UnaryOperator::Negative, Type::Float32 | Type::Float64) => "fneg",
                     _ => {
                         self.report(
                             CodegenErrorKind::UnsupportedExpression("unary operand type"),
@@ -437,5 +439,25 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             type_: expression.type_.clone(),
             operand: result.operand,
         }
+    }
+}
+
+/// The LLVM hexadecimal bit pattern of a finite floating-point literal typed
+/// `expression_type`. A `Float32` literal is parsed directly to binary32 and its
+/// value is widened exactly to the double encoding that LLVM requires for
+/// `float` constants, so no second rounding happens. `None` if the text is not
+/// a finite value of that width.
+fn float_literal_bits(expression_type: &Type, text: &str) -> Option<u64> {
+    match expression_type {
+        Type::Float32 => text
+            .parse::<f32>()
+            .ok()
+            .filter(|value| value.is_finite())
+            .map(|value| f64::from(value).to_bits()),
+        _ => text
+            .parse::<f64>()
+            .ok()
+            .filter(|value| value.is_finite())
+            .map(f64::to_bits),
     }
 }

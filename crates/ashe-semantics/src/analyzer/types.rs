@@ -14,7 +14,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     && IntegerKind::from_type_name(name) == Some(IntegerKind::INT)
                     && !self.signatures.contains_key(name)
                     && arguments.first().is_some_and(|argument| {
-                        self.expression_types.get(&argument.span) == Some(&Type::Float64)
+                        matches!(
+                            self.expression_types.get(&argument.span),
+                            Some(Type::Float32 | Type::Float64)
+                        )
                     })
                 {
                     return Some(Type::Enum("ConversionError".to_owned()));
@@ -117,6 +120,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         IntegerKind::from_type_name(name).map(Type::Integer)
                     }
                     "Float" | "Float64" => Some(Type::Float64),
+                    "Float32" => Some(Type::Float32),
                     "Bool" => Some(Type::Bool),
                     "Char" => Some(Type::Char),
                     "String" => Some(Type::String),

@@ -66,6 +66,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 copyable
             }
             Type::Integer(_)
+            | Type::Float32
             | Type::Float64
             | Type::Bool
             | Type::Char

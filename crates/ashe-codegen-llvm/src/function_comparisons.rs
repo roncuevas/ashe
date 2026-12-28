@@ -208,7 +208,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     "  {result} = phi i1 [ {payload_result}, %{payload_end} ], [ {empty_result}, %{empty_end} ]"
                 );
             }
-            Type::Float64 => {
+            Type::Float32 | Type::Float64 => {
                 let float_predicate = match operator {
                     BinaryOperator::Equal => "oeq",
                     BinaryOperator::NotEqual => "une",
@@ -220,8 +220,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 };
                 let _ = writeln!(
                     self.output,
-                    "  {result} = fcmp {float_predicate} double {}, {}",
-                    left.operand, right.operand
+                    "  {result} = fcmp {float_predicate} {} {}, {}",
+                    llvm_type(&left.type_).expect("float primitive type"),
+                    left.operand,
+                    right.operand
                 );
             }
             Type::String

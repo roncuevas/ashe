@@ -40,6 +40,7 @@ impl ModuleEmitter {
                 let bytes = u128::from(kind.bits / 8);
                 Some((bytes, bytes))
             }
+            Type::Float32 => Some((4, 4)),
             Type::Float64 => Some((8, 8)),
             Type::String
             | Type::Error
