@@ -1,6 +1,6 @@
 # AI-2 slice 2b: references to locals, parameters and members (design proposal)
 
-**Status:** approved on 2026-12-27 with the conditions recorded below (F1–F6, section 11). Only **2b-1** (locals and parameters) is authorized for implementation, in its own pull request, which is not to be merged without authorization. 2b-2, 2c, partial analysis and AI-3 are not authorized. Slice 2a is closed; the overall design and its constraints (E1–E6) stay in [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md).
+**Status:** approved on 2026-12-27 (F1–F6, section 11). **2b-1 is closed** (PR #118, squash commit `69bbc5f`; section 14). 2b-2 is designed in [`AI_NATIVE_AI2_SLICE2B2_DESIGN.md`](AI_NATIVE_AI2_SLICE2B2_DESIGN.md); G1–G5 are approved and its implementation is authorized in its own pull request, not to be merged without authorization. 2c, partial analysis and AI-3 are not authorized.
 
 ## 1. Scope
 
@@ -102,8 +102,8 @@ Neither is fixed here, and no test pins either behaviour: tests assert agreement
 
 | Phase | Content | Compiler change | Status |
 |---|---|---|---|
-| 2b-1 | Parameters and locals, captures included | definition index on bindings; recorder | implemented, not merged (section 13) |
-| 2b-2 | Fields, cases, requirements and their relations | recorder at member decisions; resolver declaration table | not authorized |
+| 2b-1 | Parameters and locals, captures included | definition index on bindings; recorder | closed (sections 13 and 14) |
+| 2b-2 | Fields, cases, requirements and their relations | recorder at member decisions; owners by declaration span ([design](AI_NATIVE_AI2_SLICE2B2_DESIGN.md), which replaces the resolver table of section 2) | authorized, not yet merged |
 
 Each is one pull request with its own gate.
 
@@ -142,7 +142,7 @@ Approved on 2026-12-27.
 - References to argument labels.
 - Name spans from a future AST/CST (section 6).
 
-## 13. 2b-1 implementation (2026-12-27, not merged)
+## 13. 2b-1 implementation (2026-12-27)
 
 `analyze_recording` returns the unchanged `Analysis` plus the definitions and uses, recorded where `analyzer` introduces and looks up bindings. Storage is alternative B; a test fixes `LocalBinding` at 80 bytes. `references` records locals only when the query can name one (a position, or an id containing `/`). Bindings of dependency, `Std` and generated modules are not targets.
 
@@ -162,3 +162,15 @@ Limits:
 - An A/A control (two copies of the Debug baseline) showed +0.65 to +0.73 ms for `check`. Debug differences below about 1 ms cannot be resolved on this host, including the +0.21 ms of large `check`.
 - With recording off, peak RSS of Release `symbols` on the large package was +0.42 MiB (about 2 %). Cause not determined; Debug did not show it.
 - The local-query cost covers recording, identity and rendering together, not recording alone.
+
+## 14. 2b-1 closure (2026-12-27)
+
+Merged through PR #118. The 4-byte definition index in `LocalBinding` was approved, keeping the observed size of 80 bytes.
+
+Accepted limitations:
+
+- Peak RSS of Release `symbols` on the large package, with recording off, was +0.42 MiB (about 2 %). Cause unknown.
+- Debug measurements cannot resolve differences below about 1 ms on the measurement host.
+- Querying a local costs more than querying its function: +1.0 ms and +0.9 MiB in Release on the 1000-binding fixture.
+- The tests do not guarantee that no use can be missing.
+- The 80-byte size is an observation on the tested 64-bit targets (macOS ARM64, Linux x86_64), not a layout guarantee for every platform. The test that fixes it may need revisiting on another target.
