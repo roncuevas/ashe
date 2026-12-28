@@ -1,6 +1,6 @@
 # Roadmap change proposal
 
-**Status:** proposed edits to the official roadmap; do not apply without owner authorization.
+**Status:** historical research proposal. The owner-approved consolidation is being carried into the existing official documents in PR B; preserve this file as decision provenance, not as a parallel or active roadmap.
 **Main baseline at PR A preparation:** `5b7fc731c05c6b54200b0e13ae63e1bb93a99eb5`.
 **Scope:** consolidate existing CORE/IO/AI-Native/runtime roadmap; this is not a parallel release roadmap.
 
