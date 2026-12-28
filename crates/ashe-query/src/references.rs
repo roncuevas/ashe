@@ -20,7 +20,7 @@ use crate::locals::locals;
 use crate::members::{Found, Members};
 use crate::positions::Positions;
 use crate::symbol::{Kind, Location, SymbolRecord};
-use crate::{QueryError, load, load_references};
+use crate::{Facts, QueryError, Snapshot};
 
 /// What to look up.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -29,6 +29,29 @@ pub enum ReferenceQuery {
     Symbol(String),
     /// The symbol named at a byte offset of a file, by its declaration or a use.
     Position { file: String, offset: usize },
+}
+
+impl ReferenceQuery {
+    /// What a [`Snapshot`] must record to answer this query. A top-level id
+    /// needs no analyzer records; a position may name anything.
+    pub fn facts(&self) -> Facts {
+        // A local id contains `/`, and a member id a `.` after its kind; no
+        // top-level id has either.
+        let bindings = match self {
+            Self::Symbol(id) => {
+                id.contains('/')
+                    || id
+                        .split_once('#')
+                        .is_some_and(|(_, rest)| rest.contains('.'))
+            }
+            Self::Position { .. } => true,
+        };
+        Facts {
+            types: false,
+            references: true,
+            bindings,
+        }
+    }
 }
 
 /// Where a declaration or use comes from.
@@ -104,26 +127,36 @@ pub fn package_references(
     generated: GeneratedModules<'_>,
     query: &ReferenceQuery,
 ) -> Result<References, QueryError> {
-    let project = load(root, generated)?;
-    // A local id contains `/`, and a member id a `.` after its kind; no
-    // top-level id has either.
-    let wants_analyzer = match query {
-        ReferenceQuery::Symbol(id) => {
-            id.contains('/')
-                || id
-                    .split_once('#')
-                    .is_some_and(|(_, rest)| rest.contains('.'))
+    Snapshot::load(root, generated, query.facts())?.references(query)
+}
+
+impl Snapshot {
+    /// The references of one declaration, parameter, local or member.
+    ///
+    /// [`QueryError::NotRecorded`] unless the snapshot recorded
+    /// [`ReferenceQuery::facts`] of `query`: answering would omit uses.
+    pub fn references(&self, query: &ReferenceQuery) -> Result<References, QueryError> {
+        if !self.facts.covers(query.facts()) {
+            return Err(QueryError::NotRecorded(query.facts()));
         }
-        ReferenceQuery::Position { .. } => true,
-    };
-    let recorded = load_references(&project, wants_analyzer)?;
-    let index = Index::new(project.modules(), project.root_name());
+        let project = &self.project;
+        references(self, project.modules(), project.root_name(), query)
+    }
+}
+
+fn references(
+    snapshot: &Snapshot,
+    modules: &[ModuleSource],
+    root_name: &str,
+    query: &ReferenceQuery,
+) -> Result<References, QueryError> {
+    let index = Index::new(modules, root_name);
 
     // Every use in the root package, by target identity.
     let mut uses = BTreeMap::<String, BTreeSet<(&str, usize, usize)>>::new();
-    for reference in &recorded.references {
+    for reference in &snapshot.references {
         let module = index.modules[&reference.module];
-        if reference.module.package != project.root_name() || is_generated(module) {
+        if reference.module.package != root_name || is_generated(module) {
             continue;
         }
         let range = index.name_range(module, reference.span, &reference.name, reference.kind);
@@ -137,7 +170,7 @@ pub fn package_references(
     // Naming every binding costs time, so only a query that can name one does.
     let mut bindings = match query {
         ReferenceQuery::Symbol(id) if !id.contains('/') => Vec::new(),
-        _ => locals(&index, &recorded.analyzed.locals, &recorded.files),
+        _ => locals(&index, &snapshot.recorded.locals, &snapshot.files),
     };
 
     let at = |offset: usize, file: &str, name: (&str, usize, usize)| {
@@ -193,7 +226,7 @@ pub fn package_references(
             };
             (target, local.file, local.definition, local.uses, None)
         } else {
-            let members = Members::new(&index, &recorded.analyzed.members, &recorded.files);
+            let members = Members::new(&index, &snapshot.recorded.members, &snapshot.files);
             let member = match query {
                 ReferenceQuery::Symbol(id) => members
                     .by_id(id)

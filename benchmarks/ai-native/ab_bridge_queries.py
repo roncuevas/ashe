@@ -144,6 +144,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--warmup", type=int, default=5)
     p.add_argument("--repeats", type=int, default=60)
+    p.add_argument("--same-binary", action="store_true",
+                   help="the two binaries are intentionally identical (A/A control)")
     a = p.parse_args(argv)
     if a.repeats < 1 or a.warmup < 0:
         p.error("--repeats must be at least 1 and --warmup at least 0")
@@ -151,6 +153,10 @@ def main(argv: list[str] | None = None) -> int:
         if not path.is_file():
             p.error(f"{flag} is not a file: {path}")
     binaries = {"baseline": a.baseline.resolve(), "candidate": a.candidate.resolve()}
+    try:
+        hashes = ab.binary_hashes(binaries, a.same_binary)
+    except ValueError as error:
+        p.error(str(error))
 
     with tempfile.TemporaryDirectory(prefix="ashe-0b-") as d:
         work = Path(d).resolve()
@@ -195,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
                 "repository_revision": measure_cli.repository_revision(ROOT),
                 "host": platform.platform(),
                 "machine": platform.machine(),
-                "binaries": {label: ab.sha256_file(path) for label, path in binaries.items()},
+                "binaries": hashes,
                 "bridge_inputs": {
                     "v1_recipe": ab.sha256_file(v1 / "AsheBridge.toml"),
                     "v2_recipe": ab.sha256_file(v2 / "AsheBridge.toml"),

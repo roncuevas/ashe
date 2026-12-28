@@ -193,33 +193,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
     }
 
+    /// `Target(value)` for a `Float64` value. Out-of-range and fractional
+    /// values trap through the legacy conversion text. Every integer target
+    /// uses the same range and fraction checks as `T(exactly:)`.
     pub(super) fn checked_float_to_integer(
         &mut self,
         kind: IntegerKind,
         value: Value,
         span: Span,
     ) -> Value {
-        let ty = llvm_integer(kind);
-        let half_range_exponent = u32::from(kind.bits) - 1;
-        let minimum = double_power_of_two(half_range_exponent, true);
-        let maximum_exclusive = double_power_of_two(half_range_exponent, false);
-        let at_or_above_minimum = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {at_or_above_minimum} = fcmp oge double {}, {minimum}",
-            value.operand
-        );
-        let below_maximum = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {below_maximum} = fcmp olt double {}, {maximum_exclusive}",
-            value.operand
-        );
-        let in_range = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {in_range} = and i1 {at_or_above_minimum}, {below_maximum}"
-        );
+        let in_range = self.float_to_integer_in_range(kind, &value.operand);
         let range_error = self.label("conversion.range.error");
         let in_range_label = self.label("conversion.in.range");
         let _ = writeln!(
@@ -233,28 +216,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.route_error(&error, span);
 
         self.start_block(&in_range_label);
-        let truncated = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {truncated} = fptosi double {} to {ty}",
-            value.operand
-        );
-        let round_trip = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {round_trip} = sitofp {ty} {truncated} to double"
-        );
-        let integral = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {integral} = fcmp oeq double {}, {round_trip}",
-            value.operand
-        );
+        let (truncated, whole) = self.float_to_integer_truncate(kind, &value.operand);
         let fraction_error = self.label("conversion.fraction.error");
         let success = self.label("conversion.ok");
         let _ = writeln!(
             self.output,
-            "  br i1 {integral}, label %{success}, label %{fraction_error}"
+            "  br i1 {whole}, label %{success}, label %{fraction_error}"
         );
         self.terminated = true;
         self.start_block(&fraction_error);
@@ -266,6 +233,56 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             type_: Type::Integer(kind),
             operand: truncated,
         }
+    }
+
+    /// `i1` true when the double `operand` lies in the target range. The
+    /// comparisons are ordered, so NaN is never in range.
+    pub(super) fn float_to_integer_in_range(&mut self, kind: IntegerKind, operand: &str) -> String {
+        let (minimum, maximum_exclusive) = float_integer_bounds(kind);
+        let at_or_above = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {at_or_above} = fcmp oge double {operand}, {minimum}"
+        );
+        let below = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {below} = fcmp olt double {operand}, {maximum_exclusive}"
+        );
+        let in_range = self.temp();
+        let _ = writeln!(self.output, "  {in_range} = and i1 {at_or_above}, {below}");
+        in_range
+    }
+
+    /// Truncates a double already known to be in range and reports whether it
+    /// was whole. The truncation is `fptoui` for unsigned targets.
+    pub(super) fn float_to_integer_truncate(
+        &mut self,
+        kind: IntegerKind,
+        operand: &str,
+    ) -> (String, String) {
+        let ty = llvm_integer(kind);
+        let (truncate, widen) = if kind.signed {
+            ("fptosi", "sitofp")
+        } else {
+            ("fptoui", "uitofp")
+        };
+        let truncated = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {truncated} = {truncate} double {operand} to {ty}"
+        );
+        let round_trip = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {round_trip} = {widen} {ty} {truncated} to double"
+        );
+        let whole = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {whole} = fcmp oeq double {operand}, {round_trip}"
+        );
+        (truncated, whole)
     }
 
     pub(super) fn integer_wrapping_or_saturating(
@@ -386,5 +403,19 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             type_: Type::Integer(kind),
             operand: result,
         }
+    }
+}
+
+/// `[minimum, maximum)` of a float to integer conversion as LLVM double
+/// constants. Signed targets are symmetric; unsigned targets start at zero.
+pub(super) fn float_integer_bounds(kind: IntegerKind) -> (String, String) {
+    let bits = u32::from(kind.bits);
+    if kind.signed {
+        (
+            double_power_of_two(bits - 1, true),
+            double_power_of_two(bits - 1, false),
+        )
+    } else {
+        ("0.0".to_owned(), double_power_of_two(bits, false))
     }
 }

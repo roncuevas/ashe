@@ -33,11 +33,14 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             if let Some(target) = float_target {
                 return self.float_conversion(target, value, expression.span);
             }
-            if let Some(target) = integer_target
-                && !(target == IntegerKind::INT
-                    && matches!(value.type_, Type::Float32 | Type::Float64))
-            {
-                let Type::Integer(source) = arguments[0].type_ else {
+            let target = integer_target.expect("a conversion has a float or integer target");
+            if let Type::Integer(source) = arguments[0].type_ {
+                return self.integer_conversion(source, target, value);
+            }
+            let float = match value.type_ {
+                Type::Float32 => self.widen_float32(value),
+                Type::Float64 => value,
+                _ => {
                     self.report(
                         CodegenErrorKind::UnsupportedExpression("integer conversion operand"),
                         expression.span,
@@ -46,28 +49,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                         type_: expression.type_.clone(),
                         operand: "undef".to_owned(),
                     };
-                };
-                return self.integer_conversion(source, target, value);
-            }
-            if integer_target.is_some() && value.type_ == Type::Float32 {
-                let widened = self.widen_float32(value);
-                return self.checked_float_to_integer(IntegerKind::INT, widened, expression.span);
-            }
-            match (integer_target, &value.type_) {
-                (Some(_), Type::Float64) => {
-                    return self.checked_float_to_integer(IntegerKind::INT, value, expression.span);
                 }
-                _ => {
-                    self.report(
-                        CodegenErrorKind::UnsupportedExpression("numeric conversion operand"),
-                        expression.span,
-                    );
-                    return Value {
-                        type_: expression.type_.clone(),
-                        operand: "undef".to_owned(),
-                    };
-                }
-            }
+            };
+            return self.checked_float_to_integer(target, float, expression.span);
         }
         if function == "print" {
             if let [argument] = arguments {

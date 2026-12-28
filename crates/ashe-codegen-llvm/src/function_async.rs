@@ -86,6 +86,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let output_type = output_type.as_ref().clone();
         let failure_type = failure_type.as_deref().cloned();
         let future = self.expression(future_expression);
+        // Registered before the awaited future's owner, which is dropped first.
+        let held_temporaries = self.hold_temporaries_across_suspension();
         let temporary_owner = if future_expression.ownership == ValueOwnership::Owned {
             let name = format!("__ashe_await_temporary_{}", self.next_value);
             let slot = self.stack_slot("ptr");
@@ -230,6 +232,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
 
         self.start_block(&complete_label);
+        self.release_held_temporaries(&held_temporaries);
         let alignment = async_promise_alignment(&output_type, self.module).unwrap_or(8);
         let promise = self.temp();
         let _ = writeln!(
