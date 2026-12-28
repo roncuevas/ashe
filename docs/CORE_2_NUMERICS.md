@@ -12,6 +12,8 @@ Constraints (unchanged): every existing operator and equivalence is kept. Ordina
 
 The owner approved the design direction that unary `-` bind more tightly than multiplication, following Rust, Swift and Ruby conventions. This direction is separate from CORE-2's numbered D1–D15 list above and does not change the implemented parser or current language behavior. Specify grammar, associativity, ordering relative to other prefix operators, negative literal parsing, `Int.min`, overflow, division/remainder interactions and compatibility before implementing remainder in CORE-2B-2. Keep the detailed grammar and semantic edge cases open until that specification is reviewed. The existing research prototype and measurements are not implementation evidence.
 
+> **Update (2026-12-28).** `%` landed before this specification, so the ordering above no longer applies. The owner approved the grammar with `%` at the level of `*` and `/`; see [`A1_UNARY_PRECEDENCE_SPEC.md`](research/A1_UNARY_PRECEDENCE_SPEC.md). The sign precedence is not implemented yet.
+
 ---
 
 ## 1. Current state, verified
