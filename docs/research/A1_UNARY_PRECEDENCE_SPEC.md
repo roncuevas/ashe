@@ -1,9 +1,10 @@
 # A1: unary minus precedence specification
 
-Status: **semantic directions accepted by the owner (2026-12-27); grammar awaiting final approval.** This document changes no parser, grammar, or semantics. It does not authorize implementation (A1-IMPL).
+Status: **approved by the owner (2026-12-28).** This document changes no parser, grammar, or semantics. The implementation (A1-IMPL) goes in its own pull request.
 
-- **Accepted:** the directions recorded in [section 9.1](#91-accepted-directions).
-- **Awaiting approval:** the grammar in [section 3.3](#33-proposed-grammar), and one contradiction in the literal rule ([section 4.2](#42-contradiction-conversion-arguments)).
+- **Approved:** the grammar in [section 3.3](#33-proposed-grammar), the literal and conversion rules in [section 4](#4-integer-edge-cases), and the tests in [section 8](#8-required-tests-for-a1-impl). [Section 9](#9-decisions) records each decision.
+- **Authorization:** A1-IMPL may start from `main` once this document is integrated. Merging A1-IMPL needs separate explicit authorization.
+- **Wording:** "Today" means the compiler before A1-IMPL, and "Proposed" means the approved behavior.
 - **Origin of the direction:** [`CORE_2_NUMERICS.md`](../CORE_2_NUMERICS.md), "Cross-cutting unary-minus direction"; D1 in [`CORE_LANGUAGE_II.md`](../CORE_LANGUAGE_II.md) and [`ARCHITECTURE_DECISION_MATRIX.md`](ARCHITECTURE_DECISION_MATRIX.md).
 - **Baseline:** `origin/main` at `5c533b0`. The first revision used `ae24c80`; the evidence was run again after PR #119 changed `Float64` text.
 - **Out of scope:** implementing `%`, changing rule D3, float remainder, trap reporting (A12), `Float64` text.
@@ -13,7 +14,7 @@ Status: **semantic directions accepted by the owner (2026-12-27); grammar awaiti
 1. Today prefix `-` and `+` absorb a following `*` or `/`: `-a * b` is `-(a * b)`. The proposal makes them bind like `~`: `(-a) * b`.
 2. **The change can alter results, not only traps.** `12 / -2 * 3` prints `-2` today and would print `-18`. Earlier research said this could not happen; [section 5.1](#51-correction-to-earlier-research) corrects it.
 3. The parser change is small and needs no lexer, AST, semantic, or codegen change.
-4. The accepted signed-minimum rule already holds for every signed width when a literal takes its type from context. Conversion arguments such as `Int8(-+128)` follow a different, documented rule.
+4. The accepted signed-minimum rule already holds for every signed width when a literal takes its type from context. Conversion arguments such as `Int8(-+128)` keep their own documented rule: they are evaluated as `Int` first ([section 4.2](#42-literals-by-context-and-conversion-arguments)).
 
 ## 2. Evidence
 
@@ -81,7 +82,7 @@ Repetition is greedy: the innermost open rule takes the next operator. This is w
 
 ### 3.3 Proposed grammar
 
-**Only `unary` changes.** Every other rule stays as written above.
+Approved on 2026-12-28. **Only `unary` changes.** Every other rule stays as written above, including `multiplicative := unary (("*" | "/") unary)*`. `!`, `await`, `try`, and `postfix` have no functional change.
 
 ```text
 unary          := ("-" | "+" | "~") unary
@@ -142,12 +143,12 @@ Postfix forms bind tighter than every prefix, today and after the change. A conv
 
 ### 3.6 `!` stays unchanged
 
-The owner accepted leaving `!` alone if its precedence is correct and adds no inconsistency. The check gives this result:
+The owner approved leaving `!` as it is and documenting the difference from the reference languages. The check behind that decision:
 
 - **No functional problem.** `!a == b` is `(!a) == b` and `!a && b` is `(!a) && b`. The odd case is `!a * b`, which groups as `!(a * b)`. It is a type error under either grouping, because `*` and `/` never take or return `Bool`. No accepted program depends on it.
-- **One irregularity in the grammar.** `!` would be the only operator prefix whose operand is a `multiplicative`. Swift, Rust, and Ruby bind `!` as tightly as unary `-`.
+- **One documented difference.** In Swift, Rust, and Ruby, `!` binds as tightly as unary `-`, so `!a * b` is `(!a) * b`. In Ashe, `!` is the only operator prefix whose operand is a `multiplicative`, so `!a * b` is `!(a * b)`. Section 3.7 shows the measured groupings.
 
-Leaving it follows the decision and has no visible effect. It would matter only if operator overloading let `*` accept or return `Bool`, a question that `OPEN_QUESTIONS.md` keeps open. It is recorded here instead of widening A1.
+The difference has no effect on accepted programs. It shows only in the syntax tree and in the position of the type error. It would matter only if operator overloading let `*` accept or return `Bool`, a question that `OPEN_QUESTIONS.md` keeps open. It is recorded here instead of widening A1.
 
 ### 3.7 Comparison with Swift, Rust, and Ruby
 
@@ -193,7 +194,7 @@ The rules in this section exist today and stay in force. A1 changes only which o
 
 ### 4.1 Signed minimum as a literal
 
-The magnitude of a signed minimum does not fit its own type: `128` is not an `Int8`, and `9223372036854775808` is not an `Int`. The accepted rule is:
+The magnitude of a signed minimum does not fit its own type: `128` is not an `Int8`, and `9223372036854775808` is not an `Int`. The approved rule covers literals that take their type from context:
 
 > An integer literal that is the direct operand of unary `-` is typed as one signed value. Parentheses around the literal are transparent. No other operator is.
 
@@ -224,26 +225,37 @@ A1 also fixes four rejected forms, because the literal becomes the direct operan
 | `const x: Int8 = -64 * 2` | Rejected | `-128` |
 | `x * -128 / 2` with `x: Int8 = 1` | Rejected | `-64` |
 
-### 4.2 Contradiction: conversion arguments
+### 4.2 Literals by context and conversion arguments
 
-The accepted rule says `-+128` is invalid for `Int8` and `--128` overflows. Inside a conversion to a **narrow** type, some of these forms are accepted today:
+The owner approved **K1**: the rule in section 4.1 covers literals typed by context, and conversion arguments keep [`CORE_2_NUMERICS.md`](../CORE_2_NUMERICS.md) §14.7 and its tests. A1 adds no special case that rejects `Int8(-+128)` or `Int8(---128)`.
+
+Five situations look alike and must stay distinct:
+
+| # | Situation | Rule | Example |
+| --- | --- | --- | --- |
+| L1 | Literal typed by context | The expression has the type its context gives. Every literal and every intermediate value must fit that type | `const x: Int8 = -+128` is rejected: `128` is not an `Int8` |
+| L2 | Expression evaluated as `Int`, then converted | An argument of `T(...)` that is not a direct literal is ordinary `Int` arithmetic. Only its final value must fit `T` | `Int8(-+128)`, `Int8(---128)`, and `Int8(100 + 100 - 100)` are accepted |
+| L3 | Minimum literal | A literal directly under unary `-` is one signed value, in the type from context or in a signed conversion target. Parentheses are transparent | `const x: Int8 = -128`, `Int8(-128)`, `Int(-9223372036854775808)` |
+| L4 | Overflow during evaluation | An intermediate value does not fit the type of the evaluation. Compile error when constant, trap otherwise. It happens before the conversion, so `exactly:` does not turn it into `failure` | `Int(-+9223372036854775808)` is rejected; `Int8(exactly: -n)` traps for `n = Int.min` |
+| L5 | Value outside the target | The evaluation succeeds and the result does not fit `T`. `T(x)`: compile error when constant, trap otherwise. `T(exactly: x)`: `failure` | `Int8(--128)` is rejected; `Int8(exactly: --128)` is `failure`; `Int8(n)` traps for `n = 200` |
+
+L4 and L5 share the constant diagnostic `integer overflow in constant expression`. The difference is visible with `exactly:`.
+
+Results by argument form, the same today and after A1:
 
 | Argument | `Int8(...)`, `Int16`, `Int32` | `Int(...)`, `Int64` | `Int8(exactly: ...)` |
 | --- | --- | --- | --- |
 | `-M`, `-(M)`, `+-M` | `MIN` | `MIN` | `success(MIN)` |
-| `-+M`, `-(+M)` | **`MIN`** | Rejected | **`success(MIN)`** |
-| `---M` | **`MIN`** | Rejected | **`success(MIN)`** |
-| `--M` | Rejected, constant overflow | Rejected | `failure` at run time |
-| `M`, `+M`, `-(M + 1)` | Rejected, constant overflow | Rejected | `failure` at run time |
+| `-+M`, `-(+M)` | `MIN` (L2) | Rejected (L4) | `success(MIN)` (L2) |
+| `---M` | `MIN` (L2) | Rejected (L4) | `success(MIN)` (L2) |
+| `--M` | Rejected (L5) | Rejected (L4) | `failure` (L5) |
+| `M`, `+M`, `-(M + 1)` | Rejected (L5) | Rejected | `failure` (L5) |
 
-**Why.** A conversion argument that is not a direct literal is evaluated as `Int` and then converted. `-(+128)` is a valid `Int`, and `-128` fits `Int8`. For `Int` there is no wider type, so the same form fails. This is deliberate: `CORE_2_NUMERICS.md` §14.7 documents `Int8(-(+128))` as accepted, and tests in `ashe-semantics` and `ashe-cli` assert it. A1 neither causes nor changes it.
+For `Int` there is no wider signed type to evaluate in, so L2 gives no extra room.
 
-| Option | Contract | Consequence |
-| --- | --- | --- |
-| K1. Scope the rule | The rule covers literals typed by context. A conversion argument keeps §14.7: it is evaluated as `Int` first | No behavior change. `const x: Int8 = -+128` is rejected while `Int8(-+128)` is accepted, as with `Int8(100 + 100 - 100)`, which is also evaluated as `Int` |
-| K2. Apply the rule inside conversions | `Int8(-+128)` and `Int8(---128)` are rejected | Reverses §14.7 and its tests. Needs a special case for sign chains, while other arithmetic in the argument stays in `Int` |
+**What A1 changes here.** Only the grouping inside an argument, as anywhere else: `Int8(12 / -2 * 3)` goes from `-2` to `-18`, and `Int8(-n * 0)` with `n = Int.min` goes from `0` to a trap. The conversion rules and checks are the same in Debug and Release.
 
-*Suggested:* K1. A conversion exists to turn a wider value into a narrower one, and K2 would treat signs differently from every other operator there.
+**Existing gap, outside A1.** The subject of a `switch` skips the constant check. `switch Int8(exactly: --9223372036854775808)` compiles and traps at run time, and an argument with a literal outside `Int` fails with a code generation error instead of a semantic one. Bindings report both correctly. The same happens with `5.checkedAdd(9223372036854775807 + 1)`, so signs and conversions are not the cause. It needs its own change; A1 tests must bind the result before the `switch`.
 
 ### 4.3 Ordinary operations
 
@@ -375,7 +387,7 @@ Draft text for the release that contains A1-IMPL:
 
 ## 7. Changes A1-IMPL would make
 
-These are listed for review only.
+This is the approved scope of A1-IMPL.
 
 | Area | Change |
 | --- | --- |
@@ -383,6 +395,7 @@ These are listed for review only.
 | Parser | In `crates/ashe-parser/src/expressions.rs`, parse the operand of prefix `-` and `+` at `MULTIPLICATIVE + 1` instead of `NEGATION_OPERAND`. That is the value `BITWISE_NOT_OPERAND` already has, so one constant can serve all three. `!` keeps `NEGATION_OPERAND` |
 | AST, IR | None. The node kinds stay; only nesting and spans differ |
 | Semantics, codegen | None. The direct-literal rule applies by itself to the new shape |
+| Conversions | None. Section 4.2 keeps §14.7 |
 | Tests | Replace the assertion that `-a * b` is `(- (* a b))`; add section 8 |
 | Documentation | `SYNTAX.md` precedence paragraph, `PARSER.md`, `CORE_2_NUMERICS.md` §6.3, release note, status and roadmap |
 | Fuzzing | Bounded run of the `lexer` and `parser` targets, as `AGENTS.md` requires for grammar changes |
@@ -477,10 +490,27 @@ The other value-changing classes from section 5.2 are also regressions:
 | `-x` and `-1 * x` with `x: UInt8` | No negation or negative value for unsigned types |
 | `!flag * 2` | `*` on `Bool` |
 | `-5.checkedAdd(1)` | `-` on a `Result` |
-| `-Int8(128)`; `Int(-+9223372036854775808)` | Constant overflow in the argument |
-| `Int8(-+128)`, `Int8(---128)` | Per the answer to K1 or K2 (section 4.2). Today both are accepted |
+| `-Int8(128)` | Constant overflow in the argument |
 
-### 8.5 Later, with CORE-2B-2
+### 8.5 Conversions (K1)
+
+These rows protect the distinctions in section 4.2. Constant rows with `M` run for `Int8`, `Int16`, and `Int32`; every accepted and trapping row runs in Debug and Release. The existing tests of §14.7 must pass unmodified.
+
+| # | Program | Required result | Situation |
+| --- | --- | --- | --- |
+| K1-1 | `const x: T = -+M`, `const x: T = ---M` | Rejected | L1 |
+| K1-2 | `T(-+M)`, `T(-(+M))`, `T(---M)` | `MIN` | L2 |
+| K1-3 | `T(exactly: -+M)`, `T(exactly: ---M)` | `success(MIN)` | L2 |
+| K1-4 | `Int8(100 + 100 - 100)`; `const x: Int8 = 100 + 100 - 100` | `100`; rejected | L2; L1 |
+| K1-5 | `T(-M)`, `T(-(M))`, `T(+-M)`, also with `T = Int` | `MIN` | L3 |
+| K1-6 | `Int(-+9223372036854775808)`, `Int(---9223372036854775808)`, `Int8(-+9223372036854775808)` | Rejected | L4 |
+| K1-7 | `Int8(-n)` and `Int8(exactly: -n)` with `n = Int.min` | Trap, not `failure` | L4 |
+| K1-8 | `T(--M)`, `T(M)`, `T(-(M + 1))` | Rejected | L5 |
+| K1-9 | `T(exactly: --M)`, `T(exactly: M)`, `T(exactly: -(M + 1))` | `failure` | L5 |
+| K1-10 | `Int8(n)` with `n = 200`; `Int8(exactly: n)` with `n = 200`; `Int8(-n)` with `n = 128` | Trap; `failure`; `-128` | L5; L5; L2 |
+| K1-11 | `Int8(12 / -2 * 3)`; `Int8(-n * 0)` with `n = Int.min` | `-18`; trap | New grouping |
+
+### 8.6 Later, with CORE-2B-2
 
 `-a % b`, `a % -b`, `a % -b * c`, `-a % b` with `MIN`, `MIN_LITERAL % -1`, and the identity in section 3.8. D3 decides the expected results.
 
@@ -493,21 +523,27 @@ Accepted by the owner on 2026-12-27:
 | # | Decision | Checked in |
 | --- | --- | --- |
 | 1 | `+` moves together with `-` | 3.3 |
-| 2 | `!` keeps its behavior, if that adds no inconsistency | 3.6: no functional one; one harmless grammar irregularity |
-| 3 | `-128` and `-(128)` are valid; `-+128` is invalid; `--128` overflows; `128` and `-129` are invalid. Parentheses are transparent, other unary operators are not | 4.1: holds for every signed width. 4.2: one contradiction in conversions |
+| 2 | `!` keeps its behavior, if that adds no inconsistency | 3.6: no functional one; one documented difference |
+| 3 | `-128` and `-(128)` are valid; `-+128` is invalid; `--128` overflows; `128` and `-129` are invalid. Parentheses are transparent, other unary operators are not | 4.1: holds for every signed width when the type comes from context. 4.2: conversions |
 | 4 | Release note, with no compatibility mode or flag | 5.4 |
 | 5 | The new results and traps, including `Int.min`. Optimizations must not remove observable traps | 4.3, 4.5 |
 | 7 | Traceable correction of the earlier claim, keeping the original evidence | 5.1 |
 | 8 | The incompatibilities are mandatory regression tests, with the listed coverage | 8 |
 
-### 9.2 Needed before A1-IMPL
+Direction 6 asked for the grammar material in section 3 before final approval.
 
-| # | Question | Suggestion |
+### 9.2 Final approval
+
+Approved by the owner on 2026-12-28:
+
+| # | Decision | Section |
 | --- | --- | --- |
-| G1 | Is the grammar in section 3.3 approved? | Approve |
-| G2 | Conversion arguments: K1 or K2? | K1 |
+| G1 | The grammar in section 3.3. `!`, `await`, `try`, and `postfix` have no functional change; the difference of `!` is documented | 3.3, 3.6 |
+| G2 | K1: conversions keep §14.7 and its tests, with no special case to reject `Int8(-+128)` or `Int8(---128)`. The K1 cases are mandatory regressions | 4.2, 8.5 |
 
-A1-IMPL also needs separate explicit authorization. CORE-2B-2 should wait for A1-IMPL.
+The alternative K2 (reject those forms inside conversions too) was not taken. It would reverse §14.7 and treat signs differently from the other operators in the same argument.
+
+CORE-2B-2 should wait for A1-IMPL. Remainder is not part of A1.
 
 ## Appendix: right-hand model
 
