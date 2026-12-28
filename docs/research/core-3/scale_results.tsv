@@ -1,0 +1,17 @@
+# Ashe 4a13d90 release CLI, macOS ARM64. Build: ashe build <file> -o <bin> --release.
+# identity_symbols = nm count of `identity` symbols in the executable (unique specializations).
+mode	n	rc	build_real_s	maxrss_bytes	exe_bytes	identity_symbols
+independent	1	0	0.66	47382528	34080	1
+independent	10	0	0.39	46825472	35088	10
+independent	100	0	0.47	51691520	45328	100
+independent	512	0	1.65	72728576	92672	512
+independent	1000	0	1.20	96485376	165240	1000
+repeated	1	0	0.40	47300608	34064	1
+repeated	10	0	0.33	47398912	34080	1
+repeated	100	0	0.44	47316992	34080	1
+repeated	512	0	0.53	54771712	34080	1
+repeated	1000	0	0.67	62701568	50592	1
+# 1000-instance p50/p95 over 5 samples (wall time, /usr/bin/time -p):
+independent_1000	p50=0.62	p95=0.69	samples=0.55,0.56,0.62,0.68,0.69
+repeated_1000	p50=0.31	p95=0.44	samples=0.31,0.31,0.31,0.32,0.44
+# Output check: independent_1000 binary prints 0..999, one per line (exact match).
