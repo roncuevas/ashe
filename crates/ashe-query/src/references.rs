@@ -133,15 +133,12 @@ pub fn package_references(
 impl Snapshot {
     /// The references of one declaration, parameter, local or member.
     ///
-    /// # Panics
-    ///
-    /// If the snapshot did not record [`ReferenceQuery::facts`] of `query`:
-    /// answering would silently omit uses.
+    /// [`QueryError::NotRecorded`] unless the snapshot recorded
+    /// [`ReferenceQuery::facts`] of `query`: answering would omit uses.
     pub fn references(&self, query: &ReferenceQuery) -> Result<References, QueryError> {
-        assert!(
-            self.facts.covers(query.facts()),
-            "the snapshot did not record what this query needs"
-        );
+        if !self.facts.covers(query.facts()) {
+            return Err(QueryError::NotRecorded(query.facts()));
+        }
         let project = &self.project;
         references(self, project.modules(), project.root_name(), query)
     }

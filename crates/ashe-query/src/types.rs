@@ -68,14 +68,15 @@ pub fn package_types(
 impl Snapshot {
     /// The types of expressions of `file`, a source file of the root package.
     ///
-    /// # Panics
-    ///
-    /// If the snapshot did not record [`Facts::types`].
+    /// [`QueryError::NotRecorded`] unless the snapshot recorded
+    /// [`Facts::types`].
     pub fn types(&self, file: &str, selection: TypeSelection) -> Result<Types, QueryError> {
-        let analysis = self
-            .analysis
-            .as_ref()
-            .expect("the snapshot did not record types");
+        let Some(analysis) = self.analysis.as_ref() else {
+            return Err(QueryError::NotRecorded(Facts {
+                types: true,
+                ..Facts::default()
+            }));
+        };
         let project = &self.project;
         let module = self
             .module(file)

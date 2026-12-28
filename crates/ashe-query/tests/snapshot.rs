@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use ashe_ast::Span;
 use ashe_loader::LoadError;
 use ashe_modules::ModuleSource;
 use ashe_query::{
@@ -140,18 +141,90 @@ fn a_package_that_does_not_compile_has_no_snapshot() {
     ));
 }
 
+/// Asking for what was not recorded is a mistake of the caller, reported as one.
 #[test]
-#[should_panic(expected = "did not record")]
-fn asking_for_unrecorded_references_is_refused() {
+fn asking_for_unrecorded_facts_is_an_error_not_a_panic() {
     let root = package("unrecorded", true);
-    let snapshot = ok(Snapshot::load(
-        &root,
-        &nothing,
-        Facts {
-            references: true,
-            ..Facts::default()
-        },
+    let load = |facts| ok(Snapshot::load(&root, &nothing, facts));
+    let needs = |result: Result<References, QueryError>| match result {
+        Err(QueryError::NotRecorded(facts)) => facts,
+        _ => panic!("the query is refused"),
+    };
+    let [top_level, parameter, ..] = &queries()[..] else {
+        panic!("the fixture has queries")
+    };
+    let nothing_recorded = load(Facts::default());
+    assert_eq!(
+        needs(nothing_recorded.references(top_level)),
+        top_level.facts()
+    );
+    assert!(matches!(
+        nothing_recorded.types(FILE, every_type()),
+        Err(QueryError::NotRecorded(Facts { types: true, .. }))
     ));
-    // A local needs the analyzer's records.
-    let _ = snapshot.references(&queries()[2]);
+    // A local needs the analyzer's records, not only the resolver's.
+    let references_only = load(Facts {
+        references: true,
+        ..Facts::default()
+    });
+    assert!(references_only.references(top_level).is_ok());
+    assert_eq!(
+        needs(references_only.references(parameter)),
+        parameter.facts()
+    );
+}
+
+/// No value a consumer can pass ends the process.
+#[test]
+fn arbitrary_positions_ids_and_ranges_are_answered() {
+    let root = package("arbitrary", true);
+    let snapshot = ok(Snapshot::load(&root, &nothing, Facts::ALL));
+    let offsets = (0..SHAPES.len() + 3).chain([usize::MAX / 2, usize::MAX]);
+    for offset in offsets {
+        // `main.ashe` is bundled after `Shapes`, so its offsets are not global ones.
+        for file in [FILE, "Sources/main.ashe", "Sources/Missing.ashe", ""] {
+            let query = ReferenceQuery::Position {
+                file: file.to_owned(),
+                offset,
+            };
+            let _ = snapshot.references(&query);
+            let _ = snapshot.types(file, TypeSelection::At(offset));
+            let _ = snapshot.types(
+                file,
+                TypeSelection::Within {
+                    within: Some((offset, offset / 2)),
+                    limit: Some(offset),
+                },
+            );
+            let _ = snapshot.text(
+                file,
+                Span {
+                    start: offset,
+                    end: offset / 2,
+                },
+            );
+            let _ = snapshot.text(
+                file,
+                Span {
+                    start: 0,
+                    end: offset,
+                },
+            );
+        }
+    }
+    for id in [
+        "",
+        "#",
+        "/",
+        ".",
+        "Root.Shapes#",
+        "a#b.c/d:e@f",
+        "é#é.é/é@é",
+    ] {
+        assert!(
+            snapshot
+                .references(&ReferenceQuery::Symbol(id.to_owned()))
+                .is_err()
+        );
+    }
 }

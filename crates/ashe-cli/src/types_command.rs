@@ -63,7 +63,10 @@ fn report(root: &std::path::Path, error: QueryError) {
         ),
         QueryError::UnknownSymbol(_)
         | QueryError::NoSymbolAtPosition { .. }
-        | QueryError::AmbiguousPosition { .. } => unreachable!("`types` selects no symbol"),
+        | QueryError::AmbiguousPosition { .. }
+        | QueryError::NotRecorded(_) => {
+            unreachable!("`types` selects no symbol, and records what it asks")
+        }
     }
 }
 

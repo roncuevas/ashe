@@ -54,6 +54,9 @@ pub enum QueryError {
     UnknownFile(String),
     /// The package is fine, but no typed expression holds this byte.
     NoTypeAtPosition { file: String, offset: usize },
+    /// A [`Snapshot`] was asked for something it did not record; it needs
+    /// these facts. The `package_*` queries always record what they ask.
+    NotRecorded(Facts),
 }
 
 /// Lists the top-level declarations of the package rooted at `root`, sorted by
