@@ -1,6 +1,6 @@
 # AI-2 slice 2b-2: members and protocol requirements (design proposal)
 
-**Status:** G1–G5 approved on 2026-12-27 with the conditions recorded below (sections 10 and 11). Implementation of 2b-2 is authorized in its own pull request, after the post-merge CI of this design; that pull request is not to be merged without authorization. 2c, partial analysis and AI-3 are not authorized. It refines [`AI_NATIVE_AI2_SLICE2B_DESIGN.md`](AI_NATIVE_AI2_SLICE2B_DESIGN.md) under the approved F1–F6.
+**Status:** G1–G5 approved on 2026-12-27 with the conditions recorded below (sections 10 and 11). Implementation of 2b-2 is **authorized** and **completed** in its own pull request (section 12); it is **not integrated**: it is not to be merged without authorization. 2c, partial analysis and AI-3 are not authorized. It refines [`AI_NATIVE_AI2_SLICE2B_DESIGN.md`](AI_NATIVE_AI2_SLICE2B_DESIGN.md) under the approved F1–F6.
 
 ## 1. Scope
 
@@ -173,3 +173,66 @@ A limit is met when the measured delta is at most the limit in a conclusive run.
 | G5 | Owners identified internally by declaration span; public ids from canonical owner and member names | approved |
 
 One analyzer authority, recording off by default, no second resolver and a compatible version 1 schema are conditions of all of them.
+
+## 12. Implementation
+
+### Cost of placing and printing uses
+
+The exploratory scale runs found the field query growing quadratically. Two costs were fixed in this pull request, each in commits of its own; neither changes an output byte, and both only run inside `references`. `check` and `build` never reach them.
+
+With `n` names to report and a file of `L` bytes:
+
+| Step | Before: time, space | After: time, space |
+|---|---|---|
+| Line and column of the names | O(n·L), no table: every name rescanned the file from its start. Present since 2a | O(L) once per file that names something, then O(log(L/128) + 128) per name. A 24-byte checkpoint per 128 bytes or more, at most about 0.19·L |
+| Printing `references` | O(n), with every use held as three JSON maps beside the text | O(n), holding only the text; one use is formatted at a time |
+
+Positions are checked against the direct computation at every character boundary of sources that are empty, LF only, CRLF, a lone CR, multi-byte, with and without a final newline, and with lines and characters across checkpoints; the CLI tests compare the lines and columns of every member result with the text, and a CRLF package with an empty module. The printed array is checked byte for byte against printing the whole document with `serde_json`.
+
+`symbols` still computes each declaration's position by the direct scan. That is older than this slice, was not touched, and is follow-up work.
+
+### Limits of what is validated
+
+- `Std` declares no struct, enum or protocol, so there are no `Std` members or relations to test. G3 is validated through dependencies; `Std` was not changed for this.
+- Every number is from the one macOS host of section 10.
+
+### Measurements
+
+Code at `54115fd` against `main` `ae24c80`, macOS ARM64, toolchain and method of section 10. Raw data: `benchmarks/ai-native/results/ai2-slice2b2-*`, without the `3d9c5eb` prefix. Every run started with a one-minute load of at most 8 and the three Release A/A controls stayed under half of each limit, so all are conclusive. The load rose during some runs; their spread shows it (`references-cost-debug`, `drift-pre2a-build-*`).
+
+| G4 limit (worst size) | Release measured / limit | Debug measured / limit |
+|---|---|---|
+| `check` latency | +0.06 ms / 0.25 (large −0.02 / 0.50) | reported: at most +0.29 ms |
+| `symbols` latency | +0.07 ms / 0.25 | reported: at most +0.08 ms |
+| `build` latency | +0.47 ms / 3 (large +0.15 / 5) | reported: at most +1.80 ms |
+| Peak RSS, `check`, `build`, `symbols` | +0.16 MiB / 0.50 | +0.61 MiB / 1.0 |
+| Field query against its struct | +0.82 ms / 2.0; +0.47 MiB / 2.0 | +5.75 ms / 15; +0.47 MiB / 2.0 |
+| Requirement query against its protocol | +0.18 ms / 2.0; +0.44 MiB / 2.0 | +1.91 ms / 15; +0.48 MiB / 2.0 |
+
+**First candidate (`3d9c5eb`) missed the field budget**, twice in each profile: +2.17 and +2.21 ms and +4.46 MiB in Release, +17.4 and +17.6 ms and +4.5 MiB in Debug. The cause was printing through JSON values, fixed as above; the limits were not changed. Its runs are kept with the `3d9c5eb` prefix.
+
+**The feature and the fixes, separately** (`references` on the same query; "fixes alone" is `main` plus the three `perf` commits, without the feature):
+
+| Query, Release (Debug) | Fixes alone − `main` and candidate − `main` | Candidate − fixes alone |
+|---|---|---|
+| 1 000 calls of a function (`dense`) | candidate − `main`: −16.5 ms (−86.6) | −0.04 ms (+6.2, noisy run) |
+| 100 to 20 000 calls | fixes alone − `main`: −0.1 to −1411 ms (−1.1 to −6769) | n/a |
+| locals in a large file | candidate − `main`: +0.19 ms (+0.89) | −0.03 ms (+0.04) |
+| `medium`, `large` | candidate − `main`: at most +0.06 ms (+0.05) | at most +0.01 ms (−0.10) |
+
+The candidate − `main` cost on locals is the pass that builds the checkpoints, paid even when few names are placed in a long file.
+
+**Scale** (field query, candidate; in brackets, the same feature without the fixes):
+
+| Uses | Release p50 | Debug p50 |
+|---|---|---|
+| 100 | 4.5 ms (4.6) | 6.8 ms (7.6) |
+| 1 000 | 7.1 ms (11.0) | 21 ms (48) |
+| 10 000 | 32 ms (360) | 177 ms (1 876) |
+| 20 000 | 61 ms (1 338) | 355 ms (6 948) |
+
+Doubling the uses from 10 000 to 20 000 now about doubles the time.
+
+**Accumulated drift** (not gated). `check` Release: +0.16 to +0.27 ms against `d012895` and +0.22 to +0.25 ms against `8117365`. An earlier session, with the same `check` code, gave −0.28 to +0.10 ms, so this drift is not reproducible across sessions and is not attributed. `build` is within noise. `symbols` peak RSS reaches +0.66 MiB against `d012895` (Debug, large).
+
+**The limits of 2b-1, rechecked** (local query against its function, 1 000 bindings): +1.01 ms and +0.89 MiB in Release, +6.8 ms in Debug, against +1.0 ms, +0.9 MiB and +7 ms. The Release latency is 0.01 ms over that earlier figure; the same query costs −0.03 ms more with the feature than without it, so 2b-2 does not add it.
