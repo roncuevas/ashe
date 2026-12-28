@@ -1,6 +1,6 @@
 # AI-2 slice 2c: expression types (design)
 
-**Status:** H1–H5 approved on 2026-12-28 (section 8). Implemented in its own pull request, which is not to be merged without authorization; results in section 9. It details section 7 of [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md) under the approved E1–E6. Partial analysis and AI-3 are not authorized.
+**Status:** H1–H5 approved on 2026-12-28 (section 8). **2c is closed** (PR #136, section 10). It details section 7 of [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md) under the approved E1–E6. Partial analysis and AI-3 are not authorized.
 
 ## 1. Scope
 
@@ -159,3 +159,6 @@ Approved on 2026-12-28.
 - **Latency** of the existing commands stays **inconclusive** (gate suspended, #133): large `check` read +0.29 and +0.24 ms; `build` paired medians ranged from -3.7 to +2.1 ms with intervals several ms wide. Neither is evidence that there is no regression.
 - **Raw data** of all `ai2-slice2c-*` files was scanned: no user or host names, home paths, addresses or credentials; they hold timings, hashes, the OS version and temporary binary paths.
 
+## 10. Closure
+
+PR #136 was authorized at `4fea779` on the condition of repeated measurements and gates, and merged as `6f880d1` from head `aaa8607`, which adds only documentation and benchmark data. On that head CI, Fedora 44, the three fuzzers, GitGuardian and Codex passed with no open thread. The push runs on `6f880d1` passed. Accepted with it: the `local_offset` fix, the `ashe-ast` test dependency and the entry-by-entry serialization.
