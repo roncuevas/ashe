@@ -77,9 +77,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 
     /// Types a floating-point literal from its context. A literal takes
-    /// `Float32` when expected to be one, parsed directly to binary32 (never
-    /// through `Float64`), and is an error if it rounds to infinity. Otherwise
-    /// it is `Float64`, the default floating-point type.
+    /// `Float32` when expected to be one and otherwise is `Float64`, the
+    /// default. Each is parsed directly to its own width (never through
+    /// `Float64`), and rounding to infinity is a located error (D18).
     fn float_literal_type(
         &mut self,
         expression: &Expression,
@@ -90,19 +90,26 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             Some(Type::Optional(inner)) => Some(inner.as_ref()),
             other => other,
         };
-        if expected == Some(&Type::Float32) {
-            if digits.parse::<f32>().is_ok_and(f32::is_finite) {
-                return Some(Type::Float32);
-            }
-            self.error(
-                SemanticErrorKind::FloatLiteralOutOfRange {
-                    literal: digits.to_owned(),
-                },
-                expression.span,
-            );
-            return None;
+        let type_ = if expected == Some(&Type::Float32) {
+            Type::Float32
+        } else {
+            Type::Float64
+        };
+        let finite = match type_ {
+            Type::Float32 => digits.parse::<f32>().is_ok_and(f32::is_finite),
+            _ => digits.parse::<f64>().is_ok_and(f64::is_finite),
+        };
+        if finite {
+            return Some(type_);
         }
-        Some(Type::Float64)
+        self.error(
+            SemanticErrorKind::FloatLiteralOutOfRange {
+                literal: digits.to_owned(),
+                kind: type_,
+            },
+            expression.span,
+        );
+        None
     }
 
     /// Types both operands of a binary operator. A literal-like operand takes

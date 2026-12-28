@@ -90,6 +90,7 @@ pub enum SemanticErrorKind {
     },
     FloatLiteralOutOfRange {
         literal: String,
+        kind: Type,
     },
     MissingTry,
     UnnecessaryTry,
@@ -340,8 +341,8 @@ impl SemanticError {
             SemanticErrorKind::IntegerDivisionByZero => {
                 "division by zero in constant expression".to_owned()
             }
-            SemanticErrorKind::FloatLiteralOutOfRange { literal } => {
-                format!("floating-point literal {literal} is out of range for Float32")
+            SemanticErrorKind::FloatLiteralOutOfRange { literal, kind } => {
+                format!("floating-point literal {literal} is out of range for {kind}")
             }
             SemanticErrorKind::MissingTry => {
                 "this operation can fail; handle it with `try`".to_owned()
