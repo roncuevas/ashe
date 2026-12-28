@@ -1,5 +1,5 @@
 use std::ffi::OsStr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::BuildProfile;
@@ -16,11 +16,21 @@ pub(super) struct ToolFailure {
     pub(super) message: String,
 }
 
+/// Private Ryu-backed Float64 text support: vendored digit core plus Ashe's
+/// layout (docs/FLOAT64_TEXT_FORMAT.md). Compiled only for programs whose IR
+/// calls `ashe_float64_text`.
+const FLOAT64_TEXT_C: &str = concat!(
+    include_str!("float_text/vendor/ryu/ryu_d2s.c"),
+    "\n",
+    include_str!("float_text/ashe_float_text.c"),
+);
+
 pub(super) struct NativeOutputSettings<'a> {
     pub(super) profile: BuildProfile,
     pub(super) library_mode: bool,
     pub(super) uses_async_runtime: bool,
     pub(super) uses_http_runtime: bool,
+    pub(super) uses_float64_text: bool,
     pub(super) libraries: &'a [String],
     pub(super) exported_symbols: &'a [String],
 }
@@ -36,6 +46,7 @@ pub(super) fn compile_native(
         library_mode,
         uses_async_runtime,
         uses_http_runtime,
+        uses_float64_text,
         libraries,
         exported_symbols,
     } = settings;
@@ -60,6 +71,7 @@ pub(super) fn compile_native(
                 uses_async_runtime,
                 uses_http_runtime,
                 libraries,
+                uses_float64_text,
                 exported_symbols,
             },
         );
@@ -110,7 +122,7 @@ pub(super) fn compile_native(
             .arg(llvm_file)
             .arg("-o")
             .arg(&object_file);
-        append_debug_prefix_map(&mut compiler);
+        append_debug_prefix_map(&mut compiler, staging_directory);
         run_tool(&mut compiler, "clang", "compiling LLVM IR")?;
 
         let async_runtime_object = if let Some(source) = &async_runtime_source {
@@ -124,9 +136,15 @@ pub(super) fn compile_native(
                 .arg(source)
                 .arg("-o")
                 .arg(&object);
-            append_debug_prefix_map(&mut compiler);
+            append_debug_prefix_map(&mut compiler, staging_directory);
             run_tool(&mut compiler, "clang", "compiling async runtime support")?;
             Some(object)
+        } else {
+            None
+        };
+
+        let float64_text_object = if uses_float64_text {
+            Some(stage_float64_text_object(staging_directory, profile)?)
         } else {
             None
         };
@@ -143,7 +161,8 @@ pub(super) fn compile_native(
             .arg("-Xlinker")
             .arg(oso_prefix)
             .arg(&object_file)
-            .args(async_runtime_object.iter());
+            .args(async_runtime_object.iter())
+            .args(float64_text_object.iter());
         if uses_async_runtime {
             // Foreign static wrappers can introduce bridge references; GNU ld will not rescan an archive.
             append_libraries(&mut linker, libraries);
@@ -169,10 +188,16 @@ pub(super) fn compile_native(
             .current_dir(staging_directory);
         run_tool(&mut dsymutil, "dsymutil", "generating the dSYM bundle")?;
     } else {
+        let float64_text_object = if uses_float64_text {
+            Some(stage_float64_text_object(staging_directory, profile)?)
+        } else {
+            None
+        };
         let mut clang = Command::new("clang");
         clang
             .arg("-g")
             .arg(profile.optimization_flag())
+            .args(float64_text_object.iter())
             .arg("-Wno-override-module")
             .arg("-x")
             .arg("ir")
@@ -186,6 +211,8 @@ pub(super) fn compile_native(
             }))
             .arg("-o")
             .arg(output)
+            // Inputs listed after `-x ir` are parsed as IR, so the object above
+            // must come first (a staged `.o` after `-x ir` fails on Linux).
             // `-x ir` otherwise applies to absolute shared-library paths too,
             // making Clang parse Rust `.so` inputs as textual LLVM IR.
             .arg("-x")
@@ -195,7 +222,7 @@ pub(super) fn compile_native(
             append_libraries(&mut clang, libraries);
         }
         clang.args(io_bridge_archive.iter());
-        append_debug_prefix_map(&mut clang);
+        append_debug_prefix_map(&mut clang, staging_directory);
         if uses_async_runtime {
             clang.arg("-pthread");
             append_io_bridge_native_libs(&mut clang, uses_http_runtime);
@@ -231,6 +258,7 @@ fn compile_library(
         profile,
         uses_async_runtime,
         uses_http_runtime,
+        uses_float64_text,
         libraries,
         exported_symbols,
         ..
@@ -268,7 +296,7 @@ fn compile_library(
         .arg(llvm_file)
         .arg("-o")
         .arg(&object_file);
-    append_debug_prefix_map(&mut compiler);
+    append_debug_prefix_map(&mut compiler, staging_directory);
     run_tool(
         &mut compiler,
         "clang",
@@ -299,9 +327,14 @@ fn compile_library(
             .arg(&source)
             .arg("-o")
             .arg(&object);
-        append_debug_prefix_map(&mut compiler);
+        append_debug_prefix_map(&mut compiler, staging_directory);
         run_tool(&mut compiler, "clang", "compiling async runtime support")?;
         Some(object)
+    } else {
+        None
+    };
+    let float64_text_object = if uses_float64_text {
+        Some(stage_float64_text_object(staging_directory, profile)?)
     } else {
         None
     };
@@ -324,6 +357,7 @@ fn compile_library(
     linker
         .arg(&object_file)
         .args(async_runtime_object.iter())
+        .args(float64_text_object.iter())
         .args(io_bridge_archive.iter())
         .arg("-o")
         .arg(output);
@@ -347,6 +381,47 @@ fn compile_library(
     }
     append_libraries(&mut linker, libraries);
     run_tool(&mut linker, "clang", "building a shared library")
+}
+
+/// Stages the Float64 text unit and compiles it with hidden visibility so its
+/// symbols do not leave a shared library.
+fn stage_float64_text_object(
+    staging_directory: &Path,
+    profile: BuildProfile,
+) -> Result<PathBuf, ToolFailure> {
+    let source = staging_directory.join("ashe-float64-text.c");
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&source)
+        .and_then(|mut file| {
+            use std::io::Write;
+            file.write_all(FLOAT64_TEXT_C.as_bytes())
+        })
+        .map_err(|error| ToolFailure {
+            code: "io.write_float64_text",
+            message: format!("unable to stage Float64 text support: {error}"),
+        })?;
+    let object = staging_directory.join("ashe-float64-text.o");
+    let mut compiler = Command::new("clang");
+    compiler
+        .arg("-fPIC")
+        .arg("-g")
+        .arg(profile.optimization_flag())
+        .arg("-fvisibility=hidden")
+        .arg("-c")
+        .arg(&source)
+        .arg("-o")
+        .arg(&object);
+    append_debug_prefix_map(&mut compiler, staging_directory);
+    // The vendored Ryu `assert` expands `__FILE__`, which -fdebug-prefix-map
+    // does not rewrite. Map the staging directory for macro expansion too.
+    let mut file_map = std::ffi::OsString::from("-ffile-prefix-map=");
+    file_map.push(staging_directory.as_os_str());
+    file_map.push("=.");
+    compiler.arg(file_map);
+    run_tool(&mut compiler, "clang", "compiling Float64 text support")?;
+    Ok(object)
 }
 
 fn write_io_bridge_archive(
@@ -383,13 +458,20 @@ fn append_io_bridge_native_libs(command: &mut Command, uses_http_runtime: bool) 
     command.args(native_libs.split_whitespace());
 }
 
-fn append_debug_prefix_map(command: &mut Command) {
+/// Maps the working directory and the per-build staging directory to stable
+/// names. The staging name contains the process id and a counter, so without
+/// the second mapping every build embeds a different path in debug information.
+fn append_debug_prefix_map(command: &mut Command, staging_directory: &Path) {
     if let Ok(directory) = std::env::current_dir() {
         let mut mapping = std::ffi::OsString::from("-fdebug-prefix-map=");
         mapping.push(directory.as_os_str());
         mapping.push("=.");
         command.arg(mapping);
     }
+    let mut mapping = std::ffi::OsString::from("-fdebug-prefix-map=");
+    mapping.push(staging_directory.as_os_str());
+    mapping.push("=.");
+    command.arg(mapping);
 }
 
 fn append_libraries(command: &mut Command, libraries: &[String]) {

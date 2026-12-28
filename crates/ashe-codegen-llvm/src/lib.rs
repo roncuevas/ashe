@@ -295,6 +295,9 @@ fn emit_module(
     output.push_str("declare i64 @strlen(ptr)\n");
     output.push_str("declare i64 @fwrite(ptr, i64, i64, ptr)\n");
     ffi::append_foreign_declarations(&mut output, &program.foreign_functions);
+    if module.uses_float64_text {
+        output.push_str("declare ptr @ashe_float64_text(double)\n");
+    }
     output.push('\n');
     if !async_output_types.is_empty() {
         output.push_str(COROUTINE_INTRINSICS);
@@ -675,6 +678,7 @@ struct ModuleEmitter {
     errors: Vec<CodegenError>,
     track_allocations: bool,
     uses_char_strings: bool,
+    uses_float64_text: bool,
     uses_array_streams: bool,
     uses_string_iteration: bool,
     drop_glue: HashMap<Type, String>,

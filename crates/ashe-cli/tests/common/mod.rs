@@ -130,6 +130,12 @@ pub(crate) fn assert_generated_llvm_has_sanitizer_hooks(llvm_ir: &str) {
 }
 
 const ASYNC_RUNTIME_C: &str = include_str!("../../src/commands/io_runtime.c");
+/// Vendored Ryu digit core followed by Ashe's Float64 layout (one translation unit).
+const FLOAT64_TEXT_RUNTIME_C: &str = concat!(
+    include_str!("../../src/commands/float_text/vendor/ryu/ryu_d2s.c"),
+    "\n",
+    include_str!("../../src/commands/float_text/ashe_float_text.c"),
+);
 pub(crate) const IO_BRIDGE_TEST_STUB: &str = r#"
 static uint64_t ashe_io_test_bridge_next_group = 1;
 uint32_t ashe_io_bridge_abi_version(void) { return 2; }
@@ -240,9 +246,17 @@ fn assert_sanitized_ir_execution(llvm_ir: &str, expected_stdout: &str) {
     fs::write(&llvm_path, instrumented_ir).expect("write sanitizer LLVM IR");
     let uses_async_runtime = llvm_ir.contains("call ptr @ashe_io_queue_create")
         || llvm_ir.contains("call i1 @ashe_io_prepare_park(ptr");
-    if uses_async_runtime {
-        fs::write(&c_path, format!("{ASYNC_RUNTIME_C}\n{IO_BRIDGE_TEST_STUB}"))
-            .expect("write async runtime support source");
+    let uses_float64_text = llvm_ir.contains("call ptr @ashe_float64_text(");
+    let needs_c_source = uses_async_runtime || uses_float64_text;
+    if needs_c_source {
+        let mut source = String::new();
+        if uses_async_runtime {
+            source.push_str(&format!("{ASYNC_RUNTIME_C}\n{IO_BRIDGE_TEST_STUB}\n"));
+        }
+        if uses_float64_text {
+            source.push_str(FLOAT64_TEXT_RUNTIME_C);
+        }
+        fs::write(&c_path, source).expect("write runtime support source");
     }
 
     for (profile, optimization_flag) in [("debug", "-O0"), ("release", "-O2")] {
@@ -260,9 +274,9 @@ fn assert_sanitized_ir_execution(llvm_ir: &str, expected_stdout: &str) {
             .arg("-x")
             .arg("ir")
             .arg(&llvm_path)
-            .args(uses_async_runtime.then_some("-x"))
-            .args(uses_async_runtime.then_some("c"))
-            .args(uses_async_runtime.then_some(c_path.as_os_str()))
+            .args(needs_c_source.then_some("-x"))
+            .args(needs_c_source.then_some("c"))
+            .args(needs_c_source.then_some(c_path.as_os_str()))
             .args(uses_async_runtime.then_some("-pthread"))
             .arg("-o")
             .arg(&executable_path)

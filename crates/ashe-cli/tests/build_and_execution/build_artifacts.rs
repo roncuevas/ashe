@@ -1,6 +1,6 @@
 use super::common::*;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[test]
@@ -177,7 +177,31 @@ fn async_coroutines_preserve_source_lines_in_dwarf_tables() {
 }
 #[test]
 fn produces_identical_artifacts_when_rebuilding_the_same_source() {
-    let source = SourceFile::new("fn main() {\n    print(42)\n}");
+    assert_identical_rebuilds("fn main() {\n    print(42)\n}", "42\n");
+}
+
+#[test]
+fn float_text_and_interpolation_rebuilds_are_identical() {
+    // Links the vendored Float64 text unit, which is staged per build.
+    assert_identical_rebuilds(
+        "fn main() {\n    var x: Float64 = 0.1 + 0.2\n    print(x)\n    print(\"v=\\(x)\")\n}",
+        "0.30000000000000004\nv=0.30000000000000004\n",
+    );
+}
+
+#[test]
+fn async_runtime_rebuilds_are_identical() {
+    // Links the staged IO runtime unit, which is also compiled per build.
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../benchmarks/fixtures/ashe/async_taskgroup.ashe");
+    let source = fs::read_to_string(&fixture).expect("read async fixture");
+    let expected =
+        fs::read_to_string(fixture.with_extension("stdout")).expect("read async fixture output");
+    assert_identical_rebuilds(&source, &expected);
+}
+
+fn assert_identical_rebuilds(program: &str, expected_stdout: &str) {
+    let source = SourceFile::new(program);
     let output_path = source.path().with_extension("reproducible-native");
     let output_file = BuiltFile(output_path.clone());
     let build = || {
@@ -248,7 +272,7 @@ fn produces_identical_artifacts_when_rebuilding_the_same_source() {
         .output()
         .expect("run reproducibly built executable");
     assert!(run.status.success());
-    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
+    assert_eq!(String::from_utf8_lossy(&run.stdout), expected_stdout);
 }
 #[test]
 fn release_profile_runs_and_builds_with_the_same_program_behavior() {
