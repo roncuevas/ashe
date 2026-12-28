@@ -1,14 +1,14 @@
 # Issue #102 — Dependency-graph access policy and MCP isolation
 
-**Status:** technical design proposal recording owner-approved directions D1–D8; no implementation or public API is authorized. Related to [issue #102](https://github.com/roncuevas/ashe/issues/102). Independent of the package-local Sources decision in [#100](https://github.com/roncuevas/ashe/issues/100), implemented by [#135](https://github.com/roncuevas/ashe/pull/135) at 5b50a5831a687c74eddd41900e20ec7fbc143e8e.
+**Status:** U1 design is closed in concept, with option C approved: the contract is architecturally independent and, only when implementation is separately authorized, is initially hosted in a separate module inside `ashe-package`. No implementation, crate addition, public API, or U2–U7 work is authorized. Related to [issue #102](https://github.com/roncuevas/ashe/issues/102), which remains open. Independent of the package-local Sources decision in [#100](https://github.com/roncuevas/ashe/issues/100), implemented by [#135](https://github.com/roncuevas/ashe/pull/135) at `5b50a5831a687c74eddd41900e20ec7fbc143e8e`.
 
-**Repository baseline inspected:** origin/main at 5b50a5831a687c74eddd41900e20ec7fbc143e8e (2026-12-28). Recheck all implementation facts against origin/main before implementation.
+**Repository baseline inspected for this U1 closure:** `origin/main` at `b69abf5fb0e0e6dbb4d1d010a0ac202ed63f6cda` (2026-12-28). Recheck all implementation facts against `origin/main` before implementation.
 
-**Post-merge recheck:** origin/main at 6e2816c92506800bcf51f7db4bf1415426144a31 (2026-12-28). Since the original baseline, AI-2 2c was integrated and the AI-3 design was approved; neither adds graph-wide read authorization. The resolver and loader paths described below have no source changes in that interval. Query surfaces now include type queries, so future policy enforcement must cover them through the same request contract. This recheck is not an exploit reproduction or a security guarantee.
+**Change since prior review:** `origin/main` advanced from `6e2816c92506800bcf51f7db4bf1415426144a31` to `aaaebccdc235789b4836d4334bad9d59ece721e9` through #151 and #153, then to this baseline by integrating AI-3a in #150. Those changes add an in-memory query snapshot but no graph-wide request authorization. The current query surface includes symbols, references, and types; all must eventually use the same request contract. `docs/AI_NATIVE_ROADMAP.md` still labels AI-3a “in review” at this baseline even though #150 is integrated; this proposal records the mismatch and does not modify the official roadmap. This refresh is source inspection, not exploit reproduction or a security guarantee.
 
 ## Approved design directions
 
-The owner approved these directions for this design on 2026-12-28. They do not authorize implementation, public APIs, flags, configuration keys, or concrete type/crate names.
+The owner approved these directions for this design on 2026-12-28. They do not authorize implementation, stable public APIs, flags, configuration keys, or concrete type/crate names.
 
 | Decision | Approved direction | Still open |
 |---|---|---|
@@ -20,6 +20,16 @@ The owner approved these directions for this design on 2026-12-28. They do not a
 | D6 — Scope | #102 concerns read authorization for the dependency graph and semantic queries. Write/process/execute/network isolation is separate. | Whether a later security gate needs OS isolation before any untrusted MCP exposure. |
 | D7 — TOCTOU | Path authorization is an acceptable logical-containment MVP with explicit limits; it is neither a sandbox nor adequate against hostile concurrent filesystem mutation. Untrusted-environment exposure needs an additional security gate before AI-8. | Platform-specific stronger enforcement if that gate requires it. |
 | D8 — Request lifecycle | Immutable policy per request. Canonicalize/validate roots when constructing the request context and validate each effective destination before access. Changes affect subsequent requests; caches cannot expose data denied by the current policy. | Whether revocation should cancel an in-flight request or only govern the next request; see lifecycle notes below. |
+
+### U1 placement decision
+
+The owner approved **option C**: keep the authorization contract conceptually independent from package resolution, but initially host its implementation in a distinct module in `ashe-package` if and when implementation is authorized. `ashe-package` already owns graph traversal and is a direct dependency of `ashe-loader`; this is the smallest placement that lets resolver-time manifest reads and loader-time source/metadata reads consult the same decision without a dependency cycle or another crate. The module must not become the owner of package identity, dependency resolution, query semantics, protocol roots, or filesystem execution.
+
+The hosting location is not an architectural claim that `ashe-package` is the permanent owner. Do not create a crate in advance. Reconsider extraction only when an objective trigger appears: a second non-workspace consumer must use the contract without depending on `ashe-package`; the module begins depending on package-specific graph types; a supported virtual/in-memory provider needs the contract without the resolver; or platform-specific secure-open implementations create a dependency direction or maintenance burden that cannot remain cohesive in the package crate. Any extraction needs a dependency graph and compatibility plan first.
+
+The eventual cross-crate use from `ashe-loader` will require a Rust-visible workspace boundary. That boundary is not automatically a stable language or semver promise, but it is still a crate API and must be reviewed before implementation. This document deliberately fixes no item names, signatures, visibility declarations, or public re-exports.
+
+There is one important placement limit: `ashe-package` currently depends on `ashe-lexer` because manifest dependency diagnostics carry source spans. Hosting the policy module there does not remove that crate-level dependency. The policy contract itself must not consume or expose `Span`, AST/parser/backend types, or protocol types; this is conceptual/type-level independence, not a claim that the containing Cargo crate has no such dependencies. If the owner requires crate-graph isolation from lexer/span dependencies, option C cannot provide it without a separate extraction or a broader package error refactor. Neither is authorized or recommended as part of U1 by default.
 
 These decisions supersede the corresponding alternatives below. They preserve current CLI behavior and #135; they do not make authorization a package-resolution rule.
 
@@ -73,6 +83,8 @@ A root argument can be absolute or name a directory through a symlink; the resol
 | init and output-producing commands | init writes files in the current directory; build and bridge commands write outputs or generated artifacts. Output paths may be caller-selected. | Write destinations are not covered by a read-root policy and need distinct authorization if future tools expose them. |
 
 ashe-loader performs IO and exposes loading functions without an access-policy parameter. ashe-package owns graph traversal but has no caller-supplied authorization context. ashe-query owns semantic query functions and uses the loader; CLI commands parse roots and choose lock behavior. No MCP server or MCP roots adapter is integrated. Current AI-Native docs put MCP/LSP at AI-8 after stable query/source-map contracts and a security review.
+
+Since #150, `ashe-query` also exposes an in-memory `Snapshot`: one load and analysis can answer multiple query kinds from the same source text. The AI-3 design intends it to live for one operation, but the current object has no authorization context or enforced request lifetime; a caller can retain it. It does not persist to disk or incrementally invalidate data. Snapshot consistency is about one loaded text version; it does not restrict which files the loader reads. The official AI-Native roadmap's status sentence still says 3a is “in review,” which is stale relative to the integrated #150 code; that official-document correction is outside this proposal.
 
 ### Example layouts
 
@@ -157,10 +169,10 @@ Choose F: D as the shared boundary and B as the initial agent-query model. An MC
 
 Names and signatures are conceptual and unapproved.
 
-1. **ashe-package — resolution and identity authority:** deterministic graph traversal, package identity and edge provenance. It must not own user grants or know MCP. Every manifest read in traversal is guarded before contents are opened.
-2. **Shared access-policy contract and implementation:** adapters construct an immutable request policy; a protocol-neutral contract evaluates operation class, package boundary, effective canonical candidate, provenance and allowed roots. It owns permit/deny decisions, not graph resolution. Contract placement remains open: expose a minimal resolver contract at the package boundary or use a dependency-neutral layer consumed by package and loader. Do not make ashe-package depend on ashe-loader, or place the only implementation in a loader-only layer that the resolver cannot consult.
+1. **ashe-package — resolution and identity authority:** deterministic graph traversal, package identity and dependency-edge provenance. It does not own user grants or know MCP. Before root or transitive manifest contents are read, resolution asks the same request policy used by the loader.
+2. **Authorization contract — one decision authority:** a protocol-neutral, value-level contract hosted initially in its own `ashe-package` module if later authorized. It evaluates the immutable request policy, requested operation/class, logical candidate and effective destination. It does not resolve dependencies, open files, parse syntax, or accept grants from manifests. Filesystem work remains with its caller/provider.
 3. **ashe-loader — loading coordination:** passes the same request policy into graph resolution and uses it for source, metadata and generated-input reads. It retains #135's per-package Sources containment as an additional rule. It does not recreate root matching.
-4. **ashe-query — semantic engine:** receives policy-governed inputs and performs queries. It has no MCP concepts, prompts or separate filesystem authorization.
+4. **ashe-query — semantic engine:** receives policy-governed inputs and performs symbols, references, and types queries. It has no MCP concepts, prompts or separate filesystem authorization.
 5. **CLI adapter:** selects current permissive behavior by default. A future restrictive policy can be selected explicitly without changing that default; selection mechanism remains unapproved.
 6. **MCP and LSP adapters:** build request contexts from protocol/user/server data and pass them inward. MCP roots cannot exceed server/user grants. Adapters remain independent from each other and compiler semantics.
 7. **Optional OS isolation:** separate from this read policy and loader API; relevant to compiler subprocesses or generated program execution.
@@ -185,7 +197,7 @@ flowchart LR
   Q --> A[ashe-semantics]
 ```
 
-The edges to the contract represent checks, not policy ownership inside the resolver. The resolver computes graph structure and identity; the policy decides whether each attempted read is allowed. No protocol adapter is a dependency of package, loader, query or semantic crates.
+The edges to the contract represent checks, not policy ownership inside the resolver. The resolver computes graph structure and identity; the one policy authority decides whether each filesystem operation is allowed. The loader and resolver may both request decisions, but neither duplicates root matching. No protocol adapter is a dependency of package, loader, query or semantic crates. The contract is not a generic filesystem abstraction: providers may evolve independently behind the operation boundary without adding generic traits now.
 
 ```mermaid
 sequenceDiagram
@@ -219,15 +231,37 @@ sequenceDiagram
   end
 ```
 
-For each manifest the order is: establish canonical package root; resolve the effective manifest target without reading contents; under restrictive policy require a regular file strictly inside that package's canonical root; ask the immutable request policy for manifest-read permission; only then read and parse bytes. The parent manifest supplies dependency path, expected name and span, so the resolver can deny before opening a transitive manifest. Canonicalization/stat is filesystem interaction, but denial must precede reading file contents.
+For each manifest the conceptual order is: check that the request permits attempting this manifest class under the already-granted logical package/root; resolve the effective target without reading contents; under restrictive policy require a regular file strictly inside that package's canonical root and authorized roots; ask the same immutable policy about that effective destination; only then read and parse bytes. The parent manifest supplies dependency path, expected name and span, so the resolver can deny before opening a transitive manifest. Path resolution and the metadata needed to identify an effective target are themselves filesystem interactions and can have observable errors; their output must be minimized and sanitized. Path-based ordering does not close TOCTOU.
 
-Authorize read classes separately: package manifests, Sources/**/*.ashe, generated descriptors/data, package metadata and future external inputs. Under restrictive policy, a class is denied unless explicitly allowed for the request. Root authorization constrains where an allowed class may be read; it does not permit arbitrary files under that root. The operation limits which classes are needed. Generated inputs need their own checks. Embedded standard-library data is compiler-owned. A read grant never implies writes, process launch, program execution or network access.
+Authorize file classes separately: package manifests, `Sources/**/*.ashe`, generated descriptors/data, package metadata and future external inputs. Under restrictive policy, a class is denied unless explicitly allowed for the request. Root authorization constrains where an allowed class may be accessed; it does not permit arbitrary files under that root. The operation limits which classes are needed. Generated inputs need their own checks. Embedded standard-library data is compiler-owned. A read grant never implies writes, process launch, program execution or network access.
+
+### Filesystem operations covered by policy
+
+Authorization is not just a guard around reading bytes. Under restrictive policy, the contract must classify and govern each operation that can reveal names, existence, type, location, or contents. Exact internal operation names remain open.
+
+| Operation | What it can reveal or cause | Required policy treatment |
+|---|---|---|
+| Read file content | Source, manifests, metadata or generated input contents | Authorize the file class and effective destination before opening/reading. Do not return bytes after denial. |
+| Enumerate directory | Entry names, counts, and sometimes ordering or type information | Permit only directories needed for the requested operation. Do not return or diagnose unauthorized entry names; don't treat a root grant as permission to enumerate every subtree. |
+| Query metadata/type | Whether a path exists, is a file/directory, size or timestamps | Treat as a disclosure-capable operation; permit only the minimum metadata required for a class check and suppress denied-path details. |
+| Resolve symlinks/canonical path | Effective destination and existence/error distinctions | Resolve only as needed to decide containment; consider this a policy-governed operation, not a harmless string transform. Do not reveal the resolved unauthorized destination. Path resolution still has TOCTOU limits. |
+| Check existence | Presence or absence of manifest/source/metadata | Treat as metadata access; don't probe arbitrary candidates outside the request's allowed classes/roots. |
+| Discover entries/root | Package discovery, manifest discovery, source discovery or generated-input discovery | The search scope and discovered class must already be allowed. Under restrictive policy, discovery cannot broaden the request or disclose unauthorized names. |
+
+The policy decision and the operation executor are separate responsibilities. Initially the existing native filesystem remains the executor. The boundary must leave room for a native provider, a virtual filesystem, in-memory sources, deterministic test providers, and later platform-specific handle-based opening. These are future provider choices, not U1 implementations, and do not justify adding a generic trait hierarchy now. A future provider must report the effective object it opened (or an equivalent identity) if the system claims object-bound authorization; a path-only authorization result cannot establish that guarantee.
 
 ### Request lifetime and revocation
 
 The policy is immutable for one request. Root, server configuration and revocation changes govern subsequently constructed requests. Unless cancellation is separately designed, an in-flight request completes or fails under its original snapshot; it is not silently switched mid-resolution. Revocation is therefore not retroactive for active work. An adapter may separately cancel active requests, but this is not part of the loader contract.
 
-Any query cache must include an authorization-policy identity/version and source snapshot. Before returning cached data, it must verify that every contributing input is still authorized by the current request. It cannot serve results produced from a root the current request may not read. A restrictive-policy denial returns no partial query result even if some graph nodes were already read or analyzed internally.
+The inspected baseline now has `ashe-query::Snapshot`, integrated by #150. It keeps loaded project text and selected semantic facts in memory so several queries within one snapshot use a consistent source read. The snapshot is not written to disk and has no incremental invalidation. `Snapshot::load` obtains inputs through the existing loader, whose reads are not graph-authorized; the snapshot is not an authorization boundary, and its intended one-operation lifetime is not enforced by the type. If a cache or reusable snapshot is used, it must separate four properties:
+
+* **Authorization:** the current request permits every contributing input and derived output to be returned.
+* **Integrity:** cached bytes/records have not been corrupted or substituted.
+* **Freshness:** the cache still corresponds to the current source and relevant metadata snapshot.
+* **Provenance:** the exact contributing logical paths, effective objects, file classes, and derivation are known well enough to re-check access.
+
+Before returning a cached result to a request, the current immutable request policy must authorize the contributing inputs again. Under a future policy-aware design, a snapshot may be reused within the request whose policy authorized its load; reuse across requests requires reauthorization of all provenance. This applies equally to positive entries, negative entries, cached diagnostics, and derived metadata. A denial may not reuse a prior success or a diagnostic that exposes an unauthorized path. Cache keys or versions can help isolate policies but are not proof of authorization. Revocation affects future requests; an in-flight request retains its original snapshot unless an adapter separately cancels it. No stale result from the old snapshot may be returned to a new request that denies an input. A restrictive-policy denial returns no partial query result even if some graph nodes were already read or analyzed internally.
 
 ### Transitive dependency flow
 
@@ -255,6 +289,8 @@ Canonicalization helps resolve ordinary path equivalence but is not race-free. A
 Expected extra work is canonicalizing/checking each graph package and each file before read. Current loader already canonicalizes package roots and Sources roots, so package overhead may be small; per-file metadata/open checks may dominate large graphs or network filesystems. Measure before claiming cost.
 
 Use deterministic representative graphs: 1 package; 100/1,000 files; 50-node deep graph; overlapping/multiple roots; internal symlink tree. Test on macOS ARM64 and Linux x86_64. Record exact commit, toolchain, OS/filesystem, warm/cold cache, samples, p50/p95, RSS, file count, canonicalization count and exact query output. Interleave permissive/authorized runs. Keep network/mounted filesystems separate. Include early and deep denial. Do not add costly benchmarks to hosted CI.
+
+For U1/U2 experiments, add operation counts and separately report policy-decision cost, path-resolution/metadata cost, file-read cost and end-to-end query latency. Compare a permissive context against the same request with an allowing restrictive context, plus early and deep denial. Use unchanged fixtures and exact output equivalence. Start with an unoptimized implementation; only cache canonicalization or policy decisions after measurements show a repeatable cost and after invalidation/revocation semantics remain explicit. No current performance claim or threshold is established.
 
 ## Validation matrix
 
@@ -295,7 +331,7 @@ These are candidate boundaries only; none is authorized by this document. Do not
 
 | Unit | Scope | Dependencies | Independent work | Acceptance |
 |---|---|---|---|---|
-| U1 — Shared read-policy contract and request semantics | Specify immutable request context, multi-root intersection, read classes, package-edge provenance, denial/no-partial-result behavior, default permissive CLI selection, cache identity and dependency-neutral placement. No public names/API fixed here. | None. | Design can begin immediately; other units can review this contract. | No cycles: package and loader consume a lower-level contract; no protocol crate dependency. Tests/spec cover root normalization, intersection, operation/file class and logical path preservation. |
+| U1 — Shared read-policy contract and request semantics | **Design approved.** If separately authorized, define the internal workspace boundary in a separate `ashe-package` module, immutable request semantics, multi-root intersection, file classes and filesystem operations, provenance, denial/no-partial-result, permissive CLI behavior, cache authorization, provider seam and security limits. No new crate or stable public API is selected. | None. | Complete as design; future coding still needs an explicit implementation authorization and a reviewed Rust-visible cross-crate boundary. U2 remains separate. | One decision authority; package owns resolution/identity; policy owns access decisions; operation executor is separate; no dependency on syntax/backend/protocol; default CLI unchanged; tests specified for operation classes, no-read-before-denial, cache reauthorization and logical identity. |
 | U2 — Pre-read manifest authorization in graph resolution | Ensure the root and every transitive manifest are authorized before contents are read; preserve resolver ownership of graph/identity; implement restrictive-only same-package canonical manifest target rule. | U1 integrated. | Resolver implementation can proceed without MCP adapter. | An unauthorized transitives' bytes are never read; parent edge/span retained; external manifest denied even if another allowed root contains it; default CLI behavior unchanged. |
 | U3 — Loader authorization for source and metadata inputs | Apply the same request contract to sources, generated modules, descriptors and other loader inputs; keep #135 source-root containment. | U1 and U2 integrated. | Can implement independently of MCP/LSP adapters. | Each read is classified and checked before content; no broad “all files under root” grant; allowed output parity; no policy duplication. |
 | U4 — Adversarial conformance and cache/revocation tests | Add deterministic policy, resolver and loader tests for denial ordering, multi-root intersection, manifests, source classes, no partial output, request snapshots and cache isolation. | U1 design can start now; resolver cases need U2 and full loader cases need U3. | Test design starts before implementations; final executable matrix integrates after U2/U3. | Tests prove denial precedes contents read with an instrumented reader; old request snapshot is stable; next request cannot retrieve revoked cached inputs. |
@@ -305,13 +341,38 @@ These are candidate boundaries only; none is authorized by this document. Do not
 
 ## Decisions requiring owner approval
 
-1. What exact request-policy contract placement avoids dependency cycles while minimizing public surface: minimal resolver-boundary contract or dependency-neutral shared layer?
-2. What error envelope/code should a restrictive query use, and how should it display a denied dependency without leaking absolute paths?
-3. Should revocation cancel in-flight requests, beyond the approved default that each request uses an immutable snapshot and changes apply to later requests?
-4. Which concrete file classes are required for each query and which are server-trusted embedded inputs?
-5. What explicit public mechanism, if any, should select a future restrictive CLI mode? Current CLI default remains unchanged.
-6. What evidence and platform coverage must the pre-AI-8 untrusted-environment security gate require? Does path MVP suffice for trusted local roots, while untrusted MCP remains blocked?
-7. Should policy cache identity be a full normalized policy value or opaque version/token, while preventing cross-policy result reuse?
+1. Which concrete file and filesystem-operation classes each query requires, including whether directory discovery and metadata checks are separately granted.
+2. What restrictive-query error envelope/code is appropriate, while keeping denied paths and metadata private.
+3. Whether revocation should cancel in-flight requests; approved default is immutable request snapshots and next-request changes.
+4. What explicit public mechanism, if any, should select a future restrictive CLI policy. Current CLI default remains unchanged.
+5. What pre-AI-8 security evidence/platform coverage is required, and whether path MVP suffices for trusted local roots. Untrusted MCP remains gated.
+6. Which cache identity/version model, invalidation and provenance mechanism is warranted if a cache is added; do not introduce one solely for this policy.
+7. Whether the internal cross-crate Rust-visible boundary can remain an `ashe-package` crate API without a stable public-support promise, or an extraction trigger is met. No API names/signatures are approved.
+
+## Proposed future implementation sequence for U1 and boundary with U2
+
+This is a proposal for later authorization, not an implementation plan currently authorized. U1 establishes the smallest contract; U2 wires it into manifest resolution. Do not combine the two merely to avoid a second PR: they touch different trust boundaries and can be reviewed independently.
+
+| Slice | Likely files/components | Dependencies | Observational tests and acceptance | Rollback boundary |
+|---|---|---|---|---|
+| U1 — internal policy model and request semantics | One cohesive future PR: new module under `crates/ashe-package/src/`; `crates/ashe-package/src/lib.rs` only as needed to expose the workspace boundary; focused package tests. No resolver, loader, or `Snapshot` enforcement in this slice. | This design plus a separately authorized minimal Rust-visible workspace boundary. No branch/PR dependency. | Pure deterministic cases: normalized canonical-root inputs and multi-root intersection; operation/file-class decisions; manifest cannot add grants; immutable request snapshot; provenance sufficient for later checks; sanitized denial classification. Policy decision logic does no filesystem IO or protocol dispatch. | Revert the self-contained module/test slice without changing graph resolution, loader behavior, CLI defaults or public language semantics. |
+| U2a — resolver manifest read boundary | `crates/ashe-package/src/graph.rs`, package tests, and the authorized cross-crate surface used by `ashe-loader` | U1 integrated; no open branch dependency | Instrumented deterministic reader proves root and every transitive manifest are authorized before content access; external denial occurs before read; resolver name/identity/edge/span results remain identical when allowed; CLI default stays permissive; restrictive symlink rule is tested separately. | Preserve existing resolver path behind default permissive selection or revert the isolated resolver adapter; do not modify #135 containment semantics. |
+| U2b — diagnostics and compatibility | `crates/ashe-package/src/graph.rs`, loader/CLI error mapping only where required, targeted tests and docs | U2a | No unauthorized target path/name/content in text or JSON; no partial query output after late denial; errors retain authorized declaring-edge provenance. Public error/diagnostic shape requires owner approval first. | Revert only error mapping/diagnostic changes; do not mask denial or fall back to unrestricted reads. |
+
+Expected compatibility for the eventual U1-only change is none at CLI/runtime because no restrictive mode is exposed. Internal Rust item visibility is a workspace compatibility concern; no stable external support is promised by this design. U2 must preserve the existing permissive CLI default and #135's package-local Sources checks. Tests must compare successful outputs, diagnostics and identities to baseline. For rollback, a failed restrictive path must fail closed; never silently fall back to permissive reads. No strategy may remove or weaken an existing test to obtain parity.
+
+## U1 acceptance criteria for future implementation
+
+1. Exactly one policy authority decides access; resolver and loader call it rather than reimplementing path matching.
+2. The request context is immutable and protocol-neutral. MCP, LSP, CLI and manifests are not dependencies of the contract; manifests cannot change grants.
+3. Root and transitive manifest reads require a decision before content access. Loader inputs use the same decision authority.
+4. Policy covers content reads, directory enumeration, metadata/type queries, symlink resolution, existence checks and entry discovery, with restrictive default-deny for unapproved classes.
+5. Logical paths, effective destinations and package identity remain distinct. #135's per-package Sources containment stays an additional rule.
+6. Denial cannot disclose unauthorized paths, names, existence/type details or partial query results.
+7. Cached content, negative answers, diagnostics and metadata are reauthorized against the current request and retain sufficient provenance. No cache is required by U1.
+8. Provider execution stays separate from policy decisions. The design does not require a generic trait, new crate, platform-specific implementation or sandbox.
+9. Documentation states path containment is an MVP, not object-bound authorization or OS/process isolation; TOCTOU remains, and untrusted-environment exposure stays gated before AI-8.
+10. Any implementation must pass deterministic contract tests and existing CLI/query tests; U2 adds read-order instrumentation and end-to-end tests. Performance claims require the measurement method above.
 
 ## Primary references
 
@@ -321,8 +382,10 @@ These are candidate boundaries only; none is authorized by this document. Do not
 - Package graph: [graph.rs](../../crates/ashe-package/src/graph.rs)
 - Loader: [project.rs](../../crates/ashe-loader/src/project.rs), [sources.rs](../../crates/ashe-loader/src/sources.rs)
 - Query: [ashe-query lib.rs](../../crates/ashe-query/src/lib.rs)
+- Reusable snapshot: [snapshot.rs](../../crates/ashe-query/src/snapshot.rs), integrated by [PR #150](https://github.com/roncuevas/ashe/pull/150)
 - CLI query adapters: [symbols](../../crates/ashe-cli/src/symbols_command.rs), [references](../../crates/ashe-cli/src/references_command.rs), [module loader](../../crates/ashe-cli/src/module_loader.rs)
 - Ashe package rules: [v0.5 ecosystem design](../V0.5_ECOSYSTEM_DESIGN.md); AI-2: [contract](../AI_NATIVE_AI2_CONTRACT.md)
+- Blood provider/service-injection lesson: [Ashe comparative report](BLOOD_COMPARATIVE_RESEARCH.md), based on `anomalyco/blood` commit `36eefb4323b48135d55cbcaa4c0c70e28dd8046a`. This is a testability/provider-substitution analogy only, not a security guarantee or an adopted Blood API.
 - AI-8/security gate: [AI-Native roadmap](../AI_NATIVE_ROADMAP.md), [design](../AI_NATIVE_DESIGN.md), and AI-3's [pre-MCP gates](../AI_NATIVE_AI3_DESIGN.md#before-mcp-not-part-of-ai-3)
 - MCP 2025-06-18 Roots: https://modelcontextprotocol.io/specification/2025-06-18/client/roots
 - MCP current security best practices (2025-11-25 docs): https://modelcontextprotocol.io/docs/2025-11-25/tutorials/security/security_best_practices
@@ -336,4 +399,4 @@ These are candidate boundaries only; none is authorized by this document. Do not
 
 ## Open questions and evidence limits
 
-Absolute external local dependencies are independent of authorization; Ashe currently rejects them. Manifest symlink containment remains open. Future remotes/caches need content/source identity beyond current lock data. Windows is not currently verified. No controlled exploit reproduction, user study, MCP server implementation, Windows run, race reproduction, or authorization-overhead benchmark was performed.
+Absolute external local dependencies are independent of authorization; Ashe currently rejects them. Under restrictive policy, linked-manifest behavior follows the approved same-package canonical-containment rule; default CLI behavior remains unchanged. Future remotes/caches need content/source identity beyond current lock data. Windows is not currently verified. No controlled exploit reproduction, user study, MCP server implementation, Windows run, race reproduction, or authorization-overhead benchmark was performed. Blood-style service injection is treated only as a conceptual reminder that the executor/provider can be substituted; no Blood security property, API or implementation is adopted by this contract.
