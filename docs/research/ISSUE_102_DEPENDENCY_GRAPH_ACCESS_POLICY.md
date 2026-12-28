@@ -1,6 +1,6 @@
 # Issue #102 — Dependency-graph access policy and MCP isolation
 
-**Status:** U1 design is closed in concept, with option C approved: the contract is architecturally independent and, only when implementation is separately authorized, is initially hosted in a separate module inside `ashe-package`. No implementation, crate addition, public API, or U2–U7 work is authorized. Related to [issue #102](https://github.com/roncuevas/ashe/issues/102), which remains open. Independent of the package-local Sources decision in [#100](https://github.com/roncuevas/ashe/issues/100), implemented by [#135](https://github.com/roncuevas/ashe/pull/135) at `5b50a5831a687c74eddd41900e20ec7fbc143e8e`.
+**Status:** U1 design is closed in concept, with option C approved: the contract is architecturally independent and is initially hosted in a separate module inside `ashe-package`. The authorized U1 implementation adds only policy data and deterministic decisions; it is not connected to filesystem reads or query consumers. Enforcement starts in U2. No crate addition or U2–U7 work is included. Related to [issue #102](https://github.com/roncuevas/ashe/issues/102), which remains open. Independent of the package-local Sources decision in [#100](https://github.com/roncuevas/ashe/issues/100), implemented by [#135](https://github.com/roncuevas/ashe/pull/135) at `5b50a5831a687c74eddd41900e20ec7fbc143e8e`.
 
 **Repository baseline inspected for this U1 closure:** `origin/main` at `b69abf5fb0e0e6dbb4d1d010a0ac202ed63f6cda` (2026-12-28). Recheck all implementation facts against `origin/main` before implementation.
 
@@ -373,6 +373,12 @@ Expected compatibility for the eventual U1-only change is none at CLI/runtime be
 8. Provider execution stays separate from policy decisions. The design does not require a generic trait, new crate, platform-specific implementation or sandbox.
 9. Documentation states path containment is an MVP, not object-bound authorization or OS/process isolation; TOCTOU remains, and untrusted-environment exposure stays gated before AI-8.
 10. Any implementation must pass deterministic contract tests and existing CLI/query tests; U2 adds read-order instrumentation and end-to-end tests. Performance claims require the measurement method above.
+
+### U1 implementation boundary
+
+The initial module models an immutable policy with a permissive compatibility mode and a restrictive mode containing canonical roots and explicit file-class/operation grants. A decision checks a caller-supplied effective path by path components and returns a path-free allow/deny value. Restricting one policy by another intersects roots and grants, so request input cannot enlarge an existing server/user policy. Policy construction and decisions perform no filesystem operations.
+
+The caller must provide canonical roots and the effective destination. The contract checks that restrictive paths are absolute and contain no parent-navigation components; it does not prove that a path is canonical, resolve symlinks, identify the object later opened, or close TOCTOU. No caller is wired to this module in U1, so current CLI behavior and graph/query reads are unchanged. It does not authorize caches or enforce absence of partial query results; those become observable requirements when U2–U4 integrate the policy. The Rust module is a workspace crate boundary, not a stable public API commitment.
 
 ## Primary references
 
