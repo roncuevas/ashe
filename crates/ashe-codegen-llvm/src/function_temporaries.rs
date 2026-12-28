@@ -107,10 +107,22 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     .map(move |(entry, _)| TemporaryId { scope, entry })
             })
             .collect::<Vec<_>>();
-        pending
-            .into_iter()
-            .filter_map(|id| self.hold_temporary(id))
-            .collect()
+        let mut flags = Vec::with_capacity(pending.len());
+        for id in pending {
+            match self.hold_temporary(id) {
+                Some(flag) => flags.push(flag),
+                None => {
+                    let span = self.temporary_cleanup_scopes[id.scope].entries[id.entry].span;
+                    self.report(
+                        CodegenErrorKind::OwnershipInvariant(
+                            "pending temporary has no frame owner across a suspension",
+                        ),
+                        span,
+                    );
+                }
+            }
+        }
+        flags
     }
 
     fn hold_temporary(&mut self, id: TemporaryId) -> Option<String> {
@@ -304,6 +316,52 @@ mod tests {
             [CodegenError {
                 kind: CodegenErrorKind::OwnershipInvariant(
                     "owned temporary was neither dropped nor transferred"
+                ),
+                span: Span { start: 4, end: 9 },
+            }]
+        ));
+    }
+
+    #[test]
+    fn reports_a_pending_temporary_that_cannot_be_held() {
+        let function = Function {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            return_type: Type::Unit,
+            throws_type: None,
+            body: Vec::new(),
+            span: Span { start: 0, end: 0 },
+        };
+        let mut module = ModuleEmitter::default();
+        // A synchronous function registers no frame owner for the temporary.
+        let mut emitter = FunctionEmitter::new(&function, &mut module, None);
+        emitter
+            .temporary_cleanup_scopes
+            .push(TemporaryCleanupScope::default());
+        let expression = Expression {
+            kind: ExpressionKind::ArrayLiteral(Vec::new()),
+            type_: Type::Array(Box::new(Type::Integer(IntegerKind::INT))),
+            ownership: ValueOwnership::Owned,
+            span: Span { start: 4, end: 9 },
+        };
+        let temporary = emitter.track_owned_temporary(
+            &expression,
+            &Value {
+                type_: expression.type_.clone(),
+                operand: "zeroinitializer".to_owned(),
+            },
+        );
+
+        assert!(emitter.hold_temporaries_across_suspension().is_empty());
+        emitter.mark_temporary_dropped(temporary);
+        emitter.finish_temporary_cleanup_scope();
+        drop(emitter);
+
+        assert!(matches!(
+            module.errors.as_slice(),
+            [CodegenError {
+                kind: CodegenErrorKind::OwnershipInvariant(
+                    "pending temporary has no frame owner across a suspension"
                 ),
                 span: Span { start: 4, end: 9 },
             }]

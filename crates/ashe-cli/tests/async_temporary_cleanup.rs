@@ -458,6 +458,26 @@ fn leaving_a_for_in_body_releases_the_snapshot_once() {
 }
 
 #[test]
+fn for_in_exits_after_a_suspension_release_the_snapshot_once() {
+    for exit in ["continue", "break", "return x"] {
+        let work = format!(
+            "async fn work() -> Int {{
+    for value in [1] {{
+        const x = await ready()
+        {exit}
+    }}
+    return await ready()
+}}"
+        );
+        completes(&work, &["drop 1"]);
+        stops(&work, 0, &[], &["drop 1"]);
+        if exit != "return x" {
+            stops(&work, 1, &["drop 1"], &[]);
+        }
+    }
+}
+
+#[test]
 fn bound_and_nested_collections_are_each_released_once() {
     let bound = "async fn work() -> Int {
     const values = [1]
