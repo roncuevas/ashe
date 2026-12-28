@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Tables for the A2 report that `measure_cleanup_scaling.py --summarize` does not show."""
+"""Tables for the A2 report that `measure_cleanup_scaling.py --summarize` does not show.
+
+Takes a baseline results file or any follow-up file of `probe_cleanup_cause.py`.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +10,7 @@ import gzip
 import json
 import math
 from pathlib import Path
+import statistics
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -26,7 +30,78 @@ def exponent(small: float, large: float, sizes: tuple[int, int]) -> str:
     return f"{math.log(large / small) / math.log(sizes[1] / sizes[0]):.2f}"
 
 
+def table(title: str, header: str, rows: list[list]) -> str:
+    columns = header.count("|") + 1
+    return "\n".join(
+        [f"## {title}", "", f"| {header} |", "|" + "---|" * columns]
+        + ["| " + " | ".join(str(cell) for cell in row) + " |" for row in rows]) + "\n"
+
+
+def grouped(records: list[dict], kind: str, *keys: str) -> dict[tuple, list[dict]]:
+    groups: dict[tuple, list[dict]] = {}
+    for record in records:
+        if record["type"] == kind:
+            groups.setdefault(tuple(record[key] for key in keys), []).append(record)
+    return groups
+
+
+def median(samples: list[dict], value, digits: int = 2) -> str:
+    """p50 of the successful samples, or the status that stopped them all."""
+    good = [value(s) for s in samples if s.get("status", "ok") == "ok"]
+    return f"{statistics.median(good):.{digits}f}" if good else samples[0]["status"]
+
+
+def follow_up_tables(records: list[dict]) -> str:
+    """Tables for the files written by `probe_cleanup_cause.py`."""
+    sections = []
+    seconds = lambda s: s["build_seconds"]
+    rss = lambda s: s["build_peak_rss_bytes"] / 2**20
+
+    if extended := grouped(records, "extended", "workload", "size", "profile"):
+        sections.append(table(
+            "Extended sizes", "workload | n | profile | status | build s | RSS MiB | drop sites",
+            [[*key, s["status"], f"{seconds(s):.1f}", f"{rss(s):.0f}", s["llvm"]["drop_sites"]]
+             for key, (s, *_) in extended.items()]))
+
+    if compiles := grouped(records, "compile", "workload", "size", "optimization", "variant"):
+        shapes = {(r["workload"], r["size"], r["variant"]): r for r in records if r["type"] == "variant"}
+        sections.append(table(
+            "IR interventions",
+            "workload | n | level | variant | runs | build p50 s | RSS p50 MiB | drop sites | IR KiB",
+            [[*key, sum(s["status"] == "ok" for s in v), median(v, seconds), median(v, rss, 0),
+              (shape := shapes[(key[0], key[1], key[3])])["drop_sites"], f"{shape['bytes'] / 1024:.0f}"]
+             for key, v in sorted(compiles.items())]))
+
+    if passes := grouped(records, "passes", "workload", "size", "variant", "scheduler"):
+        def longest(s):
+            ranked = sorted(s["passes_seconds"].items(), key=lambda item: -item[1])[:3]
+            return "; ".join(f"{name} {value:.2f}" for name, value in ranked)
+
+        sections.append(table(
+            "LLVM passes at -O2 (one sample each)",
+            "workload | n | variant | scheduler | exit | build s | longest passes s",
+            [[*key, s["returncode"], f"{seconds(s):.2f}", longest(s)] for key, (s, *_) in passes.items()]))
+
+    if control := grouped(records, "control", "workload", "size", "profile", "compiler"):
+        sections.append(table(
+            "Timing control between two compilers",
+            "workload | n | profile | compiler | runs | build p50 s | semantic p50 ms",
+            [[*key, len(v), median(v, seconds, 3),
+              median(v, lambda s: s["stages_ns"]["semantic"] / 1e6, 3)]
+             for key, v in sorted(control.items())]))
+
+    if ir := [r for r in records if r["type"] == "ir"]:
+        other = next((r["other"]["source_commit"] for r in records if r.get("other")), "?")
+        sections.append(table(
+            "IR comparison", "other source | cases | byte-identical",
+            [[other, len(ir), sum(r["identical"] for r in ir)]]))
+
+    return "\n".join(sections)
+
+
 def tables(records: list[dict]) -> str:
+    if not any(r["type"] == "diagnostic" for r in records):
+        return follow_up_tables(records)
     timing = summarize(records)
     diagnostics = [r for r in records if r["type"] == "diagnostic"]
     lines = [
@@ -107,7 +182,7 @@ def tables(records: list[dict]) -> str:
 
 def main() -> int:
     if len(sys.argv) != 2:
-        print("usage: tabulate_cleanup.py RESULTS.jsonl[.gz]", file=sys.stderr)
+        print("usage: tabulate_cleanup.py RESULTS_OR_FOLLOW_UP.jsonl[.gz]", file=sys.stderr)
         return 2
     print(tables(load(Path(sys.argv[1]))), end="")
     return 0

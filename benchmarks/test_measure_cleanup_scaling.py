@@ -41,6 +41,20 @@ class CleanupScalingTests(unittest.TestCase):
         self.assertIn("n=200 live=0 debug: not_attempted_after_censored_smaller_size", text)
         self.assertIn("| w | debug | — | — | — | — |", text)
 
+    def test_follow_up_tables_keep_censored_results(self):
+        def build(kind, status, **extra):
+            return {"type": kind, "workload": "w", "size": 400, "status": status,
+                    "build_seconds": 2.0, "build_peak_rss_bytes": 2**20, **extra}
+
+        extended = tables([build("extended", "censored_time", profile="release",
+                                 llvm={"drop_sites": 7})])
+        self.assertIn("| w | 400 | release | censored_time | 2.0 | 1 | 7 |", extended)
+        compiled = tables([
+            {"type": "variant", "workload": "w", "size": 400, "variant": "v", "drop_sites": 7, "bytes": 1024},
+            build("compile", "censored_process_memory", optimization="-O0", variant="v"),
+        ])
+        self.assertIn("| 0 | censored_process_memory | censored_process_memory | 7 | 1 |", compiled)
+
     def test_summary_excludes_censored_samples(self):
         def sample(seconds, status="ok"):
             return {"type": "sample", "case": 0, "status": status, "build_seconds": seconds,
