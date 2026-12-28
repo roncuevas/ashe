@@ -192,7 +192,7 @@ Each integer type prints its exact decimal value, including unsigned values abov
 - An untyped fractional literal stays `Float64` unless its context is `Float32`. In a `Float32` context it is rounded directly to binary32, not through binary64 (D16). A literal outside `Float32` range is a semantic error. A `Float64` literal whose rounding overflows to infinity is a semantic error too (D18).
 - Mixing `Float32` and `Float64` is a compile error.
 - `Float64(x)` from `Float32` is exact and allowed without `exactly:`.
-- `Float32(x)` from `Float64` rounds to nearest, ties to even, and does not fail (D17). Overflow yields infinity with the sign of the value; underflow follows IEEE 754 including subnormals and signed zeros; NaN and infinity classes are preserved, the NaN payload is not guaranteed. The lowering is `fptrunc` without fast-math. It is an explicit value conversion and is distinct from the compile-time diagnostic for contextual `Float32` literals that round to infinity. `Float32(exactly:)` returns `Result` and fails when rounding changes the value.
+- `Float32(x)` from `Float64` rounds to nearest, ties to even, and does not fail (D17). Overflow yields infinity with the sign of the value; underflow follows IEEE 754 including subnormals and signed zeros; NaN and infinity classes are preserved, the NaN payload is not guaranteed. The lowering is `fptrunc` without fast-math. It is an explicit value conversion and is distinct from the compile-time diagnostic for contextual `Float32` literals that round to infinity. `Float32(exactly:)` is deferred (D10, D17) and is rejected with a diagnostic. It is not a `Result` conversion until a later decision.
 - **D9: shortest round-trip decimal representation per width**, implemented in CORE-2B-0 before `Float32` printing. The textual layout (decimal point, zero, special values, notation threshold, locale) is approved in `docs/FLOAT64_TEXT_FORMAT.md` (2026-12-27) and is kept separate from the digit provider. The current 15-digit printing is a defect to fix first.
 - **Reuse (required before CORE-2B-0):** candidates to evaluate, with license and maintenance, before choosing:
   - C++17 `std::to_chars` (floating-point overload without format argument produces the shortest round-trip representation, locale-independent, verified in summary). Requires a C++ dependency in the runtime path, which the current runtime does not have.
@@ -283,6 +283,12 @@ References used for comparison: Rust's `f64` documentation (`as` saturates and m
 | `-0.0` | `0` | `0` | `.success(0)` |
 
 ---
+
+### 5.6b Float32 to integer
+
+- `Int(f)` and `try UInt8(f)` take a `Float32` source only where the same operation accepts `Float64`: a `Float32` widens exactly to `Float64` and then follows the §5.6 rules. The ordinary checked `Int(Float32)` is implemented and tested (`crates/ashe-cli/tests/language_core/float32.rs`).
+- `T(exactly: f)` from a `Float32` source is **not decided**. §14.6 approves `exactly:` for integer and `Float64` sources only, so the compiler rejects it with `UnsupportedIntegerConversion` ("takes an integer or Float64 value"). Accepting it is a public-surface decision for the owner, not a missing implementation.
+- The typed `try UInt8(f)` for `Float64` is approved by §4.4 but **not implemented** (open item in §16).
 
 ## 6. Bitwise operators (D12)
 
@@ -378,13 +384,13 @@ IO depends on byte buffers and typed async errors. `UInt8`, `Bytes`, and error p
 | Stage | Scope | Status |
 | --- | --- | --- |
 | **CORE-2A-0** | `IntegerKind`; `Type::Integer(IntegerKind::INT)`; lowering by kind; behavior-preserving | **Merged**, PR #56 (`78f76ec`) |
-| **CORE-2A-1a** | `Int8…Int32`, `UInt8…UInt32`, `Int64`/`UInt64` aliases; literal context and span diagnostics; signed and unsigned comparisons; checked arithmetic and division for every width; negation rules; printing for every width | **Implemented**, branch `feat/core-2a-1a-integer-types` |
-| **CORE-2A-1b** | Explicit conversions; `exactly:` conversions returning `Result`; checked, wrapping, and saturating families for every width | Families **merged** (PR #60). Ordinary conversions **implemented** on `feat/core-2a-1b2-integer-conversions`. `exactly:` **decided** (§14.5: `ConversionError` becomes a synthetic enum); implementation pending |
+| **CORE-2A-1a** | `Int8…Int32`, `UInt8…UInt32`, `Int64`/`UInt64` aliases; literal context and span diagnostics; signed and unsigned comparisons; checked arithmetic and division for every width; negation rules; printing for every width | **Merged**, PR #58 (`86cad10`) |
+| **CORE-2A-1b** | Explicit conversions; `exactly:` conversions returning `Result`; checked, wrapping, and saturating families for every width | **Partially merged.** Merged: families (PR #60); ordinary integer conversions (PR #61); `ConversionError` enum (PR #66, §14.5); `T(exactly:)` from integers and `Float64`, including literal boundaries (PR #75, `ae5625f`, §14.6); contextual literal arguments (PR #77). **Open, approved and not implemented:** typed `try UInt8(f)` for a `Float64` source, which §4.4 requires to throw `ConversionError`. `Int(exactly:)` from a `Float32` source is not decided and is rejected with a diagnostic (§5.6b) |
 | **CORE-2A-2** | Bitwise operators and shifts per §6 | **Merged** via PR #97 (`1b88ca44`, merge commit on main); §6.2 and §6.4 approved by the owner. Post-merge CI and fuzzing on `1b88ca44` passed; Fedora 44 runs on main only per #103. Evidence: section 15 |
 | **CORE-2B-0** | Shortest round-trip `Float64` printing; exact integer printing | **Integrated** (PR #119, merge `5c533b0`): vendored Ryu digit core, Ashe layout, tests. Validated on Fedora ARM64, Ubuntu x86_64 and macOS ARM64; post-merge CI and Fedora 44 pass on `main`. Reuse record: `docs/reuse-decisions.md`. Debt: `docs/FLOAT64_TEXT_FORMAT.md` §8 |
 | **CORE-2B-1** | `Float32`, literals, explicit rounding, `Float32(exactly:)` | **Integrated** (PR #134, merge `cd89fe1`, 2026-12-28; post-merge CI and fuzzing on `main` passed): binary32 type, contextual literals rounded once, arithmetic, comparisons, `Float64(x)` widening, `Float32(Int)`, shortest binary32 text from vendored `ryu_f2s.c`, composition with locals, parameters, structs, arrays, optionals, generics and values live across `await`. Explicit `Float64` to `Float32` narrowing per D17 (IEEE 754 rounding, no `Result`, `fptrunc`). Deferred: `Float32(exactly:)`, FFI/C-module/Rust boundaries (rejected with diagnostics) |
 | **CORE-2B-2** | `%` for integers; `checkedRemainder`; `MIN % -1` per D3 | **Integrated** (PR #125, merge `729bb8f`): `srem`/`urem` behind the zero and `MIN`/`-1` guards in Debug and Release, `checkedRemainder`, integer-only typing; float `%` rejected. Post-merge CI and fuzzing on `main` passed. Debt: width- and sign-aware constant folding (§5.3) |
-| **CORE-2B-3** | NaN, infinity, negative zero; IEEE special cases in Debug and Release; float not `Hashable`; `truncatingRemainder` only if needed | **Implemented** on `feat/core-2b-3-ieee-semantics`: D18 literal diagnostic for `Float64` (same rule as `Float32`, now reporting the literal's type); IEEE matrix in `crates/ashe-cli/tests/float_ieee.rs` (89 cases × 2 widths × 2 profiles, independent oracle, constant and dynamic variants, optimizer and fast-math checks). Audit classification in §5.5b. `Hashable` and `truncatingRemainder` stay deferred |
+| **CORE-2B-3** | NaN, infinity, negative zero; IEEE special cases in Debug and Release; float not `Hashable`; `truncatingRemainder` only if needed | **Merged**, PR #144 (merge `8037c0f`, 2026-12-28; post-merge CI on Ubuntu and Fedora 44, and the three fuzzers, passed): D18 literal diagnostic for `Float64` (same rule as `Float32`, now reporting the literal's type); IEEE matrix in `crates/ashe-cli/tests/float_ieee.rs` (89 cases × 2 widths × 2 profiles, independent oracle, constant and dynamic variants, optimizer and fast-math checks). Audit classification in §5.5b. `Hashable` and `truncatingRemainder` stay deferred |
 
 ### 10.1 Acceptance criteria
 
@@ -583,7 +589,7 @@ Repository documents referenced: `docs/CORE_LANGUAGE_II.md`, `docs/ARGUMENT_LABE
 
 ### 14.5 Decision and audit: `ConversionError` and `T(exactly: value)`
 
-**Status:** decision approved (option A, 2026-12-25). The refactor is implemented on `refactor/core-2a-conversion-error-enum` and awaits review; it is not merged. `exactly:` is implemented in §14.6.
+**Status:** decision approved (option A, 2026-12-25). Merged in PR #66 (`cd4f5e6`). `exactly:` is merged in §14.6.
 
 **Implemented in the refactor**
 
@@ -620,7 +626,7 @@ The change is an in-scope representation change of a builtin type, not a new pub
 
 ### 14.6 `T(exactly: value)` (CORE-2A-1b-3)
 
-**Status:** implemented on `feat/core-2a-exactly-conversion`; not merged. Contract: §4.4 (checked conversion), §5.6 (float table), and §14.5 decision 3.
+**Status:** merged in PR #75 (`ae5625f`). Contract: §4.4 (checked conversion), §5.6 (float table), and §14.5 decision 3.
 
 **Contract**
 
@@ -724,4 +730,63 @@ Known limits:
 - A literal shift count that is out of range is not a compile-time diagnostic; it traps at runtime.
 - The `checkedShl`-style variants and any prefix borrow `&` are not part of this stage.
 - Fedora 44 was validated by CI on the pull request (PR #97), not on this machine. Fedora now runs only after merge to `main` and on manual dispatch.
+
+## 16. CORE-2 closure audit (2026-12-28)
+
+Checked against `main` at `8037c0f`, the merge history, the implementation, and the tests. Each approved item is listed once.
+
+### 16.1 Integrated
+
+| Item | Evidence |
+| --- | --- |
+| CORE-2A-0 `IntegerKind` | PR #56 |
+| CORE-2A-1a integer types, literals, comparisons, checked arithmetic, printing | PR #58 |
+| CORE-2A-1b families (checked, wrapping, saturating) | PR #60 |
+| CORE-2A-1b ordinary integer conversions `T(value)` with the trap rules of §14.4 | PR #61 |
+| CORE-2A-1b `ConversionError` synthetic enum (§14.5) | PR #66 |
+| CORE-2A-1b `T(exactly:)` from integers and `Float64`, with literal boundaries (§14.6) | PR #75 |
+| CORE-2A-1b contextual literal arguments for conversions | PR #77 |
+| CORE-2A-2 bitwise operators and shifts (§6) | PR #97 |
+| CORE-2B-0 shortest `Float64` printing | PR #119 |
+| CORE-2B-1 `Float32`, literals, `Float64` to `Float32` narrowing (D16, D17) | PR #134 |
+| CORE-2B-2 `%`, `checkedRemainder` | PR #125 |
+| CORE-2B-3 IEEE 754 matrix, D18 literal diagnostic (D18, D19) | PR #144 |
+| Checked `Int(x)` from `Float64` (existing, kept) and from `Float32` (widening, PR #134) | `arithmetic_and_conversions.rs`, `float32.rs` |
+
+### 16.2 Open: approved and not implemented
+
+- **Typed `try UInt8(f)` for `Float64` (§4.4).** The approved table requires a throwing `ConversionError` form. The compiler rejects it: `expected type UInt8, found Float64`. Scope: one new recoverable form for integer targets, with the same boundary matrix as `exactly:`. It needs its own bounded PR and an owner go-ahead, because it adds a `throws` surface.
+- Status gap found in this audit: the §10 table said CORE-2A-1b was not merged. Corrected above.
+
+### 16.3 Undecided (not approved, not implemented)
+
+- `T(exactly: f)` from `Float32` (§5.6b). Owner decision needed.
+- `Float(exactly:)`, `Float32(exactly:)` and `Float64(exactly:)` (D10, D16, D17): deferred. Currently rejected with a diagnostic. Note: `Float32(exactly: x)` reports two diagnostics for one call (a label error and an unsupported-form error); this is cosmetic and recorded as debt.
+- `Int(Float64)` migration to the typed error (D5, CORE-6).
+
+### 16.4 Explicitly deferred
+
+- Float remainder (D4, only `truncatingRemainder` if a use appears).
+- `Hashable` for floats (D6, CORE-5 with a normalization rule).
+- New math APIs, rounding modes, and fast-math: not planned.
+- Numeric protocols (D15, after CORE-4).
+- Widths in `@export`, ABI and bindings (D11).
+
+### 16.5 Technical debt (consolidated, not implemented)
+
+- Constant folding that is aware of width and sign, for integer operators (§5.3, §6). Until then folding must not change runtime results.
+- General cache of runtime objects.
+- Dead stripping and section removal.
+- Evaluation of LTO.
+- Multiplatform benchmarks (CORE-2B-0 and CORE-2B-2 measurements are single-host).
+- Size and link measurements (binary size for generic instantiations is recorded in the CORE-3 audit, not as a gate).
+- Split of `crates/ashe-cli/tests/float_ieee.rs` (973 lines) if it exceeds the 1,000-line limit.
+- Codegen keeps a defensive `InvalidLiteral` guard for float literals. It is unreachable for literals after D18.
+- `Float64` text layout debt (`docs/FLOAT64_TEXT_FORMAT.md` §8).
+
+### 16.6 Closure status
+
+CORE-2 is **not closed**. The only blocking item is §16.2: the typed `try` conversion approved by §4.4. The remaining items are debt, deferred, or undecided, and do not block closure once the owner records that status.
+
+Independent investigations, not part of CORE-2: #129 (TSan report, high priority) and #141 (`ashe_make` symbol collision).
 
