@@ -23,6 +23,10 @@ benchmark result.
 
 ## Reproduce
 
+To compare two revisions, build each in its own `CARGO_TARGET_DIR` and check that
+the two binaries differ: with a shared one, Cargo can take the second revision as
+up to date and leave the first one's binary in place.
+
 Use the pinned tokenizer environment and write raw outputs outside the repository.
 The paths below are examples.
 

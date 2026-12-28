@@ -134,15 +134,15 @@ Approved by the user on 2026-12-28.
 
 ## 10. Delivery 3a: results
 
-Base `713b99c` against the delivered binary, macOS ARM64, Release, shared host. Files are `benchmarks/ai-native/results/ai3a-*`.
+Base `9bc8182` (`main` when delivered) against the delivered binary, macOS ARM64, Release, shared host. Files are `benchmarks/ai-native/results/ai3a-*`.
 
 **Behaviour.** 2,020 comparisons of `check`, `symbols`, `references` and `types`, standard output, standard error and exit status: no difference. The CLI sources did not change.
 
-**Memory**, paired median of peak RSS over base, standard fixtures: at most +0.23 MiB (`symbols`, large), within +0.5. `check`, `build`, `run`, `references` and `types` are at most +0.03.
+**Memory**, paired median of peak RSS over base, standard fixtures: at most +0.16 MiB (`symbols`, large), within +0.5. Every other command and size is at most +0.06.
 
-**Latency.** Inconclusive; the gate is suspended (#133). No command shows a change larger than what two copies of the base binary show against each other.
+**Latency.** Inconclusive; the gate is suspended (#133). The host carried load from other work, and no interval of a paired difference on the standard fixtures shows a clear increase.
 
-**Scale** (large fixture, ten times the modules). No delta of `check`, `references` or `types` is clearly above zero. `symbols` uses about 1.5 MiB more of 153 (100 samples; the control gives -0.4). The budgets were set on the standard fixtures; this is recorded, not fixed.
+**Scale** (large fixture, ten times the modules). No delta of `check`, `references` or `types` is clearly above zero. `symbols` uses more: +2.2 MiB of 160 in the A/B run, +1.1 MiB over 100 further samples, where the control gives +0.6. The budgets were set on the standard fixtures; this is recorded, not fixed.
 
 **Peak memory depends on the order of allocation and release.** Three layouts with the same outputs broke the budget and were discarded (`ai3a-rejected-*`): records built after the analysis, records always built beforehand, and one release order for every query. The code states the order each query needs. The margin is small, and any change there should be measured again.
 
