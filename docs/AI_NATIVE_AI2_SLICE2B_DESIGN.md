@@ -1,6 +1,6 @@
 # AI-2 slice 2b: references to locals, parameters and members (design proposal)
 
-**Status:** approved on 2026-12-27 (F1–F6, section 11). **2b-1 is closed** (PR #118, squash commit `69bbc5f`; section 14). 2b-2 is designed in [`AI_NATIVE_AI2_SLICE2B2_DESIGN.md`](AI_NATIVE_AI2_SLICE2B2_DESIGN.md); G1–G5 are approved; **2b-2 is closed** (PR #126, merge commit `e118411`). 2c, partial analysis and AI-3 are not authorized.
+**Status:** approved on 2026-12-27 (F1–F6, section 11). **2b-1 is closed** (PR #118, squash commit `69bbc5f`; section 14). 2b-2 is designed in [`AI_NATIVE_AI2_SLICE2B2_DESIGN.md`](AI_NATIVE_AI2_SLICE2B2_DESIGN.md); G1–G5 are approved; **2b-2 is closed** (PR #126, merge commit `e118411`). Partial analysis and AI-3 are not authorized (2c is authorized and not yet implemented).
 
 ## 1. Scope
 

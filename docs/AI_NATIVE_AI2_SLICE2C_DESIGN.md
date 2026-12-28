@@ -1,6 +1,6 @@
-# AI-2 slice 2c: expression types (design proposal)
+# AI-2 slice 2c: expression types (design)
 
-**Status:** proposed, for review. **Not authorized and not implemented.** It details section 7 of [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md) under the approved E1–E6. Partial analysis and AI-3 are not authorized.
+**Status:** H1–H5 approved on 2026-12-28 (section 8). Implementation is **authorized** in its own pull request, which is not to be merged without authorization; it is **not implemented** yet. It details section 7 of [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md) under the approved E1–E6. Partial analysis and AI-3 are not authorized.
 
 ## 1. Scope
 
@@ -30,36 +30,58 @@ An earlier probe (slice 2 design, section 2) saw no span inserted twice over the
 
 ## 3. Surface
 
-As approved in E1:
+As approved in E1 and H4:
 
 ```text
-ashe types --format json <root> --file <path> [--offset <byte>]
+ashe types --format json <root> --file <path> --offset <byte>
+ashe types --format json <root> --file <path> [--start <byte> --end <byte>] [--limit <count>]
 ```
 
 ```text
 { "schemaVersion": 1, "command": "types", "success": true,
+  "total": 1, "truncated": false,
   "types": [ { "range": {"start","end"}, "location": {"line","column"},
                "type": "Array<Point>", "symbols": ["Pkg.main#struct:Point"] } ],
   "files": [ { "file", "sha256" } ] }
 ```
 
-- Without `--offset`: every typed expression of the file, sorted by `(start, end)`.
-- With `--offset`: the smallest typed expression containing the byte, as a list of one. If none contains it: `query.no_type_at_position`.
+- Offsets are UTF-8 bytes of the file; ranges are half open, `[start, end)`. `file` is relative to the root.
+- Order: `(range.start, range.end)` ascending. Of two expressions that start together the inner one comes first. No two entries have the same range.
+- Without a selector: every typed expression of the file. The CLI sets no limit by default.
+- `--start` with `--end`: the typed expressions that lie wholly inside `[start, end)`. An expression that only overlaps it is left out. A range that holds none answers an empty list. `start > end`, or one flag without the other, is a usage error.
+- `--limit n`, `n >= 1`: the first `n` entries in that order. `total` is the number that matched before the limit and `truncated` says whether any was left out. Both are always present.
+- `--offset`: the one typed expression with `start <= offset < end` that is shortest; syntax ranges nest, so it is the innermost, and a tie (not expected) takes the later start. If none contains the offset: `query.no_type_at_position`. It takes neither `--start`/`--end` nor `--limit`. A position therefore is never ambiguous.
 - A file that is not a source file of the root package: `query.unknown_file`.
-- Schema, ordering, paths, offsets, fail-closed behaviour, no writes and no processes: as `references`.
+- Schema version 1, paths, fail-closed behaviour, no writes and no processes: as `references`.
 
-## 4. Rendering
+Mandatory limits on context and transport are **not** set here. They must be defined before the query is exposed through MCP.
 
-The text is what diagnostics already print (`Display for Type`): `Int`, `UInt8`, `Array<T>`, `(A, B)`, `T?`, `Unit`, `Future<T>`, `Future<T, E>`.
+## 4. Type text and identity
 
-`Display` prints internal names for two cases, which the query maps before printing:
+The vocabulary is the one diagnostics use (H2), but the query has **its own formatter**: an exhaustive match over `Type`, so a reworded diagnostic cannot change the contract and a new variant does not compile until it has a spelling. Every spelling is fixed by a test.
 
-- **Declared structs and enums** appear as `__ashe.<package>.<module>.<kind>.<name>`. The query never parses that string. `ashe-modules` exports the function that builds it (`canonical_name`, private today), and the query applies it to the declarations it already lists to build `canonical name -> record`. The text uses the source name; `symbols` carries the ids, so two declarations with one name stay distinct.
-- **Synthetic `Result` enums** (`__AsheResultN`) are rebuilt from `Analysis.synthetic_enums` as `Result<T, E>`, recursively.
+```text
+type     = "Int" | "Int8" | … | "UInt64" | "Float64" | "Bool" | "Char" | "String"
+         | "Unit" | "Error" | "OverflowError" | "DivisionError" | "BoundsError"
+         | name                               (declared struct or enum, or type parameter)
+         | "Array<" type ">" | "Result<" type ", " type ">"
+         | "Future<" type [", " type] ">"     (value, then error if it can fail)
+         | "(" type {", " type} ")"
+         | type "?"
+```
+
+`Unit` and `Future<…>` describe a type; source code cannot write them.
+
+`symbols` lists the canonical ids of the declared structs and enums that compose the type, without duplicates, sorted bytewise. Built-in types and type parameters have none. An alias is resolved by the analyzer before the type is recorded, so neither its name nor its id appears.
+
+Identities come from `Type`, never from the text (H3):
+
+- **Declared structs and enums** carry the name the resolver built. `ashe-modules` exports the function that builds it (`canonical_name`, private today); the query applies it to the declarations it already lists and looks the `Type` name up in that map. The text uses the source name, so two declarations with one name differ only in `symbols`.
+- **Synthetic `Result` enums** are rebuilt from `Analysis.synthetic_enums`, recursively.
 
 A name that neither map explains is a bug: the query fails instead of printing it.
 
-The CLI diagnostics print these internal names today (for example, `argument 1 of \`__ashe.Eq.main.fn.f0\``). That is outside 2c.
+The CLI diagnostics print internal names today (for example, `argument 1 of \`__ashe.Eq.main.fn.f0\``). That is outside 2c.
 
 ## 5. Correctness criteria
 
@@ -75,26 +97,29 @@ The CLI diagnostics print these internal names today (for example, `argument 1 o
 
 The analysis already runs, so the added work is filtering one file's spans, naming types and writing JSON. The output grows with the file, which matters for AI-3; bytes per fixture are reported.
 
-Proposed budgets (H5), measured with the method of the G4 budgets, Release:
+Budgets, measured with the method of the G4 budgets, Release:
 
 | Measurement | Limit |
 |---|---|
-| `check`, `build`, `symbols`, `references` against `main` | +0.25 ms (small, medium), +0.50 ms (large); RSS +0.5 MiB |
+| `check`, `build`, `symbols`, `references` against `main`, latency | +0.25 ms (small, medium), +0.50 ms (large): **gate suspended** while #133 is open |
+| The same commands, peak RSS | +0.5 MiB |
 | `types --offset` against `symbols` on the same package | +2 ms, +2 MiB |
 | `types` of a whole file with 1,000 typed expressions against `symbols` | +5 ms, +4 MiB |
 
-The A/A control has failed in several sessions without an established cause. 2c should not be gated on a 0.25 ms limit until that is settled.
+Suspending the 0.25 ms gate (H5) keeps its measurements, A/A controls and accumulated evidence: they are still taken and reported. An inconclusive result is not evidence that there is no regression. The G4 figures of 2b-2 were measured before #125 was merged into it.
 
 ## 7. Delivery
 
-One pull request: `ashe-query` (selection and rendering), `ashe-cli` (command), `ashe-modules` (one function made public), tests, docs. No change to `ashe-semantics` is expected; needing one means this design is wrong and goes back to review.
+One pull request: `ashe-query` (selection and rendering), `ashe-cli` (command), `ashe-modules` (one function made public), tests, docs. No change to `ashe-semantics` is expected; needing one means this design is wrong and goes back to review. Partial analysis and AI-3 are not part of it.
 
-## 8. Decisions requested
+## 8. Decisions
 
-| # | Proposal | Alternative |
-|---|---|---|
-| H1 | Report only expressions; declaration names have no type | Record binding types, which needs an analyzer change |
-| H2 | Use the diagnostic spellings, including `Unit` and `Future<…>`, which source code cannot write | Another vocabulary, which would be a new public spelling |
-| H3 | `type` as text plus `symbols` ids | A structured type tree: larger schema, no consumer yet |
-| H4 | Whole-file answer without `--offset`, unbounded | Require `--offset`, or a limit with truncation |
-| H5 | The budgets of section 6 | Report without gating |
+Approved on 2026-12-28.
+
+| # | Decision |
+|---|---|
+| H1 | Expression types only. A declaration is not an expression and has no type here |
+| H2 | The existing spellings, including `Unit` and `Future<…>`, as a documented and deterministic format that diagnostic wording cannot change |
+| H3 | Type text plus the canonical ids of the symbols composing it, taken from semantic information, never parsed from the text |
+| H4 | Whole-file queries without a mandatory limit in the local CLI, plus range selection and an optional limit; limits for MCP are defined before that exposure |
+| H5 | The 0.25 ms gate is suspended while #133 is open; the other budgets and all evidence stay |

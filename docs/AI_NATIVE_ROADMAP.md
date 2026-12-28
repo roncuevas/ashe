@@ -1,6 +1,6 @@
 # AI-Native roadmap (proposal)
 
-**Status:** AI-0 and AI-1 are closed. AI-2 slice 1 contract was approved by CORE on 2026-12-25 (decisions in `AI_NATIVE_AI2_CONTRACT.md`, section 12); phase 0a is integrated through PR #73 (`e78307a87`) and package collision rules through PR #79 (`56b62c0`). Slice 1 (`ashe-query`/`ashe symbols`) is integrated through PR #78 (`42bfc23`) and is not a cross-syntax identity layer. Phase 0b is closed through #104. In slice 2, 2a is closed through #114 and documented by #117; 2b-1 (parameters and locals) is integrated through #118. The 2b-2 design is integrated through #120 and records its own implementation authorization and conditions; 2c, partial analysis, and AI-3 remain unauthorized.
+**Status:** AI-0 and AI-1 are closed. AI-2 slice 1 contract was approved by CORE on 2026-12-25 (decisions in `AI_NATIVE_AI2_CONTRACT.md`, section 12); phase 0a is integrated through PR #73 (`e78307a87`) and package collision rules through PR #79 (`56b62c0`). Slice 1 (`ashe-query`/`ashe symbols`) is integrated through PR #78 (`42bfc23`) and is not a cross-syntax identity layer. Phase 0b is closed through #104. In slice 2, 2a is closed through #114 and documented by #117; 2b-1 (parameters and locals) is integrated through #118. The 2b-2 design is integrated through #120 and records its own implementation authorization and conditions; partial analysis and AI-3 remain unauthorized (2c is authorized and not yet implemented).
 **Evidence:** [`AI_NATIVE_AI0_AI1_REPORT.md`](AI_NATIVE_AI0_AI1_REPORT.md).
 **Evidence scope:** the tokenizer and latency results are historical measurements pinned to the commits and tool versions recorded in the report. They characterize the current human syntax; they do not measure an agent-oriented grammar.
 
@@ -38,7 +38,7 @@ Authoritative sources that this roadmap references and does not duplicate: [`AI_
 |---|---|---|
 | AI-0 | Audit, reuse comparison, coordination, ADRs | Done in this line; proposal only |
 | AI-1 | Reproducible token baseline, corpus, and latency baseline | Done for the Ashe-only corpus (15 entries verified), `ashe check` latency and RSS, and the savings decomposition. Cross-language corpus extension and the agent campaign are pending. |
-| AI-2 | Read-only semantic index and CLI queries | Phase 0a (#73), package collision rules (#79), slice 1 (#78), and generated-module listing (#104) are integrated; top-level references (2a) closed in #114 and documented in #117; parameters/locals (2b-1) integrated in #118; members and protocol requirements (2b-2) integrated in #126, with the design and authorization recorded in #120; 2c, partial analysis, and AI-3 remain unauthorized |
+| AI-2 | Read-only semantic index and CLI queries | Phase 0a (#73), package collision rules (#79), slice 1 (#78), and generated-module listing (#104) are integrated; top-level references (2a) closed in #114 and documented in #117; parameters/locals (2b-1) integrated in #118; members and protocol requirements (2b-2) integrated in #126, with the design and authorization recorded in #120; partial analysis and AI-3 remain unauthorized (2c is authorized and not yet implemented) |
 | AI-3 | Budgeted context selection | After AI-2 gate |
 | AI-4 | Lossless syntax tree, formatter, source maps | After CORE coordination and grammar stabilization; define per-representation losslessness and cross-representation provenance |
 | AI-5 | Agent-oriented source representation, measured and reversible | After AI-4 and agent evidence; same canonical AST/semantics, no grammar selected by this document |
@@ -67,7 +67,7 @@ The single specification is [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT
 - Fail closed: any load, resolution, or analysis error prints the existing diagnostic envelope and no symbol list. No `partial` field in schema version 1.
 - Dependencies: `ashe-loader` (phase 0a, merged), `ashe-semantics` for the gate, `ashe-modules`, `ashe-package`, `ashe-ast`. No `ashe-ir` or `ashe-codegen-llvm`.
 
-Phase order: 0a (#73), slice 1 (#78), 0b (#104), references and types ([design](AI_NATIVE_AI2_SLICE2_DESIGN.md)): 2a closed (#114, with closure/design record #117), 2b-1 integrated (#118), 2b-2 closed (#126; design and authorization in #120), while 2c, partial analysis, and AI-3 remain unauthorized. Slice 1 is a query service and does not select, parse or define another source syntax. Corrections measured during slice 1 are in `AI_NATIVE_AI2_CONTRACT.md`, section 13.
+Phase order: 0a (#73), slice 1 (#78), 0b (#104), references and types ([design](AI_NATIVE_AI2_SLICE2_DESIGN.md)): 2a closed (#114, with closure/design record #117), 2b-1 integrated (#118), 2b-2 closed (#126; design and authorization in #120), while partial analysis and AI-3 remain unauthorized (2c is authorized and not yet implemented). Slice 1 is a query service and does not select, parse or define another source syntax. Corrections measured during slice 1 are in `AI_NATIVE_AI2_CONTRACT.md`, section 13.
 
 ## Coordination and integrated contracts
 
