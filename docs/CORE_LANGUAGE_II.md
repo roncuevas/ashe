@@ -248,7 +248,7 @@ Each subsection gives the problem, the reference languages' mechanisms, what Ash
 - **Swift:** `defer` runs at scope exit in reverse order. The Swift compiler's test suite rejects control transfer (`return`, `break`) inside a `defer` body ([defer tests](https://sources.debian.org/src/swiftlang/6.1.3-1/swift/test/stmt/defer.swift)). The official book's wording was not readable in this pass.
 - **Rust:** no `defer`; cleanup uses `Drop`. Ashe's deterministic cleanup on lexical exits, returns, loop exits, and `try` routes is implemented (OWNERSHIP_AUDIT.md), so `defer` can lower to the same exit edges.
 - **Risk:** `defer` combined with `try`, `throw`, and task suspension.
-- **Recommendation:** `defer` as a statement lowered onto cleanup exit edges remains a proposal. The owner approved designing noncopyable resource values with deterministic destruction; this does not settle `deinit`, `defer`, partial initialization, cancellation, or async semantics. `return`, `break`, `continue`, `throw`, and `await` restrictions remain open design questions. Reference-type `deinit` remains separate from value-resource destruction.
+- **Recommendation:** `defer` as a statement lowered onto cleanup exit edges remains a proposal. The owner approved designing noncopyable resource values with deterministic destruction; this does not settle `deinit`, partial initialization, cancellation, or async cleanup semantics. In v1, `await` inside `defer` is prohibited (owner decision 11); whether `return`, `break`, `continue`, or `throw` are allowed inside a `defer` body remains open. Reference-type `deinit` remains separate from value-resource destruction.
 
 ### 3.10 `switch` as an expression and advanced patterns
 
