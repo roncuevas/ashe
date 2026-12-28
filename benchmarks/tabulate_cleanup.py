@@ -49,6 +49,12 @@ def tables(records: list[dict]) -> str:
             f"| {pair('ir_lowering_ns', 1e6, 2)} | {pair('llvm_emission_ns', 1e6, 1)} "
             f"| {pair('clang_compile_link_ns', 1e9, 2)} | {pair('run_seconds', 1e-3, 1)} "
             f"| {pair('run_peak_rss_bytes', 1024, 0)} | {d.get('ld_seconds', 0):.3f} |")
+    unfinished = [d for d in diagnostics if d.get("status", "ok") != "ok"]
+    if unfinished:
+        lines += ["", "## Cases without timings", ""] + [
+            f"- {d['workload']} n={d['size']} live={d['live']} {d['profile']}: {d['status']}"
+            for d in unfinished
+        ]
     lines += [
         "",
         "## IR shape (one instrumented build per case)",
@@ -59,6 +65,8 @@ def tables(records: list[dict]) -> str:
         "|---|" + "---:|" * 14,
     ]
     for d in diagnostics:
+        if "llvm" not in d:  # not attempted after a censored smaller size
+            continue
         ir, h, optimized = d["llvm"], d["llvm"].get("h", {}), d.get("optimized_llvm", {})
         by_path = " ".join(f"{k}={v}" for k, v in ir["drop_sites_by_path"].items()) or "—"
         passes = sorted(d.get("passes_seconds", {}).items(), key=lambda item: -item[1])[:3]
@@ -80,11 +88,17 @@ def tables(records: list[dict]) -> str:
     for (workload, size, live, profile), large in index.items():
         if size != 200 or live:
             continue
-        small = index[(workload, 100, 0, profile)]
+        small = index.get((workload, 100, 0, profile))
+        if not small:
+            continue
         row = [
-            exponent(small["llvm"][key], large["llvm"][key], (100, 200)) for key in ("drop_sites", "bytes")
+            exponent(small.get("llvm", {}).get(key), large.get("llvm", {}).get(key), (100, 200))
+            for key in ("drop_sites", "bytes")
         ] + [
-            exponent(timing[small["case"]][key][0], timing[large["case"]][key][0], (100, 200))
+            exponent(
+                timing.get(small["case"], {}).get(key, (0,))[0],
+                timing.get(large["case"], {}).get(key, (0,))[0],
+                (100, 200))
             for key in ("build_seconds", "build_peak_rss_bytes")
         ]
         lines.append(f"| {workload} | {profile} | " + " | ".join(row) + " |")

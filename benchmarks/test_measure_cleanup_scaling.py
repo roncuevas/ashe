@@ -2,6 +2,7 @@ import unittest
 
 from benchmarks.cleanup_fixtures import calls, drop_sites_by_path
 from benchmarks.measure_cleanup_scaling import classify, summarize, time_report
+from benchmarks.tabulate_cleanup import tables
 
 
 class CleanupScalingTests(unittest.TestCase):
@@ -24,6 +25,21 @@ class CleanupScalingTests(unittest.TestCase):
         self.assertEqual(classify(1, "", none, {"oom": 0, "oom_kill": 1}), "vm_global_oom")
         self.assertEqual(classify(1, "LLVM ERROR: out of memory", none, none), "censored_process_memory")
         self.assertEqual(classify(1, "syntax error", none, none), "failed")
+
+    def test_tables_report_censored_and_unattempted_cases(self):
+        def case(number, size, status, **extra):
+            return {"type": "diagnostic", "case": number, "workload": "w", "size": size,
+                    "live": 0, "profile": "debug", "status": status, **extra}
+
+        ir = {"bytes": 1, "blocks": 1, "instructions": 1, "suspend_points": 0,
+              "drop_sites": 1, "drop_sites_by_path": {}}
+        text = tables([
+            case(0, 100, "censored_process_memory", llvm=ir),
+            case(1, 200, "not_attempted_after_censored_smaller_size"),
+        ])
+        self.assertIn("n=100 live=0 debug: censored_process_memory", text)
+        self.assertIn("n=200 live=0 debug: not_attempted_after_censored_smaller_size", text)
+        self.assertIn("| w | debug | — | — | — | — |", text)
 
     def test_summary_excludes_censored_samples(self):
         def sample(seconds, status="ok"):
