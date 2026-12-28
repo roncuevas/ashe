@@ -10,7 +10,7 @@ use ashe_parser::parse;
 
 use crate::error::LoadError;
 use crate::read::read_source;
-use crate::sources::{LAYOUT_MESSAGE, collect_sources, module_path};
+use crate::sources::{LAYOUT_MESSAGE, collect_sources, module_path, validate_source_root};
 use crate::std_modules::bundled_standard_modules;
 
 /// What the loader does with `Package.lock`.
@@ -186,6 +186,12 @@ fn load_graph_sources(graph: &PackageGraph) -> Result<Vec<ModuleSource>, LoadErr
     let mut modules = Vec::new();
     for package in &graph.packages {
         let source_root = package.root.join("Sources");
+        validate_source_root(&package.root, &source_root).map_err(|error| {
+            LoadError::InvalidSourceRoot {
+                path: source_root.clone(),
+                error,
+            }
+        })?;
         let mut paths = Vec::new();
         collect_sources(&source_root, &mut paths).map_err(|error| LoadError::ModuleIo {
             path: source_root.clone(),
