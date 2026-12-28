@@ -764,7 +764,7 @@ Checked against `main` at `8037c0f`, the merge history, the implementation, and 
 
 - None after CORE-2C. The gap previously listed here, typed `try T(f)` for `Float64` (§4.4), is implemented in CORE-2C: every integer target, both widths, validated in Debug and Release against the independent oracle `crates/ashe-cli/tests/fixtures/float_integer_oracle.py`, with sanitizers and dominance checks on the emitted graph. It is integrated once its PR is merged to `main`.
 
-### 16.2a Implemented in CORE-2C (pending merge)
+### 16.2a Implemented in CORE-2C (merged in PR #148, `6e2816c`)
 
 | Item | Evidence |
 | --- | --- |
@@ -800,7 +800,7 @@ Checked against `main` at `8037c0f`, the merge history, the implementation, and 
 
 ### 16.6 Closure status
 
-CORE-2 is **not closed** until the CORE-2C PR (§16.2a) is merged to `main` and its post-merge CI and fuzzing pass there. Once it is, no approved CORE-2 item remains open. The remaining items are debt (§16.5), deferred (§16.4), or undecided (§16.3), and do not block closure once the owner records that status.
+**CORE-2 is closed.** The CORE-2C PR (§16.2a) merged to `main` as PR #148 (`6e2816c`). Post-merge on `6e2816c`: `CI` and `Frontend fuzzing` completed with success. No approved CORE-2 item remains open. The remaining items are debt (§16.5), deferred (§16.4), or undecided (§16.3); none is a CORE-2 requirement.
 
 Independent investigations, not part of CORE-2: #129 (TSan report, high priority) and #141 (`ashe_make` symbol collision).
 
