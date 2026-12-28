@@ -120,30 +120,42 @@ fn parse(arguments: &[OsString]) -> Option<Request> {
     })
 }
 
+/// The document, with its entries serialized one at a time: a `Value` tree of
+/// a whole file costs several times the memory of its text.
 fn render(found: &Types) -> String {
-    let types = found
-        .types
-        .iter()
-        .map(|entry| {
-            json!({
-                "range": { "start": entry.range.start, "end": entry.range.end },
-                "location": { "line": entry.location.line, "column": entry.location.column },
-                "type": entry.type_text,
-                "symbols": entry.symbols,
-            })
-        })
-        .collect::<Vec<_>>();
     let (file, sha256) = &found.file;
-    let document = json!({
+    let mut document = pretty(&json!({
         "schemaVersion": 1,
         "command": COMMAND,
         "success": true,
         "total": found.total,
         "truncated": found.types.len() < found.total,
-        "types": types,
         "files": [{ "file": file, "sha256": sha256 }],
-    });
-    serde_json::to_string_pretty(&document).expect("type document serializes")
+    }));
+    document.truncate(document.len() - "\n}".len());
+    document.push_str(",\n  \"types\": [");
+    for (index, entry) in found.types.iter().enumerate() {
+        let entry = pretty(&json!({
+            "range": { "start": entry.range.start, "end": entry.range.end },
+            "location": { "line": entry.location.line, "column": entry.location.column },
+            "type": entry.type_text,
+            "symbols": entry.symbols,
+        }));
+        document.push_str(if index == 0 { "\n    " } else { ",\n    " });
+        // Strings escape their line breaks, so every one here is layout.
+        document.push_str(&entry.replace('\n', "\n    "));
+    }
+    let close = if found.types.is_empty() {
+        "]\n}"
+    } else {
+        "\n  ]\n}"
+    };
+    document.push_str(close);
+    document
+}
+
+fn pretty(value: &serde_json::Value) -> String {
+    serde_json::to_string_pretty(value).expect("type document serializes")
 }
 
 #[cfg(test)]
