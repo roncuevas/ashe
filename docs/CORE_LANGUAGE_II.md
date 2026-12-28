@@ -619,7 +619,7 @@ Approved by the owner on 2026-12-23. Status column: **Approved** (as recommended
 | 10 | `switch` expression | One expression per branch; `default:` required unless patterns are exhaustive | Approved |
 | 11 | `defer` and suspension | No `await` inside `defer` in v1 | Approved |
 | 12 | Receiver model | Swift-style `mutating fn` with implicit receiver; lowered internally to `borrow mutable self`; read methods borrow the receiver | Modified (from explicit `borrow mutable self` to implicit `mutating fn`) |
-| 13 | Remainder `%` | Trap semantics like division; `checkedRemainder` returns `Result` | Direction approved; implement after the unary-minus grammar and `Int.min` interaction are specified and tested |
+| 13 | Remainder `%` | Trap semantics like division; `checkedRemainder` returns `Result` | Direction approved; implemented (`ce25237`) before the unary-minus change, whose interaction with `%` is specified in [the A1 specification](research/A1_UNARY_PRECEDENCE_SPEC.md) |
 | 14 | Redundant spellings | All existing operators and their equivalences are kept (`??`/`otherwise`, `||`/`or`). The Ashe Source, Compact, Semantic, and Context architecture is deferred | Closed |
 | 15 | Builtin protocols | `Equatable`, `Copyable`, `Hashable` initially. User-defined protocols remain open for later | Modified (adds `Hashable`; registry entry in CORE-5) |
 | 16 | Fixed-width exposure to C | Not in CORE-2A. A separate ABI stage decides exposure in `@export` signatures | Approved |

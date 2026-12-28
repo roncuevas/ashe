@@ -221,6 +221,7 @@ Decisions for the owner, from most to least expensive to delay: error conversion
 
 - **Resource types.** The Phase 3 statement that `own` protects little is QUESTIONED and corrected. `own` consumes any value, so using it twice is rejected. A copy made beforehand, or a forgotten `close`, is still accepted.
 - **Unary minus.** Binding tighter never changes a printed result; it only changes which edge cases trap. Checked for all 8-bit pairs.
+  - **Correction (2026-12-27).** This is wrong when the sign follows `*` or `/`: `12 / -2 * 3` prints `-2` today and would print `-18`. The 8-bit check covered only a leading sign. See [`A1_UNARY_PRECEDENCE_SPEC.md`](A1_UNARY_PRECEDENCE_SPEC.md#51-correction-to-earlier-research).
 - **Errors.** The obstacle to conversion is that errors are passed as text. A typed error value comes first.
 
 Comparisons, hypothetical syntax, and minimum scope are in section 16 of [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md). Nothing there is approved.
