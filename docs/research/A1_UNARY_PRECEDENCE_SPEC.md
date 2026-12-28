@@ -170,7 +170,7 @@ Each cell was produced by running the expression, not taken from documentation.
 | `!a * b` | `(!a) * b` | `(!a) * b` | `(!a) * b` | `!(a * b)` | `!(a * b)`, always rejected |
 | `-a.m()` | `-(a.m())` | same | same | same | same |
 | Sign and method on a literal: `-5.abs` | `-(5.magnitude)` | `-(5.abs())` | `(-5).abs` | `-(5.m())` | same |
-| Unary `+` | Yes, tight | Does not exist | Yes, tight | Takes `*` and `/` | Tight |
+| Unary `+` | Yes, tight | Does not exist | Yes, tight | Takes `*`, `/`, and `%` | Tight |
 | `--a` | Must be `-(-a)` | Accepted, with a warning | Accepted | Accepted | same |
 | 8-bit `-128` | Accepted | Accepted | No fixed width | Accepted | same |
 | 8-bit `-(128)` | **Rejected** | Accepted | No fixed width | Accepted | same |
