@@ -71,6 +71,7 @@ impl<'a> TypeNames<'a> {
     pub(crate) fn write(&self, type_: &Type, text: &mut String, ids: &mut BTreeSet<String>) {
         let builtin = match type_ {
             Type::Integer(kind) => return text.push_str(&kind.name()),
+            Type::Float32 => "Float32",
             Type::Float64 => "Float64",
             Type::Bool => "Bool",
             Type::Char => "Char",
@@ -192,6 +193,7 @@ mod tests {
                 }),
                 "UInt8",
             ),
+            (Type::Float32, "Float32"),
             (Type::Float64, "Float64"),
             (Type::Bool, "Bool"),
             (Type::Char, "Char"),
