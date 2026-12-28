@@ -1,27 +1,32 @@
 # A1: unary minus precedence specification
 
-Status: **proposal for owner review.** This document changes no parser, grammar, semantics, or public documentation. It does not authorize implementation (A1-IMPL).
+Status: **semantic directions accepted by the owner (2026-12-27); grammar awaiting final approval.** This document changes no parser, grammar, or semantics. It does not authorize implementation (A1-IMPL).
 
-- **Approved already:** the direction that unary `-` binds tighter than multiplication ([`CORE_2_NUMERICS.md`](../CORE_2_NUMERICS.md), "Cross-cutting unary-minus direction"; D1 in [`CORE_LANGUAGE_II.md`](../CORE_LANGUAGE_II.md) and [`ARCHITECTURE_DECISION_MATRIX.md`](ARCHITECTURE_DECISION_MATRIX.md)).
-- **Not approved:** everything marked *proposed* or *open* below. The decisions needed are listed in [section 9](#9-open-questions-for-the-owner).
+- **Accepted:** the directions recorded in [section 9.1](#91-accepted-directions).
+- **Awaiting approval:** the grammar in [section 3.3](#33-proposed-grammar), and one contradiction in the literal rule ([section 4.2](#42-contradiction-conversion-arguments)).
+- **Origin of the direction:** [`CORE_2_NUMERICS.md`](../CORE_2_NUMERICS.md), "Cross-cutting unary-minus direction"; D1 in [`CORE_LANGUAGE_II.md`](../CORE_LANGUAGE_II.md) and [`ARCHITECTURE_DECISION_MATRIX.md`](ARCHITECTURE_DECISION_MATRIX.md).
 - **Baseline:** `origin/main` at `ae24c80`.
 - **Out of scope:** implementing `%`, changing rule D3, float remainder, trap reporting (A12), PR #119.
 
 ## 1. Summary
 
 1. Today prefix `-` and `+` absorb a following `*` or `/`: `-a * b` is `-(a * b)`. The proposal makes them bind like `~`: `(-a) * b`.
-2. **The change can alter results, not only traps.** Earlier research says no program would print a different number. That holds for a leading sign (`-a * b`, `-a / b`), but not for a sign on the right of `*` or `/`: `12 / -2 * 3` prints `-2` today and would print `-18`. See [section 5](#5-compatibility).
+2. **The change can alter results, not only traps.** `12 / -2 * 3` prints `-2` today and would print `-18`. Earlier research said this could not happen; [section 5.1](#51-correction-to-earlier-research) corrects it.
 3. The parser change is small and needs no lexer, AST, semantic, or codegen change.
-4. The signed-minimum literal keeps its current rule. Whether to refine that rule is a separate, open owner decision.
+4. The accepted signed-minimum rule already holds for every signed width when a literal takes its type from context. Conversion arguments such as `Int8(-+128)` follow a different, documented rule.
 
 ## 2. Evidence
 
 | Kind | What was done | Limit |
 | --- | --- | --- |
 | Source reading | Lexer, parser, constant evaluation, literal typing, and codegen at the baseline | – |
-| Probes | About 100 small programs run with the baseline compiler and with a throwaway prototype, most in both Debug and Release | macOS ARM64, Clang 22.1.8 only. Fedora and Ubuntu were not run |
+| Probes | About 130 small programs run with the baseline compiler and with a throwaway prototype, most in both Debug and Release | macOS ARM64, Clang 22.1.8 only. Fedora and Ubuntu were not run |
 | Prototype | One changed operand power for prefix `+` and `-`, built outside the repository and discarded | Not proposed code; not implementation evidence for a gate |
 | Workspace tests on the prototype | 937 tests passed and 1 failed: `negation_keeps_its_existing_precedence_relative_to_shifts_and_bitwise`, which asserts the current shape | Existing tests do not cover the right-hand case |
+| Literal matrix | 14 literal forms in 17 contexts for `Int8`, `Int16`, `Int32`, `Int`, and `Int64`: 1,190 programs on the prototype, each in Debug and Release, with no difference between profiles. Also run on the baseline in Debug | Same host only |
+| Grammar check | 100,000 random expressions parsed by an independent parser written from sections 3.2 and 3.3, compared with the real parser of the baseline and of the prototype: no difference in either | Covers the operators, `try`, `await`, calls, subscripts, members, and parentheses; not tuples, arrays, or `unsafe` blocks |
+| Optimized code | LLVM IR of `-a * b`, `-a / b`, and `--a` before and after `-O2` | Clang 22.1.8, ARM64 |
+| Other languages | The same expressions run in Swift 6.4.4, Rust 1.99.1, and Ruby 2.6.10, with operators that print their grouping | Those versions only |
 | Exhaustive models | 8-bit pairs ([`unary_minus.py`](experiments/unary_minus.py)) and 6-bit triples ([appendix](#appendix-right-hand-model)) | Models of checked arithmetic, not compiler runs |
 
 In the tables, "Today" is the baseline and "Proposed" is the prototype, unless a row says otherwise. Debug and Release agreed in every probe that ran in both.
@@ -42,23 +47,60 @@ const a = b
 
 The parser decides the role by position: `-` where an operand is expected is unary, and `-` after a complete operand is binary. This stays the same.
 
-### 3.2 Proposed grammar
+### 3.2 Current grammar
+
+This is the expression grammar the parser implements today, loosest first. `SYNTAX.md` describes the same order in prose.
 
 ```text
+expression     := logical_or (("??" | "otherwise") expression)?
+logical_or     := logical_and (("||" | "or") logical_and)*
+logical_and    := equality ("&&" equality)*
+equality       := comparison (("==" | "!=") comparison)*
+comparison     := bit_or (("<" | "<=" | ">" | ">=") bit_or)*
+bit_or         := bit_xor ("|" bit_xor)*
+bit_xor        := bit_and ("^" bit_and)*
+bit_and        := shift ("&" shift)*
+shift          := additive (("<<" | ">>") additive)*
 additive       := multiplicative (("+" | "-") multiplicative)*
+
 multiplicative := unary (("*" | "/") unary)*
+unary          := ("-" | "+" | "!") multiplicative
+                | "~" unary
+                | "await" unary
+                | "try" expression
+                | postfix
+
+postfix        := primary ( "(" arguments? ")"
+                          | "[" expression "]"
+                          | "." (identifier | integer) )*
+primary        := identifier | literal | "(" expression ")"
+                | tuple | array | "unsafe" block
+```
+
+Repetition is greedy: the innermost open rule takes the next operator. This is why the sign in `a / -b * c` takes `b * c` today.
+
+### 3.3 Proposed grammar
+
+**Only `unary` changes.** Every other rule stays as written above.
+
+```text
 unary          := ("-" | "+" | "~") unary
-                | "!" not_operand      // unchanged, see 3.4
+                | "!" multiplicative
+                | "await" unary
+                | "try" expression
                 | postfix
 ```
 
-`%` is not added here. The approved order in `CORE_2_NUMERICS.md` §6.3 already puts it with `*` and `/`, so it would join `multiplicative` when CORE-2B-2 is implemented.
+### 3.4 Differences in precedence and associativity
 
-- **Binary associativity is unchanged:** `*` and `/` associate left to right.
-- **Prefix operators nest right to left:** `-~a` is `-(~a)`.
-- **Postfix still binds tighter than any prefix:** calls, subscripts, and members come first, so `-p.x * 2` is `(-(p.x)) * 2`.
-
-### 3.3 Grouping
+| Aspect | Today | Proposed |
+| --- | --- | --- |
+| Operand of prefix `-` and `+` | A whole `*` and `/` chain | One unary expression |
+| Level of `-` and `+` | Between additive and multiplicative | Tighter than multiplicative, same as `~` |
+| `~`, `!`, `await`, `try` | – | Unchanged |
+| Prefix nesting | Right to left: `-~a` is `-(~a)` | Same |
+| `*` and `/` | Left to right, but a sign on the right starts a nested chain | Left to right, always |
+| Other binary operators | Left to right; `??` right to left | Same |
 
 | Source | Today | Proposed |
 | --- | --- | --- |
@@ -81,15 +123,69 @@ unary          := ("-" | "+" | "~") unary
 
 Explicit parentheses give the same grouping today and after the change. They are the portable spelling for migration.
 
-### 3.4 Other prefix forms
+### 3.5 Postfix, calls, members, and conversions
 
-| Form | Today | Proposal |
+Postfix forms bind tighter than every prefix, today and after the change. A conversion `T(x)` is an ordinary call, so it follows the same rule.
+
+| Source | Proposed grouping | Effect of A1 |
 | --- | --- | --- |
-| `+` | Same operand rule as `-` | *Proposed:* move with `-`. Otherwise `a / -b * c` and `a / +b * c` would group differently. The approved direction names only `-`, so this needs owner confirmation |
-| `~` | Already tighter than `*` | No change. `~-a * b` becomes consistent with it |
-| `!` | Same operand rule as `-` | No change needed. `!a * b` is a type error under either grouping, because `*` never takes or returns `Bool`. Only the diagnostic could differ |
-| `await` | Takes a postfix operand | No change. `-await f() * 2` becomes `(-(await f())) * 2` |
-| `try` | Takes the whole following expression, even under a sign | No change. `-try f() + 1` stays `-(try (f() + 1))` and `12 / -try f() * 3` stays `12 / -(try (f() * 3))`. Write `-(try f()) + 1` to limit it |
+| `-f(x) * y` | `(-(f(x))) * y` | Grouping of `*` only |
+| `-p.x * y`, `-xs[0] * y` | `(-(p.x)) * y`, `(-(xs[0])) * y` | Grouping of `*` only |
+| `12 / -xs[0].count * 3` | `(12 / (-(xs[0].count))) * 3` | Result changes |
+| `-x.method()` | `-(x.method())` | None |
+| `-5.checkedAdd(1)` | `-(5.checkedAdd(1))` | None: still a type error on `Result`. Write `(-5).checkedAdd(1)` |
+| `Int8(-x) * y` | `(Int8(-x)) * y` | None. The negation is done in the type of `x`, then converted |
+| `-Int8(x) * 2`, `x = 64` | `(-(Int8(x))) * 2` | Trap today, `-128` proposed. The negation is done in `Int8` |
+| `-Int8(128)` | `-(Int8(128))` | None: rejected, because the conversion fails before the sign applies. `Int8(-128)` is accepted |
+| `-await f() * 2` | `(-(await f())) * 2` | Grouping of `*` only |
+| `-try f() + 1` | `-(try (f() + 1))` | None: `try` takes the whole following expression. Write `-(try f()) + 1` to limit it |
+
+### 3.6 `!` stays unchanged
+
+The owner accepted leaving `!` alone if its precedence is correct and adds no inconsistency. The check gives this result:
+
+- **No functional problem.** `!a == b` is `(!a) == b` and `!a && b` is `(!a) && b`. The odd case is `!a * b`, which groups as `!(a * b)`. It is a type error under either grouping, because `*` and `/` never take or return `Bool`. No accepted program depends on it.
+- **One irregularity in the grammar.** `!` would be the only operator prefix whose operand is a `multiplicative`. Swift, Rust, and Ruby bind `!` as tightly as unary `-`.
+
+Leaving it follows the decision and has no visible effect. It would matter only if operator overloading let `*` accept or return `Bool`, a question that `OPEN_QUESTIONS.md` keeps open. It is recorded here instead of widening A1.
+
+### 3.7 Comparison with Swift, Rust, and Ruby
+
+Each cell was produced by running the expression, not taken from documentation.
+
+| Expression | Swift | Rust | Ruby | Ashe today | Ashe proposed |
+| --- | --- | --- | --- | --- | --- |
+| `-a * b` | `(-a) * b` | `(-a) * b` | `(-a) * b` | `-(a * b)` | `(-a) * b` |
+| `a / -b * c` | `(a / (-b)) * c` | same | same | `a / (-(b * c))` | `(a / (-b)) * c` |
+| `12 / -2 * 3` | `-18` | `-18` | `-18` (`12 / -2` is exact) | `-2` | `-18` |
+| `-a % b` | `(-a) % b` | `(-a) % b` | `(-a) % b` | No `%` | `(-a) % b` |
+| `-a << b` | `(-a) << b` | same | same | same | same |
+| `!a * b` | `(!a) * b` | `(!a) * b` | `(!a) * b` | `!(a * b)` | `!(a * b)`, always rejected |
+| `-a.m()` | `-(a.m())` | same | same | same | same |
+| Sign and method on a literal: `-5.abs` | `-(5.magnitude)` | `-(5.abs())` | `(-5).abs` | `-(5.m())` | same |
+| Unary `+` | Yes, tight | Does not exist | Yes, tight | Takes `*` and `/` | Tight |
+| `--a` | Must be `-(-a)` | Accepted, with a warning | Accepted | Accepted | same |
+| 8-bit `-128` | Accepted | Accepted | No fixed width | Accepted | same |
+| 8-bit `-(128)` | **Rejected** | Accepted | No fixed width | Accepted | same |
+| 8-bit `-128 / 2` | `-64` | `-64` | No fixed width | Rejected | `-64` |
+| 8-bit `-128 / -1` (constant) | Rejected | Rejected by a default lint | No fixed width | Rejected | same |
+| `-7 / 2` | `-3` | `-3` | `-4` (rounds down) | `-3` | same |
+
+The proposal gives Ashe the grouping that the three languages share. Transparent parentheses in `-(128)` match Rust and differ from Swift.
+
+### 3.8 Future interaction with remainder
+
+`%` is not implemented and A1 does not add it. `CORE_2_NUMERICS.md` §6.3 already places it with `*` and `/`, so CORE-2B-2 would change one line:
+
+```text
+multiplicative := unary (("*" | "/" | "%") unary)*
+```
+
+- `-a % b` is then `(-a) % b`, and `a % -b * c` is `(a % (-b)) * c`.
+- D3 is unchanged: truncated division, the remainder takes the sign of the dividend, and a zero divisor and `MIN % -1` trap. So `-7 % 2` is `-1`, as in Swift and Rust. Ruby gives `1`.
+- In the 8-bit model `(-a) % b` equals `-(a % b)` whenever both complete. They differ only in traps, in 254 pairs, all with `a = MIN`.
+- The identity `x == (x / y) * y + x % y` holds with `x = -a` as written: `-a == (-a / b) * b + -a % b`.
+- If `%` landed before A1, `-a % b` would first mean `-(a % b)` and later be reinterpreted. This is why A1 comes first.
 
 ## 4. Integer edge cases
 
@@ -97,35 +193,61 @@ The rules in this section exist today and stay in force. A1 changes only which o
 
 ### 4.1 Signed minimum as a literal
 
-The magnitude of a signed minimum does not fit its own type: `128` is not an `Int8`, and `9223372036854775808` is not an `Int`. The checker therefore treats an integer literal **directly under** unary `-` as one signed value. The backend emits that value as a constant, with no run-time negation.
+The magnitude of a signed minimum does not fit its own type: `128` is not an `Int8`, and `9223372036854775808` is not an `Int`. The accepted rule is:
+
+> An integer literal that is the direct operand of unary `-` is typed as one signed value. Parentheses around the literal are transparent. No other operator is.
+
+`M` is the magnitude of the minimum: `128`, `32768`, `2147483648`, or `9223372036854775808`. Every row gave the same result for all signed widths on the prototype. The baseline agrees, except where a literal is followed by `*` or `/`.
+
+| Form | Result | Reason |
+| --- | --- | --- |
+| `-M`, `-(M)`, `-((M))`, `(-M)` | Accepted, `MIN` | Direct operand |
+| `+-M` | Accepted, `MIN` | `-M` is already a valid value and `+` keeps it |
+| `-+M`, `-(+M)` | Rejected, literal out of range | `+M` must fit first |
+| `--M`, `-(-M)` | Rejected, constant overflow | `-(-M)` is `M` |
+| `---M` | Rejected, constant overflow | The inner `--M` overflows |
+| `M`, `+M` | Rejected, literal out of range | |
+| `-(M + 1)` written as digits, such as `-129` | Rejected, literal out of range | |
+| `M - 1`, `--(M - 1)` written as digits, such as `127`, `--127` | Accepted, `MAX` | |
+| `x - M`, `x -M` | Rejected, literal out of range | Binary minus is not a sign |
+
+**Contexts checked, all consistent:** annotated binding, optional binding, assignment, argument, return value, either side of `+`, comparison, array element, struct field, tuple element, checked-method argument, and constant multiplication by one. `Int64` behaves as `Int`, because it is an alias.
+
+**No context.** `const x = <literal>` is typed as `Int`, so only `M` for `Int` is at the edge. There the same forms are accepted and rejected, but an out-of-range literal is reported as a constant overflow instead of a literal out of range.
+
+A1 also fixes four rejected forms, because the literal becomes the direct operand. No new literal rule is needed:
 
 | Source | Today | Proposed |
 | --- | --- | --- |
-| `-9223372036854775808` | Accepted | same |
-| `const x: Int8 = -128` | Accepted | same |
-| `9223372036854775808` as `Int` | Rejected | same |
-| `-9223372036854775809` | Rejected | same |
-| `x - 128` with `x: Int8` (binary minus) | Rejected: `128` is out of range | same |
-| `-9223372036854775808 / 2` | **Rejected** | `-4611686018427387904` |
-| `-128 * x` with `x: Int8 = 1` | **Rejected**: `128` is out of range | `-128` |
-| `const x: Int8 = -64 * 2` | **Rejected** | `-128` |
-| `x * -128 / 2` with `x: Int8 = 1` | **Rejected** | `-64` |
+| `-9223372036854775808 / 2` | Rejected | `-4611686018427387904` |
+| `-128 * x` with `x: Int8 = 1` | Rejected | `-128` |
+| `const x: Int8 = -64 * 2` | Rejected | `-128` |
+| `x * -128 / 2` with `x: Int8 = 1` | Rejected | `-64` |
 
-The last four are fixed by the grouping alone, because the literal becomes the direct operand of `-`. No new literal rule is needed.
+### 4.2 Contradiction: conversion arguments
 
-These cases show the exact edge of the current rule. A1 does not change them:
+The accepted rule says `-+128` is invalid for `Int8` and `--128` overflows. Inside a conversion to a **narrow** type, some of these forms are accepted today:
 
-| Source | Behavior today | Reason |
+| Argument | `Int8(...)`, `Int16`, `Int32` | `Int(...)`, `Int64` | `Int8(exactly: ...)` |
+| --- | --- | --- | --- |
+| `-M`, `-(M)`, `+-M` | `MIN` | `MIN` | `success(MIN)` |
+| `-+M`, `-(+M)` | **`MIN`** | Rejected | **`success(MIN)`** |
+| `---M` | **`MIN`** | Rejected | **`success(MIN)`** |
+| `--M` | Rejected, constant overflow | Rejected | `failure` at run time |
+| `M`, `+M`, `-(M + 1)` | Rejected, constant overflow | Rejected | `failure` at run time |
+
+**Why.** A conversion argument that is not a direct literal is evaluated as `Int` and then converted. `-(+128)` is a valid `Int`, and `-128` fits `Int8`. For `Int` there is no wider type, so the same form fails. This is deliberate: `CORE_2_NUMERICS.md` §14.7 documents `Int8(-(+128))` as accepted, and tests in `ashe-semantics` and `ashe-cli` assert it. A1 neither causes nor changes it.
+
+| Option | Contract | Consequence |
 | --- | --- | --- |
-| `const x: Int8 = -(128)` | Accepted | Parentheses leave no AST node, so the literal is still a direct operand |
-| `const x: Int8 = -+128` | Rejected | `+128` must be an `Int8` first |
-| `Int8(-(+128))` | Accepted | The argument is evaluated as `Int`, then converted |
-| `const x: Int8 = --128` | Rejected | `-(-128)` is `128` |
-| `const x: Int8 = ---128` | Rejected | Every intermediate value must fit |
+| K1. Scope the rule | The rule covers literals typed by context. A conversion argument keeps §14.7: it is evaluated as `Int` first | No behavior change. `const x: Int8 = -+128` is rejected while `Int8(-+128)` is accepted, as with `Int8(100 + 100 - 100)`, which is also evaluated as `Int` |
+| K2. Apply the rule inside conversions | `Int8(-+128)` and `Int8(---128)` are rejected | Reverses §14.7 and its tests. Needs a special case for sign chains, while other arithmetic in the argument stays in `Int` |
 
-### 4.2 Ordinary operations
+*Suggested:* K1. A conversion exists to turn a wider value into a narrower one, and K2 would treat signs differently from every other operator there.
 
-Ordinary integer arithmetic traps in Debug and Release. An overflow or a zero divisor that is known at compile time is a compile error instead. `Int` cases below are run-time cases with values passed as parameters. `MIN` is `Int.min`.
+### 4.3 Ordinary operations
+
+The owner accepted the results and traps below. Ordinary integer arithmetic traps in Debug and Release. An overflow or a zero divisor that is known at compile time is a compile error instead. `Int` cases below are run-time cases with values passed as parameters. `MIN` is `Int.min`.
 
 | Case | Today | Proposed | Note |
 | --- | --- | --- | --- |
@@ -134,6 +256,9 @@ Ordinary integer arithmetic traps in Debug and Release. An overflow or a zero di
 | `-a * b`, `a = 2^62`, `b = 2` | **Trap** | `MIN` | `a * b` overflowed although the result fits |
 | `-a * b`, `a = MIN`, `b = 0` | `0` | **Trap** | `-a` does not fit |
 | `-a * b`, `a = MIN`, `b = 1` or `-1` | Trap | Trap | |
+| `a * -b * c`, `2^62, 4, 0` | `0` | **Trap** | The intermediate `a * -b` does not fit |
+| `-a * b`, `a = Int.max`, `b = 1`; `b = -1` | `-Int.max`; `Int.max` | same | |
+| `-a * b`, `a = Int.max`, `b = 2` | Trap | same | |
 | `-a / b`, `a = MIN`, `b = 2` | `4611686018427387904` | **Trap** | `-a` does not fit |
 | `-a / b`, `a = MIN`, `b = -1` | Trap | Trap | Division trapped; now the negation traps first |
 | `a / -b`, `a = MIN`, `b = 1` | Trap | same | `MIN / -1` |
@@ -147,7 +272,7 @@ Ordinary integer arithmetic traps in Debug and Release. An overflow or a zero di
 
 `(-a) / b` and `-(a / b)` give the same value whenever both complete, because Ashe division truncates toward zero.
 
-### 4.3 Checked, wrapping, and saturating methods
+### 4.4 Checked, wrapping, and saturating methods
 
 Precedence does not affect the methods themselves. Two consequences need tests:
 
@@ -156,15 +281,21 @@ Precedence does not affect the methods themselves. Two consequences need tests:
 
 With `m = MIN`: `m.checkedDivide(-1)` returns `failure(overflow)`, `m.checkedDivide(0)` returns `failure(divisionByZero)`, and `0.checkedSubtract(m)` returns `failure(overflow)`. The last is today's recoverable spelling of negation. There is no `checkedNegate`, and A1 does not propose one.
 
-### 4.4 Remainder
+### 4.5 Optimization must keep traps
 
-`%` is not implemented, and D3 (`CORE_2_NUMERICS.md` §5.3) is unchanged: truncated division, a trap for a zero divisor, and a trap for `MIN % -1`.
+The mathematical value of `-a * b` and `-(a * b)` is equal, but their traps differ. The compiler must therefore not treat them as interchangeable.
 
-- If `%` landed first at its approved level, `-a % b` would mean `-(a % b)` and a later A1 would reinterpret it. This is why A1 comes first.
-- With A1, `-a % b` is `(-a) % b`. In the 8-bit model it has the same value as `-(a % b)` whenever both complete. They differ only in traps, in 254 pairs, all with `a = MIN`.
-- The identity `x == (x / y) * y + x % y` holds with `x = -a` as written: `-a == (-a / b) * b + -a % b`. It needs the sign to group the same way on both sides.
+**Rule for A1-IMPL:** each `-`, `*`, and `/` in the source keeps its own overflow or division check, in source grouping and order, in Debug and Release. No pass may reassociate, distribute, or cancel signs across these operations unless it proves that no trap is added, lost, or replaced by a value. This is the existing rule that LLVM may remove a check only when it proves the precondition.
 
-### 4.5 `Float64`
+Evidence on the prototype:
+
+- The emitted IR checks the negation and the multiplication separately, with `ssub.with.overflow` and `smul.with.overflow`. The inspected module contains no `nsw`, `nuw`, `reassoc`, or `fast` flag.
+- After `-O2`, `-a * b`, `-a / b`, and `--a` still contain every check. `--a` is not reduced to `a`.
+- In Release with `a = MIN`, all of these still trap: `-a * 0`, `0 * -a`, `-a / 1`, `-a + a`, `--a * 0`, and an unused `const u = -a`.
+
+These cases are part of the required tests, because a later optimization could break them silently.
+
+### 4.6 `Float64`
 
 - A leading sign does not change numeric results: IEEE 754 multiplication and division are symmetric in sign. The sign bit of a NaN is not covered here.
 - A right-hand sign changes them, as with integers: `a / -b * c` with `12, 2, 3` gives `-2` today and `-18` proposed.
@@ -174,7 +305,13 @@ With `m = MIN`: `m.checkedDivide(-1)` returns `failure(overflow)`, `m.checkedDiv
 
 ### 5.1 Correction to earlier research
 
-[`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md) §16.1 states "No program would print a different number", and [`LANGUAGE_COMPARATIVE_RESEARCH.md`](LANGUAGE_COMPARATIVE_RESEARCH.md) and [`experiments/README.md`](experiments/README.md) repeat it. Their model compared only `-(a op b)` with `(-a) op b`. It did not include a sign to the right of `*` or `/`. For that position the statement is false. Those files are left as dated records; this section supersedes the claim.
+**Incorrect statement.** [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md) §16.1: "No program would print a different number." [`LANGUAGE_COMPARATIVE_RESEARCH.md`](LANGUAGE_COMPARATIVE_RESEARCH.md) (Phase 4) and [`experiments/README.md`](experiments/README.md) repeat it.
+
+**Correct statement.** The change can print a different number when a sign stands to the right of `*` or `/` and another `*` or `/` follows, or when `~` precedes the sign. `12 / -2 * 3` prints `-2` today and would print `-18`.
+
+**Cause.** The earlier model compared only `-(a op b)` with `(-a) op b`. Its counts are still right for that leading-sign case. It did not test a sign on the right, and the conclusion was wider than the evidence.
+
+The original text and data are preserved. Each of the three places now has a dated correction note that points here.
 
 ### 5.2 Affected source
 
@@ -211,25 +348,27 @@ These counts show that the effect exists. They are not frequencies in real progr
 
 A text search of the `.ashe` files and of Ashe source inside Rust tests found no C2, C3, or C4 pattern. It found one C1 use, `print(-7 / 3)`, whose result is the same, and the parser test that asserts the current shape. The search is textual and does not cover code outside the repository.
 
-### 5.4 Migration options
+### 5.4 Migration
 
-| Option | Effect | Cost |
-| --- | --- | --- |
-| M1. Change with a release note | Simple. C2 and C4 change silently | None in the compiler |
-| M2. Report affected expressions before the change, then remove the report | Nothing changes silently for users who pass through that version | A temporary diagnostic, its text and code, and a removal date |
-| M3. Reject C2 and C4 until parenthesized, permanently | No silent change | Rejects clear code such as `a / -b * c`; departs from the approved direction |
+**Accepted:** a release note, with no compatibility mode and no flag. Explicit parentheses mean the same before and after, so code can be prepared in advance.
 
-*Suggested:* M1, if Ashe still has no external source to protect. The owner knows whether that is true. In every case the release note should name C2 and C4 and advise parentheses, which mean the same before and after.
+Draft text for the release that contains A1-IMPL:
 
-M2 must be detected **in the parser**, when the prefix operand is parsed. The AST does not record parentheses, so a later pass cannot reliably separate `-a * b` from `-(a * b)`.
+> **Changed: unary `-` and `+` bind tighter than `*` and `/`.** `-a * b` now means `(-a) * b`, as in Swift and Rust.
+>
+> - Results change when a sign follows `*` or `/` and another `*` or `/` comes after it: `12 / -2 * 3` is now `-18`, not `-2`. They also change for `~-a * b`.
+> - Overflow traps move: `-a * 2` no longer traps for `a = 2^62`, and `-a / 2` now traps for `a = Int.min`.
+> - `-128 * x` and `-9223372036854775808 / 2` are now accepted.
+>
+> To keep the old meaning, write the parentheses: `-(a * b)`, `a / -(b * c)`.
 
 ## 6. Alternatives
 
 | Alternative | Assessment |
 | --- | --- |
-| A. `-` and `+` bind like `~` | **Proposed** |
-| B. Only `-` moves | Matches the literal wording of the approval. Leaves `a / +b * c` as `a / (b * c)`, unlike `a / -b * c` |
-| C. `-`, `+`, and `!` move | Uniform prefix level. No accepted program changes because of `!`, so it can be a cleanup decision |
+| A. `-` and `+` bind like `~` | **Accepted direction** |
+| B. Only `-` moves | Rejected by the owner. Leaves `a / +b * c` as `a / (b * c)`, unlike `a / -b * c` |
+| C. `-`, `+`, and `!` move | Not taken; the owner keeps `!` unchanged. No accepted program would change (section 3.6) |
 | D. Require parentheses when a sign meets `*` or `/` | No silent change, but rejects `-a * b`; contradicts the approved direction |
 | E. Lex `-128` as one literal token | Not needed. `x -128` would become two operands with no operator, or the lexer would need context. `-a * b` would still need A |
 | F. Keep the current rule | Rejected by the approved direction. Keeps the trap for `-a * 2` with `a = 2^62` |
@@ -241,16 +380,38 @@ These are listed for review only.
 | Area | Change |
 | --- | --- |
 | Lexer | None |
-| Parser | In `crates/ashe-parser/src/expressions.rs`, parse the operand of prefix `-` and `+` at `MULTIPLICATIVE + 1` instead of `NEGATION_OPERAND`. That is the value `BITWISE_NOT_OPERAND` already has, so one constant can serve all three |
+| Parser | In `crates/ashe-parser/src/expressions.rs`, parse the operand of prefix `-` and `+` at `MULTIPLICATIVE + 1` instead of `NEGATION_OPERAND`. That is the value `BITWISE_NOT_OPERAND` already has, so one constant can serve all three. `!` keeps `NEGATION_OPERAND` |
 | AST, IR | None. The node kinds stay; only nesting and spans differ |
 | Semantics, codegen | None. The direct-literal rule applies by itself to the new shape |
 | Tests | Replace the assertion that `-a * b` is `(- (* a b))`; add section 8 |
 | Documentation | `SYNTAX.md` precedence paragraph, `PARSER.md`, `CORE_2_NUMERICS.md` §6.3, release note, status and roadmap |
 | Fuzzing | Bounded run of the `lexer` and `parser` targets, as `AGENTS.md` requires for grammar changes |
 
-## 8. Test matrix for A1-IMPL
+## 8. Required tests for A1-IMPL
 
-Run-time rows use values the compiler cannot fold, and run in Debug and Release. Platforms follow the project gates in force at that time.
+All of section 8 is mandatory for A1-IMPL. Run-time rows use values the compiler cannot fold, and run in **Debug and Release**. Rows that mention a minimum or a maximum run for **`Int8`, `Int16`, `Int32`, and `Int`**. Platforms follow the project gates in force at that time.
+
+### 8.0 Incompatibility regressions
+
+These four cases are the reported incompatibilities. Each needs its AST, a constant form where one exists, and a run-time form.
+
+| # | Program | Old behavior | Required result | Required AST |
+| --- | --- | --- | --- | --- |
+| R1 | `12 / -2 * 3` | `-2` | `-18` | `(* (/ 12 (- 2)) 3)` |
+| R2 | `-a * 2`, `a = 2^62` | Trap | `Int.min` | `(* (- a) 2)` |
+| R3 | `-a / 2`, `a = Int.min` | `4611686018427387904` | Trap | `(/ (- a) 2)` |
+| R4 | `-128 * x`, `x: Int8 = 1` | Compile error | `-128` | `(* (- 128) x)` |
+
+The other value-changing classes from section 5.2 are also regressions:
+
+| # | Program | Old behavior | Required result | Required AST |
+| --- | --- | --- | --- | --- |
+| R5 | `7 * -3 / 2` | `-7` | `-10` | `(/ (* 7 (- 3)) 2)` |
+| R6 | `100 / -10 / 2` | `-20` | `-5` | `(/ (/ 100 (- 10)) 2)` |
+| R7 | `12 / -1 / 2` | Compile error for constants; trap at run time | `-6` | `(/ (/ 12 (- 1)) 2)` |
+| R8 | `~-5 * 3` | `14` | `12` | `(* (~ (- 5)) 3)` |
+| R9 | `12 / +2 * 3` | `2` | `18` | `(* (/ 12 (+ 2)) 3)` |
+| R10 | `12.0 / -2.0 * 3.0` | `-2` | `-18` | `(* (/ 12.0 (- 2.0)) 3.0)` |
 
 ### 8.1 Shape (parser)
 
@@ -264,7 +425,13 @@ Run-time rows use values the compiler cannot fold, and run in Debug and Release.
 | `-(a * b)`, `(-a) * b` | As written |
 | `-f(a) * b`, `-p.x * b`, `-xs[0] * b`, `-await f() * b` | Postfix, then the sign, then `*` |
 | `-try f() + 1` | `try` still takes `f() + 1` |
-| `+a * b`, `a / +b * c`, `!a == b` | Per the answers to Q1 and Q2 |
+| `+a * b`, `a / +b * c`, `~+a * b` | `(* (+ a) b)`, `(* (/ a (+ b)) c)`, `(* (~ (+ a)) b)` |
+| `!a == b`, `!a && b` | `(== (! a) b)`, `(&& (! a) b)`: unchanged |
+| `---x`, `-+-x`, `~~-x`, `--a * b` | `(- (- (- x)))`, `(- (+ (- x)))`, `(~ (~ (- x)))`, `(* (- (- a)) b)` |
+| `((-a)) * b`, `-((a)) * b`, `-(a / b) * c` | `(* (- a) b)`, `(* (- a) b)`, `(* (- (/ a b)) c)` |
+| `a * -b * -c / -d` | `(/ (* (* a (- b)) (- c)) (- d))` |
+| `Int8(-x) * y`, `-Int8(x) * y`, `Int8(-a * b)` | Sign inside the argument; sign over the call; argument is `(* (- a) b)` |
+| Spans | Each unary node ends at its operand, not at the end of the `*` chain |
 | `- a * b`, and `-` at the start of a line | Same as without the space or line break |
 | `-`, `a * -`, `-* a` | Syntax error at the right position |
 
@@ -272,12 +439,13 @@ Run-time rows use values the compiler cannot fold, and run in Debug and Release.
 
 | Test | Expected |
 | --- | --- |
-| Minimum literal for `Int8`, `Int16`, `Int32`, and `Int` | Exact value |
-| `MIN_LITERAL / 2` and `MIN_LITERAL * 1` for each width, constant | Exact value |
+| `-M`, `-(M)`, `-((M))`, `(-M)`, `+-M`, each width, in every context listed in section 4.1 | `MIN` |
+| `MAX` and `--MAX` as literals, each width | `MAX` |
+| `MIN_LITERAL / 2` and `MIN_LITERAL * 1`, each width, constant | Exact value |
 | `-128 * x`, `-128 / x`, `x * -128` with `x: Int8` | Exact value |
+| `-a * b` with `a = MAX` and `b = 1`, `-1`; `-a / b` with `a = MAX`, `b = -1`; `-a - 1` with `a = MAX` | `-MAX`, `MAX`; `MAX`; `MIN` |
 | `-a * b` with `a = 2^62`, `b = 2` | `Int.min` |
-| `12 / -2 * 3`, constant and run time; `Int` and `Float64` | `-18` |
-| `7 * -3 / 2`; `100 / -10 / 2`; `12 / -1 / 2` | `-10`; `-5`; `-6` |
+| `-Int8(x) * 2` with `x = 64`; `Int8(-x) * y` with `128, 1` | `-128`; `-128` |
 | `-7 / 2` | `-3` |
 | All 8-bit pairs for `-a * b` and `-a / b`; a fixed set of triples | Equal to a checked reference model |
 | `(-5).checkedAdd(1)`; `0.checkedSubtract(Int.min)`; `Int.min.checkedDivide(-1)` through a binding | `success(-4)`; `failure(overflow)`; `failure(overflow)` |
@@ -288,6 +456,9 @@ Run-time rows use values the compiler cannot fold, and run in Debug and Release.
 | Test | Cause |
 | --- | --- |
 | `-x`, `--x` with the minimum, every signed width | Negation overflow |
+| With `a = MIN`: `-a * 0`, `0 * -a`, `-a / 1`, `-a + a`, `--a * 0`, and an unused `const u = -a` | Negation overflow; no optimization may remove it (section 4.5) |
+| `a * -b * c` with `2^62, 4, 0`; `-a * b / c` with `2^62, 4, 4` | Intermediate overflow |
+| `-a * b` with `MAX, 2` | Multiplication overflow |
 | `-a * b` with `MIN, 0`; `-a / b` with `MIN, 2` | Negation overflow; these are the new traps |
 | `-a / b` with `MIN, -1`; `a / -b` with `MIN, 1` | Overflow |
 | `-a / b` and `a / -b` with `b = 0` | Division by zero |
@@ -298,33 +469,45 @@ Run-time rows use values the compiler cannot fold, and run in Debug and Release.
 
 | Test | Reason |
 | --- | --- |
-| `9223372036854775808` and `-9223372036854775809` as `Int` | Out of range |
+| `M`, `+M`, and `-(M + 1)` as digits, each width | Out of range |
 | `x - 128` and `x -128` with `x: Int8` | Binary minus does not make a negative literal |
-| `--128` as `Int8` | `128` is out of range |
+| `--M`, `-(-M)`, `---M`, each width | Constant overflow |
+| `-+M`, `-(+M)`, each width | Literal out of range |
 | `MIN_LITERAL / -1`, `-1 / 0`, `1 / -0` as constants | Overflow; division by zero |
 | `-x` and `-1 * x` with `x: UInt8` | No negation or negative value for unsigned types |
 | `!flag * 2` | `*` on `Bool` |
 | `-5.checkedAdd(1)` | `-` on a `Result` |
-| `-(128)`, `-+128` as `Int8` | Per the answer to Q3 |
+| `-Int8(128)`; `Int(-+9223372036854775808)` | Constant overflow in the argument |
+| `Int8(-+128)`, `Int8(---128)` | Per the answer to K1 or K2 (section 4.2). Today both are accepted |
 
 ### 8.5 Later, with CORE-2B-2
 
-`-a % b`, `a % -b`, `a % -b * c`, `-a % b` with `MIN`, `MIN_LITERAL % -1`, and the identity in section 4.4. D3 decides the expected results.
+`-a % b`, `a % -b`, `a % -b * c`, `-a % b` with `MIN`, `MIN_LITERAL % -1`, and the identity in section 3.8. D3 decides the expected results.
 
-## 9. Open questions for the owner
+## 9. Decisions
 
-No question below is decided by this document.
+### 9.1 Accepted directions
 
-| # | Question | Options | Suggestion |
-| --- | --- | --- | --- |
-| Q1 | Does prefix `+` move with `-`? | Yes (A) / no (B) | Yes |
-| Q2 | Does `!` move too? | Leave / move (C) | Leave it out of A1; no accepted program depends on it |
-| Q3 | Which spellings may form a signed-minimum literal? | L1: keep today's rule, which accepts `-128` and `-(128)` and rejects `-+128`. L2: only a sign directly before the digits, which would newly reject `-(128)`. L3: fold any chain of signs, which would newly accept `-+128` and `---128` | None. L1 is what stays if A1 is implemented without a separate decision |
-| Q4 | How are C2 and C4 communicated? | M1 / M2 / M3 | M1 if there is no external source to protect |
-| Q5 | Are the new traps for `a = MIN` (`-a / 2`, `-a * 0`) accepted? | Yes / no | Yes. They follow from the approved direction and the existing negation rule |
-| Q6 | Is the grammar in section 3.2 approved for A1-IMPL? | Yes / changes | – |
+Accepted by the owner on 2026-12-27:
 
-A1-IMPL needs answers to Q1 through Q6 and separate explicit authorization. CORE-2B-2 should wait for A1-IMPL.
+| # | Decision | Checked in |
+| --- | --- | --- |
+| 1 | `+` moves together with `-` | 3.3 |
+| 2 | `!` keeps its behavior, if that adds no inconsistency | 3.6: no functional one; one harmless grammar irregularity |
+| 3 | `-128` and `-(128)` are valid; `-+128` is invalid; `--128` overflows; `128` and `-129` are invalid. Parentheses are transparent, other unary operators are not | 4.1: holds for every signed width. 4.2: one contradiction in conversions |
+| 4 | Release note, with no compatibility mode or flag | 5.4 |
+| 5 | The new results and traps, including `Int.min`. Optimizations must not remove observable traps | 4.3, 4.5 |
+| 7 | Traceable correction of the earlier claim, keeping the original evidence | 5.1 |
+| 8 | The incompatibilities are mandatory regression tests, with the listed coverage | 8 |
+
+### 9.2 Needed before A1-IMPL
+
+| # | Question | Suggestion |
+| --- | --- | --- |
+| G1 | Is the grammar in section 3.3 approved? | Approve |
+| G2 | Conversion arguments: K1 or K2? | K1 |
+
+A1-IMPL also needs separate explicit authorization. CORE-2B-2 should wait for A1-IMPL.
 
 ## Appendix: right-hand model
 
