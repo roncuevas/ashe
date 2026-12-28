@@ -1,6 +1,6 @@
 # AI-3: Ashe Context (design)
 
-**Status:** approved by the user on 2026-12-28 with decisions I1-I6 (section 9). Only delivery 3a (the snapshot, section 7) is authorized; 3b waits until 3a is integrated. **Nothing of 3b is implemented.** It follows the [AI-2 review](AI_NATIVE_AI2_REVIEW.md) and section 12 of the [slice 2 design](AI_NATIVE_AI2_SLICE2_DESIGN.md). MCP, LSP and agent campaigns are not part of it.
+**Status:** approved by the user on 2026-12-28 with decisions I1-I6 (section 9). 3a (the snapshot) is closed through PR #150 (`b69abf5`, section 10). 3b was authorized after it; its budgets are section 11. It follows the [AI-2 review](AI_NATIVE_AI2_REVIEW.md) and section 12 of the [slice 2 design](AI_NATIVE_AI2_SLICE2_DESIGN.md). MCP, LSP and agent campaigns are not part of it.
 
 ## 1. Purpose
 
@@ -156,3 +156,20 @@ Base `6e2816c` (`main` when delivered) against the delivered binary, macOS ARM64
 | 9,601 | 22 ms | 110-118 ms | 0.14 ms |
 
 `references` on a snapshot still grows with the package, because each call rebuilds its index. 3b should ask few questions, or add a reusable index with its measurement.
+
+## 11. Delivery 3b: performance budgets
+
+Fixed before implementation. They are not changed after seeing results; a result outside them is fixed or reported as failed.
+
+Release builds, the same host for both sides, interleaved runs, paired median with its 95 % interval (`benchmarks/ai-native/ab_check_latency.py`). "`references`" means `ashe references --symbol` for the same declaration on the same package.
+
+| # | Workload | Budget |
+|---|---|---|
+| B1 | `context` against `references`; small, medium and large fixtures | latency ≤ +2 ms; peak RSS ≤ +2 MiB (the figures of section 8) |
+| B2 | `check`, `build`, `run`, `symbols`, `references`, `types` against `main`; standard fixtures | peak RSS ≤ +0.5 MiB |
+| B3 | `context` against `references`; large fixture with ten times the modules | latency ≤ 1.25 times; peak RSS ≤ 1.10 times |
+| B4 | `context` growth from the large fixture to the one ten times larger | latency ≤ 12 times |
+| B5 | A declaration used by 1,000 others, with a budget that includes them all, against `references` of it | latency ≤ +5 ms; peak RSS ≤ +4 MiB (the figures approved for `types` over 1,000 expressions) |
+
+- Latency is judged only when the A/A control on the same host, at the same time, shows an interval narrower than the budget. Otherwise it is **inconclusive**: reported with its samples, and not counted as passing. The 0.25 ms gate of existing commands stays suspended (#133).
+- A reusable reference index is added only if B1, B3 or B4 fails and the index rebuild is shown to be the cause.
