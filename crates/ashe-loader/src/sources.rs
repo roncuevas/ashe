@@ -80,7 +80,11 @@ pub fn load_for_source(
 
 pub(crate) fn validate_source_root(package_root: &Path, source_root: &Path) -> std::io::Result<()> {
     // Callers keep using the lexical root for traversal and stable module paths.
-    let canonical_package = package_root.canonicalize()?;
+    let canonical_package = if package_root.as_os_str().is_empty() {
+        Path::new(".").canonicalize()?
+    } else {
+        package_root.canonicalize()?
+    };
     let canonical_sources = source_root.canonicalize()?;
     if !fs::metadata(&canonical_sources)?.is_dir() {
         return Err(std::io::Error::new(
@@ -96,6 +100,17 @@ pub(crate) fn validate_source_root(package_root: &Path, source_root: &Path) -> s
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_source_root;
+    use std::path::Path;
+
+    #[test]
+    fn empty_lexical_package_root_means_current_directory() {
+        assert!(validate_source_root(Path::new(""), Path::new("src")).is_ok());
+    }
 }
 
 fn source_root(path: &Path) -> Option<(PathBuf, PathBuf)> {
