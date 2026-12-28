@@ -61,6 +61,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             && let ExpressionKind::Identifier(enum_name) = &target.kind
             && self.enum_cases.contains_key(enum_name)
         {
+            let name_span = super::expressions::member_name_span(target, callee);
+            self.record_member(name_span, MemberKind::Case, enum_name, member);
             return self
                 .enum_case_constructor_type(enum_name, member, arguments, call_span, symbols);
         }

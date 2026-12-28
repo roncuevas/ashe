@@ -11,7 +11,7 @@ ashe run <source-file> [--release]
 ashe check [<package-root>] [--locked]
 ashe build [<package-root>] [-o <output-file>] [--release] [--locked]
 ashe run [<package-root>] [--release] [--locked]
-ashe init
+ashe ini
 ashe test [--locked]
 ashe bridge plan <AsheBridge.toml>
 ashe bridge plan <AsheBridge.toml> --bindings AsheRustBindings.toml [--offline]
@@ -41,9 +41,12 @@ The native backend is an early subset. Ordinary runtime integer arithmetic traps
 
 `ashe symbols --format json <package-root>` prints the top-level declarations of a package as JSON on stdout: functions, foreign functions, structs, enums, type aliases, and protocols, each with its canonical identity, visibility, signature, file, byte range, and one-based location. The command is read-only: it never writes `Package.lock`, runs no external process, and never lowers to IR or LLVM. It runs the same resolution and semantic checks as `ashe check <package-root>`, except that a library package does not need `fn main()`. On any error it prints the diagnostic envelope on stderr, exits 1, and prints no symbol list. The root package's generated bridge modules are listed when their generation is current, as `check` requires; recipes in dependencies are ignored, as `check` ignores them. Generated declarations have a `file` under `Generated/` and placeholder bodies, not behaviour. Read-only does not mean isolated from the filesystem. The schema and its known limits are in [`AI_NATIVE_AI2_CONTRACT.md`](AI_NATIVE_AI2_CONTRACT.md).
 
-`ashe references --format json <package-root>` prints the uses, in the root package, of one top-level declaration, parameter or local binding. Select it with `--symbol <id>` or with `--file <path> --offset <byte>` on its name at its definition or a use. It has the same checks and read-only behaviour as `symbols`, and answers nothing for a program that fails them.
+`ashe references --format json <package-root>` prints the uses, in the root package, of one top-level declaration, parameter, local binding or member. Select it with `--symbol <id>` or with `--file <path> --offset <byte>` on its name at its definition or a use. It has the same checks and read-only behaviour as `symbols`, and answers nothing for a program that fails them.
 
-A top-level id is the one `symbols` prints (dependency and `Std` declarations too). Parameters and locals of the root package's own source are not listed by `symbols`: get their id with `--file`/`--offset`. It has the form `{function id}/parameter:{name}@{offset}` or `{function id}/local:{name}@{offset}` and is **valid only for the analyzed version** of the file; discard it when the file's `sha256` changes. Members, enum cases, generic type parameters and argument labels are not supported, and the result is not by itself a safe rename set.
+A top-level id is the one `symbols` prints (dependency and `Std` declarations too). Parameters and locals of the root package's own source are not listed by `symbols`: get their id with `--file`/`--offset`. It has the form `{function id}/parameter:{name}@{offset}` or `{function id}/local:{name}@{offset}` and is **valid only for the analyzed version** of the file; discard it when the file's `sha256` changes.
+Struct fields, enum cases and protocol requirements have the id `{owner id}.{member}`, with the owner id `symbols` prints; members of dependency, `Std` and generated declarations are targets too. For a field or requirement the response adds `relatedTo`: the declarations an accepted conformance links directly to it (`relation` is `satisfies` or `satisfiedBy`). These are not uses, are not followed transitively, and are never inferred from equal names. A position naming several declarations, such as a property reached through two bounds, fails with `query.ambiguous_position`; the diagnostic lists their ids in `candidates`.
+
+Built-in members, tuple indices, cases of `Result` and the other synthetic enums, generic type parameters and argument labels are not supported. Neither `references` nor `relatedTo` is by itself a safe rename set.
 
 The response is in [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md), section 8. `target.kind` and `target.name` were added to schema version 1; no field changed. Consumers must ignore fields they do not know.
 
