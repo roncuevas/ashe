@@ -1,6 +1,6 @@
 # AI-3: Ashe Context (design)
 
-**Status:** approved by the user on 2026-12-28 with decisions I1-I6 (section 9). 3a (the snapshot) is closed through PR #150 (`b69abf5`, section 10). 3b was authorized after it; its budgets are section 11. It follows the [AI-2 review](AI_NATIVE_AI2_REVIEW.md) and section 12 of the [slice 2 design](AI_NATIVE_AI2_SLICE2_DESIGN.md). MCP, LSP and agent campaigns are not part of it.
+**Status:** approved by the user on 2026-12-28 with decisions I1-I6 (section 9). 3a (the snapshot) is closed through PR #150 (`b69abf5`, section 10). 3b was authorized after it and is delivered for review: budgets in section 11, results in section 12. It follows the [AI-2 review](AI_NATIVE_AI2_REVIEW.md) and section 12 of the [slice 2 design](AI_NATIVE_AI2_SLICE2_DESIGN.md). MCP, LSP and agent campaigns are not part of it.
 
 ## 1. Purpose
 
@@ -157,6 +157,8 @@ Base `6e2816c` (`main` when delivered) against the delivered binary, macOS ARM64
 
 `references` on a snapshot still grows with the package, because each call rebuilds its index. 3b should ask few questions, or add a reusable index with its measurement.
 
+#150 merged as `b69abf5`; CI on `main` then passed at the first attempt (Ubuntu, Fedora 44 and the three fuzzers), which closes 3a.
+
 ## 11. Delivery 3b: performance budgets
 
 Fixed before implementation. They are not changed after seeing results; a result outside them is fixed or reported as failed.
@@ -173,3 +175,26 @@ Release builds, the same host for both sides, interleaved runs, paired median wi
 
 - Latency is judged only when the A/A control on the same host, at the same time, shows an interval narrower than the budget. Otherwise it is **inconclusive**: reported with its samples, and not counted as passing. The 0.25 ms gate of existing commands stays suspended (#133).
 - A reusable reference index is added only if B1, B3 or B4 fails and the index rebuild is shown to be the cause.
+
+## 12. Delivery 3b: results
+
+macOS ARM64, Release, a shared host under heavy load from other work. Base `b69abf5`. Raw data: `benchmarks/ai-native/results/ai3b-*.json`.
+
+**Behaviour.** `symbols`, `references`, `types` and `check` against base over the repository's inputs, 2,020 comparisons including stderr and exit status: no difference. Hand-written expectations cover each tier, every budget step, the omissions, targets and refusals, a dependency, `Std` and generated code (`crates/ashe-cli/tests/symbols/context.rs`).
+
+| Budget | Result |
+|---|---|
+| B1 latency | small +0.06 ms, medium +0.16 ms: pass. large +0.29 ms: **inconclusive**, the A/A interval (3.8 ms) is wider than the budget |
+| B1 memory | at most +0.16 MiB: pass |
+| B2 memory | at most +0.25 MiB: pass, see below |
+| B3 | latency 0.99 times, memory 1.01 times: pass |
+| B4 | latency 5.9 times: pass |
+| B5 | +3.1 ms (A/A interval 0.3 ms) and +1.05 MiB: pass |
+
+No reference index was added: B1, B3 and B4 do not call for it.
+
+**A first version failed two budgets** (`ai3b-rejected-render-tree-*`). It built the whole response as one JSON tree: B5 was +9.8 ms and +5.2 MiB. Printing one element at a time, with identical output, brought it within budget. The same run had `symbols` on the large fixture at +0.59 MiB, over B2.
+
+**B2 is narrower than the noise of the macOS allocator.** Copies of one build that differ only in `LC_UUID` differ by up to 0.7 MiB in peak memory on the large fixture, more than the 0.5 MiB budget; the difference is in freed heap pages. A single pair of binaries therefore passes or fails partly by chance, and the passing B2 above is not by itself evidence that the fix removed the earlier excess. Measuring eight copies of each build (`uuid_memory.py`), `check`, `symbols`, `references` and `types` differ from base by -0.02 to +0.05 MiB pooled. This control was added after seeing the failure; the budget itself was not changed. Later memory budgets on macOS should be stated over several identities.
+
+**Not covered.** A type written on a local binding is not an edge (section 4). Linux memory and latency were not measured. Whether the context is sufficient for a task, or saves tokens, was not measured and is not claimed.
