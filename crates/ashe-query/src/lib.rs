@@ -65,5 +65,10 @@ pub fn package_symbols(
     root: &Path,
     generated: GeneratedModules<'_>,
 ) -> Result<Vec<SymbolRecord>, QueryError> {
-    Ok(Snapshot::load(root, generated, Facts::default())?.declarations)
+    let project = snapshot::read(root, generated)?;
+    // Listed before the analysis: records built after it land in new pages and
+    // raise the peak memory of a listing.
+    let records = collect::package_declarations(project.modules(), project.root_name());
+    Snapshot::analyze(project, Facts::default())?;
+    Ok(records)
 }

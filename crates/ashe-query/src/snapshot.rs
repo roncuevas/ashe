@@ -51,9 +51,6 @@ impl Facts {
 
 /// A package that loaded, resolved and passed analysis.
 pub struct Snapshot {
-    /// Built before the analysis: built after it, they land in new pages and
-    /// raise the peak memory of a listing.
-    pub(crate) declarations: Vec<SymbolRecord>,
     pub(crate) project: LoadedProject,
     pub(crate) facts: Facts,
     /// Empty unless references were recorded.
@@ -79,9 +76,11 @@ impl Snapshot {
         generated: GeneratedModules<'_>,
         facts: Facts,
     ) -> Result<Self, QueryError> {
-        let project =
-            load_project_sources(root, LockPolicy::Ignore, generated).map_err(QueryError::Load)?;
-        let declarations = package_declarations(project.modules(), project.root_name());
+        Self::analyze(read(root, generated)?, facts)
+    }
+
+    /// Resolves and analyzes sources already read.
+    pub(crate) fn analyze(project: LoadedProject, facts: Facts) -> Result<Self, QueryError> {
         let (resolved, references) = if facts.references || facts.bindings {
             project.clone().resolve_recording()
         } else {
@@ -102,7 +101,6 @@ impl Snapshot {
         };
         Ok(Self {
             project,
-            declarations,
             facts,
             references,
             recorded,
@@ -117,8 +115,8 @@ impl Snapshot {
 
     /// The top-level declarations of the root package, sorted by
     /// `(package, module, file, range.start)`.
-    pub fn symbols(&self) -> &[SymbolRecord] {
-        &self.declarations
+    pub fn symbols(&self) -> Vec<SymbolRecord> {
+        package_declarations(self.project.modules(), self.project.root_name())
     }
 
     /// The analyzed text of `range` in `file`, named as query results name it.
@@ -138,6 +136,14 @@ impl Snapshot {
             .iter()
             .find(|module| module.display_path == file)
     }
+}
+
+/// Reads a package for any query: same discovery as `check`, lockfile ignored.
+pub(crate) fn read(
+    root: &Path,
+    generated: GeneratedModules<'_>,
+) -> Result<LoadedProject, QueryError> {
+    load_project_sources(root, LockPolicy::Ignore, generated).map_err(QueryError::Load)
 }
 
 /// The semantic gate every query shares. A package with `fn main` is checked as
