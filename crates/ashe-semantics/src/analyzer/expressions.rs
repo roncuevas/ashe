@@ -351,6 +351,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         self.expression_type(&field.value, symbols);
                         continue;
                     }
+                    let label = Span {
+                        start: field.span.start,
+                        end: field.value.span.start,
+                    };
+                    self.record_member(label, MemberKind::Field, name, &field.name);
                     let Some((_, expected_type)) = declared_fields
                         .iter()
                         .find(|(declared_name, _)| declared_name == &field.name)
@@ -657,6 +662,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     && let Some(cases) = self.enum_cases.get(enum_name).cloned()
                 {
                     if cases.contains(member) {
+                        let name_span = member_name_span(target, expression);
+                        self.record_member(name_span, MemberKind::Case, enum_name, member);
                         let payload_count = self
                             .enum_payloads
                             .get(&(enum_name.clone(), member.clone()))
@@ -705,25 +712,28 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                                 );
                                 None
                             }),
-                        Some(Type::Struct(name)) => self
-                            .struct_fields
-                            .get(&name)
-                            .and_then(|fields| {
-                                fields
-                                    .iter()
-                                    .find(|(field_name, _)| field_name == member)
-                                    .map(|(_, field_type)| field_type.clone())
-                            })
-                            .or_else(|| {
-                                self.error(
-                                    SemanticErrorKind::UnknownStructField {
-                                        struct_name: name,
-                                        field_name: member.clone(),
-                                    },
-                                    expression.span,
-                                );
-                                None
-                            }),
+                        Some(Type::Struct(name)) => {
+                            let name_span = member_name_span(target, expression);
+                            self.record_member(name_span, MemberKind::Field, &name, member);
+                            self.struct_fields
+                                .get(&name)
+                                .and_then(|fields| {
+                                    fields
+                                        .iter()
+                                        .find(|(field_name, _)| field_name == member)
+                                        .map(|(_, field_type)| field_type.clone())
+                                })
+                                .or_else(|| {
+                                    self.error(
+                                        SemanticErrorKind::UnknownStructField {
+                                            struct_name: name,
+                                            field_name: member.clone(),
+                                        },
+                                        expression.span,
+                                    );
+                                    None
+                                })
+                        }
                         Some(Type::TypeParameter(name)) => {
                             self.protocol_property_type(&name, member, expression.span)
                         }
@@ -817,5 +827,13 @@ fn unary_accepts(operator: UnaryOperator, type_: &Type) -> bool {
         (UnaryOperator::Negative, Type::Integer(kind)) => kind.signed,
         (UnaryOperator::Positive | UnaryOperator::Negative, _) => is_numeric(type_),
         (UnaryOperator::Not, _) => false,
+    }
+}
+
+/// The text after a member access's receiver, which holds the member's name.
+pub(super) fn member_name_span(target: &Expression, access: &Expression) -> Span {
+    Span {
+        start: target.span.end,
+        end: access.span.end,
     }
 }

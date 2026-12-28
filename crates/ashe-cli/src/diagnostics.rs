@@ -15,6 +15,8 @@ pub struct Diagnostic {
     pub(crate) file: String,
     pub(crate) range: Option<(usize, usize)>,
     pub(crate) location: Option<(usize, usize)>,
+    /// Ids to choose among; written only when present.
+    pub(crate) candidates: Vec<String>,
 }
 
 pub fn file_error(path: &Path, action: &str, error: &std::io::Error) -> Diagnostic {
@@ -450,6 +452,13 @@ pub fn external_error(path: &Path, code: &str, message: impl Into<String>) -> Di
     diagnostic(code, message, path, None, None)
 }
 
+pub fn ambiguous(path: &Path, message: String, candidates: Vec<String>) -> Diagnostic {
+    Diagnostic {
+        candidates,
+        ..external_error(path, "query.ambiguous_position", message)
+    }
+}
+
 pub fn package_error(
     path: &Path,
     message: impl Into<String>,
@@ -496,6 +505,16 @@ pub fn envelope(command: &str, diagnostics: &[Diagnostic]) -> String {
         } else {
             output.push_str("null");
         }
+        if !diagnostic.candidates.is_empty() {
+            output.push_str(",\"candidates\":[");
+            for (index, candidate) in diagnostic.candidates.iter().enumerate() {
+                if index > 0 {
+                    output.push(',');
+                }
+                push_json_string(&mut output, candidate);
+            }
+            output.push(']');
+        }
         output.push('}');
     }
     output.push_str("]}");
@@ -515,6 +534,7 @@ fn diagnostic(
         file: path.display().to_string(),
         range,
         location,
+        candidates: Vec::new(),
     }
 }
 

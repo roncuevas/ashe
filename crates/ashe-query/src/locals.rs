@@ -22,27 +22,32 @@ pub(crate) struct Local<'a> {
     pub uses: BTreeSet<(&'a str, usize, usize)>,
 }
 
+/// The file a global span came from, and the span within it. `files` are in the
+/// order they were concatenated.
+pub(crate) fn locate(files: &[SourceFile], span: Span) -> Option<(&SourceFile, Span)> {
+    let after = files.partition_point(|file| file.global_start <= span.start);
+    let file = files[..after]
+        .last()
+        .filter(|file| span.end <= file.global_end)?;
+    let local = Span {
+        start: span.start - file.global_start,
+        end: span.end - file.global_start,
+    };
+    Some((file, local))
+}
+
 pub(crate) fn locals<'a>(
     index: &Index<'a>,
     recorded: &LocalReferences,
     files: &[SourceFile],
 ) -> Vec<Local<'a>> {
-    // Global spans to the module they came from. Std, dependency and generated
-    // modules are not described.
-    // `files` are in the order they were concatenated.
+    // Std, dependency and generated modules are not described.
     let locate = |span: Span| {
-        let after = files.partition_point(|file| file.global_start <= span.start);
-        let file = files[..after]
-            .last()
-            .filter(|file| span.end <= file.global_end)?;
+        let (file, local) = locate(files, span)?;
         let module = *index
             .modules
             .get(&file.id)
             .filter(|module| module.id.package == index.root && !is_generated(module))?;
-        let local = Span {
-            start: span.start - file.global_start,
-            end: span.end - file.global_start,
-        };
         Some((module, local))
     };
 

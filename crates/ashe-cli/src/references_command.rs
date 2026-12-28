@@ -1,6 +1,7 @@
 //! `ashe references --format json <package-root> (--symbol <id> | --file <path>
-//! --offset <byte>)`: read-only uses of one top-level declaration, parameter or
-//! local (AI-2 slice 2, phases 2a and 2b-1). The query lives in `ashe-query`.
+//! --offset <byte>)`: read-only uses of one top-level declaration, parameter,
+//! local or member (AI-2 slice 2, phases 2a, 2b-1 and 2b-2). The query lives in
+//! `ashe-query`.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -44,15 +45,29 @@ fn report(root: &std::path::Path, error: QueryError) {
             COMMAND,
             true,
             "query.unknown_symbol",
-            format!("no declaration or local has the id `{id}`"),
+            format!("no declaration, local or member has the id `{id}`"),
         ),
         QueryError::NoSymbolAtPosition { file, offset } => report_external_error(
             root,
             COMMAND,
             true,
             "query.no_symbol_at_position",
-            format!("no declaration or local is named at byte {offset} of `{file}`"),
+            format!("no declaration, local or member is named at byte {offset} of `{file}`"),
         ),
+        QueryError::AmbiguousPosition {
+            file,
+            offset,
+            candidates,
+        } => {
+            let message = format!(
+                "byte {offset} of `{file}` names several declarations: {}",
+                candidates.join(", ")
+            );
+            report_json(
+                COMMAND,
+                vec![diagnostics::ambiguous(root, message, candidates)],
+            );
+        }
     }
 }
 
@@ -96,7 +111,7 @@ fn render(found: &References) -> String {
     target["id"] = found.target.id.clone().into();
     target["kind"] = found.target.kind.into();
     target["name"] = found.target.name.clone().into();
-    let document = json!({
+    let mut document = json!({
         "schemaVersion": 1,
         "command": COMMAND,
         "success": true,
@@ -108,6 +123,20 @@ fn render(found: &References) -> String {
             .map(|(file, sha256)| json!({ "file": file, "sha256": sha256 }))
             .collect::<Vec<_>>(),
     });
+    if let Some(related) = &found.related {
+        document["relatedTo"] = related
+            .iter()
+            .map(|entry| {
+                let mut value = place_value(&entry.definition);
+                value["relation"] = entry.relation.into();
+                value["id"] = entry.target.id.clone().into();
+                value["kind"] = entry.target.kind.into();
+                value["name"] = entry.target.name.clone().into();
+                value
+            })
+            .collect::<Vec<_>>()
+            .into();
+    }
     serde_json::to_string_pretty(&document).expect("reference document serializes")
 }
 

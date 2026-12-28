@@ -39,6 +39,7 @@ fn analysis_and_errors_are_the_same_with_and_without_recording() {
     }
     files.sort();
     let (mut accepted, mut rejected, mut uses) = (0, 0, 0);
+    let (mut member_uses, mut relations) = (0, 0);
     for file in files {
         let source = fs::read_to_string(&file).expect("read source");
         let Ok(program) = parse(&source) else {
@@ -54,7 +55,9 @@ fn analysis_and_errors_are_the_same_with_and_without_recording() {
                 (Ok(plain), Ok((recorded, references))) => {
                     assert_eq!(plain, recorded, "{}", file.display());
                     accepted += 1;
-                    uses += references.uses.len();
+                    uses += references.locals.uses.len();
+                    member_uses += references.members.uses.len();
+                    relations += references.members.relations.len();
                 }
                 (Err(plain), Err(recorded)) => {
                     assert_eq!(plain, recorded, "{}", file.display());
@@ -67,4 +70,6 @@ fn analysis_and_errors_are_the_same_with_and_without_recording() {
     assert!(accepted > 20, "{accepted}");
     assert!(rejected > 0, "{rejected}");
     assert!(uses > 100, "{uses}");
+    assert!(member_uses > 50, "{member_uses}");
+    let _ = relations;
 }

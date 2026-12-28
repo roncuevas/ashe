@@ -49,7 +49,7 @@ pub(super) struct Analyzer<'source, 'program> {
     unsafe_depth: usize,
     foreign_functions: HashMap<String, super::ForeignFunctionInfo>,
     exported_functions: HashMap<String, String>,
-    /// `None` unless the caller asked for local references.
+    /// `None` unless the caller asked for references.
     recorder: Option<Recorder>,
 }
 
@@ -115,8 +115,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         true
     }
 
-    pub(super) fn record_locals(&mut self) {
-        self.recorder = Some(Recorder::default());
+    pub(super) fn record_references(&mut self) {
+        self.recorder = Some(Recorder::new(self.program));
+    }
+
+    fn record_member(&mut self, span: Span, kind: MemberKind, owner: &str, name: &str) {
+        if let Some(recorder) = &mut self.recorder {
+            recorder.record_member(span, kind, owner, name);
+        }
     }
 
     /// The id for a new binding: zero, and no work, unless recording.
@@ -244,9 +250,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         self.run_recording().map(|(analysis, _)| analysis)
     }
 
-    pub(super) fn run_recording(
-        mut self,
-    ) -> Result<(Analysis, LocalReferences), Vec<SemanticError>> {
+    pub(super) fn run_recording(mut self) -> Result<(Analysis, Recorded), Vec<SemanticError>> {
         self.collect_protocols();
         self.collect_enums();
         self.collect_struct_names();

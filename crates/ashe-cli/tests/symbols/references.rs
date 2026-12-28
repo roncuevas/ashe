@@ -437,6 +437,11 @@ fn generated_declarations_are_targets_only() {
     );
     let error = of(&root, "Demo.JSON#enum:JsonError");
     assert_eq!(uses(&root, &error), Vec::<String>::new());
+    // Members of generated declarations are targets too.
+    let case = of(&root, "Demo.JSON#enum:JsonError.invalidJson");
+    assert_eq!(case["target"]["origin"], "generated");
+    assert_eq!(case["target"]["kind"], "enum_case");
+    assert!(marked(&root, &case["target"]).contains("case «invalidJson»"));
 
     let root = v2();
     let found = of(&root, "Demo.GeneratedRust#function:add");

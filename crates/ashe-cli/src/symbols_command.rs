@@ -33,7 +33,11 @@ pub(crate) fn run(arguments: &[OsString]) -> ExitCode {
             report_json(COMMAND, diagnostics::semantics_from_files(&errors, &files));
             ExitCode::FAILURE
         }
-        Err(QueryError::UnknownSymbol(_) | QueryError::NoSymbolAtPosition { .. }) => {
+        Err(
+            QueryError::UnknownSymbol(_)
+            | QueryError::NoSymbolAtPosition { .. }
+            | QueryError::AmbiguousPosition { .. },
+        ) => {
             unreachable!("a listing selects no symbol")
         }
     }
