@@ -2,6 +2,7 @@
 
 mod bridges;
 mod collisions;
+mod context;
 mod contract;
 mod generated;
 mod locals;
