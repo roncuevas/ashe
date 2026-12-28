@@ -619,7 +619,7 @@ Approved by the owner on 2026-12-23. Status column: **Approved** (as recommended
 | 10 | `switch` expression | One expression per branch; `default:` required unless patterns are exhaustive | Approved |
 | 11 | `defer` and suspension | No `await` inside `defer` in v1 | Approved |
 | 12 | Receiver model | Swift-style `mutating fn` with implicit receiver; lowered internally to `borrow mutable self`; read methods borrow the receiver | Modified (from explicit `borrow mutable self` to implicit `mutating fn`) |
-| 13 | Remainder `%` | Trap semantics like division; `checkedRemainder` returns `Result` | Direction approved; implement after the unary-minus grammar and `Int.min` interaction are specified and tested |
+| 13 | Remainder `%` | Trap semantics like division; `checkedRemainder` returns `Result` | Direction approved; implemented (`ce25237`) before the unary-minus change, whose interaction with `%` is specified in [the A1 specification](research/A1_UNARY_PRECEDENCE_SPEC.md) |
 | 14 | Redundant spellings | All existing operators and their equivalences are kept (`??`/`otherwise`, `||`/`or`). The Ashe Source, Compact, Semantic, and Context architecture is deferred | Closed |
 | 15 | Builtin protocols | `Equatable`, `Copyable`, `Hashable` initially. User-defined protocols remain open for later | Modified (adds `Hashable`; registry entry in CORE-5) |
 | 16 | Fixed-width exposure to C | Not in CORE-2A. A separate ABI stage decides exposure in `@export` signatures | Approved |
@@ -674,7 +674,7 @@ The following direction index is separate from the numbered CORE decisions and d
 
 | Direction | Status in CORE | Required next design/evidence |
 |---|---|---|
-| D1 — unary minus precedence | Approved direction: tighter than multiplication; current behavior remains until specified | Grammar, associativity, `Int.min`, overflow, division/remainder edge cases and compatibility tests before remainder (`%`) implementation |
+| D1 — unary minus precedence | Approved and implemented: tighter than multiplication, specified in [the A1 specification](research/A1_UNARY_PRECEDENCE_SPEC.md) | Grammar, associativity, `Int.min`, overflow, division/remainder edge cases and compatibility tests before remainder (`%`) implementation |
 | D2 — informative traps | Approved direction for Debug and Release | Reason encoding, optional source location, success-path cost, flush/order, concurrent output, FFI/runtime sources and path privacy |
 | D3 — typed error values | Approved direction to extend CORE-6 | Representation/payload ownership/ABI, propagation/destruction/composition/conversion/exhaustivity; no implicit conversions or unions approved |
 | D4 — noncopyable resources | Design approved | Move/partial initialization, exactly-once destruction, error/early exits, async/cancel/taskgroups, FFI and `defer`; syntax not fixed |

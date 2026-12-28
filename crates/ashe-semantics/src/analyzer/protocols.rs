@@ -152,6 +152,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         type_parameter: &str,
         property: &str,
         span: Span,
+        name_span: Span,
     ) -> Option<Type> {
         let candidates = self
             .current_protocol_constraints
@@ -187,7 +188,30 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             );
             return None;
         }
+        self.record_requirements(type_parameter, property, name_span);
         Some(type_)
+    }
+
+    /// A property reached through several bounds belongs to each requirement
+    /// that declares it.
+    fn record_requirements(&mut self, type_parameter: &str, property: &str, span: Span) {
+        let Some(recorder) = &mut self.recorder else {
+            return;
+        };
+        for protocol in self
+            .current_protocol_constraints
+            .get(type_parameter)
+            .into_iter()
+            .flatten()
+        {
+            let declares = self
+                .protocol_properties
+                .get(protocol)
+                .is_some_and(|properties| properties.iter().any(|(name, _)| name == property));
+            if declares {
+                recorder.record_member(span, MemberKind::Requirement, protocol, property);
+            }
+        }
     }
 }
 

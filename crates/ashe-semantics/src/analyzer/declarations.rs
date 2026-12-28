@@ -250,6 +250,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     );
                     continue;
                 }
+                if let Some(recorder) = &mut self.recorder
+                    && let Some(requirements) = self.protocol_properties.get(protocol)
+                {
+                    // Only a struct can satisfy a requirement.
+                    for (required, _) in requirements {
+                        recorder.record_relation(name, protocol, required);
+                    }
+                }
                 self.protocol_conformances
                     .insert((name.to_owned(), protocol.clone()));
             }

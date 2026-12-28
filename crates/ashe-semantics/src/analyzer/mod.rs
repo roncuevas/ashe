@@ -8,6 +8,9 @@ pub(super) struct Analyzer<'source, 'program> {
     function_signatures: Vec<Signature>,
     errors: Vec<SemanticError>,
     expression_types: HashMap<Span, Type>,
+    /// Whether one span was typed more than once. Recovery from an error may
+    /// do it; a program that checks must not.
+    retyped: bool,
     single_use_future_expressions: HashSet<Span>,
     exact_integer_conversions: HashSet<Span>,
     constant_integers: HashMap<Span, i128>,
@@ -49,7 +52,7 @@ pub(super) struct Analyzer<'source, 'program> {
     unsafe_depth: usize,
     foreign_functions: HashMap<String, super::ForeignFunctionInfo>,
     exported_functions: HashMap<String, String>,
-    /// `None` unless the caller asked for local references.
+    /// `None` unless the caller asked for references.
     recorder: Option<Recorder>,
 }
 
@@ -115,8 +118,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         true
     }
 
-    pub(super) fn record_locals(&mut self) {
-        self.recorder = Some(Recorder::default());
+    pub(super) fn record_references(&mut self) {
+        self.recorder = Some(Recorder::new(self.program));
+    }
+
+    fn record_member(&mut self, span: Span, kind: MemberKind, owner: &str, name: &str) {
+        if let Some(recorder) = &mut self.recorder {
+            recorder.record_member(span, kind, owner, name);
+        }
     }
 
     /// The id for a new binding: zero, and no work, unless recording.
@@ -182,6 +191,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             function_signatures: Vec::new(),
             errors: Vec::new(),
             expression_types: HashMap::new(),
+            retyped: false,
             single_use_future_expressions: HashSet::new(),
             exact_integer_conversions: HashSet::new(),
             constant_integers: HashMap::new(),
@@ -244,9 +254,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         self.run_recording().map(|(analysis, _)| analysis)
     }
 
-    pub(super) fn run_recording(
-        mut self,
-    ) -> Result<(Analysis, LocalReferences), Vec<SemanticError>> {
+    pub(super) fn run_recording(mut self) -> Result<(Analysis, Recorded), Vec<SemanticError>> {
         self.collect_protocols();
         self.collect_enums();
         self.collect_struct_names();
@@ -296,6 +304,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 .take()
                 .map(Recorder::finish)
                 .unwrap_or_default();
+            // `ashe types` reports this map, so a span must name one type.
+            debug_assert!(!self.retyped, "one expression was typed twice");
             let analysis = Analysis {
                 expression_types: self.expression_types,
                 constant_integers: self.constant_integers,

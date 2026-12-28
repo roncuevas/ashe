@@ -1,11 +1,12 @@
-//! References to top-level declarations, parameters and locals (AI-2 slice 2,
-//! phases 2a and 2b-1).
+//! References to top-level declarations, parameters, locals and members (AI-2
+//! slice 2, phases 2a, 2b-1 and 2b-2).
 //!
 //! Nothing here decides what a name means: targets come from the records of the
 //! resolver and the analyzer. This module only attaches identities, name ranges
 //! and provenance.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::cell::OnceCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use ashe_ast::Span;
@@ -14,8 +15,10 @@ use ashe_loader::GeneratedModules;
 use ashe_modules::{DeclarationKind, ModuleId, ModuleSource};
 use sha2::{Digest, Sha256};
 
-use crate::collect::{location, push_module};
+use crate::collect::push_module;
 use crate::locals::locals;
+use crate::members::{Found, Members};
+use crate::positions::Positions;
 use crate::symbol::{Kind, Location, SymbolRecord};
 use crate::{QueryError, load, load_references};
 
@@ -61,12 +64,21 @@ pub struct Place {
 /// What was looked up.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Target {
-    /// A top-level symbol id, or
-    /// `{function id}/parameter|local:{name}@{offset}`. The latter is valid only
+    /// A top-level symbol id, `{owner id}.{member}`, or
+    /// `{function id}/parameter|local:{name}@{offset}`. The last is valid only
     /// for the analyzed version of the file.
     pub id: String,
     pub kind: &'static str,
     pub name: String,
+}
+
+/// A declaration linked to the target by an accepted conformance.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Related {
+    /// `satisfies` or `satisfiedBy`.
+    pub relation: &'static str,
+    pub target: Target,
+    pub definition: Place,
 }
 
 /// One declaration and the uses of it in the root package.
@@ -76,13 +88,16 @@ pub struct References {
     pub definition: Place,
     /// Sorted by file and offset. Uses inside generated bodies are omitted.
     pub references: Vec<Place>,
-    /// `(file, sha256)` of every file mentioned above, over the bytes the
+    /// Direct conformance links, sorted by id: `Some` for fields and
+    /// requirements only. They are declarations, not uses.
+    pub related: Option<Vec<Related>>,
+    /// `(file, sha256)` of every file mentioned here, over the bytes the
     /// compiler consumed. Detects a changed snapshot; proves no authorship.
     pub files: Vec<(String, String)>,
 }
 
-/// Finds the references to one declaration, parameter or local of the package at
-/// `root`.
+/// Finds the references to one declaration, parameter, local or member of the
+/// package at `root`.
 /// It fails closed like [`crate::package_symbols`].
 pub fn package_references(
     root: &Path,
@@ -90,12 +105,18 @@ pub fn package_references(
     query: &ReferenceQuery,
 ) -> Result<References, QueryError> {
     let project = load(root, generated)?;
-    // A local id contains `/`, which no top-level id can.
-    let wants_locals = match query {
-        ReferenceQuery::Symbol(id) => id.contains('/'),
+    // A local id contains `/`, and a member id a `.` after its kind; no
+    // top-level id has either.
+    let wants_analyzer = match query {
+        ReferenceQuery::Symbol(id) => {
+            id.contains('/')
+                || id
+                    .split_once('#')
+                    .is_some_and(|(_, rest)| rest.contains('.'))
+        }
         ReferenceQuery::Position { .. } => true,
     };
-    let recorded = load_references(&project, wants_locals)?;
+    let recorded = load_references(&project, wants_analyzer)?;
     let index = Index::new(project.modules(), project.root_name());
 
     // Every use in the root package, by target identity.
@@ -113,7 +134,11 @@ pub fn package_references(
             range.end,
         ));
     }
-    let mut bindings = locals(&index, &recorded.locals, &recorded.files);
+    // Naming every binding costs time, so only a query that can name one does.
+    let mut bindings = match query {
+        ReferenceQuery::Symbol(id) if !id.contains('/') => Vec::new(),
+        _ => locals(&index, &recorded.analyzed.locals, &recorded.files),
+    };
 
     let at = |offset: usize, file: &str, name: (&str, usize, usize)| {
         name.0 == file && (name.1..name.2).contains(&offset)
@@ -131,7 +156,7 @@ pub fn package_references(
                     .is_some_and(|set| set.iter().any(|u| at(*offset, file, *u)))
         }),
     };
-    let (target, file, range, found) = if let Some(record) = record {
+    let (target, file, range, found, related) = if let Some(record) = record {
         let id = record.id.canonical();
         let found = uses.remove(&id).unwrap_or_default();
         let target = Target {
@@ -144,6 +169,7 @@ pub fn package_references(
             record.file.as_str(),
             index.definition_range(record),
             found,
+            None,
         )
     } else {
         let position = bindings.iter().position(|local| match query {
@@ -154,26 +180,60 @@ pub fn package_references(
                     || local.uses.iter().any(|u| at(*offset, file, *u))
             }
         });
-        let Some(position) = position else {
-            return Err(match query {
-                ReferenceQuery::Symbol(id) => QueryError::UnknownSymbol(id.clone()),
-                ReferenceQuery::Position { file, offset } => QueryError::NoSymbolAtPosition {
-                    file: file.clone(),
-                    offset: *offset,
+        if let Some(position) = position {
+            let local = bindings.swap_remove(position);
+            let target = Target {
+                id: local.id,
+                kind: if local.parameter {
+                    "parameter"
+                } else {
+                    "local"
                 },
+                name: local.name,
+            };
+            (target, local.file, local.definition, local.uses, None)
+        } else {
+            let members = Members::new(&index, &recorded.analyzed.members, &recorded.files);
+            let member = match query {
+                ReferenceQuery::Symbol(id) => members
+                    .by_id(id)
+                    .ok_or_else(|| QueryError::UnknownSymbol(id.clone()))?,
+                ReferenceQuery::Position { file, offset } => {
+                    let named: Vec<_> = members.at(file, *offset).into_iter().collect();
+                    match named[..] {
+                        [member] => member,
+                        [] => {
+                            return Err(QueryError::NoSymbolAtPosition {
+                                file: file.clone(),
+                                offset: *offset,
+                            });
+                        }
+                        _ => {
+                            let mut candidates: Vec<_> = named
+                                .iter()
+                                .map(|member| members.describe(member).id)
+                                .collect();
+                            candidates.sort();
+                            return Err(QueryError::AmbiguousPosition {
+                                file: file.clone(),
+                                offset: *offset,
+                                candidates,
+                            });
+                        }
+                    }
+                }
+            };
+            let found = members.describe(member);
+            let uses = members.uses(member);
+            let related = members.related(member).map(|related| {
+                related
+                    .into_iter()
+                    .map(|(relation, other)| related_entry(&index, relation, other))
+                    .collect::<Vec<_>>()
             });
-        };
-        let local = bindings.swap_remove(position);
-        let target = Target {
-            id: local.id,
-            kind: if local.parameter {
-                "parameter"
-            } else {
-                "local"
-            },
-            name: local.name,
-        };
-        (target, local.file, local.definition, local.uses)
+            let (file, range) = (found.file, found.range);
+            (target_of(found), file, range, uses, related)
+        }
     };
 
     let definition = index.place(file, range);
@@ -183,22 +243,43 @@ pub fn package_references(
         .collect::<Vec<_>>();
     let files = std::iter::once(&definition)
         .chain(&references)
+        .chain(related.iter().flatten().map(|entry| &entry.definition))
         .map(|place| place.file.as_str())
         .collect::<BTreeSet<_>>()
         .into_iter()
-        .map(|file| {
-            let digest = Sha256::digest(index.files[file].source.as_bytes());
-            let hex = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-            (file.to_owned(), hex)
-        })
+        .map(|file| (file.to_owned(), file_digest(&index.files[file].source)))
         .collect();
 
     Ok(References {
         target,
         definition,
         references,
+        related,
         files,
     })
+}
+
+/// Hex SHA-256 of the bytes the compiler consumed.
+pub(crate) fn file_digest(source: &str) -> String {
+    let digest = Sha256::digest(source.as_bytes());
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn target_of(found: Found<'_>) -> Target {
+    Target {
+        id: found.id,
+        kind: found.kind,
+        name: found.name,
+    }
+}
+
+fn related_entry(index: &Index<'_>, relation: &'static str, found: Found<'_>) -> Related {
+    let definition = index.place(found.file, found.range);
+    Related {
+        relation,
+        target: target_of(found),
+        definition,
+    }
 }
 
 pub(crate) struct Index<'a> {
@@ -206,6 +287,8 @@ pub(crate) struct Index<'a> {
     pub(crate) modules: HashMap<&'a ModuleId, &'a ModuleSource>,
     files: HashMap<&'a str, &'a ModuleSource>,
     tokens: HashMap<&'a str, Vec<Token>>,
+    /// Built for a file the first time one of its names is placed.
+    positions: HashMap<&'a str, OnceCell<Positions>>,
     /// Declarations of every loaded module, keyed as the resolver names them.
     pub(crate) records: BTreeMap<(&'a ModuleId, Kind, &'a str), SymbolRecord>,
 }
@@ -213,11 +296,22 @@ pub(crate) struct Index<'a> {
 impl<'a> Index<'a> {
     fn new(modules: &'a [ModuleSource], root: &'a str) -> Self {
         let mut records = BTreeMap::new();
+        let positions: HashMap<&str, OnceCell<Positions>> = modules
+            .iter()
+            .map(|module| (module.display_path.as_str(), OnceCell::new()))
+            .collect();
         for module in modules {
             let mut declared = Vec::new();
-            push_module(module, &mut declared);
+            push_module(
+                module,
+                &positions[module.display_path.as_str()],
+                &mut declared,
+            );
+            let names = declared_names(module);
             for record in declared {
-                let name = declared_name(module, &record);
+                let name = *names
+                    .get(record.id.name.as_str())
+                    .expect("a record names a declaration of its module");
                 records.insert((&module.id, record.id.kind, name), record);
             }
         }
@@ -236,6 +330,7 @@ impl<'a> Index<'a> {
                     (module.display_path.as_str(), tokens)
                 })
                 .collect(),
+            positions,
             records,
         }
     }
@@ -333,16 +428,18 @@ impl<'a> Index<'a> {
         Place {
             file: file.to_owned(),
             range,
-            location: location(&module.source, range.start),
+            location: self.positions[file]
+                .get_or_init(|| Positions::new(&module.source))
+                .location(&module.source, range.start),
             origin,
         }
     }
 }
 
-/// Borrows the declared name from the module, so index keys need no allocation.
-fn declared_name<'a>(module: &'a ModuleSource, record: &SymbolRecord) -> &'a str {
+/// Every name declared by a module, borrowed from it so that index keys need no
+/// allocation. A set, because each of the module's records looks its name up.
+fn declared_names(module: &ModuleSource) -> HashSet<&str> {
     let program = &module.program;
-    let name = record.id.name.as_str();
     program
         .functions
         .iter()
@@ -357,8 +454,7 @@ fn declared_name<'a>(module: &'a ModuleSource, record: &SymbolRecord) -> &'a str
         .chain(program.enums.iter().map(|item| item.name.as_str()))
         .chain(program.type_aliases.iter().map(|item| item.name.as_str()))
         .chain(program.protocols.iter().map(|item| item.name.as_str()))
-        .find(|candidate| *candidate == name)
-        .expect("a record names a declaration of its module")
+        .collect()
 }
 
 /// The root package's generated modules; their bodies are placeholders.

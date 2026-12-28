@@ -491,7 +491,7 @@ fn import_path(path: &[String]) -> String {
 /// Canonical symbol name for a declaration. A reserved builtin name keeps its
 /// source spelling: the analyzer must see `struct Int` as written, so a package
 /// reports the same duplicate-name diagnostics as a single file.
-fn canonical_name(id: &ModuleId, kind: DeclarationKind, name: &str) -> String {
+pub fn canonical_name(id: &ModuleId, kind: DeclarationKind, name: &str) -> String {
     let reserved = match kind {
         DeclarationKind::Function | DeclarationKind::Foreign => false,
         DeclarationKind::Struct | DeclarationKind::Enum | DeclarationKind::TypeAlias => {

@@ -36,6 +36,36 @@ class ExpectedDocumentTest(unittest.TestCase):
             text = files[place["file"]]
             self.assertEqual(text[place["range"]["start"]:place["range"]["end"]], "v0001")
 
+    def test_member_places_select_the_member_name(self) -> None:
+        for files, expected, name, uses, related in (
+            (mr.field_project(uses=3), mr.expected_field_document, "value", 4, 0),
+            (mr.requirement_project(count=2), mr.expected_requirement_document, "area", 1, 2),
+        ):
+            document = json.loads(expected(files)[1])
+            self.assertEqual(len(document["references"]), uses)
+            self.assertEqual(len(document["relatedTo"]), related)
+            for place in [document["target"], *document["references"], *document["relatedTo"]]:
+                text = files[place["file"]]
+                self.assertEqual(text[place["range"]["start"]:place["range"]["end"]], name)
+
+    def test_declaration_ranges_cover_each_declaration(self) -> None:
+        files = mr.declarations_project(count=2)
+        symbols = json.loads(mr.expected_declarations(files, 2))["symbols"]
+        text = files["Sources/main.ashe"]
+        covered = [text[s["range"]["start"]:s["range"]["end"]] for s in symbols]
+        self.assertEqual(covered[1], "struct S00001 { value: Int }")
+        self.assertTrue(covered[2].startswith("fn main()"))
+        self.assertEqual([s["location"]["line"] for s in symbols], [1, 2, 3])
+
+    def test_type_places_cover_the_call_and_its_argument(self) -> None:
+        files = mr.types_project(lines=2)
+        text = files["Sources/main.ashe"]
+        entries = json.loads(mr.expected_types(files))["types"]
+        covered = [text[e["range"]["start"]:e["range"]["end"]] for e in entries]
+        self.assertEqual(covered, ["print(1)", "1"] * 2)
+        one = json.loads(mr.expected_types(files, entries[1]["range"]["start"]))
+        self.assertEqual(one["types"], [entries[1]])
+
     def test_missing_binary_is_rejected(self) -> None:
         with self.assertRaises(SystemExit):
             mr.main(["--binary", "/nonexistent/ashe", "--output", "unused.json"])

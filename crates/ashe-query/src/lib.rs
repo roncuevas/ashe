@@ -1,4 +1,4 @@
-//! Read-only symbol and reference queries over an Ashe package (AI-2).
+//! Read-only symbol, reference and type queries over an Ashe package (AI-2).
 //!
 //! The query reads files, never writes them (`Package.lock` is ignored), runs
 //! no process, and never lowers to IR or LLVM. It fails closed: any loading,
@@ -6,18 +6,27 @@
 
 mod collect;
 mod locals;
+mod members;
+mod positions;
 mod references;
 mod signature;
 mod symbol;
+mod type_text;
+mod types;
 
 use std::path::Path;
 
 use ashe_loader::{GeneratedModules, LoadError, LoadedProject, LockPolicy, load_project_sources};
 use ashe_modules::{Reference, ResolvedModules, SourceFile};
-use ashe_semantics::{LocalReferences, SemanticError, analyze, analyze_library, analyze_recording};
+use ashe_semantics::{
+    Analysis, Recorded as Analyzed, SemanticError, analyze, analyze_library, analyze_recording,
+};
 
-pub use references::{Origin, Place, ReferenceQuery, References, Target, package_references};
+pub use references::{
+    Origin, Place, ReferenceQuery, References, Related, Target, package_references,
+};
 pub use symbol::{Kind, Location, Namespace, SymbolId, SymbolRecord, visibility_text};
+pub use types::{TypeSelection, TypedExpression, Types, package_types};
 
 /// Why a query could not answer. Errors carry the data the CLI needs to
 /// print the existing diagnostics.
@@ -34,6 +43,17 @@ pub enum QueryError {
     UnknownSymbol(String),
     /// The package is fine, but this file and offset name no symbol.
     NoSymbolAtPosition { file: String, offset: usize },
+    /// The name belongs to several declarations; each answers by its id.
+    AmbiguousPosition {
+        file: String,
+        offset: usize,
+        /// Sorted bytewise.
+        candidates: Vec<String>,
+    },
+    /// The package is fine, but this is no source file of the root package.
+    UnknownFile(String),
+    /// The package is fine, but no typed expression holds this byte.
+    NoTypeAtPosition { file: String, offset: usize },
 }
 
 /// Lists the top-level declarations of the package rooted at `root`, sorted by
@@ -60,22 +80,22 @@ fn load(root: &Path, generated: GeneratedModules<'_>) -> Result<LoadedProject, Q
 /// What the resolver and, if asked, the analyzer decided.
 struct Recorded {
     references: Vec<Reference>,
-    locals: LocalReferences,
+    analyzed: Analyzed,
     /// Maps the analyzer's spans back to modules.
     files: Vec<SourceFile>,
 }
 
-/// Resolves and records. The same gate as [`package_symbols`]; locals are
-/// recorded only when the query can name one.
-fn load_references(project: &LoadedProject, locals: bool) -> Result<Recorded, QueryError> {
+/// Resolves and records. The same gate as [`package_symbols`]; the analyzer
+/// records only when the query can name a local or a member.
+fn load_references(project: &LoadedProject, analyzed: bool) -> Result<Recorded, QueryError> {
     let (resolved, references) = project
         .clone()
         .resolve_recording()
         .map_err(QueryError::Load)?;
-    let (locals, files) = if locals {
+    let (analyzed, files) = if analyzed {
         let library = !has_entry_point(&resolved);
         match analyze_recording(&resolved.source, &resolved.program, library) {
-            Ok((_, locals)) => (locals, resolved.files),
+            Ok((_, analyzed)) => (analyzed, resolved.files),
             Err(errors) => {
                 return Err(QueryError::Semantic {
                     errors,
@@ -89,7 +109,7 @@ fn load_references(project: &LoadedProject, locals: bool) -> Result<Recorded, Qu
     };
     Ok(Recorded {
         references,
-        locals,
+        analyzed,
         files,
     })
 }
@@ -101,17 +121,18 @@ fn has_entry_point(resolved: &ResolvedModules) -> bool {
     resolved.program.functions.iter().any(|f| f.name == "main")
 }
 
-/// The semantic gate every query shares.
-fn check(resolved: ResolvedModules) -> Result<(), QueryError> {
+/// The semantic gate every query shares, with what it established.
+fn check(resolved: ResolvedModules) -> Result<(Analysis, Vec<SourceFile>), QueryError> {
     let gate = if has_entry_point(&resolved) {
         analyze
     } else {
         analyze_library
     };
-    gate(&resolved.source, &resolved.program)
-        .map(drop)
-        .map_err(|errors| QueryError::Semantic {
+    match gate(&resolved.source, &resolved.program) {
+        Ok(analysis) => Ok((analysis, resolved.files)),
+        Err(errors) => Err(QueryError::Semantic {
             errors,
             files: resolved.files,
-        })
+        }),
+    }
 }

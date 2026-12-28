@@ -6,5 +6,9 @@ mod declarations;
 mod expressions;
 #[path = "tests/literals.rs"]
 mod literals;
+#[path = "tests/shape.rs"]
+mod shape;
 #[path = "tests/statements_and_errors.rs"]
 mod statements_and_errors;
+#[path = "tests/unary_precedence.rs"]
+mod unary_precedence;

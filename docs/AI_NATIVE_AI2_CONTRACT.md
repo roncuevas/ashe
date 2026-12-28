@@ -6,7 +6,7 @@
 - PR #79 (package collision rules, merge commit `56b62c0`): packages now reject `fn` with `foreign fn` and `protocol` with `typealias` of one name, with `module.duplicate_declaration`, as a single file does. Section 4 describes the merged rules.
 - Slice 1 (`ashe symbols --format json <package-root>`): merged to `main` through PR #78 (squash commit `42bfc23`), in the `ashe-query` crate and the CLI. Corrections found while implementing it are in section 13.
 - Phase 0b (generated-module listing): **closed**. Merged through PR #104 (squash commit `150d52d`); post-merge CI (Ubuntu 24.04, Fedora 44) and the three fuzz targets passed. Decisions D1, D2a and D3 are in section 12; accepted limitations are in section 14.
-- Slice 2 (references and types): design in [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md). Phase 2a (top-level references, `ashe references`) is **closed** through PR #114 (`d012895`); phase 2b is [designed](AI_NATIVE_AI2_SLICE2B_DESIGN.md); 2b-1 (parameters and locals) is closed through PR #118 (`69bbc5f`); [phase 2b-2](AI_NATIVE_AI2_SLICE2B2_DESIGN.md) is approved and authorized for implementation, not yet merged.
+- Slice 2 (references and types): design in [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md). Phase 2a (top-level references, `ashe references`) is **closed** through PR #114 (`d012895`); phase 2b is [designed](AI_NATIVE_AI2_SLICE2B_DESIGN.md); 2b-1 (parameters and locals) is closed through PR #118 (`69bbc5f`); [phase 2b-2](AI_NATIVE_AI2_SLICE2B2_DESIGN.md) is closed through PR #126 (`e118411`).
 - No grammar, AST, `Analysis`, or diagnostic code changes in slice 1.
 
 ## 1. Goals and non-goals

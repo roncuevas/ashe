@@ -544,6 +544,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                             case.span,
                         );
                     }
+                    if !wildcard {
+                        let pattern = Span {
+                            start: case.span.start,
+                            end: case.body.span.start,
+                        };
+                        self.record_member(pattern, MemberKind::Case, &enum_name, case_name);
+                    }
                     let mut branch_symbols = symbols.clone();
                     let payload_types = self
                         .enum_payloads

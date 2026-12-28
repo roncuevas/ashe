@@ -13,7 +13,9 @@ pub use analyzer::is_valid_portable_c_identifier;
 pub use diagnostics::{SemanticError, SemanticErrorKind};
 use generic_inference::*;
 use recording::{DefinitionId, Recorder};
-pub use recording::{LocalDefinition, LocalReferences};
+pub use recording::{
+    LocalDefinition, LocalReferences, Member, MemberKind, MemberReferences, Recorded,
+};
 
 use ashe_ast::{
     BinaryOperator, BindingPattern, Expression, ExpressionKind, FunctionDecl, ParameterOwnership,
@@ -226,14 +228,15 @@ pub fn analyze_library(source: &str, program: &Program) -> Result<Analysis, Vec<
 }
 
 /// [`analyze`], or [`analyze_library`] when `library` is set, that also
-/// returns the local references. The analysis and its errors are the same.
+/// returns the local, member and conformance references. The analysis and its
+/// errors are the same.
 pub fn analyze_recording(
     source: &str,
     program: &Program,
     library: bool,
-) -> Result<(Analysis, LocalReferences), Vec<SemanticError>> {
+) -> Result<(Analysis, Recorded), Vec<SemanticError>> {
     let mut analyzer = Analyzer::new(source, program, !library);
-    analyzer.record_locals();
+    analyzer.record_references();
     analyzer.run_recording()
 }
 

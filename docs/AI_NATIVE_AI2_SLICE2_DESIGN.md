@@ -1,6 +1,6 @@
 # AI-2 slice 2: references and expression types (design proposal)
 
-**Status:** approved on 2026-12-27 with the conditions below (decisions E1–E6, section 11). Phase 2a is **closed** (PR #114, squash commit `d012895`; section 14). Phase 2b is designed in [`AI_NATIVE_AI2_SLICE2B_DESIGN.md`](AI_NATIVE_AI2_SLICE2B_DESIGN.md), 2b-1 closed (PR #118); [phase 2b-2](AI_NATIVE_AI2_SLICE2B2_DESIGN.md) is approved and authorized for implementation, not yet merged. Phase 2c, partial analysis and AI-3 are not authorized.
+**Status:** approved on 2026-12-27 with the conditions below (decisions E1–E6, section 11). Phase 2a is **closed** (PR #114, squash commit `d012895`; section 14). Phase 2b is designed in [`AI_NATIVE_AI2_SLICE2B_DESIGN.md`](AI_NATIVE_AI2_SLICE2B_DESIGN.md), 2b-1 closed (PR #118); [phase 2b-2](AI_NATIVE_AI2_SLICE2B2_DESIGN.md) is closed (PR #126). Phase 2c is [implemented](AI_NATIVE_AI2_SLICE2C_DESIGN.md) under H1–H5 and awaits merge authorization; partial analysis and AI-3 are not authorized.
 
 ## 1. Goal and non-goals
 
@@ -134,7 +134,7 @@ A limit found while implementing: in a package, a binding's type annotation is n
 
 ### Phase 2a measurements
 
-Implementation `c0c0541`..`5988ece` against `main` `8117365`; the `references` rows were measured again after the parenthesized-name fix,, macOS ARM64, 60 interleaved rounds, exact output, load 6–19 (`benchmarks/ai-native/results/ai2-slice2a-*-2026-12-27.json`). Deltas are paired medians, candidate minus baseline.
+Implementation `c0c0541`..`5988ece` against `main` `8117365`; the `references` rows were measured again after the parenthesized-name fix,, macOS ARM64, 60 interleaved rounds, exact output, load 6–19 (`benchmarks/ai-native/results/ai2-slice2a-*-2026-12-27.json`). Deltas are paired medians, candidate minus baseline. **Correction (2026-12-27):** `ab_check_latency.py` read the load it records as `loadavg_before_run` after the measured rounds, so the load quoted here for `check`, `build` and `symbols` is the load at the end of each run, not at its start. These runs are not equivalent to later ones, which record both ends and are gated on the load at the start (slice 2b-2).
 
 - Release `check`, `build` and `symbols` latency: every 95 % interval includes zero.
 - Debug `build` and `symbols` latency: every interval includes zero. Debug `check` came out 0.7–0.8 ms lower, but an A/A run with an identical binary at another path showed +0.5 to +0.6 ms, so neither a speedup nor a sub-millisecond regression can be claimed or excluded there.

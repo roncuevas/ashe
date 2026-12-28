@@ -1,6 +1,6 @@
-# AI-2 slice 2b-2: members and protocol requirements (design proposal)
+# AI-2 slice 2b-2: members and protocol requirements (design and closure)
 
-**Status:** G1–G5 approved on 2026-12-27 with the conditions recorded below (sections 10 and 11). Implementation of 2b-2 is authorized in its own pull request, after the post-merge CI of this design; that pull request is not to be merged without authorization. 2c, partial analysis and AI-3 are not authorized. It refines [`AI_NATIVE_AI2_SLICE2B_DESIGN.md`](AI_NATIVE_AI2_SLICE2B_DESIGN.md) under the approved F1–F6.
+**Status:** G1–G5 approved on 2026-12-27 with the conditions recorded below (sections 10 and 11). Implementation of 2b-2 is **authorized**, **completed** (section 12) and **integrated**: **2b-2 is closed** (PR #126, merge commit `e118411`; section 13). Partial analysis and AI-3 are not authorized (2c is authorized and not yet implemented). It refines [`AI_NATIVE_AI2_SLICE2B_DESIGN.md`](AI_NATIVE_AI2_SLICE2B_DESIGN.md) under the approved F1–F6.
 
 ## 1. Scope
 
@@ -173,3 +173,113 @@ A limit is met when the measured delta is at most the limit in a conclusive run.
 | G5 | Owners identified internally by declaration span; public ids from canonical owner and member names | approved |
 
 One analyzer authority, recording off by default, no second resolver and a compatible version 1 schema are conditions of all of them.
+
+## 12. Implementation
+
+### Cost of placing and printing uses
+
+The exploratory scale runs found the field query growing quadratically. Two costs were fixed in this pull request, each in commits of its own; neither changes an output byte, and both only run inside `references`. `check` and `build` never reach them.
+
+With `n` names to report and a file of `L` bytes:
+
+| Step | Before: time, space | After: time, space |
+|---|---|---|
+| Line and column of the names | O(n·L), no table: every name rescanned the file from its start. Present since 2a | O(L) once per file that names something, then O(log(L/128) + 128) per name. A 24-byte checkpoint per 128 bytes or more, at most about 0.19·L |
+| Printing `references` | O(n), with every use held as three JSON maps beside the text | O(n), holding only the text; one use is formatted at a time |
+
+Positions are checked against the direct computation at every character boundary of sources that are empty, LF only, CRLF, a lone CR, multi-byte, with and without a final newline, and with lines and characters across checkpoints; the CLI tests compare the lines and columns of every member result with the text, and a CRLF package with an empty module. The printed array is checked byte for byte against printing the whole document with `serde_json`.
+
+`symbols` still computes each declaration's position by the direct scan. That is older than this slice, was not touched, and is follow-up work (issue #124).
+
+### Limits of what is validated
+
+- `Std` declares no struct, enum or protocol, so there are no `Std` members or relations to test. G3 is validated through dependencies; `Std` was not changed for this.
+- Every number is from the one macOS host of section 10.
+
+### Measurements
+
+Code at `54115fd` against `main` `ae24c80`, macOS ARM64, toolchain and method of section 10. Raw data: `benchmarks/ai-native/results/ai2-slice2b2-54115fd-*`. Every run started with a one-minute load of at most 8 and the three Release A/A controls stayed under half of each limit, so all are conclusive. The load rose during some runs; their spread shows it (`references-cost-debug`, `drift-pre2a-build-*`).
+
+| G4 limit (worst size) | Release measured / limit | Debug measured / limit |
+|---|---|---|
+| `check` latency | +0.06 ms / 0.25 (large −0.02 / 0.50) | reported: at most +0.29 ms |
+| `symbols` latency | +0.07 ms / 0.25 | reported: at most +0.08 ms |
+| `build` latency | +0.47 ms / 3 (large +0.15 / 5) | reported: at most +1.80 ms |
+| Peak RSS, `check`, `build`, `symbols` | +0.16 MiB / 0.50 | +0.61 MiB / 1.0 |
+| Field query against its struct | +0.82 ms / 2.0; +0.47 MiB / 2.0 | +5.75 ms / 15; +0.47 MiB / 2.0 |
+| Requirement query against its protocol | +0.18 ms / 2.0; +0.44 MiB / 2.0 | +1.91 ms / 15; +0.48 MiB / 2.0 |
+
+**First candidate (`3d9c5eb`) missed the field budget**, twice in each profile: +2.17 and +2.21 ms and +4.46 MiB in Release, +17.4 and +17.6 ms and +4.5 MiB in Debug. The cause was printing through JSON values, fixed as above; the limits were not changed. Its runs are kept with the `3d9c5eb` prefix.
+
+**The feature and the fixes, separately** (`references` on the same query; "fixes alone" is `main` plus the three `perf` commits, without the feature):
+
+| Query, Release (Debug) | Fixes alone − `main` and candidate − `main` | Candidate − fixes alone |
+|---|---|---|
+| 1 000 calls of a function (`dense`) | candidate − `main`: −16.5 ms (−86.6) | −0.04 ms (+6.2, noisy run) |
+| 100 to 20 000 calls | fixes alone − `main`: −0.1 to −1411 ms (−1.1 to −6769) | n/a |
+| locals in a large file | candidate − `main`: +0.19 ms (+0.89) | −0.03 ms (+0.04) |
+| `medium`, `large` | candidate − `main`: at most +0.06 ms (+0.05) | at most +0.01 ms (−0.10) |
+
+The candidate − `main` cost on locals is the pass that builds the checkpoints, paid even when few names are placed in a long file.
+
+**Scale** (field query, candidate; in brackets, the same feature without the fixes):
+
+| Uses | Release p50 | Debug p50 |
+|---|---|---|
+| 100 | 4.5 ms (4.6) | 6.8 ms (7.6) |
+| 1 000 | 7.1 ms (11.0) | 21 ms (48) |
+| 10 000 | 32 ms (360) | 177 ms (1 876) |
+| 20 000 | 61 ms (1 338) | 355 ms (6 948) |
+
+Doubling the uses from 10 000 to 20 000 now about doubles the time.
+
+**Accumulated drift** (not gated). `check` Release: +0.16 to +0.27 ms against `d012895` and +0.22 to +0.25 ms against `8117365`. An earlier session, with the same `check` code, gave −0.28 to +0.10 ms, so this drift is not reproducible across sessions and is not attributed. `build` is within noise. `symbols` peak RSS reaches +0.66 MiB against `d012895` (Debug, large).
+
+**The limits of 2b-1, rechecked** (local query against its function, 1 000 bindings): +1.01 ms and +0.89 MiB in Release and +6.8 ms in Debug, against +1.0 ms, +0.9 MiB and +7 ms. Both sides of that difference build the checkpoints, so it does not include their cost, and the feature adds nothing to it (candidate − fixes alone: −0.03 ms). What this pull request adds to a local query in absolute terms is the candidate − `main` row above.
+
+### After merging `main`
+
+`main` then advanced with native backend changes (CORE-2B-0). After the merge (`b897792`) the gated measurements were repeated against that `main` (`37ba813`), up to three times. Raw data: `ai2-slice2b2-b897792-*`. All runs started with a load of at most 8.
+
+The Release A/A control (a copy of `main`'s binary against it) exceeded half of the +0.25 ms limit in all three sessions: up to −0.31, −0.28 and −0.18 ms. By section 10, **`check` and `symbols` latency at small and medium sizes is inconclusive on the merged code**. It is not declared met. For reference, not as a verdict:
+
+| Candidate − `main`, Release, small / medium | run 1 | run 2 | run 3 |
+|---|---|---|---|
+| `check` | +0.08 / +0.13 ms | −0.26 / −0.27 ms | +0.00 / −0.00 ms |
+| `symbols` | −0.05 / +0.03 ms | −0.04 / +0.04 ms | +0.02 / −0.04 ms |
+
+The other limits tolerate that control error and are met on the merged code (worst of the runs): `build` +0.65 ms; `check`, `build` and `symbols` peak RSS +0.32 MiB in Release and +0.29 MiB in Debug; field query +0.95 ms and +0.50 MiB in Release, +5.96 ms and +0.52 MiB in Debug; requirement query +0.31 ms and +0.50 MiB, +1.85 ms and +0.53 MiB. Large `check` and `symbols` are within +0.50 ms with a conclusive control in run 3 (+0.02 and +0.01 ms).
+
+The local query against its function read +1.02 and +1.06 ms in Release and +7.0 ms in Debug in these sessions, at or just above the 2b-1 figures of +1.0 and +7 ms.
+
+### Definitive code (`96e98c0`)
+
+Codex's review found that a requirement use was recorded over the whole access, so a receiver spelled like the requirement (`name.name`) was reported as the use. `96e98c0` records the name after the receiver, with a regression test. The gated measurements were repeated against `main` `d39aefe`; raw data: `ai2-slice2b2-*-run{1,2}-*` without a commit prefix.
+
+The first Release session was again inconclusive for `check` and `symbols` at small and medium sizes (A/A −0.21 ms). Its repetition is valid: the A/A controls before and after stay within ±0.04 ms, at a load of 2.5. **Every G4 limit is met.**
+
+| G4 limit (worst size) | Release measured / limit | Debug measured / limit |
+|---|---|---|
+| `check` latency, run 2 (run 1) | −0.20 ms (+0.03) / 0.25 | reported: at most −0.01 ms |
+| `symbols` latency, run 2 (run 1) | −0.01 ms (+0.05) / 0.25 | reported: at most +0.02 ms |
+| `build` latency | +0.45 ms / 3 and 5 | reported: at most +0.17 ms |
+| Peak RSS, `check`, `build`, `symbols` | +0.28 MiB / 0.50 | +0.54 MiB / 1.0 |
+| Field query against its struct | +0.77 ms / 2.0; +0.45 MiB / 2.0 | +5.64 ms / 15; +0.50 MiB / 2.0 |
+| Requirement query against its protocol | +0.21 ms / 2.0; +0.47 MiB / 2.0 | +1.88 ms / 15; +0.53 MiB / 2.0 |
+
+The local query against its function reads +0.96 ms and +0.88 MiB in Release and +6.8 ms in Debug, within the 2b-1 figures.
+
+The A/A control failed in several sessions with the second control negative (the copy of `main`'s binary faster than the binary itself) and held in others. The cause was not established.
+
+## 13. Closure
+
+PR #126 was authorized for merge at `d1afd73` on 2026-12-28, accepting the documented limits and the G4 results. `main` had advanced with the integer remainder operator (#125), so it was merged into the branch (`9aed9ed`); the PR's own diff stayed identical line for line. All gates passed again on `9aed9ed` (Ubuntu, Fedora 44, three fuzz targets, GitGuardian, Codex with no findings, no open thread), and 976 tests passed with 5 ignored. G4 was not measured again after that merge: the figures of section 12 are against `d39aefe`.
+
+#126 was merged as `e118411`, with a tree identical to `9aed9ed`. The first run of the push CI failed on Ubuntu in `nested_group_await_completion_is_thread_sanitizer_clean`: ThreadSanitizer reported a data race in the async runtime, which 2b-2 does not change. A second attempt passed. The race is recorded in #129; it is not explained by this slice and is not fixed by it.
+
+Follow-ups:
+
+- #124: cost quadratic in the number of declarations per file, pre-existing. Fixed by #131 (`8e645af`).
+- #129: the async runtime race above. Open: a later green run does not resolve it.
+- G3 is validated through dependencies only, because `Std` declares no struct, enum or protocol.
+- #133: the cause of the unstable A/A control is not established (section 12).

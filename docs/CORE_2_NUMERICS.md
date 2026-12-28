@@ -12,6 +12,8 @@ Constraints (unchanged): every existing operator and equivalence is kept. Ordina
 
 The owner approved the design direction that unary `-` bind more tightly than multiplication, following Rust, Swift and Ruby conventions. This direction is separate from CORE-2's numbered D1–D15 list above and does not change the implemented parser or current language behavior. Specify grammar, associativity, ordering relative to other prefix operators, negative literal parsing, `Int.min`, overflow, division/remainder interactions and compatibility before implementing remainder in CORE-2B-2. Keep the detailed grammar and semantic edge cases open until that specification is reviewed. The existing research prototype and measurements are not implementation evidence.
 
+> **Update (2026-12-28).** `%` landed before this specification, so the ordering above no longer applies. The owner approved the grammar with `%` at the level of `*` and `/`; see [`A1_UNARY_PRECEDENCE_SPEC.md`](research/A1_UNARY_PRECEDENCE_SPEC.md). The sign precedence is now implemented as specified there, and `SYNTAX.md` describes the current behavior; the paragraph above records the earlier state.
+
 ---
 
 ## 1. Current state, verified
@@ -134,7 +136,7 @@ Decisions and rules:
 
 **Mixed signedness and width:** `Int + UInt8`, `UInt8 + UInt16`, and cross-type comparisons are compile errors. The diagnostic names both types. Only literals are exempt, through §4.2.
 
-The currently documented low-binding unary behavior is a compatibility consideration for the approved higher-precedence direction. Do not update grammar claims or silently reinterpret existing expressions before the design and migration tests are approved.
+Unary `-` and `+` bind tighter than `*`, `/`, and `%`, as approved in [the A1 specification](research/A1_UNARY_PRECEDENCE_SPEC.md).
 
 ### 4.4 Conversions (D5, D7, D8)
 
@@ -220,6 +222,8 @@ Each integer type prints its exact decimal value, including unsigned values abov
 
 `%` on unsigned has no `MIN` case; it needs only the zero check.
 
+**Implementation status (CORE-2B-2, PR #125).** Constant folding works on `i128` and does not model the width or sign of the operands. A constant `MIN % -1` is therefore left to runtime, and the trap happens at runtime. Folding that uses the operand width and sign is **common integer technical debt**, not a `%`-specific workaround: it applies to every integer operator that folds constants and is recorded once here, so no operator gets its own special case. Until it is implemented, folding must never change runtime results.
+
 ### 5.4 `%` for floats (D4)
 
 Excluded from `%` in CORE-2B. If a float remainder is needed, it is a **named method** (`truncatingRemainder`, C `fmod` semantics), added only with demonstrated use.
@@ -266,11 +270,11 @@ These are IEEE 754 rules and do not trap:
 
 **Other ambiguities.** `<` and `>` are comparisons in expressions and generic brackets in types. Expression generic calls are not part of the current grammar; this must be re-checked before any expression-position generic syntax is added.
 
-### 6.3 Precedence and associativity (bitwise order approved; unary-minus details open)
+### 6.3 Precedence and associativity (approved)
 
 Current binary levels: comparisons at 8/9 (`expressions.rs:367–370`). The approved bitwise ordering, from tightest to loosest, is:
 
-1. `~` (unary, prefix)
+1. `-`, `+`, `~` (unary, prefix; see [the A1 specification](research/A1_UNARY_PRECEDENCE_SPEC.md))
 2. `*`, `/`, `%`
 3. `+`, `-`
 4. `<<`, `>>`
@@ -345,7 +349,7 @@ IO depends on byte buffers and typed async errors. `UInt8`, `Bytes`, and error p
 | **CORE-2A-2** | Bitwise operators and shifts per §6 | **Merged** via PR #97 (`1b88ca44`, merge commit on main); §6.2 and §6.4 approved by the owner. Post-merge CI and fuzzing on `1b88ca44` passed; Fedora 44 runs on main only per #103. Evidence: section 15 |
 | **CORE-2B-0** | Shortest round-trip `Float64` printing; exact integer printing | **Integrated** (PR #119, merge `5c533b0`): vendored Ryu digit core, Ashe layout, tests. Validated on Fedora ARM64, Ubuntu x86_64 and macOS ARM64; post-merge CI and Fedora 44 pass on `main`. Reuse record: `docs/reuse-decisions.md`. Debt: `docs/FLOAT64_TEXT_FORMAT.md` §8 |
 | **CORE-2B-1** | `Float32`, literals, explicit rounding, `Float32(exactly:)` | not started |
-| **CORE-2B-2** | `%` for integers; `checkedRemainder`; `MIN % -1` per D3 | **Implemented** (branch `impl/core-2b-2-remainder`): `srem`/`urem` with the division guards, `checkedRemainder`, integer-only typing; PR pending review |
+| **CORE-2B-2** | `%` for integers; `checkedRemainder`; `MIN % -1` per D3 | **Integrated** (PR #125, merge `729bb8f`): `srem`/`urem` behind the zero and `MIN`/`-1` guards in Debug and Release, `checkedRemainder`, integer-only typing; float `%` rejected. Post-merge CI and fuzzing on `main` passed. Debt: width- and sign-aware constant folding (§5.3) |
 | **CORE-2B-3** | NaN, infinity, negative zero; float not `Hashable`; `truncatingRemainder` only if needed | not started |
 
 ### 10.1 Acceptance criteria
@@ -658,7 +662,7 @@ The matrix includes the exact doubles adjacent to `2^63` and `2^64` (`2^63 - 102
 
 Scope: `& | ^ ~ << >>` for every integer kind, per the approved §6.3 precedence and §6.4 shift policy. Shift counts are `Int`. A count that is negative or not less than the bit width traps in Debug and Release. `<<` drops bits shifted out. `>>` is arithmetic for signed values and logical for unsigned values. Operators are not constant folded.
 
-- **Precedence:** named binding-power constants (`refactor(parser)`, then the feature commit). The bitwise levels sit between comparisons and additive operators; prefix `~` binds tighter than `*`. Prefix `!` keeps its existing binding. Prefix `-` retains current behavior until the owner-approved unary-minus direction has a detailed grammar, edge-case and compatibility specification; that later work must not be folded into the bitwise implementation implicitly.
+- **Precedence:** named binding-power constants (`refactor(parser)`, then the feature commit). The bitwise levels sit between comparisons and additive operators; prefix `~` binds tighter than `*`. Prefix `!` keeps its existing binding. Prefix `-` and `+` kept their earlier binding in that slice; they changed later under [the A1 specification](research/A1_UNARY_PRECEDENCE_SPEC.md).
 - **Generic closers:** `>>` is one token. A nested generic list that closes on it consumes its first `>`, and the second stays current (`Array<Array<Int>>`).
 - **Codegen:** shifts are emitted as `shl`, `lshr`, or `ashr` after `icmp uge i64 count, width`, which covers negative counts in one comparison. No shift or bitwise instruction carries `nsw` or `nuw`. Bitwise operators emit `and`, `or`, `xor` without a check.
 - **Optimizer:** at `-O2`, the guards for constant counts in the test program are removed; `ashe_main` has no `llvm.trap` left.

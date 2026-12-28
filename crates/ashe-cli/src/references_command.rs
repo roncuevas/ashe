@@ -1,8 +1,10 @@
 //! `ashe references --format json <package-root> (--symbol <id> | --file <path>
-//! --offset <byte>)`: read-only uses of one top-level declaration, parameter or
-//! local (AI-2 slice 2, phases 2a and 2b-1). The query lives in `ashe-query`.
+//! --offset <byte>)`: read-only uses of one top-level declaration, parameter,
+//! local or member (AI-2 slice 2, phases 2a, 2b-1 and 2b-2). The query lives in
+//! `ashe-query`.
 
 use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -44,15 +46,32 @@ fn report(root: &std::path::Path, error: QueryError) {
             COMMAND,
             true,
             "query.unknown_symbol",
-            format!("no declaration or local has the id `{id}`"),
+            format!("no declaration, local or member has the id `{id}`"),
         ),
         QueryError::NoSymbolAtPosition { file, offset } => report_external_error(
             root,
             COMMAND,
             true,
             "query.no_symbol_at_position",
-            format!("no declaration or local is named at byte {offset} of `{file}`"),
+            format!("no declaration, local or member is named at byte {offset} of `{file}`"),
         ),
+        QueryError::AmbiguousPosition {
+            file,
+            offset,
+            candidates,
+        } => {
+            let message = format!(
+                "byte {offset} of `{file}` names several declarations: {}",
+                candidates.join(", ")
+            );
+            report_json(
+                COMMAND,
+                vec![diagnostics::ambiguous(root, message, candidates)],
+            );
+        }
+        QueryError::UnknownFile(_) | QueryError::NoTypeAtPosition { .. } => {
+            unreachable!("`references` asks for no types")
+        }
     }
 }
 
@@ -96,19 +115,90 @@ fn render(found: &References) -> String {
     target["id"] = found.target.id.clone().into();
     target["kind"] = found.target.kind.into();
     target["name"] = found.target.name.clone().into();
-    let document = json!({
+    let mut document = json!({
         "schemaVersion": 1,
         "command": COMMAND,
         "success": true,
         "target": target,
-        "references": found.references.iter().map(place_value).collect::<Vec<_>>(),
+        "references": [],
         "files": found
             .files
             .iter()
             .map(|(file, sha256)| json!({ "file": file, "sha256": sha256 }))
             .collect::<Vec<_>>(),
     });
-    serde_json::to_string_pretty(&document).expect("reference document serializes")
+    if let Some(related) = &found.related {
+        document["relatedTo"] = related
+            .iter()
+            .map(|entry| {
+                let mut value = place_value(&entry.definition);
+                value["relation"] = entry.relation.into();
+                value["id"] = entry.target.id.clone().into();
+                value["kind"] = entry.target.kind.into();
+                value["name"] = entry.target.name.clone().into();
+                value
+            })
+            .collect::<Vec<_>>()
+            .into();
+    }
+    with_references(&pretty(&document), &found.references)
+}
+
+fn pretty(value: &Value) -> String {
+    serde_json::to_string_pretty(value).expect("reference document serializes")
+}
+
+/// Fills the empty `references` array one place at a time, so the uses of a
+/// declaration are never held as JSON values. The result is what printing
+/// the whole document at once gives.
+fn with_references(document: &str, references: &[Place]) -> String {
+    // The quotes of a string are escaped, so only the key can match.
+    const EMPTY: &str = "\n  \"references\": []";
+    let (head, tail) = document
+        .split_once(EMPTY)
+        .expect("the document has an empty `references` array");
+    if references.is_empty() {
+        return document.to_owned();
+    }
+    let mut out = String::from(head);
+    out.push_str("\n  \"references\": [");
+    for (index, place) in references.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        push_place(&mut out, place);
+    }
+    out.push_str("\n  ]");
+    out.push_str(tail);
+    out
+}
+
+/// One element of `references`, written as `place_value` prints at that depth
+/// (keys sorted) without building the value.
+fn push_place(out: &mut String, place: &Place) {
+    let file = serde_json::to_string(&place.file).expect("a string serializes");
+    write!(
+        out,
+        r#"
+    {{
+      "file": {file},
+      "location": {{
+        "column": {column},
+        "line": {line}
+      }},
+      "origin": "{origin}",
+      "range": {{
+        "end": {end},
+        "start": {start}
+      }}
+    }}"#,
+        column = place.location.column,
+        line = place.location.line,
+        origin = place.origin.as_str(),
+        end = place.range.end,
+        start = place.range.start,
+    )
+    .expect("a String accepts writes");
 }
 
 fn place_value(place: &Place) -> Value {
@@ -123,6 +213,36 @@ fn place_value(place: &Place) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn streamed_references_print_as_the_whole_document_would() {
+        let place = |offset: usize| Place {
+            // Text that would confuse a naive splice or re-indent.
+            file: "a \"references\": []\n\t\u{e9}.ashe".into(),
+            range: ashe_ir::Span {
+                start: offset,
+                end: offset + 1,
+            },
+            location: ashe_query::Location {
+                line: 1,
+                column: offset + 1,
+            },
+            origin: ashe_query::Origin::Source,
+        };
+        for count in [0, 1, 3] {
+            let references: Vec<Place> = (0..count).map(place).collect();
+            let values: Vec<Value> = references.iter().map(place_value).collect();
+            let whole =
+                json!({ "command": "x\n  \"references\": []", "references": values, "z": 1 });
+            let mut empty = whole.clone();
+            empty["references"] = json!([]);
+            assert_eq!(
+                with_references(&pretty(&empty), &references),
+                pretty(&whole),
+                "{count}"
+            );
+        }
+    }
 
     #[test]
     fn accepts_one_selector_and_rejects_the_rest() {
