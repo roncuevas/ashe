@@ -134,6 +134,13 @@ pub(crate) fn report_load_error(error: LoadError, command: &str, json_diagnostic
             package_cli::report_error(&root, &error, command, json_diagnostics);
         }
         LoadError::ModuleIo { path, error } => report_io(&path, &error, command, json_diagnostics),
+        LoadError::InvalidSourceRoot { path, error } => crate::report_external_error(
+            &path,
+            command,
+            json_diagnostics,
+            "module.invalid_source_root",
+            format!("invalid `Sources/` root: {error}"),
+        ),
         LoadError::Source { path, error } => {
             crate::report_source_error(&path, &error, command, json_diagnostics);
         }
