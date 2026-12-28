@@ -28,6 +28,10 @@ Entry-point validation reports `semantic.missing_entry_point` when no `fn main()
 
 Protocol constraint diagnostics: `semantic.unsupported_type_parameter_constraint` reports constraints not yet implemented, `semantic.duplicate_protocol_constraint` reports repeated entries in a composed constraint, `semantic.duplicate_protocol_property` reports repeated declarations, `semantic.unknown_protocol_property` reports a generic read with no matching requirement, `semantic.conflicting_protocol_property` reports incompatible same-name requirements, and `semantic.type_does_not_conform` reports a concrete type that fails a supported constraint. The v0.3 mutable-borrow diagnostics distinguish immutable/non-`var` sources (`semantic.mutable_borrow_requires_mutable_binding`), unsupported non-binding places (`semantic.mutable_borrow_requires_whole_binding`), and overlapping call arguments (`semantic.overlapping_mutable_borrow`). `semantic.move_while_borrowed` and `semantic.mutation_while_borrowed` reject later argument evaluation that invalidates an earlier call-scoped borrow.
 
+## Provisional diagnostic directions
+
+The owner approved a design direction for informative traps in Debug and Release, including a reason and source location when available. Trap format, source-path privacy, location policy, output flushing, concurrency behavior, and FFI/runtime reporting remain open; traps remain nonrecoverable and are not exceptions or typed recoverable errors. The owner also approved related locations in JSON diagnostics. Schema version 1 above is unchanged and has no related-location field today. Any extension must define primary/secondary locations, notes, source maps, compatibility, and LSP/AI-Native mapping before implementation.
+
 ## Code Registry
 
 Type alias semantic errors use `semantic.duplicate_type_alias` for a type name collision and `semantic.recursive_type_alias` for an alias cycle. Unresolvable target names use the existing `semantic.unknown_type` code.
