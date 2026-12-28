@@ -15,5 +15,7 @@ mod functions;
 mod integer_kinds;
 #[path = "language_core/integer_remainder.rs"]
 mod integer_remainder;
+#[path = "language_core/unary_precedence.rs"]
+mod unary_precedence;
 #[path = "language_core/values_and_strings.rs"]
 mod values_and_strings;
