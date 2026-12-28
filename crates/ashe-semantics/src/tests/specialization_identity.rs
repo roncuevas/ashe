@@ -86,3 +86,23 @@ fn equal_specializations_do_not_collide_under_a_constant_digest() {
         .expect("one key, one instance: no collision is possible");
     assert_eq!(analysis.generic_instances.len(), 1);
 }
+
+#[test]
+fn synthetic_result_specializations_do_not_depend_on_creation_order() {
+    // The Int result is the first synthetic Result in one program and the
+    // second in the other. Its specialization name must not change.
+    let body = "fn identity<T>(value: T) -> T { return value }";
+    let alone = format!(
+        "{body} fn main() {{ const x: Int = 1 const a = x.checkedAdd(1) const c = identity(a) }}"
+    );
+    let after_int8 = format!(
+        "{body} fn main() {{ const y: Int8 = 1 const b = y.checkedAdd(1) const x: Int = 1 const a = x.checkedAdd(1) const c = identity(a) }}"
+    );
+    let alone_names = specializations(&alone);
+    assert_eq!(alone_names.len(), 1);
+    assert_eq!(
+        alone_names,
+        specializations(&after_int8),
+        "creation order of synthetic Result enums must not change specialization names"
+    );
+}

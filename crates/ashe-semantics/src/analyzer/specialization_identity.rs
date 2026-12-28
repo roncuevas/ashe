@@ -19,6 +19,11 @@ pub(crate) const DIGEST_HEX_LEN: usize = 32;
 /// collisions; production code uses [`default_digest`].
 pub(crate) type DigestFn = fn(&[u8]) -> String;
 
+/// Maps a synthetic `Result` enum name (`__AsheResultN`, numbered by discovery
+/// order) to its success and failure types. Those names are not part of the
+/// identity; their components are.
+pub(crate) type SyntheticResults<'a> = &'a dyn Fn(&str) -> Option<(Type, Type)>;
+
 /// SHA-256 of the canonical key, truncated to [`DIGEST_HEX_LEN`] hex characters.
 pub(crate) fn default_digest(canonical_key: &[u8]) -> String {
     let hash = Sha256::digest(canonical_key);
@@ -30,12 +35,13 @@ pub(crate) fn default_digest(canonical_key: &[u8]) -> String {
 }
 
 /// Canonical key of a concrete type-argument list. Injective: distinct
-/// argument lists produce distinct byte strings.
-pub(crate) fn canonical_key(type_arguments: &[Type]) -> Vec<u8> {
+/// argument lists produce distinct byte strings, and it does not depend on the
+/// numbering of synthetic `Result` enums.
+pub(crate) fn canonical_key(type_arguments: &[Type], results: SyntheticResults<'_>) -> Vec<u8> {
     let mut key = Vec::new();
     write_len(&mut key, type_arguments.len());
     for argument in type_arguments {
-        encode_type(&mut key, argument);
+        encode_type(&mut key, argument, results);
     }
     key
 }
@@ -64,7 +70,7 @@ fn write_integer(out: &mut Vec<u8>, kind: IntegerKind) {
 
 // Tags are part of the internal key format. Changing one invalidates names
 // only; it is not an ABI guarantee.
-fn encode_type(out: &mut Vec<u8>, type_: &Type) {
+fn encode_type(out: &mut Vec<u8>, type_: &Type, results: SyntheticResults<'_>) {
     match type_ {
         Type::Integer(kind) => {
             out.push(0);
@@ -81,7 +87,7 @@ fn encode_type(out: &mut Vec<u8>, type_: &Type) {
         Type::Error => out.push(9),
         Type::Array(element) => {
             out.push(10);
-            encode_type(out, element);
+            encode_type(out, element, results);
         }
         Type::Tuple(elements) if elements.is_empty() => {
             // The empty tuple and `Unit` denote the same type. Both encode as Unit.
@@ -91,33 +97,41 @@ fn encode_type(out: &mut Vec<u8>, type_: &Type) {
             out.push(11);
             write_len(out, elements.len());
             for element in elements {
-                encode_type(out, element);
+                encode_type(out, element, results);
             }
         }
         Type::TypeParameter(name) => {
             out.push(12);
             write_str(out, name);
         }
-        Type::Enum(name) => {
-            out.push(13);
-            write_str(out, name);
-        }
+        Type::Enum(name) => match results(name) {
+            // A synthetic Result is identified structurally by its components.
+            Some((success, failure)) => {
+                out.push(17);
+                encode_type(out, &success, results);
+                encode_type(out, &failure, results);
+            }
+            None => {
+                out.push(13);
+                write_str(out, name);
+            }
+        },
         Type::Struct(name) => {
             out.push(14);
             write_str(out, name);
         }
         Type::Optional(inner) => {
             out.push(15);
-            encode_type(out, inner);
+            encode_type(out, inner, results);
         }
         Type::Future(output, error) => {
             out.push(16);
-            encode_type(out, output);
+            encode_type(out, output, results);
             match error {
                 None => out.push(0),
                 Some(error) => {
                     out.push(1);
-                    encode_type(out, error);
+                    encode_type(out, error, results);
                 }
             }
         }
@@ -133,33 +147,38 @@ mod tests {
         Type::Integer(IntegerKind::INT)
     }
 
+    fn no_results(_: &str) -> Option<(Type, Type)> {
+        None
+    }
+
+    fn key(types: &[Type]) -> Vec<u8> {
+        canonical_key(types, &no_results)
+    }
+
     #[test]
     fn distinct_argument_lists_have_distinct_keys() {
-        assert_ne!(canonical_key(&[int()]), canonical_key(&[Type::Bool]));
-        assert_ne!(canonical_key(&[int()]), canonical_key(&[int(), int()]));
-        assert_ne!(canonical_key(&[]), canonical_key(&[Type::Unit]));
+        assert_ne!(key(&[int()]), key(&[Type::Bool]));
+        assert_ne!(key(&[int()]), key(&[int(), int()]));
+        assert_ne!(key(&[]), key(&[Type::Unit]));
     }
 
     #[test]
     fn string_boundaries_cannot_be_confused() {
         let ab_c = [Type::Struct("ab".into()), Type::Struct("c".into())];
         let a_bc = [Type::Struct("a".into()), Type::Struct("bc".into())];
-        assert_ne!(canonical_key(&ab_c), canonical_key(&a_bc));
+        assert_ne!(key(&ab_c), key(&a_bc));
     }
 
     #[test]
     fn nominal_identity_uses_the_canonical_name() {
         let package_a = Type::Struct("__ashe.a.main.struct.Packet".into());
         let package_b = Type::Struct("__ashe.b.main.struct.Packet".into());
-        assert_ne!(canonical_key(&[package_a]), canonical_key(&[package_b]));
+        assert_ne!(key(&[package_a]), key(&[package_b]));
     }
 
     #[test]
     fn empty_tuple_and_unit_share_one_key() {
-        assert_eq!(
-            canonical_key(&[Type::Tuple(Vec::new())]),
-            canonical_key(&[Type::Unit])
-        );
+        assert_eq!(key(&[Type::Tuple(Vec::new())]), key(&[Type::Unit]));
     }
 
     #[test]
@@ -172,14 +191,33 @@ mod tests {
             signed: false,
             bits: 8,
         });
-        assert_ne!(canonical_key(&[signed8]), canonical_key(&[unsigned8]));
+        assert_ne!(key(&[signed8]), key(&[unsigned8]));
+    }
+
+    #[test]
+    fn synthetic_results_are_identified_by_components_not_by_number() {
+        let first = |name: &str| (name == "__AsheResult0").then(|| (int(), Type::Bool));
+        let renumbered = |name: &str| (name == "__AsheResult7").then(|| (int(), Type::Bool));
+        let other = |name: &str| (name == "__AsheResult0").then(|| (Type::Bool, int()));
+
+        let by_zero = [Type::Enum("__AsheResult0".into())];
+        let by_seven = [Type::Enum("__AsheResult7".into())];
+        assert_eq!(
+            canonical_key(&by_zero, &first),
+            canonical_key(&by_seven, &renumbered)
+        );
+        assert_ne!(
+            canonical_key(&by_zero, &first),
+            canonical_key(&by_zero, &other)
+        );
+        assert_ne!(canonical_key(&by_zero, &first), key(&by_zero));
     }
 
     #[test]
     fn digest_is_deterministic_and_has_fixed_width() {
-        let key = canonical_key(&[int()]);
-        let first = default_digest(&key);
-        assert_eq!(first, default_digest(&key));
+        let encoded = key(&[int()]);
+        let first = default_digest(&encoded);
+        assert_eq!(first, default_digest(&encoded));
         assert_eq!(first.len(), DIGEST_HEX_LEN);
         assert!(first.bytes().all(|byte| byte.is_ascii_hexdigit()));
     }

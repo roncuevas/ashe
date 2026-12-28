@@ -5,6 +5,21 @@ use super::*;
 const GENERIC_INSTANCE_INDEX_THRESHOLD: usize = 64;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
+    /// Canonical key of a specialization's argument list. Synthetic `Result`
+    /// enums are encoded by their components, never by their discovery-order name.
+    fn instance_key(&self, type_arguments: &[Type]) -> Vec<u8> {
+        canonical_key(type_arguments, &|name| {
+            self.synthetic_result_components(name)
+        })
+    }
+
+    fn synthetic_result_components(&self, name: &str) -> Option<(Type, Type)> {
+        self.result_enum_names
+            .iter()
+            .find(|(_, existing)| existing.as_str() == name)
+            .map(|((success, failure), _)| (success.clone(), failure.clone()))
+    }
+
     /// Returns the deterministic name of the specialization of `function_name`
     /// for `type_arguments`, registering it on first use. Identity is the
     /// canonical key (`specialization_identity`), so an equal argument list
@@ -14,14 +29,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         function_name: &str,
         type_arguments: Vec<Type>,
     ) -> Result<String, SemanticErrorKind> {
-        let key = canonical_key(&type_arguments);
+        let key = self.instance_key(&type_arguments);
         if let Some(indices) = &self.generic_instance_indices {
             if let Some(index) = indices.get(&(function_name.to_owned(), key.clone())) {
                 return Ok(self.generic_instances[*index].specialized_name.clone());
             }
         } else if let Some(instance) = self.generic_instances.iter().find(|instance| {
             instance.function_name == function_name
-                && canonical_key(&instance.type_arguments) == key
+                && self.instance_key(&instance.type_arguments) == key
         }) {
             return Ok(instance.specialized_name.clone());
         }
@@ -56,7 +71,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         (
                             (
                                 instance.function_name.clone(),
-                                canonical_key(&instance.type_arguments),
+                                self.instance_key(&instance.type_arguments),
                             ),
                             index,
                         )
