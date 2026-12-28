@@ -28,6 +28,10 @@ the two binaries differ: with a shared one, Cargo can take the second revision a
 up to date and leave the first one's binary in place. The A/B scripts refuse two
 identical binaries unless `--same-binary` declares an A/A control.
 
+`--command context --baseline-command references` compares the two commands of
+one build (pass it as both binaries with `--same-binary`), and `--hub-users N`
+measures a declaration that N others use.
+
 Use the pinned tokenizer environment and write raw outputs outside the repository.
 The paths below are examples.
 

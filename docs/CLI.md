@@ -19,6 +19,7 @@ ashe bridge build <AsheBridge.toml> [--locked] [--offline] [--release]
 ashe bridge discover <AsheBridge.toml> [--offline]
 ashe check <source-file> --diagnostics json
 ashe symbols --format json <package-root>
+ashe context --format json <package-root> (--symbol <id> | --file <path> --offset <byte>) --budget <bytes>
 ashe references --format json <package-root> (--symbol <id> | --file <path> --offset <byte>)
 ashe types --format json <package-root> --file <path> --offset <byte>
 ashe types --format json <package-root> --file <path> [--start <byte> --end <byte>] [--limit <count>]
@@ -73,6 +74,12 @@ The response is in [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIG
 - **Errors.** `query.unknown_file` (not a source file of the root package; dependency, `Std` and generated files are not answered) and `query.no_type_at_position`.
 
 Mandatory limits for context and transport are to be defined before the query is exposed through MCP.
+
+## Declaration context
+
+`ashe context` returns the source around one top-level declaration of a package: the declaration, the types and protocols it names, the signatures of the functions it names, and the root-package declarations that use it. Only direct relations are followed. Select the target with `--symbol <id>`, or with `--file <path> --offset <byte>` anywhere inside it. It has the same checks and read-only behaviour as `symbols`.
+
+`--budget` limits the UTF-8 bytes of the returned `text` fields, not the size of the JSON and not tokens. Items come in a fixed order and the answer is a prefix of it, so a larger budget only adds items; `omitted` lists the rest with their sizes. Nothing is cut in the middle. The schema and selection rules are in the [AI-3 design](AI_NATIVE_AI3_DESIGN.md). Whether this context is enough for a task, or saves tokens, has not been measured.
 
 ## Shared-library builds
 

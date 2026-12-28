@@ -35,9 +35,9 @@ Whole declarations only, in this order; inside a tier by `(package, module, file
 | 2 | Functions the target calls or names | Signature |
 | 3 | Root-package declarations that use the target | Functions: signature; others, which have no signature: source. With the places of use |
 
-Only direct edges: nothing is followed transitively. Edges come from the resolver's records, never from text. A declaration appears once, at its lowest tier, and carries its places of use whatever the tier; the target never repeats. Generated functions are signatures only, as their bodies are placeholders. Dependency and `Std` declarations appear in tiers 1 and 2.
+Only direct edges: nothing is followed transitively. Edges come from the resolver's records, never from text, so they share its limits: a type written on a local binding is not recorded, and packages reject imported types there (#116). A declaration appears once, at its lowest tier, and carries its places of use whatever the tier; the target never repeats. Generated functions are signatures only, as their bodies are placeholders. Dependency and `Std` declarations appear in tiers 1 and 2.
 
-A **source** text is exactly the declaration's range in the analyzed file, so comments inside it stay and comments before it are not included (I5). Reliable association of documentation with declarations is AI-4; adding it later is not excluded. A **signature** text is the one `ashe symbols` renders from the syntax tree, not a slice of the file.
+A **source** text is exactly the declaration's range in the analyzed file, so comments inside it stay and comments before it are not included (I5). The range starts at the declaring keyword (`fn`, `async`, `struct`, …): `public`, `package` and `@export` come before it, so each item carries `visibility` and the export annotation is not reported. Reliable association of documentation with declarations is AI-4; adding it later is not excluded. A **signature** text is the one `ashe symbols` renders from the syntax tree, not a slice of the file.
 
 ## 5. Budget
 
@@ -59,7 +59,7 @@ The order of section 4 is total, and the answer is a prefix of it: items are tak
   "target": id,
   "truncated": bool,
   "items": [ {"id", "tier", "form": "source"|"signature", "text",
-              "file", "range", "origin", "uses": [range…]} ],
+              "file", "range", "origin", "visibility", "uses": [range…]} ],
   "omitted": [ {"id", "tier", "bytes"} ],
   "files": [ {"file", "sha256"} ] }
 ```
@@ -83,7 +83,7 @@ The existing commands move onto it with byte-for-byte identical output.
 As delivered in 3a (`ashe_query::Snapshot`):
 
 - `Snapshot::load(root, generated, Facts)`; `Facts` says whether to record types, references and bindings (parameters, locals, members).
-- It answers `symbols`, `references`, `types`, `text(file, range)` and `digest(file)`. Asking for something not recorded panics instead of returning an incomplete answer.
+- It answers `symbols`, `references`, `types`, `text(file, range)` and `digest(file)`. Asking for something not recorded is `QueryError::NotRecorded`, never an incomplete answer.
 - `package_references` and `package_types` are one load and one question. `package_symbols` shares the load and the semantic gate but builds no snapshot, as a listing retains nothing; going through one raised its peak memory.
 - The uses *inside* a declaration, which only `ashe-context` needs, are left to 3b with their consumer.
 - Each `references` call rebuilds its index, so its cost grows with the package: see section 10.
