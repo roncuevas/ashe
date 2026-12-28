@@ -10,6 +10,7 @@ use crate::{BuildProfile, diagnostics, location, profile, read_source};
 pub(super) struct EmittedModule {
     pub(super) llvm_ir: String,
     pub(super) uses_async_runtime: bool,
+    pub(super) uses_float64_text: bool,
     pub(super) foreign_libraries: Vec<String>,
     pub(super) exported_symbols: Vec<String>,
     pub(super) c_module_exports: Option<Vec<super::c_module::ExportSignature>>,
@@ -215,9 +216,11 @@ pub(super) fn emit_source(
     }
     let uses_async_runtime = llvm_ir.contains("call ptr @ashe_io_queue_create")
         || llvm_ir.contains("call i1 @ashe_io_prepare_park(ptr");
+    let uses_float64_text = llvm_ir.contains("call ptr @ashe_float64_text(");
     Some(EmittedModule {
         llvm_ir,
         uses_async_runtime,
+        uses_float64_text,
         foreign_libraries,
         exported_symbols,
         c_module_exports,

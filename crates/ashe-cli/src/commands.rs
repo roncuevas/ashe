@@ -213,6 +213,7 @@ fn build_file_inner(path: &Path, output: &Path, settings: BuildSettings<'_>) -> 
             profile: settings.profile,
             library_mode: settings.library_mode,
             uses_async_runtime: emitted.uses_async_runtime,
+            uses_float64_text: emitted.uses_float64_text,
             uses_http_runtime,
             libraries: &emitted.foreign_libraries,
             exported_symbols: &emitted.exported_symbols,
