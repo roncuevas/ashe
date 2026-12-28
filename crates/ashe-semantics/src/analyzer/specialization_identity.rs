@@ -1,0 +1,194 @@
+//! Canonical identity of generic specializations (CORE-3a).
+//!
+//! A specialization is identified by its generic declaration's canonical name
+//! and the concrete type arguments. The identity is the injective byte
+//! encoding below, not the digest: the digest only names the specialization.
+//! The encoding is exact, so two different argument lists never share a key.
+//! A digest collision between different keys is reported as an internal error
+//! (see `Analyzer::register_generic_instance`), never resolved silently.
+
+use sha2::{Digest, Sha256};
+
+use crate::{IntegerKind, Type};
+
+/// Hex characters kept from the SHA-256 digest. 128 bits: a collision is not
+/// expected in practice and is still detected by the registry.
+pub(crate) const DIGEST_HEX_LEN: usize = 32;
+
+/// Digest function used to name a specialization. Tests replace it to force
+/// collisions; production code uses [`default_digest`].
+pub(crate) type DigestFn = fn(&[u8]) -> String;
+
+/// SHA-256 of the canonical key, truncated to [`DIGEST_HEX_LEN`] hex characters.
+pub(crate) fn default_digest(canonical_key: &[u8]) -> String {
+    let hash = Sha256::digest(canonical_key);
+    let mut hex = String::with_capacity(DIGEST_HEX_LEN);
+    for byte in hash.iter().take(DIGEST_HEX_LEN / 2) {
+        hex.push_str(&format!("{byte:02x}"));
+    }
+    hex
+}
+
+/// Canonical key of a concrete type-argument list. Injective: distinct
+/// argument lists produce distinct byte strings.
+pub(crate) fn canonical_key(type_arguments: &[Type]) -> Vec<u8> {
+    let mut key = Vec::new();
+    write_len(&mut key, type_arguments.len());
+    for argument in type_arguments {
+        encode_type(&mut key, argument);
+    }
+    key
+}
+
+/// Deterministic internal name of a specialization:
+/// `<canonical function name>$ashe$<digest>`. Depends only on the canonical
+/// name and the key, never on discovery order, source spans or paths.
+pub(crate) fn mangled_name(function_name: &str, digest: &str) -> String {
+    format!("{function_name}$ashe${digest}")
+}
+
+fn write_len(out: &mut Vec<u8>, length: usize) {
+    let length = u32::try_from(length).expect("type argument list fits in u32");
+    out.extend_from_slice(&length.to_le_bytes());
+}
+
+fn write_str(out: &mut Vec<u8>, text: &str) {
+    write_len(out, text.len());
+    out.extend_from_slice(text.as_bytes());
+}
+
+fn write_integer(out: &mut Vec<u8>, kind: IntegerKind) {
+    out.push(u8::from(kind.signed));
+    out.push(kind.bits);
+}
+
+// Tags are part of the internal key format. Changing one invalidates names
+// only; it is not an ABI guarantee.
+fn encode_type(out: &mut Vec<u8>, type_: &Type) {
+    match type_ {
+        Type::Integer(kind) => {
+            out.push(0);
+            write_integer(out, *kind);
+        }
+        Type::Float32 => out.push(1),
+        Type::Float64 => out.push(2),
+        Type::Bool => out.push(3),
+        Type::Char => out.push(4),
+        Type::String => out.push(5),
+        Type::OverflowError => out.push(6),
+        Type::DivisionError => out.push(7),
+        Type::BoundsError => out.push(8),
+        Type::Error => out.push(9),
+        Type::Array(element) => {
+            out.push(10);
+            encode_type(out, element);
+        }
+        Type::Tuple(elements) if elements.is_empty() => {
+            // The empty tuple and `Unit` denote the same type. Both encode as Unit.
+            out.push(18);
+        }
+        Type::Tuple(elements) => {
+            out.push(11);
+            write_len(out, elements.len());
+            for element in elements {
+                encode_type(out, element);
+            }
+        }
+        Type::TypeParameter(name) => {
+            out.push(12);
+            write_str(out, name);
+        }
+        Type::Enum(name) => {
+            out.push(13);
+            write_str(out, name);
+        }
+        Type::Struct(name) => {
+            out.push(14);
+            write_str(out, name);
+        }
+        Type::Optional(inner) => {
+            out.push(15);
+            encode_type(out, inner);
+        }
+        Type::Future(output, error) => {
+            out.push(16);
+            encode_type(out, output);
+            match error {
+                None => out.push(0),
+                Some(error) => {
+                    out.push(1);
+                    encode_type(out, error);
+                }
+            }
+        }
+        Type::Unit => out.push(18),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn int() -> Type {
+        Type::Integer(IntegerKind::INT)
+    }
+
+    #[test]
+    fn distinct_argument_lists_have_distinct_keys() {
+        assert_ne!(canonical_key(&[int()]), canonical_key(&[Type::Bool]));
+        assert_ne!(canonical_key(&[int()]), canonical_key(&[int(), int()]));
+        assert_ne!(canonical_key(&[]), canonical_key(&[Type::Unit]));
+    }
+
+    #[test]
+    fn string_boundaries_cannot_be_confused() {
+        let ab_c = [Type::Struct("ab".into()), Type::Struct("c".into())];
+        let a_bc = [Type::Struct("a".into()), Type::Struct("bc".into())];
+        assert_ne!(canonical_key(&ab_c), canonical_key(&a_bc));
+    }
+
+    #[test]
+    fn nominal_identity_uses_the_canonical_name() {
+        let package_a = Type::Struct("__ashe.a.main.struct.Packet".into());
+        let package_b = Type::Struct("__ashe.b.main.struct.Packet".into());
+        assert_ne!(canonical_key(&[package_a]), canonical_key(&[package_b]));
+    }
+
+    #[test]
+    fn empty_tuple_and_unit_share_one_key() {
+        assert_eq!(
+            canonical_key(&[Type::Tuple(Vec::new())]),
+            canonical_key(&[Type::Unit])
+        );
+    }
+
+    #[test]
+    fn integer_kinds_are_distinguished_by_sign_and_width() {
+        let signed8 = Type::Integer(IntegerKind {
+            signed: true,
+            bits: 8,
+        });
+        let unsigned8 = Type::Integer(IntegerKind {
+            signed: false,
+            bits: 8,
+        });
+        assert_ne!(canonical_key(&[signed8]), canonical_key(&[unsigned8]));
+    }
+
+    #[test]
+    fn digest_is_deterministic_and_has_fixed_width() {
+        let key = canonical_key(&[int()]);
+        let first = default_digest(&key);
+        assert_eq!(first, default_digest(&key));
+        assert_eq!(first.len(), DIGEST_HEX_LEN);
+        assert!(first.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn mangled_name_appends_the_digest_to_the_canonical_name() {
+        assert_eq!(
+            mangled_name("__ashe.app.main.function.identity", "00ff"),
+            "__ashe.app.main.function.identity$ashe$00ff"
+        );
+    }
+}

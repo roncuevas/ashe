@@ -1,5 +1,22 @@
 use super::*;
 
+mod specialization_identity;
+
+use specialization_identity::{canonical_key, mangled_name};
+
+/// Test hook: analyzes with a replacement specialization digest, to force
+/// name collisions. Production code never calls it.
+#[cfg(test)]
+pub(crate) fn analyze_with_specialization_digest(
+    source: &str,
+    program: &Program,
+    digest: specialization_identity::DigestFn,
+) -> Result<Analysis, Vec<SemanticError>> {
+    let mut analyzer = Analyzer::new(source, program, true);
+    analyzer.specialization_digest = digest;
+    analyzer.run()
+}
+
 #[derive(Clone)]
 pub(super) struct Analyzer<'source, 'program> {
     source: &'source str,
@@ -43,7 +60,10 @@ pub(super) struct Analyzer<'source, 'program> {
     current_equatable_parameters: HashSet<String>,
     current_protocol_constraints: BTreeMap<String, Vec<String>>,
     generic_instances: Vec<GenericInstance>,
-    generic_instance_indices: Option<HashMap<(String, Vec<Type>), usize>>,
+    generic_instance_indices: Option<HashMap<(String, Vec<u8>), usize>>,
+    /// Names specializations from their canonical key. Tests replace it to
+    /// force a collision; production uses `specialization_identity::default_digest`.
+    specialization_digest: specialization_identity::DigestFn,
     generic_call_targets: HashMap<Span, String>,
     generic_call_templates: HashMap<(String, Span), GenericCallTarget>,
     specialized_generic_call_targets: HashMap<(String, Span), String>,
@@ -238,6 +258,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             current_protocol_constraints: BTreeMap::new(),
             generic_instances: Vec::new(),
             generic_instance_indices: None,
+            specialization_digest: specialization_identity::default_digest,
             generic_call_targets: HashMap::new(),
             generic_call_templates: HashMap::new(),
             specialized_generic_call_targets: HashMap::new(),

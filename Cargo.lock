@@ -108,6 +108,7 @@ version = "0.1.0"
 dependencies = [
  "ashe-ast",
  "ashe-parser",
+ "sha2",
 ]
 
 [[package]]
