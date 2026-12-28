@@ -1,6 +1,6 @@
 # AI-2 slice 2b-2: members and protocol requirements (design and closure)
 
-**Status:** G1–G5 approved on 2026-12-27 with the conditions recorded below (sections 10 and 11). Implementation of 2b-2 is **authorized**, **completed** (section 12) and **integrated**: **2b-2 is closed** (PR #126, merge commit `e118411`; section 13). Partial analysis and AI-3 are not authorized (2c is authorized and not yet implemented). It refines [`AI_NATIVE_AI2_SLICE2B_DESIGN.md`](AI_NATIVE_AI2_SLICE2B_DESIGN.md) under the approved F1–F6.
+**Status:** G1–G5 approved on 2026-12-27 with the conditions recorded below (sections 10 and 11). Implementation of 2b-2 is **authorized**, **completed** (section 12) and **integrated**: **2b-2 is closed** (PR #126, merge commit `e118411`; section 13). Partial analysis is not authorized; 2c closed later (PR #136) and [AI-3](AI_NATIVE_AI3_DESIGN.md) was decided later. It refines [`AI_NATIVE_AI2_SLICE2B_DESIGN.md`](AI_NATIVE_AI2_SLICE2B_DESIGN.md) under the approved F1–F6.
 
 ## 1. Scope
 
