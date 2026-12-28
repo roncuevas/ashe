@@ -240,3 +240,36 @@ fn parses_positional_tuple_types_literals_and_member_access() {
         ));
     }
 }
+
+#[test]
+fn remainder_binds_at_multiplicative_level_and_associates_left() {
+    let program = parse("fn main() { const result = 1 + a * b % c }")
+        .expect("remainder expression should parse");
+    let Statement::Binding(binding) = &program.functions[0].body.statements[0] else {
+        panic!("expected binding")
+    };
+    let ExpressionKind::Binary {
+        operator: BinaryOperator::Add,
+        right,
+        ..
+    } = &binding.initializer.kind
+    else {
+        panic!("expected addition at the root");
+    };
+    // `a * b % c` is `(a * b) % c`: same level, left-associative.
+    let ExpressionKind::Binary {
+        operator: BinaryOperator::Remainder,
+        left,
+        ..
+    } = &right.kind
+    else {
+        panic!("expected remainder under addition");
+    };
+    assert!(matches!(
+        left.kind,
+        ExpressionKind::Binary {
+            operator: BinaryOperator::Multiply,
+            ..
+        }
+    ));
+}

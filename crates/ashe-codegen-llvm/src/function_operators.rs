@@ -111,6 +111,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 BinaryOperator::Divide => {
                     return self.checked_integer_division(
                         kind,
+                        false,
+                        &left_value.operand,
+                        &right_value.operand,
+                        expression.span,
+                    );
+                }
+                BinaryOperator::Remainder => {
+                    return self.checked_integer_division(
+                        kind,
+                        true,
                         &left_value.operand,
                         &right_value.operand,
                         expression.span,
