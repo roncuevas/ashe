@@ -1,6 +1,6 @@
 # AI-2 slice 2b: references to locals, parameters and members (design proposal)
 
-**Status:** approved on 2026-12-27 (F1–F6, section 11). **2b-1 is closed** (PR #118, squash commit `69bbc5f`; section 14). 2b-2 is designed in [`AI_NATIVE_AI2_SLICE2B2_DESIGN.md`](AI_NATIVE_AI2_SLICE2B2_DESIGN.md); G1–G5 are approved; its implementation is authorized and completed in its own pull request, not integrated, and not to be merged without authorization. 2c, partial analysis and AI-3 are not authorized.
+**Status:** approved on 2026-12-27 (F1–F6, section 11). **2b-1 is closed** (PR #118, squash commit `69bbc5f`; section 14). 2b-2 is designed in [`AI_NATIVE_AI2_SLICE2B2_DESIGN.md`](AI_NATIVE_AI2_SLICE2B2_DESIGN.md); G1–G5 are approved; **2b-2 is closed** (PR #126, merge commit `e118411`). Partial analysis and AI-3 are not authorized (2c is authorized and not yet implemented).
 
 ## 1. Scope
 
@@ -103,7 +103,7 @@ Neither is fixed here, and no test pins either behaviour: tests assert agreement
 | Phase | Content | Compiler change | Status |
 |---|---|---|---|
 | 2b-1 | Parameters and locals, captures included | definition index on bindings; recorder | closed (sections 13 and 14) |
-| 2b-2 | Fields, cases, requirements and their relations | recorder at member decisions; owners by declaration span ([design](AI_NATIVE_AI2_SLICE2B2_DESIGN.md), which replaces the resolver table of section 2) | implemented, not yet integrated |
+| 2b-2 | Fields, cases, requirements and their relations | recorder at member decisions; owners by declaration span ([design](AI_NATIVE_AI2_SLICE2B2_DESIGN.md), which replaces the resolver table of section 2) | closed (#126) |
 
 Each is one pull request with its own gate.
 

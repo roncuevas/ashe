@@ -1,6 +1,6 @@
-# AI-2 slice 2b-2: members and protocol requirements (design proposal)
+# AI-2 slice 2b-2: members and protocol requirements (design and closure)
 
-**Status:** G1–G5 approved on 2026-12-27 with the conditions recorded below (sections 10 and 11). Implementation of 2b-2 is **authorized** and **completed** in its own pull request (section 12); it is **not integrated**: it is not to be merged without authorization. 2c, partial analysis and AI-3 are not authorized. It refines [`AI_NATIVE_AI2_SLICE2B_DESIGN.md`](AI_NATIVE_AI2_SLICE2B_DESIGN.md) under the approved F1–F6.
+**Status:** G1–G5 approved on 2026-12-27 with the conditions recorded below (sections 10 and 11). Implementation of 2b-2 is **authorized**, **completed** (section 12) and **integrated**: **2b-2 is closed** (PR #126, merge commit `e118411`; section 13). Partial analysis and AI-3 are not authorized (2c is authorized and not yet implemented). It refines [`AI_NATIVE_AI2_SLICE2B_DESIGN.md`](AI_NATIVE_AI2_SLICE2B_DESIGN.md) under the approved F1–F6.
 
 ## 1. Scope
 
@@ -270,3 +270,16 @@ The first Release session was again inconclusive for `check` and `symbols` at sm
 The local query against its function reads +0.96 ms and +0.88 MiB in Release and +6.8 ms in Debug, within the 2b-1 figures.
 
 The A/A control failed in several sessions with the second control negative (the copy of `main`'s binary faster than the binary itself) and held in others. The cause was not established.
+
+## 13. Closure
+
+PR #126 was authorized for merge at `d1afd73` on 2026-12-28, accepting the documented limits and the G4 results. `main` had advanced with the integer remainder operator (#125), so it was merged into the branch (`9aed9ed`); the PR's own diff stayed identical line for line. All gates passed again on `9aed9ed` (Ubuntu, Fedora 44, three fuzz targets, GitGuardian, Codex with no findings, no open thread), and 976 tests passed with 5 ignored. G4 was not measured again after that merge: the figures of section 12 are against `d39aefe`.
+
+#126 was merged as `e118411`, with a tree identical to `9aed9ed`. The first run of the push CI failed on Ubuntu in `nested_group_await_completion_is_thread_sanitizer_clean`: ThreadSanitizer reported a data race in the async runtime, which 2b-2 does not change. A second attempt passed. The race is recorded in #129; it is not explained by this slice and is not fixed by it.
+
+Follow-ups:
+
+- #124: cost quadratic in the number of declarations per file, pre-existing. Fixed by #131 (`8e645af`).
+- #129: the async runtime race above. Open: a later green run does not resolve it.
+- G3 is validated through dependencies only, because `Std` declares no struct, enum or protocol.
+- #133: the cause of the unstable A/A control is not established (section 12).
