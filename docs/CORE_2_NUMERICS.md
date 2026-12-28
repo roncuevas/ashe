@@ -12,7 +12,7 @@ Constraints (unchanged): every existing operator and equivalence is kept. Ordina
 
 The owner approved the design direction that unary `-` bind more tightly than multiplication, following Rust, Swift and Ruby conventions. This direction is separate from CORE-2's numbered D1–D15 list above and does not change the implemented parser or current language behavior. Specify grammar, associativity, ordering relative to other prefix operators, negative literal parsing, `Int.min`, overflow, division/remainder interactions and compatibility before implementing remainder in CORE-2B-2. Keep the detailed grammar and semantic edge cases open until that specification is reviewed. The existing research prototype and measurements are not implementation evidence.
 
-> **Update (2026-12-28).** `%` landed before this specification, so the ordering above no longer applies. The owner approved the grammar with `%` at the level of `*` and `/`; see [`A1_UNARY_PRECEDENCE_SPEC.md`](research/A1_UNARY_PRECEDENCE_SPEC.md). The sign precedence is not implemented yet.
+> **Update (2026-12-28).** `%` landed before this specification, so the ordering above no longer applies. The owner approved the grammar with `%` at the level of `*` and `/`; see [`A1_UNARY_PRECEDENCE_SPEC.md`](research/A1_UNARY_PRECEDENCE_SPEC.md). The sign precedence is now implemented as specified there, and `SYNTAX.md` describes the current behavior; the paragraph above records the earlier state.
 
 ---
 
@@ -136,7 +136,7 @@ Decisions and rules:
 
 **Mixed signedness and width:** `Int + UInt8`, `UInt8 + UInt16`, and cross-type comparisons are compile errors. The diagnostic names both types. Only literals are exempt, through §4.2.
 
-The currently documented low-binding unary behavior is a compatibility consideration for the approved higher-precedence direction. Do not update grammar claims or silently reinterpret existing expressions before the design and migration tests are approved.
+Unary `-` and `+` bind tighter than `*`, `/`, and `%`, as approved in [the A1 specification](research/A1_UNARY_PRECEDENCE_SPEC.md).
 
 ### 4.4 Conversions (D5, D7, D8)
 
@@ -270,11 +270,11 @@ These are IEEE 754 rules and do not trap:
 
 **Other ambiguities.** `<` and `>` are comparisons in expressions and generic brackets in types. Expression generic calls are not part of the current grammar; this must be re-checked before any expression-position generic syntax is added.
 
-### 6.3 Precedence and associativity (bitwise order approved; unary-minus details open)
+### 6.3 Precedence and associativity (approved)
 
 Current binary levels: comparisons at 8/9 (`expressions.rs:367–370`). The approved bitwise ordering, from tightest to loosest, is:
 
-1. `~` (unary, prefix)
+1. `-`, `+`, `~` (unary, prefix; see [the A1 specification](research/A1_UNARY_PRECEDENCE_SPEC.md))
 2. `*`, `/`, `%`
 3. `+`, `-`
 4. `<<`, `>>`
@@ -662,7 +662,7 @@ The matrix includes the exact doubles adjacent to `2^63` and `2^64` (`2^63 - 102
 
 Scope: `& | ^ ~ << >>` for every integer kind, per the approved §6.3 precedence and §6.4 shift policy. Shift counts are `Int`. A count that is negative or not less than the bit width traps in Debug and Release. `<<` drops bits shifted out. `>>` is arithmetic for signed values and logical for unsigned values. Operators are not constant folded.
 
-- **Precedence:** named binding-power constants (`refactor(parser)`, then the feature commit). The bitwise levels sit between comparisons and additive operators; prefix `~` binds tighter than `*`. Prefix `!` keeps its existing binding. Prefix `-` retains current behavior until the owner-approved unary-minus direction has a detailed grammar, edge-case and compatibility specification; that later work must not be folded into the bitwise implementation implicitly.
+- **Precedence:** named binding-power constants (`refactor(parser)`, then the feature commit). The bitwise levels sit between comparisons and additive operators; prefix `~` binds tighter than `*`. Prefix `!` keeps its existing binding. Prefix `-` and `+` kept their earlier binding in that slice; they changed later under [the A1 specification](research/A1_UNARY_PRECEDENCE_SPEC.md).
 - **Generic closers:** `>>` is one token. A nested generic list that closes on it consumes its first `>`, and the second stays current (`Array<Array<Int>>`).
 - **Codegen:** shifts are emitted as `shl`, `lshr`, or `ashr` after `icmp uge i64 count, width`, which covers negative counts in one comparison. No shift or bitwise instruction carries `nsw` or `nuw`. Bitwise operators emit `and`, `or`, `xor` without a check.
 - **Optimizer:** at `-O2`, the guards for constant counts in the test program are removed; `ashe_main` has no `llvm.trap` left.
