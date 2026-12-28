@@ -735,7 +735,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                                 })
                         }
                         Some(Type::TypeParameter(name)) => {
-                            self.protocol_property_type(&name, member, expression.span)
+                            let name_span = member_name_span(target, expression);
+                            self.protocol_property_type(&name, member, expression.span, name_span)
                         }
                         Some(actual) => {
                             self.error(

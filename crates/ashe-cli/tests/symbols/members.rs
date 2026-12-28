@@ -593,3 +593,52 @@ fn every_dotted_name_is_recorded_or_built_in() {
     }
     assert!(checked > 50, "{checked}");
 }
+
+/// A receiver, qualifier or interpolation spelled like the member is never taken
+/// for it: every form of use selects the name after the dot.
+#[test]
+fn a_receiver_spelled_like_its_member_is_not_the_use() {
+    let main = r#"protocol Named { var name: String { get } }
+struct Item: Named { name: String }
+enum same { case same case boxed(Int) }
+fn read<T: Named>(_ name: borrow T) -> String { return name.name }
+fn shout<T: Named>(_ name: borrow T) { print("\(name.name)") }
+fn main() {
+    const name = Item(name: "a")
+    print(name.name)
+    const first = same.same
+    switch first { case .same: print(read(name)) case .boxed(boxed): print(boxed) }
+    const second = same.boxed(1)
+    shout(name)
+}
+"#;
+    let root = write_package("homonyms", &[("main.ashe", main)]);
+    for (id, expected) in [
+        ("protocol:Named.name", vec![".name }", ".name)\")"]),
+        ("struct:Item.name", vec!["name: \"a", ".name)\n"]),
+        ("enum:same.same", vec![".same\n", ".same: "]),
+        ("enum:same.boxed", vec![".boxed(boxed", ".boxed(1)"]),
+    ] {
+        let found = by_id(&root, &format!("Fixture.main#{id}"));
+        let member = id.rsplit('.').next().expect("member");
+        let starts: Vec<usize> = expected
+            .iter()
+            .map(|context| {
+                let at = main.find(context).unwrap_or_else(|| panic!("{context}"));
+                at + usize::from(context.starts_with('.'))
+            })
+            .collect();
+        let uses: Vec<usize> = found["references"]
+            .as_array()
+            .expect("references")
+            .iter()
+            .map(|place| {
+                let start = place["range"]["start"].as_u64().expect("start") as usize;
+                let end = place["range"]["end"].as_u64().expect("end") as usize;
+                assert_eq!(&main[start..end], member, "{id}");
+                start
+            })
+            .collect();
+        assert_eq!(uses, starts, "{id}");
+    }
+}

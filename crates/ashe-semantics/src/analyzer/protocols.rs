@@ -152,6 +152,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         type_parameter: &str,
         property: &str,
         span: Span,
+        name_span: Span,
     ) -> Option<Type> {
         let candidates = self
             .current_protocol_constraints
@@ -187,7 +188,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             );
             return None;
         }
-        self.record_requirements(type_parameter, property, span);
+        self.record_requirements(type_parameter, property, name_span);
         Some(type_)
     }
 
