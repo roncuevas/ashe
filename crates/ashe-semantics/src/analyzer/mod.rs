@@ -8,6 +8,9 @@ pub(super) struct Analyzer<'source, 'program> {
     function_signatures: Vec<Signature>,
     errors: Vec<SemanticError>,
     expression_types: HashMap<Span, Type>,
+    /// Whether one span was typed more than once. Recovery from an error may
+    /// do it; a program that checks must not.
+    retyped: bool,
     single_use_future_expressions: HashSet<Span>,
     exact_integer_conversions: HashSet<Span>,
     constant_integers: HashMap<Span, i128>,
@@ -188,6 +191,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             function_signatures: Vec::new(),
             errors: Vec::new(),
             expression_types: HashMap::new(),
+            retyped: false,
             single_use_future_expressions: HashSet::new(),
             exact_integer_conversions: HashSet::new(),
             constant_integers: HashMap::new(),
@@ -300,6 +304,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 .take()
                 .map(Recorder::finish)
                 .unwrap_or_default();
+            // `ashe types` reports this map, so a span must name one type.
+            debug_assert!(!self.retyped, "one expression was typed twice");
             let analysis = Analysis {
                 expression_types: self.expression_types,
                 constant_integers: self.constant_integers,

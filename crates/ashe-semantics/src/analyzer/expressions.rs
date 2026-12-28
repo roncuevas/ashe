@@ -792,8 +792,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
         if let Some(type_) = &result {
             let previous = self.expression_types.insert(expression.span, type_.clone());
-            // `ashe types` reports this map, so a span must name one type.
-            debug_assert!(previous.is_none(), "one expression was typed twice");
+            self.retyped |= previous.is_some();
             if matches!(type_, Type::Future(..)) && !self.is_repeatable_future_type(type_) {
                 self.single_use_future_expressions.insert(expression.span);
             }
