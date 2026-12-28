@@ -14,6 +14,8 @@ pub enum LoadError {
     Package { root: PathBuf, error: PackageError },
     /// A directory in the module tree could not be read.
     ModuleIo { path: PathBuf, error: io::Error },
+    /// A package's `Sources/` root could not be resolved inside that package.
+    InvalidSourceRoot { path: PathBuf, error: io::Error },
     /// A source file could not be read as UTF-8 text.
     Source {
         path: PathBuf,

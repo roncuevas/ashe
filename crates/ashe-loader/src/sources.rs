@@ -24,6 +24,12 @@ pub fn load_for_source(
     let Some((source_root, package_root)) = source_root(path) else {
         return Ok(None);
     };
+    validate_source_root(&package_root, &source_root).map_err(|error| {
+        LoadError::InvalidSourceRoot {
+            path: source_root.clone(),
+            error,
+        }
+    })?;
     let mut paths = Vec::new();
     collect_sources(&source_root, &mut paths).map_err(|error| LoadError::ModuleIo {
         path: source_root.clone(),
@@ -70,6 +76,30 @@ pub fn load_for_source(
             errors,
             sources: diagnostic_sources,
         })
+}
+
+pub(crate) fn validate_source_root(package_root: &Path, source_root: &Path) -> std::io::Result<()> {
+    // Callers keep using the lexical root for traversal and stable module paths.
+    let canonical_package = if package_root.as_os_str().is_empty() {
+        Path::new(".").canonicalize()?
+    } else {
+        package_root.canonicalize()?
+    };
+    let canonical_sources = source_root.canonicalize()?;
+    if !fs::metadata(&canonical_sources)?.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotADirectory,
+            "resolved `Sources/` is not a directory",
+        ));
+    }
+    if canonical_sources == canonical_package || !canonical_sources.starts_with(&canonical_package)
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "`Sources/` must resolve to a directory strictly inside its package root",
+        ));
+    }
+    Ok(())
 }
 
 fn source_root(path: &Path) -> Option<(PathBuf, PathBuf)> {
@@ -138,4 +168,15 @@ pub(crate) fn package_identity(package_root: &Path) -> String {
         normalized.insert(0, '_');
     }
     normalized
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_source_root;
+    use std::path::Path;
+
+    #[test]
+    fn empty_lexical_package_root_means_current_directory() {
+        assert!(validate_source_root(Path::new(""), Path::new("src")).is_ok());
+    }
 }
