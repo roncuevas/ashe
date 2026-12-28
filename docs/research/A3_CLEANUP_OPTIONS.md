@@ -78,6 +78,14 @@ Two consequences for any design:
 
 ## 3. Defect: pending temporaries leak on cancellation
 
+**Status: fixed by A3-FIX-01 ([#147](https://github.com/roncuevas/ashe/issues/147)).** The text
+below records the defect as investigated. The fix keeps the current representation: before a
+coroutine suspends, each pending temporary is stored in a flagged frame owner, so the
+cancellation tail and the destroy path release it newest first with the other registered owners,
+and the flag is cleared when execution continues. It also registers the hidden `for-in` snapshot,
+which leaked the same way. Regression tests:
+`crates/ashe-cli/tests/async_temporary_cleanup.rs`.
+
 ```ashe
 fn take(_ values: own Array<Int>, _ extra: Int) -> Int { return values[0] + extra }
 async fn external(mode: copy Int) -> Int {
