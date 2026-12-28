@@ -111,6 +111,7 @@ def main(argv: list[str] | None = None) -> int:
         samples: dict[str, dict[str, list[dict]]] = {
             name: {"baseline": [], "candidate": []} for name in classes
         }
+        load_before = list(os.getloadavg())
         for r in range(a.warmup + a.repeats):
             order = ["baseline", "candidate"] if r % 2 == 0 else ["candidate", "baseline"]
             for name, target in classes.items():
@@ -133,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
 
         report: dict = {
             "command": a.command,
-            "loadavg_before_run": list(os.getloadavg()),
+            "loadavg_before_run": load_before,
             "repeats": a.repeats,
             "warmup": a.warmup,
             "provenance": {

@@ -5,6 +5,7 @@ mod collisions;
 mod contract;
 mod generated;
 mod locals;
+mod members;
 mod references;
 mod support;
 mod targets;

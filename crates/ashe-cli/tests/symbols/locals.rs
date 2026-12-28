@@ -15,14 +15,14 @@ use sha2::{Digest, Sha256};
 use super::support::*;
 
 #[derive(Default)]
-struct Binding {
-    name: String,
-    definition: Option<(usize, usize)>,
-    uses: Vec<(usize, usize)>,
+pub(super) struct Binding {
+    pub(super) name: String,
+    pub(super) definition: Option<(usize, usize)>,
+    pub(super) uses: Vec<(usize, usize)>,
 }
 
 /// Removes the markers, returning the source and the binding of each tag.
-fn annotated(marked: &str) -> (String, BTreeMap<String, Binding>) {
+pub(super) fn annotated(marked: &str) -> (String, BTreeMap<String, Binding>) {
     let mut source = String::new();
     let mut bindings = BTreeMap::<String, Binding>::new();
     let mut rest = marked;
@@ -374,6 +374,7 @@ fn top_level_targets_keep_their_fields_and_gain_kind_and_name() {
     }
     assert_eq!(found["target"]["kind"], "function");
     assert_eq!(found["target"]["name"], "origin");
+    assert!(found.get("relatedTo").is_none());
 }
 
 fn ashe_files(directory: &Path, found: &mut Vec<PathBuf>) {
@@ -416,9 +417,10 @@ fn every_token_spelling_a_binding_is_recorded() {
         let Ok(program) = ashe_parser::parse(source) else {
             continue;
         };
-        let Ok((_, recorded)) = ashe_semantics::analyze_recording(source, &program, true) else {
+        let Ok((_, all)) = ashe_semantics::analyze_recording(source, &program, true) else {
             continue;
         };
+        let recorded = all.locals;
         let tokens = ashe_lexer::lex(source).expect("a parsed file lexes");
         let text = |index: usize| {
             tokens

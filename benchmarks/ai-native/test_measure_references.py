@@ -36,6 +36,18 @@ class ExpectedDocumentTest(unittest.TestCase):
             text = files[place["file"]]
             self.assertEqual(text[place["range"]["start"]:place["range"]["end"]], "v0001")
 
+    def test_member_places_select_the_member_name(self) -> None:
+        for files, expected, name, uses, related in (
+            (mr.field_project(uses=3), mr.expected_field_document, "value", 4, 0),
+            (mr.requirement_project(count=2), mr.expected_requirement_document, "area", 1, 2),
+        ):
+            document = json.loads(expected(files)[1])
+            self.assertEqual(len(document["references"]), uses)
+            self.assertEqual(len(document["relatedTo"]), related)
+            for place in [document["target"], *document["references"], *document["relatedTo"]]:
+                text = files[place["file"]]
+                self.assertEqual(text[place["range"]["start"]:place["range"]["end"]], name)
+
     def test_missing_binary_is_rejected(self) -> None:
         with self.assertRaises(SystemExit):
             mr.main(["--binary", "/nonexistent/ashe", "--output", "unused.json"])
