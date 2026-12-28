@@ -19,6 +19,7 @@ version = "0.1.0"
 name = "ashe-cli"
 version = "0.1.0"
 dependencies = [
+ "ashe-ast",
  "ashe-codegen-llvm",
  "ashe-ir",
  "ashe-lexer",

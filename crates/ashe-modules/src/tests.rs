@@ -399,3 +399,21 @@ fn recording_changes_nothing_and_keys_each_use_once() {
     assert_eq!(keys.len(), references.len());
     assert!(references.iter().any(|use_| use_.name == "Sized"));
 }
+
+#[test]
+fn an_offset_outside_a_file_has_no_local_offset() {
+    let file = crate::SourceFile {
+        id: ModuleId {
+            package: "P".into(),
+            logical_path: vec!["main".into()],
+        },
+        display_path: "Sources/main.ashe".into(),
+        source: "fn".into(),
+        global_start: 10,
+        global_end: 12,
+    };
+    assert_eq!(file.local_offset(9), None);
+    assert_eq!(file.local_offset(10), Some(0));
+    assert_eq!(file.local_offset(12), Some(2));
+    assert_eq!(file.local_offset(13), None);
+}

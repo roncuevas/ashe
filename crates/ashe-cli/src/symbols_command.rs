@@ -36,7 +36,9 @@ pub(crate) fn run(arguments: &[OsString]) -> ExitCode {
         Err(
             QueryError::UnknownSymbol(_)
             | QueryError::NoSymbolAtPosition { .. }
-            | QueryError::AmbiguousPosition { .. },
+            | QueryError::AmbiguousPosition { .. }
+            | QueryError::UnknownFile(_)
+            | QueryError::NoTypeAtPosition { .. },
         ) => {
             unreachable!("a listing selects no symbol")
         }

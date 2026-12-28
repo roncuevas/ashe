@@ -6,7 +6,9 @@ use std::fmt;
 
 use ashe_ast::{Program, Span, Visibility};
 
-pub use resolver::{DeclarationKind, resolve, resolve_package, resolve_package_recording};
+pub use resolver::{
+    DeclarationKind, canonical_name, resolve, resolve_package, resolve_package_recording,
+};
 
 /// A stable source identity. `logical_path` is relative to the package's
 /// `Sources` root; filesystem paths are deliberately not part of identity.
@@ -49,7 +51,7 @@ impl SourceFile {
     pub fn local_offset(&self, global_offset: usize) -> Option<usize> {
         (self.global_start..=self.global_end)
             .contains(&global_offset)
-            .then_some(global_offset - self.global_start)
+            .then(|| global_offset - self.global_start)
     }
 }
 

@@ -1,6 +1,6 @@
 # AI-2 slice 2: references and expression types (design proposal)
 
-**Status:** approved on 2026-12-27 with the conditions below (decisions E1–E6, section 11). Phase 2a is **closed** (PR #114, squash commit `d012895`; section 14). Phase 2b is designed in [`AI_NATIVE_AI2_SLICE2B_DESIGN.md`](AI_NATIVE_AI2_SLICE2B_DESIGN.md), 2b-1 closed (PR #118); [phase 2b-2](AI_NATIVE_AI2_SLICE2B2_DESIGN.md) is closed (PR #126). Phase 2c is [designed](AI_NATIVE_AI2_SLICE2C_DESIGN.md) and authorized (H1–H5), not yet implemented; partial analysis and AI-3 are not authorized.
+**Status:** approved on 2026-12-27 with the conditions below (decisions E1–E6, section 11). Phase 2a is **closed** (PR #114, squash commit `d012895`; section 14). Phase 2b is designed in [`AI_NATIVE_AI2_SLICE2B_DESIGN.md`](AI_NATIVE_AI2_SLICE2B_DESIGN.md), 2b-1 closed (PR #118); [phase 2b-2](AI_NATIVE_AI2_SLICE2B2_DESIGN.md) is closed (PR #126). Phase 2c is [implemented](AI_NATIVE_AI2_SLICE2C_DESIGN.md) under H1–H5 and awaits merge authorization; partial analysis and AI-3 are not authorized.
 
 ## 1. Goal and non-goals
 
