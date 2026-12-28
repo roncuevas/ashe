@@ -642,6 +642,8 @@ These are proposals. Nothing here is implemented or approved.
 
 **No program would print a different number.** Only the trapping cases change, and every new trap has `Int.min` on the left, where `-a` itself does not fit. This is the behavior of Rust and Swift. Ruby also binds tighter: `-a / 2` with `a = 7` gives `-4`.
 
+> **Correction (2026-12-27).** The statement "No program would print a different number" is wrong; the original text above is kept as a record. The table covers only a leading sign. When the sign follows `*` or `/`, results can change: `12 / -2 * 3` prints `-2` today and would print `-18`. See [`A1_UNARY_PRECEDENCE_SPEC.md`](A1_UNARY_PRECEDENCE_SPEC.md#51-correction-to-earlier-research).
+
 | Expression | Today | Proposed |
 |---|---|---|
 | `-a * 2`, `a = 2^62` | Trap | `-9223372036854775808` |

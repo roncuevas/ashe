@@ -16,6 +16,8 @@ Host, tool versions, compiler commit, and every reported number are in [`results
 | `unary_minus.py` | When does the proposed precedence change results? | No different values, only different traps |
 | `compare.py ROUNDS "CMD" ...` | Interleaved timing | Fails if a command fails or its output changes |
 
+**Correction (2026-12-27) for `unary_minus.py`.** Its result holds only for a leading sign, `-a op b`. The script does not test a sign after `*` or `/`, where values can change. See [`A1_UNARY_PRECEDENCE_SPEC.md`](../A1_UNARY_PRECEDENCE_SPEC.md#51-correction-to-earlier-research).
+
 `programs/` holds the timed workloads. `for_in.ashe` uses `sum.rs` as its Rust counterpart, because the result is the same and only the loop form differs.
 
 ## Building
