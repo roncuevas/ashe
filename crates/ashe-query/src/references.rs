@@ -6,7 +6,7 @@
 //! and provenance.
 
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use ashe_ast::Span;
@@ -305,8 +305,11 @@ impl<'a> Index<'a> {
                 &positions[module.display_path.as_str()],
                 &mut declared,
             );
+            let names = declared_names(module);
             for record in declared {
-                let name = declared_name(module, &record);
+                let name = *names
+                    .get(record.id.name.as_str())
+                    .expect("a record names a declaration of its module");
                 records.insert((&module.id, record.id.kind, name), record);
             }
         }
@@ -431,10 +434,10 @@ impl<'a> Index<'a> {
     }
 }
 
-/// Borrows the declared name from the module, so index keys need no allocation.
-fn declared_name<'a>(module: &'a ModuleSource, record: &SymbolRecord) -> &'a str {
+/// Every name declared by a module, borrowed from it so that index keys need no
+/// allocation. A set, because each of the module's records looks its name up.
+fn declared_names(module: &ModuleSource) -> HashSet<&str> {
     let program = &module.program;
-    let name = record.id.name.as_str();
     program
         .functions
         .iter()
@@ -449,8 +452,7 @@ fn declared_name<'a>(module: &'a ModuleSource, record: &SymbolRecord) -> &'a str
         .chain(program.enums.iter().map(|item| item.name.as_str()))
         .chain(program.type_aliases.iter().map(|item| item.name.as_str()))
         .chain(program.protocols.iter().map(|item| item.name.as_str()))
-        .find(|candidate| *candidate == name)
-        .expect("a record names a declaration of its module")
+        .collect()
 }
 
 /// The root package's generated modules; their bodies are placeholders.
