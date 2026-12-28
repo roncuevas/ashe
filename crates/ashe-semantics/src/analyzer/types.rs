@@ -11,7 +11,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             },
             ExpressionKind::Call { callee, arguments } => {
                 if let ExpressionKind::Identifier(name) = &callee.kind
-                    && IntegerKind::from_type_name(name) == Some(IntegerKind::INT)
+                    && IntegerKind::from_type_name(name).is_some()
                     && !self.signatures.contains_key(name)
                     && arguments.first().is_some_and(|argument| {
                         matches!(
