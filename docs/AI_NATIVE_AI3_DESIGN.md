@@ -182,19 +182,23 @@ macOS ARM64, Release, a shared host under heavy load from other work. Base `b69a
 
 **Behaviour.** `symbols`, `references`, `types` and `check` against base over the repository's inputs, 2,020 comparisons including stderr and exit status: no difference. Hand-written expectations cover each tier, every budget step, the omissions, targets and refusals, a dependency, `Std` and generated code (`crates/ashe-cli/tests/symbols/context.rs`).
 
-| Budget | Result |
-|---|---|
-| B1 latency | small +0.06 ms, medium +0.16 ms: pass. large +0.29 ms: **inconclusive**, the A/A interval (3.8 ms) is wider than the budget |
-| B1 memory | at most +0.16 MiB: pass |
-| B2 memory | at most +0.25 MiB: pass, see below |
-| B3 | latency 0.99 times, memory 1.01 times: pass |
-| B4 | latency 5.9 times: pass |
-| B5 | +3.1 ms (A/A interval 0.3 ms) and +1.05 MiB: pass |
+Three runs, all kept. Run 1 measured a first version; runs 2 and 3 measured the same binary (identical SHA-256), before and after merging documentation from `main`.
+
+| Budget | Run 1 (first version) | Run 2 | Run 3 (merged HEAD) |
+|---|---|---|---|
+| B1 latency, large | not judged here | **inconclusive** (+0.29 ms, A/A interval 3.8 ms) | within (-0.03 ms, A/A 0.6 ms) |
+| B1 memory | | +0.16 MiB at most | +0.17 MiB at most |
+| B2 memory | **over**: `symbols` +0.59 MiB | +0.25 MiB at most | +0.33 MiB at most |
+| B3 latency, memory | | 0.99, 1.01 times | 1.00, 1.00 times |
+| B4 | | 5.9 times | 5.3 times |
+| B5 | **over**: +9.8 ms, +5.2 MiB | +3.1 ms, +1.05 MiB | +4.1 ms, +0.77 MiB |
+
+B1 latency on small and medium fixtures was within budget in runs 2 and 3. On 2026-12-28 the owner accepted a performance exception for experimental noise: an inconclusive result is neither a budget met nor evidence that there is no regression, and a result within budget on this host does not show that either.
 
 No reference index was added: B1, B3 and B4 do not call for it.
 
-**A first version failed two budgets** (`ai3b-run1-*`). It built the whole response as one JSON tree: B5 was +9.8 ms and +5.2 MiB. Printing one element at a time, with identical output, brought it within budget. The same run had `symbols` on the large fixture at +0.59 MiB, over B2.
+**A first version failed two budgets** (run 1). It built the whole response as one JSON tree: B5 was +9.8 ms and +5.2 MiB. Printing one element at a time, with identical output, brought it within budget. The same run had `symbols` on the large fixture at +0.59 MiB, over B2.
 
-**B2 is narrower than the noise of the macOS allocator.** Copies of one build that differ only in `LC_UUID` differ by up to 0.7 MiB in peak memory on the large fixture, more than the 0.5 MiB budget; the difference is in freed heap pages. A single pair of binaries therefore passes or fails partly by chance, and the passing B2 above is not by itself evidence that the fix removed the earlier excess. Measuring eight copies of each build (`uuid_memory.py`), `check`, `symbols`, `references` and `types` differ from base by -0.02 to +0.05 MiB pooled. This control was added after seeing the failure; the budget itself was not changed. Later memory budgets on macOS should be stated over several identities.
+**B2 is narrower than the noise of the macOS allocator.** Copies of one build that differ only in `LC_UUID` differ by up to 0.7 MiB in peak memory on the large fixture, more than the 0.5 MiB budget; the difference is in freed heap pages. A single pair of binaries therefore passes or fails partly by chance, and a B2 result within budget is not by itself evidence that the fix removed the earlier excess. Measuring eight copies of each build (`uuid_memory.py`), `check`, `symbols`, `references` and `types` differ from base by -0.02 to +0.05 MiB pooled in run 2 and -0.09 to +0.09 MiB in run 3. The method is proposed for later gates in #133. This control was added after seeing the failure; the budget itself was not changed. Later memory budgets on macOS should be stated over several identities.
 
 **Not covered.** A type written on a local binding is not an edge (section 4). Linux memory and latency were not measured. Whether the context is sufficient for a task, or saves tokens, was not measured and is not claimed.
