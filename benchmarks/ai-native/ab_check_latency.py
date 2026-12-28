@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Interleaved A/B latency of `ashe check`, `build` or `symbols` for two binaries.
+"""Interleaved A/B latency of an `ashe` command for two binaries.
 
 Per round and per workload class, both binaries run back to back; the order
 alternates each round to cancel position effects. Reports p50/p95 per binary,
@@ -7,9 +7,15 @@ peak RSS, and a 95% bootstrap interval for the median paired difference
 (candidate minus baseline). Each report records the SHA-256 of both binaries,
 the repository revision and the host, so a result can be tied to its inputs.
 
+For `run`, `references`, `references-position` and `types` the expected output
+is the baseline's, and both binaries must print it byte for byte. The queries
+ask about the first declaration `symbols` lists. `--large-modules` grows the
+large class to see how costs scale.
+
 Usage:
   ab_check_latency.py --baseline BIN --candidate BIN --output OUT.json
-                      [--command check|build|symbols] [--warmup 5] [--repeats 60]
+                      [--command NAME] [--large-modules N]
+                      [--warmup 5] [--repeats 60]
 """
 
 from __future__ import annotations
@@ -53,11 +59,35 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+QUERIES = ("references", "references-position", "types")
+COMMANDS = ("check", "build", "run", "symbols", *QUERIES)
+
+
+def query_command(binary: str, command: str, target: Path, symbol: dict) -> list[str]:
+    """The query `command` about one record of the `symbols` document."""
+    if command == "types":
+        return [binary, "types", "--format", "json", str(target), "--file", symbol["file"]]
+    argv = [binary, "references", "--format", "json", str(target)]
+    if command == "references":
+        return [*argv, "--symbol", symbol["id"]]
+    # A position may name a local, so it takes the analyzer's recording path.
+    source = (target / symbol["file"]).read_bytes()
+    offset = source.index(symbol["name"].encode(), symbol["range"]["start"])
+    return [*argv, "--file", symbol["file"], "--offset", str(offset)]
+
+
+def stdout_of(command: list[str]) -> str:
+    measurement = measure_cli.measure_command(command)
+    measure_cli.require_success(measurement, command)
+    return str(measurement["stdout"])
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--baseline", type=Path, required=True)
     p.add_argument("--candidate", type=Path, required=True)
-    p.add_argument("--command", choices=("check", "build", "symbols"), default="check")
+    p.add_argument("--command", choices=COMMANDS, default="check")
+    p.add_argument("--large-modules", type=int, default=mcl.LARGE_MODULES)
     p.add_argument("--warmup", type=int, default=5)
     p.add_argument("--repeats", type=int, default=60)
     p.add_argument("--output", type=Path, required=True)
@@ -71,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
 
     with tempfile.TemporaryDirectory(prefix="ashe-ab-") as d:
         work = Path(d)
-        large = mcl.write_files(work / "large", mcl.generated_large_project())
+        large = mcl.write_files(work / "large", mcl.generated_large_project(a.large_modules))
         small = work / "small" / mcl.SMALL.name
         small.parent.mkdir()
         shutil.copyfile(mcl.SMALL, small)
@@ -92,19 +122,43 @@ def main(argv: list[str] | None = None) -> int:
             for name, target in classes.items():
                 for binary in binaries.values():
                     measure_symbols.verify(binary, target, expected[name])
+        elif a.command in QUERIES:
+            package = work / "small-package"
+            mcl.write_files(package, {
+                "Package.ashe": 'package "SmallQueries" {\n    version "0.1.0"\n}\n',
+                "Sources/main.ashe": mcl.SMALL.read_text(),
+            })
+            classes["small"] = package
+        elif a.command == "run":
+            pass  # The expected output is the baseline's, taken below.
         else:
             for target in classes.values():
                 for binary in binaries.values():
                     mcl.verify_class(binary, target, None)
 
+        asked: dict[str, dict] = {}
+        if a.command in QUERIES:
+            for name, target in classes.items():
+                listing = stdout_of([str(binaries["baseline"]), "symbols", "--format", "json", str(target)])
+                asked[name] = json.loads(listing)["symbols"][0]
+
         def invocation(label: str, name: str, target: Path) -> tuple[list[str], str]:
             binary = str(binaries[label])
+            if a.command in QUERIES:
+                return query_command(binary, a.command, target, asked[name]), expected[name]
+            if a.command == "run":
+                return [binary, "run", str(target)], expected[name]
             if a.command == "symbols":
                 return measure_symbols.symbols_command(binaries[label], target), expected[name].decode()
             if a.command == "build":
                 output = work / f"built-{name}-{label}"
                 return [binary, "build", str(target), "-o", str(output)], f"Built {output}\n"
             return [binary, "check", str(target)], f"Checked {target}\n"
+
+        if a.command == "run" or a.command in QUERIES:
+            for name, target in classes.items():
+                expected[name] = ""
+                expected[name] = stdout_of(invocation("baseline", name, target)[0])
 
         pairs: dict[str, list[float]] = {name: [] for name in classes}
         rss_pairs: dict[str, list[float]] = {name: [] for name in classes}
@@ -134,6 +188,7 @@ def main(argv: list[str] | None = None) -> int:
 
         report: dict = {
             "command": a.command,
+            "large_modules": a.large_modules,
             "loadavg_before_run": load_before,
             "repeats": a.repeats,
             "warmup": a.warmup,

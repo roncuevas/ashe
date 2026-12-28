@@ -29,6 +29,17 @@ class BootstrapTests(unittest.TestCase):
                          ab.bootstrap_median_ci(values, iterations=500))
 
 
+class QueryCommandTests(unittest.TestCase):
+    def test_position_points_at_the_name_inside_the_declaration(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "a.ashe").write_text("// total\nfn total() {}\n")
+            symbol = {"id": "P.a#function:total", "name": "total", "file": "a.ashe",
+                      "range": {"start": 9, "end": 22}}
+            command = ab.query_command("ashe", "references-position", Path(d), symbol)
+            self.assertEqual(command[-4:], ["--file", "a.ashe", "--offset", "12"])
+            self.assertEqual(ab.query_command("ashe", "references", Path(d), symbol)[-1], symbol["id"])
+
+
 class ArgumentTests(unittest.TestCase):
     def test_rejects_zero_repeats(self):
         with tempfile.TemporaryDirectory() as d:
