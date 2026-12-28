@@ -153,7 +153,14 @@ Rules:
 - Widening between integers is explicit, even when lossless (D8). No implicit widening.
 - `Int(Float64)` **keeps its current observable behavior** (D5): `try` is required, the error is text `"conversion error"`. This is documented compatibility debt. A migration to the typed error belongs to the typed-catch work (CORE-6, decision 7a) and needs its own approval.
 - New recoverable conversions use the typed `ConversionError`, not text.
-- `truncatingIfNeeded:` and `clamping:` are not part of CORE-2A. They can be added later with a demonstrated use.
+- `truncatingIfNeeded:` and `clamping:` are not part of CORE-2A.
+
+**Amendment 2026-12-28 (owner-approved, before implementation):**
+
+- **Typed recoverable conversion for every integer target.** `try T(f)` is available for every integer kind `T` and for `Float32` and `Float64` sources. The static error type is `ConversionError`. The same range, NaN, infinity and fraction rules as `T(exactly:)` apply, and the trap-free failure is a thrown error, not a trap. `Int(f)` keeps D5 behaviour: its runtime text is unchanged.
+- **Runtime channel.** Every `throws` in Ashe carries the legacy descriptor today (§14.5). A typed `ConversionError` value is therefore observable at runtime only through `T(exactly:)`, which returns `Result`. Typed `catch` is CORE-6. The conversion uses the existing text channel, exactly as `Int(Float64)` does.
+- **`T(exactly:)` from `Float32`.** Accepted for every integer target, with the same contract as `Float64`. `Float32` widens exactly and then uses the `Float64` lowering, with no second implementation. Float targets remain deferred.
+ They can be added later with a demonstrated use.
 
 ### 4.5 Checked, wrapping, saturating
 
