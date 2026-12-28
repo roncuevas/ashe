@@ -11,5 +11,7 @@ mod float_text;
 mod functions;
 #[path = "language_core/integer_kinds.rs"]
 mod integer_kinds;
+#[path = "language_core/integer_remainder.rs"]
+mod integer_remainder;
 #[path = "language_core/values_and_strings.rs"]
 mod values_and_strings;

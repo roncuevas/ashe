@@ -125,6 +125,7 @@ impl<'source> Lexer<'source> {
                     '+' => self.single(TokenKind::Plus, start),
                     '*' => self.single(TokenKind::Star, start),
                     '/' => self.single(TokenKind::Slash, start),
+                    '%' => self.single(TokenKind::Percent, start),
                     '-' if self.peek_next() == Some('>') => {
                         self.advance();
                         self.advance();

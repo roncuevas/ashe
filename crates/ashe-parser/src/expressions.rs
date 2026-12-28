@@ -417,6 +417,11 @@ impl Parser<'_, '_> {
             TokenKind::Minus => Some((BinaryOperator::Subtract, ADDITIVE, ADDITIVE + 1)),
             TokenKind::Star => Some((BinaryOperator::Multiply, MULTIPLICATIVE, MULTIPLICATIVE + 1)),
             TokenKind::Slash => Some((BinaryOperator::Divide, MULTIPLICATIVE, MULTIPLICATIVE + 1)),
+            TokenKind::Percent => Some((
+                BinaryOperator::Remainder,
+                MULTIPLICATIVE,
+                MULTIPLICATIVE + 1,
+            )),
             _ => None,
         }
     }
