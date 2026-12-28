@@ -63,6 +63,7 @@ The vocabulary is the one diagnostics use (H2), but the query has **its own form
 ```text
 type     = "Int" | "Int8" | … | "UInt64" | "Float64" | "Bool" | "Char" | "String"
          | "Unit" | "Error" | "OverflowError" | "DivisionError" | "BoundsError"
+         | "ArithmeticError" | "ConversionError"
          | name                               (declared struct or enum, or type parameter)
          | "Array<" type ">" | "Result<" type ", " type ">"
          | "Future<" type [", " type] ">"     (value, then error if it can fail)
@@ -77,6 +78,7 @@ type     = "Int" | "Int8" | … | "UInt64" | "Float64" | "Bool" | "Char" | "Stri
 Identities come from `Type`, never from the text (H3):
 
 - **Declared structs and enums** carry the name the resolver built. `ashe-modules` exports the function that builds it (`canonical_name`, private today); the query applies it to the declarations it already lists and looks the `Type` name up in that map. The text uses the source name, so two declarations with one name differ only in `symbols`.
+- **`ArithmeticError` and `ConversionError`** are enums of the compiler with no declaration and no id; they keep their name.
 - **Synthetic `Result` enums** are rebuilt from `Analysis.synthetic_enums`, recursively.
 
 A name that neither map explains is a bug: the query fails instead of printing it.
