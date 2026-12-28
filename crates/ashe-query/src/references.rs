@@ -294,9 +294,17 @@ pub(crate) struct Index<'a> {
 impl<'a> Index<'a> {
     fn new(modules: &'a [ModuleSource], root: &'a str) -> Self {
         let mut records = BTreeMap::new();
+        let positions: HashMap<&str, OnceCell<Positions>> = modules
+            .iter()
+            .map(|module| (module.display_path.as_str(), OnceCell::new()))
+            .collect();
         for module in modules {
             let mut declared = Vec::new();
-            push_module(module, &mut declared);
+            push_module(
+                module,
+                &positions[module.display_path.as_str()],
+                &mut declared,
+            );
             for record in declared {
                 let name = declared_name(module, &record);
                 records.insert((&module.id, record.id.kind, name), record);
@@ -317,10 +325,7 @@ impl<'a> Index<'a> {
                     (module.display_path.as_str(), tokens)
                 })
                 .collect(),
-            positions: modules
-                .iter()
-                .map(|module| (module.display_path.as_str(), OnceCell::new()))
-                .collect(),
+            positions,
             records,
         }
     }
