@@ -1,6 +1,9 @@
 #![allow(dead_code)]
 
 mod client_budget;
+mod opaque_library;
+#[allow(unused_imports)]
+pub(crate) use opaque_library::{OPAQUE_LIBRARY, build_opaque_library};
 pub(crate) mod sanitizer_controls;
 pub(crate) use std::fs;
 use std::path::{Path, PathBuf};

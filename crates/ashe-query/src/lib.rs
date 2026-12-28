@@ -10,21 +10,21 @@ mod members;
 mod positions;
 mod references;
 mod signature;
+mod snapshot;
 mod symbol;
 mod type_text;
 mod types;
 
 use std::path::Path;
 
-use ashe_loader::{GeneratedModules, LoadError, LoadedProject, LockPolicy, load_project_sources};
-use ashe_modules::{Reference, ResolvedModules, SourceFile};
-use ashe_semantics::{
-    Analysis, Recorded as Analyzed, SemanticError, analyze, analyze_library, analyze_recording,
-};
+use ashe_loader::{GeneratedModules, LoadError};
+use ashe_modules::SourceFile;
+use ashe_semantics::SemanticError;
 
 pub use references::{
     Origin, Place, ReferenceQuery, References, Related, Target, package_references,
 };
+pub use snapshot::{Facts, Snapshot};
 pub use symbol::{Kind, Location, Namespace, SymbolId, SymbolRecord, visibility_text};
 pub use types::{TypeSelection, TypedExpression, Types, package_types};
 
@@ -54,6 +54,9 @@ pub enum QueryError {
     UnknownFile(String),
     /// The package is fine, but no typed expression holds this byte.
     NoTypeAtPosition { file: String, offset: usize },
+    /// A [`Snapshot`] was asked for something it did not record; it needs
+    /// these facts. The `package_*` queries always record what they ask.
+    NotRecorded(Facts),
 }
 
 /// Lists the top-level declarations of the package rooted at `root`, sorted by
@@ -65,74 +68,13 @@ pub fn package_symbols(
     root: &Path,
     generated: GeneratedModules<'_>,
 ) -> Result<Vec<SymbolRecord>, QueryError> {
-    let project = load(root, generated)?;
+    let project = snapshot::read(root, generated)?;
+    // Listed before the analysis: records built after it land in new pages and
+    // raise the peak memory of a listing.
     let records = collect::package_declarations(project.modules(), project.root_name());
     let resolved = project.clone().resolve().map_err(QueryError::Load)?;
-    check(resolved)?;
+    let (_analysis, _, resolved) = snapshot::check(resolved, false)?;
+    // A listing releases the program before the analysis.
+    drop(resolved);
     Ok(records)
-}
-
-/// Loads a package for any query: same discovery as `check`, lockfile ignored.
-fn load(root: &Path, generated: GeneratedModules<'_>) -> Result<LoadedProject, QueryError> {
-    load_project_sources(root, LockPolicy::Ignore, generated).map_err(QueryError::Load)
-}
-
-/// What the resolver and, if asked, the analyzer decided.
-struct Recorded {
-    references: Vec<Reference>,
-    analyzed: Analyzed,
-    /// Maps the analyzer's spans back to modules.
-    files: Vec<SourceFile>,
-}
-
-/// Resolves and records. The same gate as [`package_symbols`]; the analyzer
-/// records only when the query can name a local or a member.
-fn load_references(project: &LoadedProject, analyzed: bool) -> Result<Recorded, QueryError> {
-    let (resolved, references) = project
-        .clone()
-        .resolve_recording()
-        .map_err(QueryError::Load)?;
-    let (analyzed, files) = if analyzed {
-        let library = !has_entry_point(&resolved);
-        match analyze_recording(&resolved.source, &resolved.program, library) {
-            Ok((_, analyzed)) => (analyzed, resolved.files),
-            Err(errors) => {
-                return Err(QueryError::Semantic {
-                    errors,
-                    files: resolved.files,
-                });
-            }
-        }
-    } else {
-        check(resolved)?;
-        Default::default()
-    };
-    Ok(Recorded {
-        references,
-        analyzed,
-        files,
-    })
-}
-
-/// A package with `fn main` is checked as `check` checks it. A library package
-/// is queryable without one, and must use library mode: with a missing-entry
-/// error in the list, `analyze` skips generic instance expansion.
-fn has_entry_point(resolved: &ResolvedModules) -> bool {
-    resolved.program.functions.iter().any(|f| f.name == "main")
-}
-
-/// The semantic gate every query shares, with what it established.
-fn check(resolved: ResolvedModules) -> Result<(Analysis, Vec<SourceFile>), QueryError> {
-    let gate = if has_entry_point(&resolved) {
-        analyze
-    } else {
-        analyze_library
-    };
-    match gate(&resolved.source, &resolved.program) {
-        Ok(analysis) => Ok((analysis, resolved.files)),
-        Err(errors) => Err(QueryError::Semantic {
-            errors,
-            files: resolved.files,
-        }),
-    }
 }
