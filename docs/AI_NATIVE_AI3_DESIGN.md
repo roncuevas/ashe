@@ -80,6 +80,14 @@ The order of section 4 is total, and the answer is a prefix of it: items are tak
 
 The existing commands move onto it with byte-for-byte identical output.
 
+As delivered in 3a (`ashe_query::Snapshot`):
+
+- `Snapshot::load(root, generated, Facts)`; `Facts` says whether to record types, references and bindings (parameters, locals, members).
+- It answers `symbols`, `references`, `types`, `text(file, range)` and `digest(file)`. Asking for something not recorded panics instead of returning an incomplete answer.
+- `package_references` and `package_types` are one load and one question. `package_symbols` shares the load and the semantic gate but builds no snapshot, as a listing retains nothing; going through one raised its peak memory.
+- The uses *inside* a declaration, which only `ashe-context` needs, are left to 3b with their consumer.
+- Each `references` call rebuilds its index, so its cost grows with the package: see section 10.
+
 `ashe-context` holds the tiers and the budget. JSON stays in `ashe-cli` until a second adapter exists (debt A2, AI-8).
 
 ## 8. Delivery and evidence
@@ -123,3 +131,26 @@ Approved by the user on 2026-12-28.
 | I4 | A prefix of a stable order; the minimum is stated when the target does not fit; omissions are reported; code is never cut | Skipping what does not fit: a larger budget could drop an item |
 | I5 | Comments before a declaration are excluded by default; comments inside the fragment stay | Adjacent comment lines: a textual heuristic until AI-4 gives trivia |
 | I6 | A new optional crate `ashe-context`, consumer of `ashe-query` | A module of `ashe-query`: selection policy would sit in the semantic engine |
+
+## 10. Delivery 3a: results
+
+Base `713b99c` against the delivered binary, macOS ARM64, Release, shared host. Files are `benchmarks/ai-native/results/ai3a-*`.
+
+**Behaviour.** 2,020 comparisons of `check`, `symbols`, `references` and `types`, standard output, standard error and exit status: no difference. The CLI sources did not change.
+
+**Memory**, paired median of peak RSS over base, standard fixtures: at most +0.23 MiB (`symbols`, large), within +0.5. `check`, `build`, `run`, `references` and `types` are at most +0.03.
+
+**Latency.** Inconclusive; the gate is suspended (#133). No command shows a change larger than what two copies of the base binary show against each other.
+
+**Scale** (large fixture, ten times the modules). No delta of `check`, `references` or `types` is clearly above zero. `symbols` uses about 1.5 MiB more of 153 (100 samples; the control gives -0.4). The budgets were set on the standard fixtures; this is recorded, not fixed.
+
+**Peak memory depends on the order of allocation and release.** Three layouts with the same outputs broke the budget and were discarded (`ai3a-rejected-*`): records built after the analysis, records always built beforehand, and one release order for every query. The code states the order each query needs. The margin is small, and any change there should be measured again.
+
+**Many questions on one load** (`examples/repeated_questions.rs`, three runs):
+
+| Declarations | `references` on a snapshot | Separate `references` | `types` on a snapshot |
+|---|---|---|---|
+| 961 | 2 ms | 10-11 ms | 0.03 ms |
+| 9,601 | 22 ms | 110-118 ms | 0.14 ms |
+
+`references` on a snapshot still grows with the package, because each call rebuilds its index. 3b should ask few questions, or add a reusable index with its measurement.
