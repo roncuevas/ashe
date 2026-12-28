@@ -123,7 +123,8 @@ impl<'a, 'r> Members<'a, 'r> {
             return BTreeSet::new();
         };
         let contains = |range: Span| (range.start..range.end).contains(&offset);
-        let global = source.global_start + offset;
+        // `offset` is the caller's: any number, not only one inside the file.
+        let global = source.global_start.saturating_add(offset);
         let declared = self
             .declarations
             .iter()

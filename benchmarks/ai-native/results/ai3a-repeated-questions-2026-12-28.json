@@ -1,0 +1,52 @@
+{
+  "harness": "crates/ashe-query/examples/repeated_questions.rs",
+  "host": "macOS ARM64, shared; Release",
+  "runs": [
+    {
+      "symbols": 961,
+      "load_ms": [
+        25.72,
+        9.9,
+        10.63
+      ],
+      "references_on_snapshot_ms": [
+        2.06,
+        2.05,
+        1.97
+      ],
+      "types_on_snapshot_ms": [
+        0.027,
+        0.027,
+        0.027
+      ],
+      "separate_references_ms": [
+        10.31,
+        11.0,
+        10.4
+      ]
+    },
+    {
+      "symbols": 9601,
+      "load_ms": [
+        145.32,
+        96.16,
+        93.84
+      ],
+      "references_on_snapshot_ms": [
+        21.76,
+        22.2,
+        21.61
+      ],
+      "types_on_snapshot_ms": [
+        0.143,
+        0.142,
+        0.14
+      ],
+      "separate_references_ms": [
+        117.73,
+        114.33,
+        109.82
+      ]
+    }
+  ]
+}
