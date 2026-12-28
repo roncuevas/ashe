@@ -403,22 +403,23 @@ fn stage_float64_text_object(
             message: format!("unable to stage Float64 text support: {error}"),
         })?;
     let object = staging_directory.join("ashe-float64-text.o");
-    // Compile from the staging directory with bare file names. The vendored
-    // Ryu `assert` expands `__FILE__`, and `-fdebug-prefix-map` does not
-    // rewrite that string, so an absolute path would embed the per-build
-    // staging name in the executable.
     let mut compiler = Command::new("clang");
     compiler
-        .current_dir(staging_directory)
         .arg("-fPIC")
         .arg("-g")
         .arg(profile.optimization_flag())
         .arg("-fvisibility=hidden")
         .arg("-c")
-        .arg("ashe-float64-text.c")
+        .arg(&source)
         .arg("-o")
-        .arg("ashe-float64-text.o");
+        .arg(&object);
     append_debug_prefix_map(&mut compiler, staging_directory);
+    // The vendored Ryu `assert` expands `__FILE__`, which -fdebug-prefix-map
+    // does not rewrite. Map the staging directory for macro expansion too.
+    let mut file_map = std::ffi::OsString::from("-ffile-prefix-map=");
+    file_map.push(staging_directory.as_os_str());
+    file_map.push("=.");
+    compiler.arg(file_map);
     run_tool(&mut compiler, "clang", "compiling Float64 text support")?;
     Ok(object)
 }
