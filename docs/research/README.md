@@ -29,7 +29,7 @@ This folder preserves two complementary research passes and the evidence behind 
 | [`INDEPENDENT_ARCHITECTURE_REVIEW.md`](INDEPENDENT_ARCHITECTURE_REVIEW.md) | Second, independent pass; preserves disagreements and later corrections |
 | [`ARCHITECTURE_TARGET.md`](ARCHITECTURE_TARGET.md) | Proposed target boundaries, cleanup IR and verifier |
 | [`ARCHITECTURE_DECISION_MATRIX.md`](ARCHITECTURE_DECISION_MATRIX.md) | Approved directions, open details, evidence and authorization limits |
-| [`A1_UNARY_PRECEDENCE_SPEC.md`](A1_UNARY_PRECEDENCE_SPEC.md) | Unary `-` and `+` precedence, approved 2026-12-28: grammar, literal and conversion rules, compatibility, required tests; corrects an earlier claim |
+| [`A1_UNARY_PRECEDENCE_SPEC.md`](A1_UNARY_PRECEDENCE_SPEC.md) | Unary `-` and `+` precedence, approved 2026-12-28: grammar with `%`, literal and conversion rules, compatibility, required tests; corrects an earlier claim |
 | [`ROADMAP_CHANGE_PROPOSAL.md`](ROADMAP_CHANGE_PROPOSAL.md) | Proposed changes to existing phases and independent work units |
 | [`EXPERIMENTAL_RESEARCH_PLAN.md`](EXPERIMENTAL_RESEARCH_PLAN.md) | Measurement protocol and known limitations |
 | [`LANGUAGE_SUCCESS_METRICS.md`](LANGUAGE_SUCCESS_METRICS.md) | Proposed metrics; not numerical release targets |
