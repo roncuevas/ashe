@@ -1,14 +1,31 @@
 # Issue #102 — Dependency-graph access policy and MCP isolation
 
-**Status:** technical design proposal; this document approves no behavior or public API. Related to [issue #102](https://github.com/roncuevas/ashe/issues/102). Independent of the package-local Sources decision in [#100](https://github.com/roncuevas/ashe/issues/100), implemented by [#135](https://github.com/roncuevas/ashe/pull/135) at 5b50a5831a687c74eddd41900e20ec7fbc143e8e.
+**Status:** technical design proposal recording owner-approved directions D1–D8; no implementation or public API is authorized. Related to [issue #102](https://github.com/roncuevas/ashe/issues/102). Independent of the package-local Sources decision in [#100](https://github.com/roncuevas/ashe/issues/100), implemented by [#135](https://github.com/roncuevas/ashe/pull/135) at 5b50a5831a687c74eddd41900e20ec7fbc143e8e.
 
 **Repository baseline inspected:** origin/main at 5b50a5831a687c74eddd41900e20ec7fbc143e8e (2026-12-28). Recheck all implementation facts against origin/main before implementation.
 
+## Approved design directions
+
+The owner approved these directions for this design on 2026-12-28. They do not authorize implementation, public APIs, flags, configuration keys, or concrete type/crate names.
+
+| Decision | Approved direction | Still open |
+|---|---|---|
+| D1 — CLI compatibility | Default CLI policy preserves current behavior, including legitimate external local dependencies. The architecture can support a later explicit restrictive policy. | Whether/how a public flag or config selects a restrictive CLI policy. |
+| D2 — Agent roots | Multiple explicitly authorized canonical roots are the initial agent-query model; a single root is a one-element case. | Per-dependency grants remain a possible future extension. |
+| D3 — MCP roots | Reject requests with no valid client roots unless explicit authorized server configuration supplies roots. Client roots cannot widen user/admin server restrictions. No interactive consent in loader; manifests cannot grant access. | Protocol error shape and server configuration UX. |
+| D4 — Linked manifests | Under restrictive policy, allow Package.ashe symlink only when its canonical target is inside that package's canonical root and satisfies access policy. Do not silently change historical CLI behavior. | Exact diagnostics and treatment of a manifest link that points inside another separately authorized root: it is still rejected by the package-local rule. |
+| D5 — Read classes | Read authorization is limited to inputs required for the requested operation. Distinguish manifests, source, metadata, generated modules, and future external inputs. Read does not grant write, execution, subprocess, or network access. | Exact inventory and names of classes in implementation. |
+| D6 — Scope | #102 concerns read authorization for the dependency graph and semantic queries. Write/process/execute/network isolation is separate. | Whether a later security gate needs OS isolation before any untrusted MCP exposure. |
+| D7 — TOCTOU | Path authorization is an acceptable logical-containment MVP with explicit limits; it is neither a sandbox nor adequate against hostile concurrent filesystem mutation. Untrusted-environment exposure needs an additional security gate before AI-8. | Platform-specific stronger enforcement if that gate requires it. |
+| D8 — Request lifecycle | Immutable policy per request. Canonicalize/validate roots when constructing the request context and validate each effective destination before access. Changes affect subsequent requests; caches cannot expose data denied by the current policy. | Whether revocation should cancel an in-flight request or only govern the next request; see lifecycle notes below. |
+
+These decisions supersede the corresponding alternatives below. They preserve current CLI behavior and #135; they do not make authorization a package-resolution rule.
+
 ## Executive recommendation
 
-Adopt a hybrid boundary: keep package resolution in ashe-package, but introduce an explicit, protocol-neutral access policy at the loader/query boundary. For agent-facing queries, the caller supplies a finite set of authorized canonical roots (or an explicitly designated unrestricted local-CLI policy); the loader resolves the complete graph and the access policy authorizes every package root and every file class the query will read before loading. A dependency outside those roots fails closed with a source-located, stable diagnostic that identifies the dependency edge and requested root without unnecessarily revealing an absolute path.
+Adopt a hybrid boundary: keep package resolution and identity in ashe-package, but introduce an explicit, protocol-neutral access policy contract shared with the loader. For agent-facing queries, the caller constructs an immutable request policy from multiple canonical roots, intersected with server/user restrictions. The resolver must consult it before reading the root manifest and before every transitive manifest read; loader/query input reads use that same request policy. A dependency outside those roots fails closed with a source-located, stable diagnostic that identifies the dependency edge without unnecessarily revealing an absolute path.
 
-For MCP, client roots are policy input, not a security boundary by themselves. If the client does not advertise/provide roots, do not silently interpret that as “all paths are allowed”: require explicit user-approved server configuration or reject the query. A package manifest must never expand authorization. CLI compatibility is a separate owner decision; MCP must not become a dependency of compiler or loader crates.
+For MCP, client roots are restricted by explicit server/user roots; they can narrow but never widen those grants. If the client does not provide valid roots, require explicit authorized server configuration or reject the query. A package manifest must never expand authorization. Current CLI behavior remains permissive by default; MCP must not become a dependency of compiler or loader crates.
 
 This is application-level path authorization, not a sandbox. Canonical checks followed by ordinary filesystem opens remain vulnerable to TOCTOU and do not constrain subprocesses or generated programs. If protection against a malicious concurrent filesystem actor or untrusted build execution is required, use OS/container isolation and handle-based operations as a separate security project.
 
@@ -19,6 +36,16 @@ This is application-level path authorization, not a sandbox. Canonical checks fo
 - **Inference/risk:** follows from the code path or platform model but was not reproduced as an exploit.
 
 The scope is graph-wide read authorization for loader and semantic-query operations, with MCP as a future consumer. It does not redesign package resolution, impose a registry, change #135, authorize filesystem writes, or sandbox native execution.
+
+### Evidence confidence
+
+| Classification | Finding | Evidence and limit |
+|---|---|---|
+| Demonstrated in integrated behavior | Package-local Sources containment is implemented and its regression suite covers the approved #135 behavior; external local path dependencies remain resolvable against their own package roots. | Current loader/package source plus integrated #135 tests/docs. This demonstrates those bounded behaviors, not graph isolation. |
+| Confirmed by source inspection, not adversarially reproduced here | The resolver canonicalizes roots, reads manifests during recursive traversal, and has no request authorization context; relative .. dependencies are accepted while absolute manifest paths are rejected. | Current ashe-package graph and manifest code. No crafted attack or alternate filesystem provider was run. |
+| Source-derived risk | A symlinked Package.ashe may be followed by ordinary file reading after only its containing package directory was canonicalized. | The current path construction and filesystem read imply symlink following; no dedicated reproducer was run for this issue. |
+| Inference, not measured proof | Per-file authorization checks may add overhead; path-based check-then-open has a TOCTOU window; broad permission/cache reuse could expose unauthorized query data. | Platform/file-system design risks. No timing, race, or cache-isolation experiment exists yet. |
+| Not observed | No evidence that a user secret was read or disclosed, no MCP operation currently exists in main, and no #102 exploit has been reproduced. | This design must not describe those risks as confirmed incidents. |
 
 ## Current behavior in Ashe
 
@@ -100,14 +127,14 @@ Package/workspace membership must not be read as a security guarantee.
 | System | Relevant mechanism and limit | Lesson for Ashe |
 |---|---|---|
 | Rust/Cargo | Manifest path dependencies resolve relative to the manifest; workspaces and --manifest-path select build inputs. Cargo config, build scripts, proc macros and build commands may access outside package roots; Cargo is not a filesystem sandbox. Official docs: [dependency specification](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html), [workspaces](https://doc.rust-lang.org/cargo/reference/workspaces.html), [configuration](https://doc.rust-lang.org/cargo/reference/config.html). | Explicit dependency graph is not an allowlist. |
-| Swift / SwiftPM | Manifests declare local dependencies and targets. Package and target membership organizes builds; it is not general OS access control. [SwiftPM dependencies](https://docs.swift.org/swiftpm/documentation/packagemanagerdocs/addingdependencies/) and [package description](https://docs.swift.org/swiftpm/documentation/packagedescription/). | Preserve local package ergonomics while query callers authorize roots separately. |
+| Swift / SwiftPM | Manifests declare local dependencies and targets. Package and target membership organizes builds; it is not general OS access control. See the [SwiftPM documentation index/source](https://github.com/swiftlang/swift-package-manager/blob/main/Documentation/README.md) and [Apple PackageDescription API](https://developer.apple.com/documentation/packagedescription/). | Preserve local package ergonomics while query callers authorize roots separately. |
 | Go | go.mod and go.work select modules/workspace use paths; workspace membership does not sandbox arbitrary process file access. [Go Modules Reference](https://go.dev/ref/mod#workspaces). | Workspace roots can be policy inputs, but the file-opening process must enforce them. |
 | Deno | Runtime grants are explicit and separated by capability, including path-scoped read, write, network and run permissions. [Deno security](https://docs.deno.com/runtime/fundamentals/security/). | Separate read, write, process and network rights. This does not prove string-path checks defeat all host races. |
 | Bazel | Sandboxing constrains action inputs/outputs using platform-dependent strategies and OS facilities; it is distinct from package resolution and has strategy/fallback limits. [Bazel sandboxing](https://bazel.build/docs/sandboxing). | Use OS isolation for stronger untrusted-build guarantees; document platform enforcement and fallbacks. |
-| MCP | The 2025-06-18 Roots capability lets a client expose roots and notify changes. Roots are client context, not server-side filesystem enforcement or OS sandboxing. [MCP Roots](https://modelcontextprotocol.io/specification/2025-06-18/client/roots) and [security best practices](https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices). | Validate roots as policy input. Missing roots must not silently mean unrestricted. |
-| MCP filesystem server | The reference server documents allowed directories and path checks for its tools; this is application policy, not isolation of arbitrary subprocesses or filesystem races. [Official server](https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem). | Enforcement belongs in one reusable service, not duplicated per tool handler. |
+| MCP | The 2025-06-18 Roots capability lets a client expose roots and notify changes. Roots communicate intended filesystem boundaries; the server must enforce them, and the protocol does not supply OS sandboxing. [MCP Roots](https://modelcontextprotocol.io/specification/2025-06-18/client/roots) and [current security best practices](https://modelcontextprotocol.io/docs/2025-11-25/tutorials/security/security_best_practices). | Intersect client roots with server/user restrictions. Missing roots must not silently mean unrestricted. |
+| MCP filesystem server | The reference server documents allowed directories and path checks for its tools; this is application policy, not isolation of arbitrary subprocesses or filesystem races. [Official server source at a pinned revision](https://github.com/modelcontextprotocol/servers/tree/aeb33c4a7f9761f1428760579209344cbb7cb997/src/filesystem) (main at 2026-12-25). | Enforcement belongs in one reusable service, not duplicated per tool handler. |
 
-These are official docs or project-maintained sources. Docs are live and may evolve; implementation must pin source revisions and re-check claims. No security or performance guarantee is inferred from commercial claims.
+These are official docs or project-maintained sources. TLS-verified URL checks ran on 2026-12-28; two old SwiftPM documentation URLs returned 404 and were replaced with the repository-maintained documentation index and Apple's API docs. Reachability does not validate every interpretation. Docs are live and may evolve; implementation must pin source revisions and re-check claims. No security or performance guarantee is inferred from commercial claims.
 
 ## Alternatives
 
@@ -116,27 +143,89 @@ Qualitative score: High/Medium/Low. Security means application-level read protec
 | Option | Security | External local dependencies | Ergonomics | Cost/complexity | Portability/testing | Future remotes/cache | Protocol independence |
 |---|---|---|---|---|---|---|---|
 | A. One authorized root for whole graph | Medium; clear, but TOCTOU remains. | Low; sibling ../dep rejected unless common parent is granted. | Simple but surprising for monorepos. | Low. | High for basic tests; races platform-specific. | Medium. | High if enforced by loader. |
-| B. Multiple explicit roots | Medium; least privilege with same TOCTOU limit. | High. | Good with clear package prompts; users manage roots. | Medium for overlap, identity, lifecycle. | High deterministic testability; filesystem differences remain. | High; caches can be explicit roots. | High if one service owns matching. |
+| B. Multiple explicit roots | Medium; least privilege with same TOCTOU limit. | High. | Good with clear root display; no loader prompts. | Medium for overlap, identity, lifecycle. | High deterministic testability; filesystem differences remain. | High; caches can be explicit roots. | High if one service owns matching. |
 | C. Per-dependency grants | Medium-high if edge/root grants explicit. | High and precise. | Repeated transitive prompts can be confusing. | Medium-high: edge identity, content changes, persistence/revocation. | Portable logic; more cases. | Medium; remote identity/content pinning complicates. | High only if shared; otherwise duplicated. |
 | D. Inject policy independent of loader | Enables consistent checks; policy itself does not decide grants. | Depends on policy. | High across callers. | Medium initial, small check overhead to measure. | High via fake policy/filesystem. | High for new source kinds. | Highest independence; lowest duplication. |
 | E. OS/runtime sandbox | Strongest for covered effects when correctly configured; platform dependent. | Medium via mounts. | Operational setup cost. | High. | Uneven macOS/Linux/Windows support. | High with mounted caches. | Protocol-independent, not a replacement for semantic policy. |
-| F. Hybrid (recommended) | D plus B/C for policy; E only when hostile execution is in scope. | High. | Explicit grants with deterministic denial. | Medium-high, staged. | Portable contract with OS-specific stronger mode. | High. | High if D is the single authority. |
+| F. Hybrid (recommended) | D plus B for initial policy; E only when hostile execution is in scope. | High. | Server/user grants constrain protocol roots; deterministic denial. | Medium-high, staged. | Portable contract with OS-specific stronger mode. | High. | High if D is the single authority. |
 
-Choose F: D as boundary, B as initial agent-query model, and retain C as an optional future user experience. Do not require interactive prompts in the first server contract; deny unauthorized dependencies deterministically, let user/client update roots, retry. A may be offered as strict preset. E is separate unless threat model includes untrusted builds, subprocesses, or program execution.
+Choose F: D as the shared boundary and B as the initial agent-query model. An MCP request's effective roots are the intersection of valid client roots and server/user-authorized roots; if client roots are absent or invalid, only explicit server configuration can supply a grant. Deny unauthorized dependencies deterministically; a user can change grants for a later request. A single root is the one-root instance of B. Keep current CLI behavior permissive by default; any future restrictive mode must be explicit and owner-approved. Do not add interactive prompts to the loader. E remains separate unless the threat model expands to untrusted execution.
 
 ## Proposed architecture and responsibilities
 
 Names and signatures are conceptual and unapproved.
 
-1. **ashe-package — resolution authority:** deterministic graph and edge provenance; canonical package roots; no user authorization and no MCP knowledge.
-2. **Access policy service near loader/query boundary:** given operation intent, graph edge, canonical package root and concrete file candidate, return allow/deny with reason. Distinguish read, write, process and execute. Caller supplies explicit policy.
-3. **ashe-loader — read enforcement:** query policy before each manifest/source/metadata read. Shared by CLI queries, CLI compilation, LSP and future MCP. Retain #135 validation as an additional stricter package rule.
-4. **ashe-query — semantic engine:** consumes policy-governed loading; no MCP concepts, prompts or filesystem rules.
-5. **CLI adapter:** selects local-user policy. Whether existing CLI remains unrestricted by default or receives explicit root flags is an owner decision. Do not silently change current CLI behavior in MCP-only work.
-6. **Future MCP adapter (AI-8):** map client roots to validated policy. Missing/empty roots fail closed unless separate server grants exist. Normalize/canonicalize on server. Root-change notifications affect the next request; caches cannot outlive authorization.
-7. **Optional OS sandbox wrapper:** separate from loader API; for Clang/Cargo/programs, not a synonym for read authorization.
+1. **ashe-package — resolution and identity authority:** deterministic graph traversal, package identity and edge provenance. It must not own user grants or know MCP. Every manifest read in traversal is guarded before contents are opened.
+2. **Shared access-policy contract and implementation:** adapters construct an immutable request policy; a protocol-neutral contract evaluates operation class, package boundary, effective canonical candidate, provenance and allowed roots. It owns permit/deny decisions, not graph resolution. Contract placement remains open: expose a minimal resolver contract at the package boundary or use a dependency-neutral layer consumed by package and loader. Do not make ashe-package depend on ashe-loader, or place the only implementation in a loader-only layer that the resolver cannot consult.
+3. **ashe-loader — loading coordination:** passes the same request policy into graph resolution and uses it for source, metadata and generated-input reads. It retains #135's per-package Sources containment as an additional rule. It does not recreate root matching.
+4. **ashe-query — semantic engine:** receives policy-governed inputs and performs queries. It has no MCP concepts, prompts or separate filesystem authorization.
+5. **CLI adapter:** selects current permissive behavior by default. A future restrictive policy can be selected explicitly without changing that default; selection mechanism remains unapproved.
+6. **MCP and LSP adapters:** build request contexts from protocol/user/server data and pass them inward. MCP roots cannot exceed server/user grants. Adapters remain independent from each other and compiler semantics.
+7. **Optional OS isolation:** separate from this read policy and loader API; relevant to compiler subprocesses or generated program execution.
 
-Authorize every read class: package manifests, Sources/**/*.ashe, generated module descriptors/data and future metadata. Do not infer permission for generated inputs from Sources access alone. Embedded standard-library data is compiler-owned, not an external root.
+### Component dependencies and request flow
+
+```mermaid
+flowchart LR
+  CLI[CLI adapter] --> C[Request access context]
+  MCP[MCP adapter] --> C
+  LSP[LSP adapter] --> C
+  C --> L[ashe-loader]
+  C --> P[Shared access-policy contract]
+  L --> G[ashe-package resolver]
+  L --> P
+  G --> P
+  G --> F[Manifest reads]
+  L --> S[Source metadata and generated reads]
+  P -. authorizes each read .-> F
+  P -. authorizes each read .-> S
+  L --> Q[ashe-query]
+  Q --> A[ashe-semantics]
+```
+
+The edges to the contract represent checks, not policy ownership inside the resolver. The resolver computes graph structure and identity; the policy decides whether each attempted read is allowed. No protocol adapter is a dependency of package, loader, query or semantic crates.
+
+```mermaid
+sequenceDiagram
+  participant Adapter as CLI MCP LSP adapter
+  participant Policy as Immutable request policy
+  participant Resolver as ashe-package resolver
+  participant FS as Filesystem
+  participant Loader as ashe-loader
+  Adapter->>Policy: Build context from canonical roots and server restrictions
+  Adapter->>Resolver: Resolve requested root with policy context
+  Resolver->>Policy: Authorize root manifest candidate
+  Policy-->>Resolver: Permit or deny
+  alt denied
+    Resolver-->>Adapter: Error before manifest content read
+  else permitted
+    Resolver->>FS: Read manifest content
+    Resolver->>Resolver: Parse dependency edges with spans
+    loop each direct and transitive dependency
+      Resolver->>Policy: Authorize effective manifest destination
+      Policy-->>Resolver: Permit or deny
+      alt permitted
+        Resolver->>FS: Read dependency manifest
+      else denied
+        Resolver-->>Adapter: Denial at edge; no partial query result
+      end
+    end
+    Resolver-->>Loader: Graph, canonical roots and edge provenance
+    Loader->>Policy: Authorize each required source/metadata/generated input
+    Policy-->>Loader: Permit or deny
+    Loader->>FS: Read authorized inputs only
+  end
+```
+
+For each manifest the order is: establish canonical package root; resolve the effective manifest target without reading contents; under restrictive policy require a regular file strictly inside that package's canonical root; ask the immutable request policy for manifest-read permission; only then read and parse bytes. The parent manifest supplies dependency path, expected name and span, so the resolver can deny before opening a transitive manifest. Canonicalization/stat is filesystem interaction, but denial must precede reading file contents.
+
+Authorize read classes separately: package manifests, Sources/**/*.ashe, generated descriptors/data, package metadata and future external inputs. Root authorization constrains where a class may be read; it does not permit arbitrary files under that root. The operation limits which classes are needed. Generated inputs need their own checks. Embedded standard-library data is compiler-owned. A read grant never implies writes, process launch, program execution or network access.
+
+### Request lifetime and revocation
+
+The policy is immutable for one request. Root, server configuration and revocation changes govern subsequently constructed requests. Unless cancellation is separately designed, an in-flight request completes or fails under its original snapshot; it is not silently switched mid-resolution. Revocation is therefore not retroactive for active work. An adapter may separately cancel active requests, but this is not part of the loader contract.
+
+Any query cache must include an authorization-policy identity/version and source snapshot. Before returning cached data, it must verify that every contributing input is still authorized by the current request. It cannot serve results produced from a root the current request may not read. A restrictive-policy denial returns no partial query result even if some graph nodes were already read or analyzed internally.
 
 ### Transitive dependency flow
 
@@ -152,8 +241,9 @@ Canonicalization helps resolve ordinary path equivalence but is not race-free. A
 
 ## Compatibility, diagnostics, migration
 
-- Strict policy on existing CLI breaks external local dependencies that #135 intentionally preserves. Do not reverse that contract implicitly.
-- MCP-only denial is new behavior for a future MCP surface. Stable diagnostic code/schema changes need compatibility review.
+- Current CLI behavior remains permissive by default, preserving external local dependencies. A future explicit restrictive mode may reject packages previously accepted and needs an owner-approved selection and diagnostics contract; #135's default behavior must not change.
+- Under restrictive policy, a Package.ashe symlink resolving outside its own canonical package root is rejected even when its target is inside another authorized root. This prevents borrowing another package's manifest as this package's identity. The new restriction does not change the historical CLI default.
+- Denial is new behavior for a future restrictive query surface. Stable diagnostic code/schema changes need compatibility review.
 - Do not expose absolute denied destinations by default; report manifest span, dependency name and configured root label.
 - Fail closed without partial output, consistent with AI-2 query behavior on load/analysis errors.
 - Migration proposal: prototype policy semantics internally; leave CLI selection unchanged until approved; enable MCP enforcement only after AI-8 authorization; let non-MCP query embeddings use the same policy contract. No flags/config keys/API names are selected.
@@ -176,6 +266,13 @@ Use deterministic representative graphs: 1 package; 100/1,000 files; 50-node dee
 | Absolute manifest dependency | Existing rejection remains; absolute CLI root is evaluated by policy. |
 | Manifest symlink inside authorized package | Behavior matches explicit manifest-symlink rule. |
 | Manifest symlink outside authorized roots | Denied before parsing contents. |
+| Manifest symlink target is in a different explicitly authorized package root | Restrictive policy still denies: manifest target must remain inside its own package root, even if the target root is otherwise authorized. Permissive CLI behavior remains unchanged. |
+| MCP client asks for roots broader than server/user roots | Effective policy is their intersection; server/user restriction wins. Requests outside it are denied. |
+| No valid client roots and no explicit server grants | Reject before reading the requested package manifest. |
+| Unauthorized transitive dependency | Deny before opening its manifest contents; diagnostics retain parent edge provenance and span where available. |
+| Permission revoked after request context creation | Existing request keeps its immutable snapshot unless adapter cancels it; next request uses new policy and cannot reuse now-unauthorized cached results. |
+| Same package/query under permissive CLI and restrictive agent policy | Default CLI retains current accepted behavior; restrictive query denies when its roots exclude an input. Results are not treated as equivalent authorization outcomes. |
+| Part of graph read before a later denial | No symbols/references or cached result are returned; no partial-output contract. |
 | Symlinked package root | Check canonical target; preserve deterministic logical identity. |
 | External Sources symlink | Still rejected by #135. |
 | Internal Sources symlink and nested symlink | #135 behavior retained: root allowed, nested link skipped. |
@@ -192,28 +289,27 @@ Use fake policy/filesystem seams for deterministic unit tests; retain end-to-end
 
 ## Candidate implementation units
 
-These are candidate boundaries only; none is authorized by this document.
+These are candidate boundaries only; none is authorized by this document. Do not expose restrictive policy to users until U1–U3 are integrated and the authorization path covers manifest, source and metadata reads end-to-end.
 
-| Unit | Scope | Independent work | Acceptance |
-|---|---|---|---|
-| U1 — Access inventory and contract | Define operation/file classes, graph provenance, errors and CLI compatibility proposal. | Design can begin now. | Every loader/CLI/bridge/query access has owner/classification; no implicit allow default. |
-| U2 — Policy contract prototype | Pure evaluation over roots, edges and file candidates; no loader behavior change. | After U1 draft; no MCP dependency. | Deterministic tests for root sets, component containment, aliases and denied transitives. |
-| U3 — Loader enforcement design | Define gated reads and policy injection without MCP coupling. | Parallel design with U2. | Manifest/source/generated paths covered, no query bypass, public compatibility reviewed. |
-| U4 — MCP adapter design | Map roots, absent roots, notifications and consent to policy. | Protocol design can proceed; integration waits AI-8 authorization. | Missing-root behavior, changes, privacy specified; package cannot grant itself access. |
-| U5 — OS sandbox evaluation | Decide if stronger build/run isolation is needed; platform mechanisms/fallbacks. | Independent of read policy. | Threat model names covered subprocess/runtime effects; platform-qualified plan. |
-| U6 — Enforcement implementation | Gate reads in loader and adapters. | Blocked on owner's access model/API/CLI decision. | Matrix passes; no unapproved CLI change; output parity preserved. |
-| U7 — MCP integration | Expose stable queries through MCP roots. | Blocked on AI-8 and integrated query/security contracts. | CLI parity; missing/invalid roots fail closed; no duplicated semantics. |
+| Unit | Scope | Dependencies | Independent work | Acceptance |
+|---|---|---|---|---|
+| U1 — Shared read-policy contract and request semantics | Specify immutable request context, multi-root intersection, read classes, package-edge provenance, denial/no-partial-result behavior, default permissive CLI selection, cache identity and dependency-neutral placement. No public names/API fixed here. | None. | Design can begin immediately; other units can review this contract. | No cycles: package and loader consume a lower-level contract; no protocol crate dependency. Tests/spec cover root normalization, intersection, operation/file class and logical path preservation. |
+| U2 — Pre-read manifest authorization in graph resolution | Ensure the root and every transitive manifest are authorized before contents are read; preserve resolver ownership of graph/identity; implement restrictive-only same-package canonical manifest target rule. | U1 integrated. | Resolver implementation can proceed without MCP adapter. | An unauthorized transitives' bytes are never read; parent edge/span retained; external manifest denied even if another allowed root contains it; default CLI behavior unchanged. |
+| U3 — Loader authorization for source and metadata inputs | Apply the same request contract to sources, generated modules, descriptors and other loader inputs; keep #135 source-root containment. | U1 and U2 integrated. | Can implement independently of MCP/LSP adapters. | Each read is classified and checked before content; no broad “all files under root” grant; allowed output parity; no policy duplication. |
+| U4 — Adversarial conformance and cache/revocation tests | Add deterministic policy, resolver and loader tests for denial ordering, multi-root intersection, manifests, source classes, no partial output, request snapshots and cache isolation. | U1 design can start now; resolver cases need U2 and full loader cases need U3. | Test design starts before implementations; final executable matrix integrates after U2/U3. | Tests prove denial precedes contents read with an instrumented reader; old request snapshot is stable; next request cannot retrieve revoked cached inputs. |
+| U5 — LSP and non-MCP adapter policy contract | Define how non-CLI query adapters supply the same request context without protocol coupling. | U1–U3 integrated. | Design can proceed after U1; adapter integration needs enforcement. | Adapter cannot widen server/user grants; no MCP types leak into loader/query. |
+| U6 — MCP roots adapter (AI-8) | Build request policy from MCP client roots intersected with explicit server/user grants; handle missing/invalid roots and root-change notification. | U1–U4 integrated; U7 passed for any untrusted-environment exposure; AI-8 query/security gate and separate owner authorization. | Protocol design may start independently; implementation blocked on AI-8. | Missing/invalid roots reject absent explicit server grants; server restrictions always win; denial returns no partial query; roots update only future requests. |
+| U7 — Untrusted-environment security gate | Before AI-8 exposure to untrusted environments, decide if path MVP is sufficient or OS/handle isolation is required; scope subprocess, write and runtime protections separately. | Threat model and U1–U4 evidence; does not block current CLI permissive mode. | Security design can proceed independently; OS sandbox is outside #102 implementation. | Written gate says which adversaries/platforms are covered, residual TOCTOU, fallback behavior, and whether untrusted MCP is permitted. U6 cannot expose untrusted workspaces until this gate passes. |
 
 ## Decisions requiring owner approval
 
-1. Apply graph-wide authorization only to future MCP/LSP, or also current CLI?
-2. Choose B (multiple roots) for query baseline, A (one root) as strict preset, or C (per-dependency grants) as primary workflow?
-3. With no MCP roots, reject unless admin/user config grants roots, or design visible per-query consent?
-4. Allow symlinked Package.ashe if effective target remains authorized? Deny external target even when both package and target roots are authorized?
-5. Does package-root grant cover all loader files or do manifests/sources/generated data need distinct capabilities?
-6. Is #102 read-only only, or does it constrain write/process/execute tool exposure? Recommendation: distinguish intents; leave strong runtime isolation out unless expanded.
-7. Is portable path authorization with documented TOCTOU acceptable for MCP query MVP, or is OS/handle enforcement prerequisite?
-8. Canonicalize roots at server start and pin per request, or re-resolve for each read?
+1. What exact request-policy contract placement avoids dependency cycles while minimizing public surface: minimal resolver-boundary contract or dependency-neutral shared layer?
+2. What error envelope/code should a restrictive query use, and how should it display a denied dependency without leaking absolute paths?
+3. Should revocation cancel in-flight requests, beyond the approved default that each request uses an immutable snapshot and changes apply to later requests?
+4. Which concrete file classes are required for each query and which are server-trusted embedded inputs?
+5. What explicit public mechanism, if any, should select a future restrictive CLI mode? Current CLI default remains unchanged.
+6. What evidence and platform coverage must the pre-AI-8 untrusted-environment security gate require? Does path MVP suffice for trusted local roots, while untrusted MCP remains blocked?
+7. Should policy cache identity be a full normalized policy value or opaque version/token, while preventing cross-policy result reuse?
 
 ## Primary references
 
@@ -227,10 +323,11 @@ These are candidate boundaries only; none is authorized by this document.
 - Ashe package rules: [v0.5 ecosystem design](../V0.5_ECOSYSTEM_DESIGN.md); AI-2: [contract](../AI_NATIVE_AI2_CONTRACT.md)
 - AI-8/security gate: [AI-Native roadmap](../AI_NATIVE_ROADMAP.md), [design](../AI_NATIVE_DESIGN.md)
 - MCP 2025-06-18 Roots: https://modelcontextprotocol.io/specification/2025-06-18/client/roots
-- MCP 2025-06-18 security: https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices
-- MCP filesystem server: https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem
+- MCP current security best practices (2025-11-25 docs): https://modelcontextprotocol.io/docs/2025-11-25/tutorials/security/security_best_practices
+- MCP filesystem server (main pinned at `aeb33c4a7f9761f1428760579209344cbb7cb997`, 2026-12-25): https://github.com/modelcontextprotocol/servers/tree/aeb33c4a7f9761f1428760579209344cbb7cb997/src/filesystem
 - Cargo dependency, workspace and config refs: https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html ; https://doc.rust-lang.org/cargo/reference/workspaces.html ; https://doc.rust-lang.org/cargo/reference/config.html
-- SwiftPM: https://docs.swift.org/swiftpm/documentation/packagemanagerdocs/addingdependencies/ ; https://docs.swift.org/swiftpm/documentation/packagedescription/
+- SwiftPM docs index/source (main pinned at `899df27cf122f654fb6114632d8b48500afcb72c`, 2026-12-23): https://github.com/swiftlang/swift-package-manager/blob/899df27cf122f654fb6114632d8b48500afcb72c/Documentation/README.md
+- Apple PackageDescription API: https://developer.apple.com/documentation/packagedescription/
 - Go workspace: https://go.dev/ref/mod#workspaces
 - Deno permissions: https://docs.deno.com/runtime/fundamentals/security/
 - Bazel sandbox: https://bazel.build/docs/sandboxing
