@@ -5,6 +5,8 @@ The macOS allocator places its regions differently from one binary identity to
 another, so the same code can differ by hundreds of KiB. Each side is measured
 as copies that differ only in their UUID (ad-hoc signed), interleaved, and the
 pooled medians are compared next to the spread between copies of one build.
+A sample counts only if the process succeeds, prints nothing to stderr and
+prints exactly what the baseline binary prints.
 
 Usage: uuid_memory.py --baseline BIN --candidate BIN --output OUT.json
                       [--copies 8] [--rounds 15] -- ASHE_ARGUMENTS...
@@ -43,13 +45,25 @@ def with_uuid(binary: bytes, seed: str) -> bytes:
     return bytes(data)
 
 
-def peak_mib(command: list[str]) -> float:
-    child = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    _, status, usage = os.wait4(child.pid, 0)
-    child.returncode = os.waitstatus_to_exitcode(status)
-    if child.returncode != 0:
-        raise RuntimeError(f"{command} exited with {child.returncode}")
-    return usage.ru_maxrss / 1048576  # bytes on macOS
+def run(command: list[str]) -> tuple[bytes, float]:
+    """Stdout and peak RSS in MiB of one successful run with an empty stderr."""
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        child = subprocess.Popen(command, stdout=out, stderr=err)
+        _, status, usage = os.wait4(child.pid, 0)
+        child.returncode = os.waitstatus_to_exitcode(status)
+        out.seek(0)
+        err.seek(0)
+        errors = err.read()
+        if child.returncode != 0 or errors:
+            raise RuntimeError(f"{command} exited with {child.returncode}: {errors[:400]!r}")
+        return out.read(), usage.ru_maxrss / 1048576  # bytes on macOS
+
+
+def peak_mib(command: list[str], expected: bytes) -> float:
+    stdout, peak = run(command)
+    if stdout != expected:
+        raise RuntimeError(f"{command} did not print the expected output")
+    return peak
 
 
 def main() -> int:
@@ -75,14 +89,16 @@ def main() -> int:
                 shutil.copymode(getattr(a, side), path)
                 subprocess.run(["codesign", "-f", "-s", "-", str(path)], check=True, capture_output=True)
                 copies[side, index] = path
+        expected, _ = run([str(a.baseline.resolve()), *a.arguments])
         samples: dict = {key: [] for key in copies}
         order = list(copies)
         for round_ in range(a.rounds):
             random.Random(round_).shuffle(order)
             for key in order:
-                samples[key].append(peak_mib([str(copies[key]), *a.arguments]))
+                samples[key].append(peak_mib([str(copies[key]), *a.arguments], expected))
     report: dict = {
         "arguments": a.arguments,
+        "expected_stdout_sha256": hashlib.sha256(expected).hexdigest(),
         "copies": a.copies,
         "rounds": a.rounds,
         "host": platform.platform(),
