@@ -1,6 +1,6 @@
 # AI-2 slice 2c: expression types (design)
 
-**Status:** H1–H5 approved on 2026-12-28 (section 8). **2c is closed** (PR #136, section 10). It details section 7 of [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md) under the approved E1–E6. Partial analysis and AI-3 are not authorized.
+**Status:** H1–H5 approved on 2026-12-28 (section 8). **2c is closed** (PR #136, section 10). It details section 7 of [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md) under the approved E1–E6. Partial analysis is not authorized; [AI-3](AI_NATIVE_AI3_DESIGN.md) was decided later.
 
 ## 1. Scope
 
