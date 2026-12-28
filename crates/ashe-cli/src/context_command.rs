@@ -133,12 +133,31 @@ fn parse(arguments: &[OsString]) -> Option<Request> {
     })
 }
 
+/// The document, printed one element of `items` and `omitted` at a time so a
+/// declaration with many users is never held as one JSON tree. The result is
+/// what printing the whole document at once gives.
 fn render(context: &Context, budget: usize) -> String {
     let range = |span: &ashe_context::Span| json!({ "start": span.start, "end": span.end });
-    let items = context
-        .items
-        .iter()
-        .map(|item| {
+    let document = json!({
+        "schemaVersion": 1,
+        "command": COMMAND,
+        "success": true,
+        "budget": { "unit": "utf8CodeBytes", "limit": budget, "used": context.used },
+        "target": context.target,
+        "truncated": !context.omitted.is_empty(),
+        "items": [],
+        "omitted": [],
+        "files": context
+            .files
+            .iter()
+            .map(|(file, sha256)| json!({ "file": file, "sha256": sha256 }))
+            .collect::<Vec<_>>(),
+    });
+    let out = serde_json::to_string_pretty(&document).expect("context document serializes");
+    let out = fill(
+        &out,
+        "items",
+        context.items.iter().map(|item| {
             json!({
                 "id": item.id,
                 "tier": item.tier.number(),
@@ -150,30 +169,43 @@ fn render(context: &Context, budget: usize) -> String {
                 "visibility": item.visibility.map(visibility_text),
                 "uses": item.uses.iter().map(range).collect::<Vec<_>>(),
             })
-        })
-        .collect::<Vec<Value>>();
-    let document = json!({
-        "schemaVersion": 1,
-        "command": COMMAND,
-        "success": true,
-        "budget": { "unit": "utf8CodeBytes", "limit": budget, "used": context.used },
-        "target": context.target,
-        "truncated": !context.omitted.is_empty(),
-        "items": items,
-        "omitted": context
-            .omitted
-            .iter()
-            .map(|omitted| json!({
+        }),
+    );
+    fill(
+        &out,
+        "omitted",
+        context.omitted.iter().map(|omitted| {
+            json!({
                 "id": omitted.id,
                 "tier": omitted.tier.number(),
                 "bytes": omitted.bytes,
-            }))
-            .collect::<Vec<_>>(),
-        "files": context
-            .files
-            .iter()
-            .map(|(file, sha256)| json!({ "file": file, "sha256": sha256 }))
-            .collect::<Vec<_>>(),
-    });
-    serde_json::to_string_pretty(&document).expect("context document serializes")
+            })
+        }),
+    )
+}
+
+/// Fills the empty top-level array `key` of a pretty-printed document.
+fn fill(document: &str, key: &str, elements: impl Iterator<Item = Value>) -> String {
+    // The quotes of a string are escaped, so only the key can match.
+    let empty = format!("\n  \"{key}\": []");
+    let (head, tail) = document
+        .split_once(&empty)
+        .expect("the document has the empty array");
+    let mut out = format!("{head}\n  \"{key}\": [");
+    let mut separator = "";
+    for element in elements {
+        let text = serde_json::to_string_pretty(&element).expect("an element serializes");
+        out.push_str(separator);
+        for line in text.lines() {
+            out.push_str("\n    ");
+            out.push_str(line);
+        }
+        separator = ",";
+    }
+    if !separator.is_empty() {
+        out.push_str("\n  ");
+    }
+    out.push(']');
+    out.push_str(tail);
+    out
 }

@@ -32,6 +32,9 @@ identical binaries unless `--same-binary` declares an A/A control.
 one build (pass it as both binaries with `--same-binary`), and `--hub-users N`
 measures a declaration that N others use.
 
+On macOS, peak memory also depends on the binary's identity. `uuid_memory.py`
+measures several copies of each build that differ only in `LC_UUID`.
+
 Use the pinned tokenizer environment and write raw outputs outside the repository.
 The paths below are examples.
 
