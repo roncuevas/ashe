@@ -7,7 +7,7 @@
 
 /// Type names reserved by the compiler. User `struct`, `enum`, and `typealias`
 /// declarations may not reuse them.
-pub const BUILTIN_TYPE_NAMES: [&str; 24] = [
+pub const BUILTIN_TYPE_NAMES: [&str; 25] = [
     "Int",
     "Int8",
     "Int16",
@@ -19,6 +19,7 @@ pub const BUILTIN_TYPE_NAMES: [&str; 24] = [
     "UInt32",
     "UInt64",
     "Float",
+    "Float32",
     "Float64",
     "Bool",
     "Char",

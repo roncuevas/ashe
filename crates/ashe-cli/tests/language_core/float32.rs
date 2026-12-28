@@ -154,3 +154,15 @@ fn float32_is_not_accepted_at_the_c_and_rust_boundaries() {
         "parameters must use `Int` or `Float64`",
     );
 }
+
+#[test]
+fn float32_is_a_reserved_builtin_name_for_declarations() {
+    assert_rejected(
+        "typealias Float32 = String\nfn main() {\n    const x: Float32 = 0.1\n    print(x)\n}",
+        "type alias `Float32` conflicts with an existing type or alias",
+    );
+    assert_rejected(
+        "struct Float32 {\n    x: Int,\n}\nfn main() {\n    print(1)\n}",
+        "struct `Float32` is declared more than once or conflicts with another type",
+    );
+}
