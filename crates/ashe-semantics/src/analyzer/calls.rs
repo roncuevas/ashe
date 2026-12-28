@@ -372,8 +372,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 None => self.expression_type(&arguments[0], symbols)?,
             };
             if let Some(target) = integer_target
-                && !(target == IntegerKind::INT
-                    && matches!(argument_type, Type::Float32 | Type::Float64))
+                && !matches!(argument_type, Type::Float32 | Type::Float64)
             {
                 let Type::Integer(_) = argument_type else {
                     self.error(
@@ -391,11 +390,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
 
             let result = match (integer_target, argument_type) {
-                (Some(_), Type::Float32 | Type::Float64) => {
+                (Some(target), Type::Float32 | Type::Float64) => {
                     if self.try_depth == 0 {
                         self.error(SemanticErrorKind::MissingTry, call_span);
                     }
-                    Type::Integer(IntegerKind::INT)
+                    Type::Integer(target)
                 }
                 (_, actual) => {
                     self.error(
@@ -647,12 +646,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         );
         let argument_type = self.conversion_argument_type(argument, symbols, target, true);
         match argument_type {
-            Some(Type::Integer(_) | Type::Float64) => {
+            Some(Type::Integer(_) | Type::Float32 | Type::Float64) => {
                 self.exact_integer_conversions.insert(call_span);
             }
             Some(_) => self.error(
                 SemanticErrorKind::UnsupportedIntegerConversion(format!(
-                    "`{name}(exactly:)` takes an integer or Float64 value"
+                    "`{name}(exactly:)` takes an integer, Float32, or Float64 value"
                 )),
                 argument.span,
             ),

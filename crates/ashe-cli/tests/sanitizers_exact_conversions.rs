@@ -17,22 +17,44 @@ fn exactly_matrix_runs_clean_under_address_and_undefined_sanitizers() {
     assert_ffi_sanitized_execution(&llvm_ir, "", expected);
 }
 
+/// Guards of `T(exactly: value)`: NaN/infinity, then both range comparisons.
+const EXACTLY_GUARDS: [&str; 3] = ["fcmp uno double", "fcmp oge double", "fcmp olt double"];
+
+/// Guards of `try T(value)`: the range comparisons only. Ordered comparisons
+/// are false for NaN, so NaN never reaches the truncation.
+const TRAP_GUARDS: [&str; 2] = ["fcmp oge double", "fcmp olt double"];
+
 /// Dominance check on the emitted control-flow graph. The block that performs
 /// float-to-integer truncation must have exactly one predecessor and must be
-/// dominated by the NaN/infinity test and by both range comparisons. So every
-/// path to the truncation passes the guards, not just a textual prefix.
+/// dominated by the guards. So every path to the truncation passes them, not
+/// just a textual prefix.
+///
+/// Every integer target, from both `Float32` and `Float64`, in both forms.
 #[test]
 fn float_truncation_is_dominated_by_every_guard_in_the_control_flow_graph() {
-    for (target, _) in [("Int8", ()), ("Int", ()), ("UInt8", ()), ("UInt64", ())] {
-        let source = format!(
-            "fn convert(value: Float64) -> Result<{target}, ConversionError> {{ return {target}(exactly: value) }}\nfn main() {{ print(convert(1.5)) }}"
-        );
-        let ast = ashe_parser::parse(&source).expect("parse");
-        let analysis = ashe_semantics::analyze(&source, &ast).expect("analyze");
-        let program = ashe_ir::lower(&ast, &analysis).expect("lower");
-        let llvm_ir = ashe_codegen_llvm::emit(&program).expect("emit");
-        if let Err(reason) = guards_dominate_truncation(&llvm_ir) {
-            panic!("{target}: {reason}");
+    const TARGETS: [&str; 8] = [
+        "Int8", "UInt8", "Int16", "UInt16", "Int32", "UInt32", "Int", "UInt64",
+    ];
+    for width in ["Float32", "Float64"] {
+        for target in TARGETS {
+            let exactly = format!(
+                "fn convert(value: {width}) -> Result<{target}, ConversionError> {{ return {target}(exactly: value) }}\nfn main() {{ print(convert(1.5)) }}"
+            );
+            let trap = format!(
+                "fn convert(value: {width}) throws ConversionError -> {target} {{ return try {target}(value) }}\nfn main() {{ do {{ print(try convert(1.5)) }} catch error {{ print(error) }} }}"
+            );
+            for (form, source, guards) in [
+                ("exactly", exactly, &EXACTLY_GUARDS[..]),
+                ("try", trap, &TRAP_GUARDS[..]),
+            ] {
+                let ast = ashe_parser::parse(&source).expect("parse");
+                let analysis = ashe_semantics::analyze(&source, &ast).expect("analyze");
+                let program = ashe_ir::lower(&ast, &analysis).expect("lower");
+                let llvm_ir = ashe_codegen_llvm::emit(&program).expect("emit");
+                if let Err(reason) = guards_dominate_truncation(&llvm_ir, guards) {
+                    panic!("{width} {target} ({form}): {reason}");
+                }
+            }
         }
     }
 }
@@ -42,12 +64,13 @@ fn float_truncation_is_dominated_by_every_guard_in_the_control_flow_graph() {
 #[test]
 fn dominance_checker_rejects_a_truncation_reachable_without_its_guards() {
     let unguarded = "define i64 @f(double %v) {\nentry:\n  br label %t\nt:\n  %r = fptosi double %v to i64\n  ret i64 %r\n}\n";
-    let reason = guards_dominate_truncation(unguarded).expect_err("unguarded truncation");
+    let reason =
+        guards_dominate_truncation(unguarded, &EXACTLY_GUARDS).expect_err("unguarded truncation");
     assert!(reason.contains("missing guard"), "{reason}");
 }
 
-/// Returns why the truncation block is not dominated by the guards, or `Ok`.
-fn guards_dominate_truncation(llvm_ir: &str) -> Result<(), String> {
+/// Returns why the truncation block is not dominated by `guards`, or `Ok`.
+fn guards_dominate_truncation(llvm_ir: &str, guards: &[&str]) -> Result<(), String> {
     for function in llvm_ir.split("\ndefine ") {
         let blocks = parse_blocks(function);
         let Some(trunc) = blocks.iter().position(|block| {
@@ -68,7 +91,7 @@ fn guards_dominate_truncation(llvm_ir: &str) -> Result<(), String> {
             ));
         }
         let dominators = dominators(&blocks);
-        for guard in ["fcmp uno double", "fcmp oge double", "fcmp olt double"] {
+        for guard in guards {
             let Some(guard_block) = blocks
                 .iter()
                 .position(|b| b.lines.iter().any(|l| l.contains(guard)))

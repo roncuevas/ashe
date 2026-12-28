@@ -153,7 +153,14 @@ Rules:
 - Widening between integers is explicit, even when lossless (D8). No implicit widening.
 - `Int(Float64)` **keeps its current observable behavior** (D5): `try` is required, the error is text `"conversion error"`. This is documented compatibility debt. A migration to the typed error belongs to the typed-catch work (CORE-6, decision 7a) and needs its own approval.
 - New recoverable conversions use the typed `ConversionError`, not text.
-- `truncatingIfNeeded:` and `clamping:` are not part of CORE-2A. They can be added later with a demonstrated use.
+- `truncatingIfNeeded:` and `clamping:` are not part of CORE-2A.
+
+**Amendment 2026-12-28 (owner-approved, before implementation):**
+
+- **Typed recoverable conversion for every integer target.** `try T(f)` is available for every integer kind `T` and for `Float32` and `Float64` sources. The static error type is `ConversionError`. The same range, NaN, infinity and fraction rules as `T(exactly:)` apply, and the trap-free failure is a thrown error, not a trap. `Int(f)` keeps D5 behaviour: its runtime text is unchanged.
+- **Runtime channel.** Every `throws` in Ashe carries the legacy descriptor today (§14.5). A typed `ConversionError` value is therefore observable at runtime only through `T(exactly:)`, which returns `Result`. Typed `catch` is CORE-6. The conversion uses the existing text channel, exactly as `Int(Float64)` does.
+- **`T(exactly:)` from `Float32`.** Accepted for every integer target, with the same contract as `Float64`. `Float32` widens exactly and then uses the `Float64` lowering, with no second implementation. Float targets remain deferred.
+ They can be added later with a demonstrated use.
 
 ### 4.5 Checked, wrapping, saturating
 
@@ -287,8 +294,8 @@ References used for comparison: Rust's `f64` documentation (`as` saturates and m
 ### 5.6b Float32 to integer
 
 - `Int(f)` and `try UInt8(f)` take a `Float32` source only where the same operation accepts `Float64`: a `Float32` widens exactly to `Float64` and then follows the §5.6 rules. The ordinary checked `Int(Float32)` is implemented and tested (`crates/ashe-cli/tests/language_core/float32.rs`).
-- `T(exactly: f)` from a `Float32` source is **not decided**. §14.6 approves `exactly:` for integer and `Float64` sources only, so the compiler rejects it with `UnsupportedIntegerConversion` ("takes an integer or Float64 value"). Accepting it is a public-surface decision for the owner, not a missing implementation.
-- The typed `try UInt8(f)` for `Float64` is approved by §4.4 but **not implemented** (open item in §16).
+- `T(exactly: f)` from a `Float32` source is **approved and implemented** in CORE-2C (2026-12-28, owner decision). It returns `Result<T, ConversionError>`, has no `throws` or trap, and uses the `Float64` lowering after an exact widening.
+- The typed `try T(f)` for `Float32` and `Float64` and every integer target is **approved and implemented** in CORE-2C (§4.4, §16.2). Its runtime channel is the legacy conversion text, as for `Int(f)`.
 
 ## 6. Bitwise operators (D12)
 
@@ -753,14 +760,21 @@ Checked against `main` at `8037c0f`, the merge history, the implementation, and 
 | CORE-2B-3 IEEE 754 matrix, D18 literal diagnostic (D18, D19) | PR #144 |
 | Checked `Int(x)` from `Float64` (existing, kept) and from `Float32` (widening, PR #134) | `arithmetic_and_conversions.rs`, `float32.rs` |
 
-### 16.2 Open: approved and not implemented
+### 16.2 Open: approved and not implemented (empty after CORE-2C)
 
-- **Typed `try UInt8(f)` for `Float64` (§4.4).** The approved table requires a throwing `ConversionError` form. The compiler rejects it: `expected type UInt8, found Float64`. Scope: one new recoverable form for integer targets, with the same boundary matrix as `exactly:`. It needs its own bounded PR and an owner go-ahead, because it adds a `throws` surface.
-- Status gap found in this audit: the §10 table said CORE-2A-1b was not merged. Corrected above.
+- None after CORE-2C. The gap previously listed here, typed `try T(f)` for `Float64` (§4.4), is implemented in CORE-2C: every integer target, both widths, validated in Debug and Release against the independent oracle `crates/ashe-cli/tests/fixtures/float_integer_oracle.py`, with sanitizers and dominance checks on the emitted graph. It is integrated once its PR is merged to `main`.
+
+### 16.2a Implemented in CORE-2C (pending merge)
+
+| Item | Evidence |
+| --- | --- |
+| Typed `try T(f)` for `Float32` and `Float64`, every integer kind (§4.4, D5 kept for `Int(f)`) | `float_integer_conversions.rs`, `sanitizers_exact_conversions.rs` (dominance) |
+| `T(exactly: f)` from `Float32` (§5.6b, owner decision 2026-12-28) | same matrix, `Float32` rows |
+| Shared bounds and checks: `float_integer_bounds`, `float_to_integer_in_range`, `float_to_integer_truncate` | `function_numeric.rs` |
+| Unsigned targets use `fptoui` and a zero lower bound; signed targets keep the symmetric range | matrix rows with `-0.0`, `-0.5`, `-1.0` |
 
 ### 16.3 Undecided (not approved, not implemented)
 
-- `T(exactly: f)` from `Float32` (§5.6b). Owner decision needed.
 - `Float(exactly:)`, `Float32(exactly:)` and `Float64(exactly:)` (D10, D16, D17): deferred. Currently rejected with a diagnostic. Note: `Float32(exactly: x)` reports two diagnostics for one call (a label error and an unsupported-form error); this is cosmetic and recorded as debt.
 - `Int(Float64)` migration to the typed error (D5, CORE-6).
 
@@ -786,7 +800,7 @@ Checked against `main` at `8037c0f`, the merge history, the implementation, and 
 
 ### 16.6 Closure status
 
-CORE-2 is **not closed**. The only blocking item is §16.2: the typed `try` conversion approved by §4.4. The remaining items are debt, deferred, or undecided, and do not block closure once the owner records that status.
+CORE-2 is **not closed** until the CORE-2C PR (§16.2a) is merged to `main` and its post-merge CI and fuzzing pass there. Once it is, no approved CORE-2 item remains open. The remaining items are debt (§16.5), deferred (§16.4), or undecided (§16.3), and do not block closure once the owner records that status.
 
 Independent investigations, not part of CORE-2: #129 (TSan report, high priority) and #141 (`ashe_make` symbol collision).
 
