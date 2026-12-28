@@ -134,15 +134,17 @@ Approved by the user on 2026-12-28.
 
 ## 10. Delivery 3a: results
 
-Base `9bc8182` (`main` when delivered) against the delivered binary, macOS ARM64, Release, shared host. Files are `benchmarks/ai-native/results/ai3a-*`.
+Base `6e2816c` (`main` when delivered) against the delivered binary, macOS ARM64, Release, shared host. Files are `benchmarks/ai-native/results/ai3a-*`.
 
-**Behaviour.** 2,020 comparisons of `check`, `symbols`, `references` and `types`, standard output, standard error and exit status: no difference. The CLI sources did not change.
+**Behaviour.** 2,020 comparisons of `check`, `symbols`, `references` and `types`, standard output, standard error and exit status: no difference. The only CLI change lists the new `NotRecorded` error among the unreachable ones.
 
-**Memory**, paired median of peak RSS over base, standard fixtures: at most +0.16 MiB (`symbols`, large), within +0.5. Every other command and size is at most +0.06.
+**Memory**, paired median of peak RSS over base, standard fixtures: no command or size above +0.04 MiB (budget +0.5).
 
-**Latency.** Inconclusive; the gate is suspended (#133). The host carried load from other work, and no interval of a paired difference on the standard fixtures shows a clear increase.
+**Latency.** Inconclusive; the gate is suspended (#133). The host carried heavy load from other work, and no paired difference on the standard fixtures is clearly above zero.
 
-**Scale** (large fixture, ten times the modules). No delta of `check`, `references` or `types` is clearly above zero. `symbols` uses more: +2.2 MiB of 160 in the A/B run, +1.1 MiB over 100 further samples, where the control gives +0.6. The budgets were set on the standard fixtures; this is recorded, not fixed.
+**Scale** (large fixture, ten times the modules). No delta is clearly above zero; the largest median is +0.7 MiB of 114 (`check`, whose code path did not change).
+
+**Consumer mistakes are errors, not panics.** Asking a snapshot for what it did not record returns `QueryError::NotRecorded`. A test passes arbitrary offsets, ids and ranges; it found an arithmetic overflow on a huge position, present on `main` in Debug builds, now fixed. What still panics is a broken invariant of the resolver or analyzer, which no argument of the caller controls.
 
 **Peak memory depends on the order of allocation and release.** Three layouts with the same outputs broke the budget and were discarded (`ai3a-rejected-*`): records built after the analysis, records always built beforehand, and one release order for every query. The code states the order each query needs. The margin is small, and any change there should be measured again.
 
