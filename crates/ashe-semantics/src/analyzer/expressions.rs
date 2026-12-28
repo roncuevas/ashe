@@ -76,6 +76,35 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
     }
 
+    /// Types a floating-point literal from its context. A literal takes
+    /// `Float32` when expected to be one, parsed directly to binary32 (never
+    /// through `Float64`), and is an error if it rounds to infinity. Otherwise
+    /// it is `Float64`, the default floating-point type.
+    fn float_literal_type(
+        &mut self,
+        expression: &Expression,
+        digits: &str,
+        expected: Option<&Type>,
+    ) -> Option<Type> {
+        let expected = match expected {
+            Some(Type::Optional(inner)) => Some(inner.as_ref()),
+            other => other,
+        };
+        if expected == Some(&Type::Float32) {
+            if digits.parse::<f32>().is_ok_and(f32::is_finite) {
+                return Some(Type::Float32);
+            }
+            self.error(
+                SemanticErrorKind::FloatLiteralOutOfRange {
+                    literal: digits.to_owned(),
+                },
+                expression.span,
+            );
+            return None;
+        }
+        Some(Type::Float64)
+    }
+
     /// Types both operands of a binary operator. A literal-like operand takes
     /// its type from the other operand, so `x + 1` with `x: UInt8` types the
     /// `1` as `UInt8`.
@@ -235,7 +264,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             ExpressionKind::IntegerLiteral(digits) => {
                 self.integer_literal_type(expression, digits, false, expected)
             }
-            ExpressionKind::FloatLiteral(_) => Some(Type::Float64),
+            ExpressionKind::FloatLiteral(digits) => {
+                self.float_literal_type(expression, digits, expected)
+            }
             ExpressionKind::CharacterLiteral(_) => Some(Type::Char),
             ExpressionKind::StringLiteral(_) => Some(Type::String),
             ExpressionKind::StringInterpolation(parts) => {
@@ -805,7 +836,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 /// literal, or arithmetic and unary signs applied only to such literals.
 fn is_literal_like(expression: &Expression) -> bool {
     match &expression.kind {
-        ExpressionKind::IntegerLiteral(_) => true,
+        ExpressionKind::IntegerLiteral(_) | ExpressionKind::FloatLiteral(_) => true,
         ExpressionKind::Unary {
             operator: UnaryOperator::Positive | UnaryOperator::Negative | UnaryOperator::BitwiseNot,
             operand,

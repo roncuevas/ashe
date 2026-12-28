@@ -40,6 +40,7 @@ fn first<T>(_ value: own T) -> T { return ⟦T|value⟧ }
 fn literals() {
     const a = ⟦Int|1⟧
     const b = ⟦Float64|1.5⟧
+    const b32: Float32 = ⟦Float32|0.5⟧
     const c = ⟦Char|'é'⟧
     const d = ⟦String|"ñ 🦀"⟧
     const e = ⟦Bool|true⟧

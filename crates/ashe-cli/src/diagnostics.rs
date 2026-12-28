@@ -214,6 +214,9 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::IntegerLiteralOutOfRange { .. } => {
                     "semantic.integer_literal_out_of_range"
                 }
+                SemanticErrorKind::FloatLiteralOutOfRange { .. } => {
+                    "semantic.float_literal_out_of_range"
+                }
                 SemanticErrorKind::MissingTry => "semantic.missing_try",
                 SemanticErrorKind::UnnecessaryTry => "semantic.unnecessary_try",
                 SemanticErrorKind::UnhandledError(_) => "semantic.unhandled_error",
@@ -261,6 +264,9 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::UnsupportedProtocol(_) => "semantic.unsupported_protocol",
                 SemanticErrorKind::UnsupportedIntegerConversion(_) => {
                     "semantic.unsupported_integer_conversion"
+                }
+                SemanticErrorKind::UnsupportedFloatConversion(_) => {
+                    "semantic.unsupported_float_conversion"
                 }
                 SemanticErrorKind::DuplicateProtocolConformance(_) => {
                     "semantic.duplicate_protocol_conformance"

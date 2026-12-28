@@ -104,6 +104,7 @@ impl Lowerer<'_> {
                     IntegerKind::from_type_name(name).map(Type::Integer)
                 }
                 "Float" | "Float64" => Some(Type::Float64),
+                "Float32" => Some(Type::Float32),
                 "Bool" => Some(Type::Bool),
                 "Char" => Some(Type::Char),
                 "String" => Some(Type::String),

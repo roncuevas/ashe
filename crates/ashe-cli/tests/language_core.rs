@@ -5,6 +5,8 @@ mod bitwise_and_shifts;
 mod common;
 #[path = "language_core/control_flow.rs"]
 mod control_flow;
+#[path = "language_core/float32.rs"]
+mod float32;
 #[path = "language_core/float_text.rs"]
 mod float_text;
 #[path = "language_core/functions.rs"]

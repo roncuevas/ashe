@@ -190,6 +190,14 @@ fn float_text_and_interpolation_rebuilds_are_identical() {
 }
 
 #[test]
+fn binary32_rebuilds_are_byte_identical_and_link_only_its_text_unit() {
+    assert_identical_rebuilds(
+        "fn main() {\n    const x: Float32 = 0.1\n    print(x + 0.2)\n    print(\"v=\\(x)\")\n}",
+        "0.3\nv=0.1\n",
+    );
+}
+
+#[test]
 fn async_runtime_rebuilds_are_identical() {
     // Links the staged IO runtime unit, which is also compiled per build.
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -1,5 +1,7 @@
-//! Float64 text layout executed under AddressSanitizer and UBSan, at debug and
-//! release optimization. The program covers the approved policy cases.
+//! Float64 and Float32 text layouts executed under AddressSanitizer and UBSan,
+//! at debug and release optimization. The programs cover the approved policy
+//! cases; the binary32 program also prints binary64 values so both Ryu units are
+//! linked into one executable.
 
 mod common;
 use common::*;
@@ -32,4 +34,28 @@ fn float_text_layout_is_clean_under_address_and_undefined_sanitizers() {
     let llvm_ir = compile(PROGRAM);
     assert!(llvm_ir.contains("call ptr @ashe_float64_text("));
     assert_sanitized_execution(&llvm_ir, EXPECTED);
+}
+
+const PROGRAM32: &str = r#"fn main() {
+    const direct: Float32 = 1.000000059604644775400625
+    print(direct)
+    const sum: Float32 = 0.1
+    print(sum + 0.2)
+    print(Float64(sum))
+    const negative_zero: Float32 = -0.0
+    print(negative_zero)
+    const subnormal: Float32 = 0.000000000000000000000000000000000000000000001
+    print(subnormal)
+    print(1.5)
+    print("s=\(sum)")
+}"#;
+
+const EXPECTED32: &str = "1.0000001\n0.3\n0.10000000149011612\n-0.0\n1e-45\n1.5\ns=0.1\n";
+
+#[test]
+fn binary32_text_layout_is_clean_under_address_and_undefined_sanitizers() {
+    let llvm_ir = compile(PROGRAM32);
+    assert!(llvm_ir.contains("call ptr @ashe_float32_text("));
+    assert!(llvm_ir.contains("call ptr @ashe_float64_text("));
+    assert_sanitized_execution(&llvm_ir, EXPECTED32);
 }
