@@ -1,6 +1,6 @@
 # AI-3: Ashe Context (design)
 
-**Status:** proposed, awaiting approval of section 9. **Nothing is implemented.** It follows the [AI-2 review](AI_NATIVE_AI2_REVIEW.md) and section 12 of the [slice 2 design](AI_NATIVE_AI2_SLICE2_DESIGN.md). MCP, LSP and agent campaigns are not part of it.
+**Status:** approved by the user on 2026-12-28 with decisions I1-I6 (section 9). Only delivery 3a (the snapshot, section 7) is authorized; 3b waits until 3a is integrated. **Nothing of 3b is implemented.** It follows the [AI-2 review](AI_NATIVE_AI2_REVIEW.md) and section 12 of the [slice 2 design](AI_NATIVE_AI2_SLICE2_DESIGN.md). MCP, LSP and agent campaigns are not part of it.
 
 ## 1. Purpose
 
@@ -10,7 +10,8 @@ Given one declaration or position, return the source a reader needs to understan
 
 - Ashe works fully without AI. Context is an optional command.
 - The compiler crates do not depend on it, on MCP, on LSP or on any provider.
-- One direction: `ashe-cli` → `ashe-context` → `ashe-query` → frontend. `scripts/check_architecture.py` enforces it.
+- One direction: `ashe-cli` → `ashe-context` → `ashe-query` → frontend, with no cycle and no edge back. `scripts/check_architecture.py` enforces it.
+- `ashe-context` is an independent, optional component: no compiler crate depends on it, and it has no AI, MCP or LSP dependency.
 - `ashe-query` is the only source of semantic facts. `ashe-context` selects and measures; it parses, resolves and types nothing.
 
 ## 3. Command
@@ -21,75 +22,104 @@ ashe context --format json <package-root> (--symbol <id> | --file <path> --offse
 
 Read-only and fail closed, as the queries: a program that does not compile gets diagnostics and no context.
 
-A position selects the top-level declaration holding it. `--symbol` takes a top-level id; members, parameters and locals select their owner in a later version, not this one.
+Only a top-level declaration can be the target. A position selects the declaration that holds it, and is an error outside all of them. `--symbol` takes a top-level id; a member, parameter or local id is refused. The target is carried as an id, so those kinds can be added later without changing the shape of the response.
 
 ## 4. Selection
 
-Whole declarations only, in this order; inside a tier by `(file, start)`:
+Whole declarations only, in this order; inside a tier by `(package, module, file, start)`:
 
 | Tier | What | Form |
 |---|---|---|
 | 0 | The target | Source |
-| 1 | Types and protocols the target names | Source |
+| 1 | Types and protocols the target names, including those its generic constraints require | Source |
 | 2 | Functions the target calls or names | Signature |
-| 3 | Root-package functions that use the target | Signature and the places of use |
+| 3 | Root-package declarations that use the target | Functions: signature; others, which have no signature: source. With the places of use |
 
-Only direct edges: nothing is followed transitively. Edges come from the resolver's records, never from text. Generated declarations are signatures only, as their bodies are placeholders. Dependency and `Std` declarations appear in tiers 1 and 2.
+Only direct edges: nothing is followed transitively. Edges come from the resolver's records, never from text. A declaration appears once, at its lowest tier, and carries its places of use whatever the tier; the target never repeats. Generated functions are signatures only, as their bodies are placeholders. Dependency and `Std` declarations appear in tiers 1 and 2.
+
+A **source** text is exactly the declaration's range in the analyzed file, so comments inside it stay and comments before it are not included (I5). Reliable association of documentation with declarations is AI-4; adding it later is not excluded. A **signature** text is the one `ashe symbols` renders from the syntax tree, not a slice of the file.
 
 ## 5. Budget
 
-The unit is **bytes of source text returned**, not tokens: it is exact, the same for every reader and needs no tokenizer in the toolchain. The envelope is not counted. Token figures, if wanted, are measured outside with the AI-1 harness.
+Three sizes are different things:
 
-Items are taken in order until the first that does not fit; it and all after it are listed as omitted (decision I4), so a larger budget only adds items. Nothing is cut in the middle. A target that does not fit is the error `context.budget_too_small`, which states the bytes needed.
+| Size | Meaning | In AI-3 |
+|---|---|---|
+| Code budget | UTF-8 bytes of the `text` of the included items | What `--budget` limits |
+| Serialized size | Bytes of the whole response: ids, ranges, omitted list, digests, JSON escaping | Not limited; see "Before MCP" |
+| Tokens | Depend on a model's tokenizer | Not computed; no tokenizer or provider dependency |
+
+The order of section 4 is total, and the answer is a prefix of it: items are taken until the first that does not fit, and it and all after it are listed as omitted, so a larger budget only adds items. Code is never cut in the middle. A target that does not fit is the diagnostic `context.budget_too_small`, which states the minimum budget needed.
 
 ## 6. Response
 
 ```text
 { "schemaVersion": 1, "command": "context", "success": true,
-  "budget": {"limit", "used"},
+  "budget": {"unit": "utf8CodeBytes", "limit", "used"},
   "target": id,
+  "truncated": bool,
   "items": [ {"id", "tier", "form": "source"|"signature", "text",
               "file", "range", "origin", "uses": [range…]} ],
   "omitted": [ {"id", "tier", "bytes"} ],
   "files": [ {"file", "sha256"} ] }
 ```
 
-`omitted` makes an incomplete answer visible. It is not bounded by the budget; if that proves large, a count per tier replaces it in a later schema version.
+`truncated` is true exactly when `omitted` is not empty. If `omitted` proves large, a count per tier replaces it in a later schema version. It reports only direct candidates left out by the budget; what lies beyond direct edges is not listed.
 
-## 7. What `ashe-query` must add
+## 7. Snapshot (delivery 3a)
 
-A **snapshot**: load and analyze once, then answer from it (debt A3): declarations, the uses inside a declaration, the uses of a declaration, and source slices, with the file digests of that load. The existing commands move onto it with byte-for-byte identical output.
+`ashe-query` gains a **snapshot** (debt A3): one load and one semantic analysis, reused for every question of one operation.
+
+- Same semantic authority: the loader, resolver and analyzer the queries use now. No second analyzer and no change to public semantics.
+- Sources, digests, symbols, references and types all come from that one load. Fragments are cut from the text that was analyzed; no file is read again.
+- It records only what its caller asks for, so a symbol listing does not pay for references or types.
+- It lives for one operation: no persistent cache and no incremental invalidation.
+- No external process, network or write.
+- `check`, `build` and `run` do not use it and must not pay for it.
+- It is **not a sandbox**: it reads what the queries read today (#102) and fails as they do (#139).
+
+The existing commands move onto it with byte-for-byte identical output.
 
 `ashe-context` holds the tiers and the budget. JSON stays in `ashe-cli` until a second adapter exists (debt A2, AI-8).
 
 ## 8. Delivery and evidence
 
-Two pull requests, each closed before the next:
+Two pull requests; the second is not opened before the first is integrated:
 
-1. **3a:** the snapshot, behaviour preserved. Evidence: identical outputs of `symbols`, `references` and `types`; the cost budgets of 2c against `main`.
+1. **3a:** the snapshot, behaviour preserved. Evidence: identical outputs of `symbols`, `references` and `types`; tests that one snapshot answers several questions consistently and does not see later edits of the files; memory and latency against `main` for `check`, `build`, `run` and the queries, with growing inputs. Peak RSS at most +0.5 MiB over `main`; the latency gate stays suspended while #133 is open, and samples are reported.
 2. **3b:** `ashe-context` and the command.
 
 Acceptance for 3b:
 
 - Expected documents written by hand from fixtures, one per tier and per omission.
-- `used` equals the sum of the returned texts and never exceeds `limit`; every text is exactly its range of the hashed file.
+- `used` equals the UTF-8 length of the returned texts and never exceeds `limit`; every source text is exactly its range of the hashed file, and every signature equals the one `symbols` prints.
 - Identical bytes across runs, and the items under a budget are a prefix of those under any larger one.
 - No item from outside the files the queries read; no writes, processes or network.
 - Cost against `references` of the same target on the same package: at most +2 ms and +2 MiB (Release).
 
-**What this does not show:** that the context is sufficient, or that it saves tokens or improves an agent's work. That needs the campaign of the AI-0 report, section 7, which is not authorized.
+**What this does not show:** that the context is sufficient, or that it saves tokens or improves an agent's work. No such claim is made without the experiment of the AI-0 report, section 7, which is not authorized.
 
 ## Before MCP (not part of AI-3)
 
-#102 (allowed roots, set by the client), resource limits, a process boundary for crashes (#139), A1 and A2, and a rule that response strings are untrusted data.
+#102 (allowed roots, set by the client) and #139 (crash on deep nesting) block exposing any query to an agent that is not trusted. MCP also needs A1, A2, a rule that response strings are untrusted data, and these limits. Values are not chosen here: the MCP design sets them from measurements.
+
+| Limit | Today | Required before MCP |
+|---|---|---|
+| Input: files, bytes per file and in total, dependency graph size | None | Refused with a diagnostic before analysis |
+| Output: serialized response bytes | None; 1.3 MB of source gave 40 MB from `types` | A ceiling with explicit truncation or refusal |
+| Depth: nesting of source constructs | None; 10,000 parentheses abort the process (#139) | A diagnostic, not a crash |
+| Memory per request | None | A ceiling enforced by the process boundary |
+| Time per request | None | A deadline after which the request's process is stopped |
 
 ## 9. Decisions
 
-| # | Proposal | Alternative and its cost |
+Approved by the user on 2026-12-28.
+
+| # | Decision | Rejected for now, and why |
 |---|---|---|
-| I1 | Budget in bytes of returned source | Tokens: depends on a model's tokenizer and adds it to the toolchain |
-| I2 | Tiers of section 4, direct edges only | Transitive closure: grows without a clear bound and needs a ranking |
-| I3 | Members, parameters and locals are not targets yet | Include them: more rules before the basic selection is measured |
-| I4 | Stop at the first item that does not fit: a larger budget only adds items, at the price of room left unused | Skip it and go on: fills more of the budget, but a larger one can drop an item a smaller one had |
-| I5 | Leading comments are not included: the declaration range excludes them | Include adjacent comment lines: a textual heuristic until AI-4 gives trivia |
-| I6 | A new crate `ashe-context` | A module of `ashe-query`: fewer crates, but selection policy would sit in the semantic engine |
+| I1 | Deterministic budget in UTF-8 bytes of included code, kept apart from serialized size and tokens | Tokens: would add a model's tokenizer to the toolchain |
+| I2 | Direct edges only: target, types and requirements, used signatures, incoming references; deduplicated, in a fixed order | Transitive expansion: grows without a clear bound and needs a ranking |
+| I3 | Only top-level declarations are targets; members, parameters and locals stay possible later | More rules before the basic selection is measured |
+| I4 | A prefix of a stable order; the minimum is stated when the target does not fit; omissions are reported; code is never cut | Skipping what does not fit: a larger budget could drop an item |
+| I5 | Comments before a declaration are excluded by default; comments inside the fragment stay | Adjacent comment lines: a textual heuristic until AI-4 gives trivia |
+| I6 | A new optional crate `ashe-context`, consumer of `ashe-query` | A module of `ashe-query`: selection policy would sit in the semantic engine |

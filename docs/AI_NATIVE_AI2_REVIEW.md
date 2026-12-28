@@ -51,4 +51,4 @@ Eight workspace crates counting itself, and `sha2` with its own dependencies (ni
 
 1. A3 with AI-3, which needs it.
 2. #139 before any server, being also a defect of the compiler.
-3. #102, resource limits, A1 and A2 as the gate of AI-8.
+3. #102, resource limits, A1 and A2 as the gate of AI-8. The limits are listed in the [AI-3 design](AI_NATIVE_AI3_DESIGN.md#before-mcp-not-part-of-ai-3).
