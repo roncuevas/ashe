@@ -4,6 +4,8 @@
 
 **Repository baseline inspected:** origin/main at 5b50a5831a687c74eddd41900e20ec7fbc143e8e (2026-12-28). Recheck all implementation facts against origin/main before implementation.
 
+**Post-merge recheck:** origin/main at 6e2816c92506800bcf51f7db4bf1415426144a31 (2026-12-28). Since the original baseline, AI-2 2c was integrated and the AI-3 design was approved; neither adds graph-wide read authorization. The resolver and loader paths described below have no source changes in that interval. Query surfaces now include type queries, so future policy enforcement must cover them through the same request contract. This recheck is not an exploit reproduction or a security guarantee.
+
 ## Approved design directions
 
 The owner approved these directions for this design on 2026-12-28. They do not authorize implementation, public APIs, flags, configuration keys, or concrete type/crate names.
@@ -321,7 +323,7 @@ These are candidate boundaries only; none is authorized by this document. Do not
 - Query: [ashe-query lib.rs](../../crates/ashe-query/src/lib.rs)
 - CLI query adapters: [symbols](../../crates/ashe-cli/src/symbols_command.rs), [references](../../crates/ashe-cli/src/references_command.rs), [module loader](../../crates/ashe-cli/src/module_loader.rs)
 - Ashe package rules: [v0.5 ecosystem design](../V0.5_ECOSYSTEM_DESIGN.md); AI-2: [contract](../AI_NATIVE_AI2_CONTRACT.md)
-- AI-8/security gate: [AI-Native roadmap](../AI_NATIVE_ROADMAP.md), [design](../AI_NATIVE_DESIGN.md), and AI-3's [pre-MCP gates](https://github.com/roncuevas/ashe/blob/9bc81824103cde43fef38b9779836430fe16c739/docs/AI_NATIVE_AI3_DESIGN.md#before-mcp-not-part-of-ai-3)
+- AI-8/security gate: [AI-Native roadmap](../AI_NATIVE_ROADMAP.md), [design](../AI_NATIVE_DESIGN.md), and AI-3's [pre-MCP gates](../AI_NATIVE_AI3_DESIGN.md#before-mcp-not-part-of-ai-3)
 - MCP 2025-06-18 Roots: https://modelcontextprotocol.io/specification/2025-06-18/client/roots
 - MCP current security best practices (2025-11-25 docs): https://modelcontextprotocol.io/docs/2025-11-25/tutorials/security/security_best_practices
 - MCP filesystem server (main pinned at `aeb33c4a7f9761f1428760579209344cbb7cb997`, 2026-12-25): https://github.com/modelcontextprotocol/servers/tree/aeb33c4a7f9761f1428760579209344cbb7cb997/src/filesystem
