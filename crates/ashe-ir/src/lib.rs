@@ -173,6 +173,7 @@ pub use ashe_semantics::IntegerKind;
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Type {
     Integer(IntegerKind),
+    Float32,
     Float64,
     Bool,
     Char,

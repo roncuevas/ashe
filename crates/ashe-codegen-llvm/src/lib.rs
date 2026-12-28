@@ -298,6 +298,9 @@ fn emit_module(
     if module.uses_float64_text {
         output.push_str("declare ptr @ashe_float64_text(double)\n");
     }
+    if module.uses_float32_text {
+        output.push_str("declare ptr @ashe_float32_text(float)\n");
+    }
     output.push('\n');
     if !async_output_types.is_empty() {
         output.push_str(COROUTINE_INTRINSICS);
@@ -679,6 +682,7 @@ struct ModuleEmitter {
     track_allocations: bool,
     uses_char_strings: bool,
     uses_float64_text: bool,
+    uses_float32_text: bool,
     uses_array_streams: bool,
     uses_string_iteration: bool,
     drop_glue: HashMap<Type, String>,
@@ -792,6 +796,7 @@ struct FunctionEmitter<'function, 'module, 'debug> {
 fn llvm_type(type_: &Type) -> Option<String> {
     match type_ {
         Type::Integer(kind) => Some(llvm_integer(*kind)),
+        Type::Float32 => Some("float".to_owned()),
         Type::Float64 => Some("double".to_owned()),
         Type::Bool => Some("i1".to_owned()),
         Type::Char => Some("i32".to_owned()),
@@ -889,6 +894,7 @@ fn mangle_type(type_: &Type) -> String {
     match type_ {
         Type::Integer(kind) if *kind == IntegerKind::INT => "i".to_owned(),
         Type::Integer(kind) => format!("i{}{}", if kind.signed { "s" } else { "u" }, kind.bits),
+        Type::Float32 => "g".to_owned(),
         Type::Float64 => "f".to_owned(),
         Type::Bool => "b".to_owned(),
         Type::Char => "c".to_owned(),

@@ -116,6 +116,7 @@ impl IntegerKind {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Type {
     Integer(IntegerKind),
+    Float32,
     Float64,
     Bool,
     Char,
@@ -470,7 +471,7 @@ fn clear_mutable_constants(symbols: &mut HashMap<String, LocalBinding>) {
 }
 
 fn is_numeric(type_: &Type) -> bool {
-    matches!(type_, Type::Integer(_) | Type::Float64)
+    matches!(type_, Type::Integer(_) | Type::Float32 | Type::Float64)
 }
 
 fn is_comparison(operator: BinaryOperator) -> bool {
@@ -497,7 +498,13 @@ fn is_ordering(operator: BinaryOperator) -> bool {
 fn is_comparable(type_: &Type) -> bool {
     matches!(
         type_,
-        Type::Integer(_) | Type::Float64 | Type::Bool | Type::Char | Type::String | Type::Enum(_)
+        Type::Integer(_)
+            | Type::Float32
+            | Type::Float64
+            | Type::Bool
+            | Type::Char
+            | Type::String
+            | Type::Enum(_)
     )
 }
 

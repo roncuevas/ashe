@@ -15,6 +15,19 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         text
     }
 
+    /// Converts a `Float32` to Ashe's textual form through the binary32 runtime
+    /// function. It shares the layout of `Float64` and uses shortest digits for
+    /// binary32; it never widens the value to `Float64` first.
+    fn float32_text_pointer(&mut self, operand: String) -> String {
+        self.module.uses_float32_text = true;
+        let text = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {text} = call ptr @ashe_float32_text(float {operand})"
+        );
+        text
+    }
+
     pub(super) fn string_data(&mut self, descriptor: &str) -> String {
         let data = self.temp();
         let _ = writeln!(
@@ -70,6 +83,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             Type::Integer(kind) => {
                 let operand = self.widen_integer_for_printf(kind, value.operand);
                 (printf_integer_format(kind, true), "i64", operand)
+            }
+            Type::Float32 => {
+                let text = self.float32_text_pointer(value.operand);
+                ("%s\n", "ptr", text)
             }
             Type::Float64 => {
                 let text = self.float64_text_pointer(value.operand);
@@ -143,6 +160,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                                 let operand =
                                     self.widen_integer_for_printf(*kind, value.operand.clone());
                                 Some((printf_integer_format(*kind, false), "i64", operand))
+                            }
+                            Type::Float32 => {
+                                let text = self.float32_text_pointer(value.operand.clone());
+                                Some(("%s", "ptr", text))
                             }
                             Type::Float64 => {
                                 let text = self.float64_text_pointer(value.operand.clone());
@@ -253,6 +274,13 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                         printf_integer_format(kind, false),
                         &[("i64".to_owned(), operand)],
                     ),
+                    owned: true,
+                })
+            }
+            Type::Float32 => {
+                let text = self.float32_text_pointer(value.operand);
+                Some(StringValue {
+                    operand: self.emit_asprintf("%s", &[("ptr".to_owned(), text)]),
                     owned: true,
                 })
             }

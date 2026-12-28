@@ -1,33 +1,37 @@
 /*
- * Ashe Float64 text layout (docs/FLOAT64_TEXT_FORMAT.md).
+ * Ashe textual layout for binary32 and binary64 (docs/FLOAT64_TEXT_FORMAT.md).
  *
- * Digits come from the vendored Ryu core (ryu/ryu_d2s.c); this file owns the
- * textual layout: decimal point, signed zero, special values, scientific
- * notation thresholds, and the exponent form. It never calls printf or reads
- * the locale.
+ * Digits come from the vendored Ryu cores (ryu/ryu_d2s.c for Float64 and
+ * ryu/ryu_f2s.c for Float32); this file owns the textual layout shared by both
+ * widths: decimal point, signed zero, special values, scientific notation
+ * thresholds, and the exponent form. It never calls printf or reads the locale.
  *
- * ashe_float64_text returns a pointer into a thread-local buffer that stays
- * valid until the next call on the same thread. The generated code copies the
- * text immediately (into stdout or an owned String).
+ * ashe_float64_text and ashe_float32_text return pointers into thread-local
+ * buffers that stay valid until the next call of the same function on the same
+ * thread. The generated code copies the text immediately (into stdout or an
+ * owned String).
  */
 
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* Vendored Ryu entry point (ryu/ryu_d2s.c). Declared again so this file also
- * compiles alone; the runtime concatenates both units. */
+/* Each translation unit defines exactly one of ASHE_FLOAT_TEXT_BINARY64 or
+ * ASHE_FLOAT_TEXT_BINARY32 before this file, which selects its entry point. The
+ * Ryu unit of that width is concatenated in the same translation unit. */
+
+/* Vendored Ryu entry points. Declared again so this file also compiles alone. */
 int ashe_ryu_d2s_buffered_n(double value, char *result);
+int ashe_ryu_f2s_buffered_n(float value, char *result);
 
-/* Ryu writes at most 25 bytes; the layout never exceeds 32 bytes for binary64
- * (sign, up to 17 digits, decimal point, and the scientific exponent). */
-#define ASHE_FLOAT64_TEXT_CAPACITY 48
+/* The layout never exceeds 48 bytes for either width (sign, up to 17 digits,
+ * decimal point, and the scientific exponent). */
+#define ASHE_FLOAT_TEXT_CAPACITY 48
 
-const char *ashe_float64_text(double value) {
-    static _Thread_local char out[ASHE_FLOAT64_TEXT_CAPACITY];
-    char shortest[32];
-    char *o = out;
-
+/* Classifies NaN, infinities, and signed zeros; returns NULL for finite nonzero
+ * values. Widening a float to double is exact, so this only classifies and does
+ * not change the printed value. */
+static const char *float_special_text(double value) {
     if (isnan(value)) {
         return "nan";
     }
@@ -37,19 +41,20 @@ const char *ashe_float64_text(double value) {
     if (value == 0) {
         return signbit(value) ? "-0.0" : "0.0";
     }
+    return NULL;
+}
 
-    /* d2s_buffered_n returns the length and does not terminate the string. */
-    int length = ashe_ryu_d2s_buffered_n(value, shortest);
-    shortest[length] = '\0';
-
-    /* Parse Ryu's `[-]d[.ddd]E[+-]exp` into significant digits and the decimal
-     * point position: value = 0.DIGITS * 10^point. */
+/* Lays out Ryu's `[-]d[.ddd]E[+-]exp` text as Ashe's textual form in `out`.
+ * Shared by both widths: only the digit source differs. */
+static const char *format_shortest(const char *shortest, char *out) {
+    char *o = out;
     const char *p = shortest;
     int negative = 0;
     if (*p == '-') {
         negative = 1;
         p++;
     }
+    /* Ryu emits at most 17 significant digits for binary64 and 9 for binary32. */
     char digits[20];
     int count = 0;
     int integer_digits = 0;
@@ -130,3 +135,34 @@ const char *ashe_float64_text(double value) {
     *o = '\0';
     return out;
 }
+
+#if defined(ASHE_FLOAT_TEXT_BINARY64)
+const char *ashe_float64_text(double value) {
+    static _Thread_local char out[ASHE_FLOAT_TEXT_CAPACITY];
+    char shortest[32];
+    const char *special = float_special_text(value);
+    if (special != NULL) {
+        return special;
+    }
+    /* d2s_buffered_n returns the length and does not terminate the string. */
+    int length = ashe_ryu_d2s_buffered_n(value, shortest);
+    shortest[length] = '\0';
+    return format_shortest(shortest, out);
+}
+
+#endif
+
+#if defined(ASHE_FLOAT_TEXT_BINARY32)
+const char *ashe_float32_text(float value) {
+    static _Thread_local char out[ASHE_FLOAT_TEXT_CAPACITY];
+    char shortest[32];
+    const char *special = float_special_text((double)value);
+    if (special != NULL) {
+        return special;
+    }
+    /* f2s_buffered_n returns the length and does not terminate the string. */
+    int length = ashe_ryu_f2s_buffered_n(value, shortest);
+    shortest[length] = '\0';
+    return format_shortest(shortest, out);
+}
+#endif

@@ -133,3 +133,11 @@ Owner decision on integrating CORE-2B-0, 2026-12-28. None of these items is in t
 - **Release compiler size.** Only the debug compiler binary was measured (+83,904 bytes, +0.11 %).
 - **Vendored upstream warnings.** Six `unused-function` warnings from Ryu helpers used only by the Float32 path. They are kept unmodified so the vendored file stays identical to upstream `4c0618b`.
 
+
+## 9. Binary32 text (CORE-2B-1)
+
+`Float32` uses the same textual layout as `Float64`: the same signed zero, special values (`nan`, `inf`, `-inf`), decimal range, and scientific thresholds (`x < 1e-4` or `x >= 1e16` in scientific form). Only the digit source differs: `ashe_float32_text` takes a `float` and asks the vendored Ryu binary32 core (`ryu_f2s.c`, same upstream commit) for the shortest digits that round-trip to the same `float`. It never widens the value to `Float64` first; a widening would print a different, longer string such as `0.10000000149011612` for the `Float32` value of `0.1`.
+
+Layout code is shared in `ashe_float_text.c`. Each width is compiled as its own translation unit: the Ryu units define the same `static` tables, so they cannot share one unit. Programs that print no `Float32` value never stage the binary32 unit, and programs that print no `Float64` value never stage the binary64 unit. The binary32 unit uses Ryu's float-only table (`RYU_FLOAT_FULL_TABLE`), so it carries none of the binary64 power-of-five tables.
+
+Evidence (CORE-2B-1): the binary32 layout passes the same layout checks as binary64 over 200,000 generated and edge vectors, against Rust's shortest formatting at binary32 width, under `-O2` and under AddressSanitizer and UBSan. Locale independence is checked. A program that uses only `Float32` links 6 binary32 symbols and no binary64 symbol; one that uses only `Float64` links the reverse. Linked executables of the single-width programs measure 54,552 bytes (`Float32`), 71,416 bytes (`Float64`), and 35,320 bytes (no float text).
