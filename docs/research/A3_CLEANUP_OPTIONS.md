@@ -86,6 +86,14 @@ and the flag is cleared when execution continues. It also registers the hidden `
 which leaked the same way. Regression tests:
 `crates/ashe-cli/tests/async_temporary_cleanup.rs`.
 
+Destruction order, as the current implementation behaves and not as a language guarantee: held
+temporaries are released newest first together with the other registered owners, after the
+awaited frame and the taskgroups. A temporary that is pending while an `unsafe` block in the
+same expression declares a binding and suspends is released before that binding, although the
+binding is newer; this matches the error path (temporaries, then bindings). Characterizing the
+destruction order between temporaries, bindings and taskgroups on every exit is pending work
+for A5.
+
 ```ashe
 fn take(_ values: own Array<Int>, _ extra: Int) -> Int { return values[0] + extra }
 async fn external(mode: copy Int) -> Int {
