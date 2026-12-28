@@ -4,6 +4,7 @@
 //! `ashe-query`.
 
 use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -145,7 +146,7 @@ fn pretty(value: &Value) -> String {
 }
 
 /// Fills the empty `references` array one place at a time, so the uses of a
-/// declaration are never all held as JSON values. The result is what printing
+/// declaration are never held as JSON values. The result is what printing
 /// the whole document at once gives.
 fn with_references(document: &str, references: &[Place]) -> String {
     // The quotes of a string are escaped, so only the key can match.
@@ -162,14 +163,39 @@ fn with_references(document: &str, references: &[Place]) -> String {
         if index > 0 {
             out.push(',');
         }
-        for line in pretty(&place_value(place)).lines() {
-            out.push_str("\n    ");
-            out.push_str(line);
-        }
+        push_place(&mut out, place);
     }
     out.push_str("\n  ]");
     out.push_str(tail);
     out
+}
+
+/// One element of `references`, written as `place_value` prints at that depth
+/// (keys sorted) without building the value.
+fn push_place(out: &mut String, place: &Place) {
+    let file = serde_json::to_string(&place.file).expect("a string serializes");
+    write!(
+        out,
+        r#"
+    {{
+      "file": {file},
+      "location": {{
+        "column": {column},
+        "line": {line}
+      }},
+      "origin": "{origin}",
+      "range": {{
+        "end": {end},
+        "start": {start}
+      }}
+    }}"#,
+        column = place.location.column,
+        line = place.location.line,
+        origin = place.origin.as_str(),
+        end = place.range.end,
+        start = place.range.start,
+    )
+    .expect("a String accepts writes");
 }
 
 fn place_value(place: &Place) -> Value {
