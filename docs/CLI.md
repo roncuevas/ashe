@@ -81,6 +81,8 @@ Mandatory limits for context and transport are to be defined before the query is
 
 `--budget` limits the UTF-8 bytes of the returned `text` fields, not the size of the JSON and not tokens. Items come in a fixed order and the answer is a prefix of it, so a larger budget only adds items; `omitted` lists the rest with their sizes. Nothing is cut in the middle. The schema and selection rules are in the [AI-3 design](AI_NATIVE_AI3_DESIGN.md). Whether this context is enough for a task, or saves tokens, has not been measured.
 
+Each `text` is reading material, not a program: a source fragment starts at the declaring keyword, so it does not necessarily carry the original `public`, `package` or `@export` (see `visibility`), and the fragments are not guaranteed to compile on their own.
+
 ## Shared-library builds
 
 `ashe build <source> --library [-o <path>]` produces a host `.dylib` on macOS or `.so` on Linux, without requiring or synthesizing a process entry point. Only functions annotated with `@export(abi: "C", name: "...")` are exposed as public C symbols. Imported `foreign "C" from "library"` dependencies are passed to Clang as separate linker arguments. The current Stage A ABI supports only `Int`/`int64_t`, `Float64`/`double`, and `Void`/`void` on compatible 64-bit macOS and Linux targets. It does not add static archives, cross-compilation, arbitrary linker flags, or package-managed foreign dependencies. Foreign calls require an `unsafe` expression block. Traps terminate the host process; no unwind crosses the C boundary. See [`INTEROPERABILITY.md`](INTEROPERABILITY.md) for ABI and safety limits.

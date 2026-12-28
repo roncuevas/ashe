@@ -35,9 +35,9 @@ Whole declarations only, in this order; inside a tier by `(package, module, file
 | 2 | Functions the target calls or names | Signature |
 | 3 | Root-package declarations that use the target | Functions: signature; others, which have no signature: source. With the places of use |
 
-Only direct edges: nothing is followed transitively. Edges come from the resolver's records, never from text, so they share its limits: a type written on a local binding is not recorded, and packages reject imported types there (#116). A declaration appears once, at its lowest tier, and carries its places of use whatever the tier; the target never repeats. Generated functions are signatures only, as their bodies are placeholders. Dependency and `Std` declarations appear in tiers 1 and 2.
+Only direct edges: nothing is followed transitively. Edges come from the resolver's records, never from text, so they share its limits: a type written on a local binding is not recorded, and packages reject imported types there (#116). This stays an open accuracy debt of the context. A declaration appears once, at its lowest tier, and carries its places of use whatever the tier; the target never repeats. Generated functions are signatures only, as their bodies are placeholders. Dependency and `Std` declarations appear in tiers 1 and 2.
 
-A **source** text is exactly the declaration's range in the analyzed file, so comments inside it stay and comments before it are not included (I5). The range starts at the declaring keyword (`fn`, `async`, `struct`, …): `public`, `package` and `@export` come before it, so each item carries `visibility` and the export annotation is not reported. Reliable association of documentation with declarations is AI-4; adding it later is not excluded. A **signature** text is the one `ashe symbols` renders from the syntax tree, not a slice of the file.
+A **source** text is exactly the declaration's range in the analyzed file, so comments inside it stay and comments before it are not included (I5). The range starts at the declaring keyword (`fn`, `async`, `struct`, …): `public`, `package` and `@export` come before it, so each item carries `visibility` and the export annotation is not reported. A fragment therefore does not necessarily contain the declaration's original modifiers, and it is **not guaranteed to compile on its own**: it is reading material, not a program. Reliable association of documentation with declarations is AI-4; adding it later is not excluded. A **signature** text is the one `ashe symbols` renders from the syntax tree, not a slice of the file.
 
 ## 5. Budget
 
@@ -178,7 +178,7 @@ Release builds, the same host for both sides, interleaved runs, paired median wi
 
 ## 12. Delivery 3b: results
 
-macOS ARM64, Release, a shared host under heavy load from other work. Base `b69abf5`. Raw data: `benchmarks/ai-native/results/ai3b-*.json`.
+macOS ARM64, Release, a shared host under heavy load from other work. Base `b69abf5`. Raw data of every run, failed, passing and inconclusive: `benchmarks/ai-native/results/ai3b-run*.json`.
 
 **Behaviour.** `symbols`, `references`, `types` and `check` against base over the repository's inputs, 2,020 comparisons including stderr and exit status: no difference. Hand-written expectations cover each tier, every budget step, the omissions, targets and refusals, a dependency, `Std` and generated code (`crates/ashe-cli/tests/symbols/context.rs`).
 
@@ -193,7 +193,7 @@ macOS ARM64, Release, a shared host under heavy load from other work. Base `b69a
 
 No reference index was added: B1, B3 and B4 do not call for it.
 
-**A first version failed two budgets** (`ai3b-rejected-render-tree-*`). It built the whole response as one JSON tree: B5 was +9.8 ms and +5.2 MiB. Printing one element at a time, with identical output, brought it within budget. The same run had `symbols` on the large fixture at +0.59 MiB, over B2.
+**A first version failed two budgets** (`ai3b-run1-*`). It built the whole response as one JSON tree: B5 was +9.8 ms and +5.2 MiB. Printing one element at a time, with identical output, brought it within budget. The same run had `symbols` on the large fixture at +0.59 MiB, over B2.
 
 **B2 is narrower than the noise of the macOS allocator.** Copies of one build that differ only in `LC_UUID` differ by up to 0.7 MiB in peak memory on the large fixture, more than the 0.5 MiB budget; the difference is in freed heap pages. A single pair of binaries therefore passes or fails partly by chance, and the passing B2 above is not by itself evidence that the fix removed the earlier excess. Measuring eight copies of each build (`uuid_memory.py`), `check`, `symbols`, `references` and `types` differ from base by -0.02 to +0.05 MiB pooled. This control was added after seeing the failure; the budget itself was not changed. Later memory budgets on macOS should be stated over several identities.
 
