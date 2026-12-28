@@ -5,7 +5,7 @@ Status: **semantic directions accepted by the owner (2026-12-27); grammar awaiti
 - **Accepted:** the directions recorded in [section 9.1](#91-accepted-directions).
 - **Awaiting approval:** the grammar in [section 3.3](#33-proposed-grammar), and one contradiction in the literal rule ([section 4.2](#42-contradiction-conversion-arguments)).
 - **Origin of the direction:** [`CORE_2_NUMERICS.md`](../CORE_2_NUMERICS.md), "Cross-cutting unary-minus direction"; D1 in [`CORE_LANGUAGE_II.md`](../CORE_LANGUAGE_II.md) and [`ARCHITECTURE_DECISION_MATRIX.md`](ARCHITECTURE_DECISION_MATRIX.md).
-- **Baseline:** `origin/main` at `37ba813`. The first revision used `ae24c80`; the evidence was run again after PR #119 changed `Float64` text.
+- **Baseline:** `origin/main` at `5c533b0`. The first revision used `ae24c80`; the evidence was run again after PR #119 changed `Float64` text.
 - **Out of scope:** implementing `%`, changing rule D3, float remainder, trap reporting (A12), `Float64` text.
 
 ## 1. Summary
