@@ -164,6 +164,7 @@ impl Lowerer<'_> {
                     AstBinaryOperator::Subtract => BinaryOperator::Subtract,
                     AstBinaryOperator::Multiply => BinaryOperator::Multiply,
                     AstBinaryOperator::Divide => BinaryOperator::Divide,
+                    AstBinaryOperator::Remainder => BinaryOperator::Remainder,
                 },
                 right: Box::new(self.expression(right)),
             },
@@ -251,6 +252,7 @@ impl Lowerer<'_> {
                                     | "checkedSubtract"
                                     | "checkedMultiply"
                                     | "checkedDivide"
+                                    | "checkedRemainder"
                                     | "checkedAt"
                             ) =>
                         {
@@ -284,6 +286,7 @@ impl Lowerer<'_> {
                                     | "checkedSubtract"
                                     | "checkedMultiply"
                                     | "checkedDivide"
+                                    | "checkedRemainder"
                                     | "checkedAt"
                             ) =>
                         {

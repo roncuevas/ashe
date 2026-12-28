@@ -384,3 +384,16 @@ fn lexes_triple_quoted_strings_across_lines() {
         [TokenKind::StringLiteral, TokenKind::Eof]
     );
 }
+
+#[test]
+fn lexes_percent_as_the_remainder_operator_token() {
+    assert_eq!(
+        kinds("a % b"),
+        [
+            TokenKind::Identifier,
+            TokenKind::Percent,
+            TokenKind::Identifier,
+            TokenKind::Eof,
+        ]
+    );
+}
