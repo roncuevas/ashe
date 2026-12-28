@@ -10,7 +10,7 @@ Constraints (unchanged): every existing operator and equivalence is kept. Ordina
 
 ### Cross-cutting unary-minus direction (owner-approved, details open)
 
-The owner approved the design direction that unary `-` bind more tightly than multiplication, following Rust, Swift and Ruby conventions. This direction is separate from CORE-2's numbered D1–D15 list above and does not change the implemented parser or current language behavior. Specify associativity, negative literal parsing, `Int.min`, overflow, division/remainder interactions and compatibility before implementing remainder in CORE-2B-2. Keep the grammar and semantic edge cases open until that specification is reviewed. The existing research prototype and measurements are not implementation evidence.
+The owner approved the design direction that unary `-` bind more tightly than multiplication, following Rust, Swift and Ruby conventions. This direction is separate from CORE-2's numbered D1–D15 list above and does not change the implemented parser or current language behavior. Specify grammar, associativity, ordering relative to other prefix operators, negative literal parsing, `Int.min`, overflow, division/remainder interactions and compatibility before implementing remainder in CORE-2B-2. Keep the detailed grammar and semantic edge cases open until that specification is reviewed. The existing research prototype and measurements are not implementation evidence.
 
 ---
 
@@ -266,9 +266,9 @@ These are IEEE 754 rules and do not trap:
 
 **Other ambiguities.** `<` and `>` are comparisons in expressions and generic brackets in types. Expression generic calls are not part of the current grammar; this must be re-checked before any expression-position generic syntax is added.
 
-### 6.3 Precedence and associativity (proposal, needs approval)
+### 6.3 Precedence and associativity (bitwise order approved; unary-minus details open)
 
-Current binary levels: comparisons at 8/9 (`expressions.rs:367–370`). Proposal, from tightest to loosest:
+Current binary levels: comparisons at 8/9 (`expressions.rs:367–370`). The approved bitwise ordering, from tightest to loosest, is:
 
 1. `~` (unary, prefix)
 2. `*`, `/`, `%`
@@ -280,7 +280,7 @@ Current binary levels: comparisons at 8/9 (`expressions.rs:367–370`). Proposal
 8. comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`)
 9. `&&`/`and`, `||`/`or`
 
-Under this proposal `a & b == 0` parses as `(a & b) == 0`, which is the intuitive reading. C's order (comparison binds tighter than `&`) is a known source of errors, and Ashe should not copy it. Shifts sit between additive and bitwise because they are closer to arithmetic in common code. Associativity is left-to-right for all of them.
+Under this ordering `a & b == 0` parses as `(a & b) == 0`, which is the intuitive reading. C's order (comparison binds tighter than `&`) is a known source of errors, and Ashe should not copy it. Shifts sit between additive and bitwise because they are closer to arithmetic in common code. Associativity is left-to-right for all of them.
 
 Reference model for this order: Swift's precedence groups (not re-read in this pass; **unverified** as a basis for the ordering).
 
@@ -655,7 +655,7 @@ The matrix includes the exact doubles adjacent to `2^63` and `2^64` (`2^63 - 102
 
 Scope: `& | ^ ~ << >>` for every integer kind, per the approved §6.3 precedence and §6.4 shift policy. Shift counts are `Int`. A count that is negative or not less than the bit width traps in Debug and Release. `<<` drops bits shifted out. `>>` is arithmetic for signed values and logical for unsigned values. Operators are not constant folded.
 
-- **Precedence:** named binding-power constants (`refactor(parser)`, then the feature commit). The bitwise levels sit between comparisons and additive operators; prefix `~` binds tighter than `*`. Prefix `-` and `!` keep their existing binding.
+- **Precedence:** named binding-power constants (`refactor(parser)`, then the feature commit). The bitwise levels sit between comparisons and additive operators; prefix `~` binds tighter than `*`. Prefix `!` keeps its existing binding. Prefix `-` retains current behavior until the owner-approved unary-minus direction has a detailed grammar, edge-case and compatibility specification; that later work must not be folded into the bitwise implementation implicitly.
 - **Generic closers:** `>>` is one token. A nested generic list that closes on it consumes its first `>`, and the second stays current (`Array<Array<Int>>`).
 - **Codegen:** shifts are emitted as `shl`, `lshr`, or `ashr` after `icmp uge i64 count, width`, which covers negative counts in one comparison. No shift or bitwise instruction carries `nsw` or `nuw`. Bitwise operators emit `and`, `or`, `xor` without a check.
 - **Optimizer:** at `-O2`, the guards for constant counts in the test program are removed; `ashe_main` has no `llvm.trap` left.
