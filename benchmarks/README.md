@@ -332,3 +332,10 @@ python3 benchmarks/profile_async_codegen.py \
 ```
 
 The optional `--clang-profile-size 64` runs one expensive Clang `-O2 -ftime-report=per-pass` diagnostic and captures optimized LLVM counts and a compressed raw report. It is not a repeatable latency benchmark. The compact full sample artifact is [`macOS ARM64 async compilation scale`](results/macos-arm64-io3-async-compilation-scale-2026-12-25.json.gz); inspect it with `gzip -dc <file.json.gz | jq .`.
+
+## Cleanup scaling on Linux (roadmap unit A2)
+
+`measure_cleanup_scaling.py` measures how cleanup code grows with calls, awaits and live
+values, `tabulate_cleanup.py` prints the full tables, and `probe_cleanup_cause.py` runs the
+follow-up controls. Run them inside a memory-limited Linux cgroup. Method, commands and
+results: [`docs/research/A2_CLEANUP_LINUX_BASELINE.md`](../docs/research/A2_CLEANUP_LINUX_BASELINE.md).

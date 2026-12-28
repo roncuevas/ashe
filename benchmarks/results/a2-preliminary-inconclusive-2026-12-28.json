@@ -1,0 +1,178 @@
+{
+ "status": "INCONCLUSIVE: single samples, no memory or time limits, host load not controlled; not part of the A2 baseline",
+ "source_commit": "729bb8f78edd15ba679c5dec6fd91ea039585457",
+ "environment": "Fedora 44 aarch64 container, Docker Desktop VM (8 CPUs, 7.7 GiB, no cgroup memory limit)",
+ "async_errors_owned_console_transcription": [
+  {
+   "size": 50,
+   "profile": "debug",
+   "returncode": 0,
+   "wall_seconds": 0.49,
+   "peak_rss_kib": 127344
+  },
+  {
+   "size": 50,
+   "profile": "release",
+   "returncode": 0,
+   "wall_seconds": 2.04,
+   "peak_rss_kib": 129472
+  },
+  {
+   "size": 100,
+   "profile": "debug",
+   "returncode": 0,
+   "wall_seconds": 1.78,
+   "peak_rss_kib": 362648
+  },
+  {
+   "size": 100,
+   "profile": "release",
+   "returncode": 0,
+   "wall_seconds": 16.65,
+   "peak_rss_kib": 263504
+  },
+  {
+   "size": 200,
+   "profile": "debug",
+   "returncode": 0,
+   "wall_seconds": 16.6,
+   "peak_rss_kib": 4013812
+  },
+  {
+   "size": 200,
+   "profile": "release",
+   "returncode": 0,
+   "wall_seconds": 158.9,
+   "peak_rss_kib": 779852
+  }
+ ],
+ "async_errors_owned_400_debug": "clang killed by signal; container memory.events showed oom_kill=1, oom=0, memory.max=max, so the Linux VM ran out of memory (not a cgroup limit, not the macOS host)",
+ "async_errors_int_single_probes": [
+  {
+   "workload": "async_errors_int",
+   "size": 200,
+   "profile": "release",
+   "limit_seconds": 900,
+   "source_sha256": "c98ddd026f1f4a8bdd022f4dc2285a09337128783a91824529711a5e4bfe4487",
+   "returncode": 0,
+   "build_seconds": 31.13055243100007,
+   "build_peak_rss_bytes": 422080512,
+   "stages_ns": {
+    "lex": 78792,
+    "parse": 138333,
+    "source_read": 301542,
+    "frontend_total": 303209,
+    "monomorphization": 333,
+    "ownership_analysis": 37792,
+    "type_resolution": 833,
+    "semantic": 411583,
+    "ir_lowering": 202875,
+    "llvm_emission": 45712667,
+    "llvm_file_write": 1147459,
+    "output_staging": 369833,
+    "clang_compile_link": 31063262431,
+    "artifact_promote": 151834
+   },
+   "diagnostics": [],
+   "llvm": {
+    "bytes": 6063082,
+    "lines": 155474,
+    "sha256": "bb12c4286efd98600ecf90a85b2cd7fdfd051ea40499f1713e635977a7d2ca35",
+    "drop_calls": 20706,
+    "functions": 24,
+    "blocks": 43532,
+    "instructions": 111571,
+    "suspend_points": 208,
+    "await_cancel_labels": 402,
+    "taskgroup_cancel_labels": 0,
+    "temporary_assignments": 24717
+   },
+   "run_seconds": 0.028255833000002895,
+   "run_peak_rss_bytes": 2416640
+  },
+  {
+   "workload": "async_errors_int",
+   "size": 200,
+   "profile": "debug",
+   "limit_seconds": 900,
+   "source_sha256": "c98ddd026f1f4a8bdd022f4dc2285a09337128783a91824529711a5e4bfe4487",
+   "returncode": 0,
+   "build_seconds": 4.012797168000134,
+   "build_peak_rss_bytes": 613732352,
+   "stages_ns": {
+    "lex": 90375,
+    "parse": 329666,
+    "source_read": 574375,
+    "frontend_total": 579542,
+    "monomorphization": 250,
+    "ownership_analysis": 41292,
+    "type_resolution": 64834,
+    "semantic": 713583,
+    "ir_lowering": 342125,
+    "llvm_emission": 61270083,
+    "llvm_file_write": 2008209,
+    "output_staging": 359541,
+    "clang_compile_link": 3936186751,
+    "artifact_promote": 366958
+   },
+   "diagnostics": [],
+   "llvm": {
+    "bytes": 6063081,
+    "lines": 155474,
+    "sha256": "c7aa74ea0202d305d2e051212ce3ddb03c13dc5915f954acb20746af4e83ad22",
+    "drop_calls": 20706,
+    "functions": 24,
+    "blocks": 43532,
+    "instructions": 111571,
+    "suspend_points": 208,
+    "await_cancel_labels": 402,
+    "taskgroup_cancel_labels": 0,
+    "temporary_assignments": 24717
+   },
+   "run_seconds": 0.008595750000040425,
+   "run_peak_rss_bytes": 3465216
+  },
+  {
+   "workload": "async_errors_int",
+   "size": 400,
+   "profile": "debug",
+   "limit_seconds": 900,
+   "source_sha256": "4b2aff0db7cb0716774ea22e500d47da80764a5010cc977584750286f1e9973c",
+   "returncode": 0,
+   "build_seconds": 28.952387347000013,
+   "build_peak_rss_bytes": 7341920256,
+   "stages_ns": {
+    "lex": 217792,
+    "parse": 530000,
+    "source_read": 982625,
+    "frontend_total": 985167,
+    "monomorphization": 208,
+    "ownership_analysis": 72250,
+    "type_resolution": 4709,
+    "semantic": 2143458,
+    "ir_lowering": 412709,
+    "llvm_emission": 231883875,
+    "llvm_file_write": 5891042,
+    "output_staging": 361875,
+    "clang_compile_link": 28681242097,
+    "artifact_promote": 179000
+   },
+   "diagnostics": [],
+   "llvm": {
+    "bytes": 23256923,
+    "lines": 590174,
+    "sha256": "5ff548a03382ddff26a8a75fb340a30148e4917ce7603f42d0b4eb89e7c4c0c5",
+    "drop_calls": 81406,
+    "functions": 24,
+    "blocks": 166932,
+    "instructions": 422671,
+    "suspend_points": 408,
+    "await_cancel_labels": 802,
+    "taskgroup_cancel_labels": 0,
+    "temporary_assignments": 89217
+   },
+   "run_seconds": 0.004262624999910258,
+   "run_peak_rss_bytes": 7794688
+  }
+ ]
+}
