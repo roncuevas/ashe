@@ -1,5 +1,4 @@
 use super::*;
-use crate::integers::double_power_of_two;
 use ashe_ir::IntegerKind;
 
 /// Case indices of `ConversionError`, in declaration order.
@@ -29,6 +28,12 @@ impl FunctionEmitter<'_, '_, '_> {
     ) -> Value {
         let result_llvm = llvm_type(&expression.type_).expect("Result enum has LLVM type");
         let value = self.expression(argument);
+        // Float32 widens exactly, so it shares the Float64 lowering.
+        let value = if argument.type_ == Type::Float32 {
+            self.widen_float32(value)
+        } else {
+            value
+        };
         let merge = self.label("exact.conversion.end");
         let outcomes = match argument.type_ {
             Type::Integer(source) => self.exact_integer(
@@ -39,7 +44,7 @@ impl FunctionEmitter<'_, '_, '_> {
                 &value.operand,
                 &merge,
             ),
-            Type::Float64 => {
+            Type::Float32 | Type::Float64 => {
                 self.exact_float(expression, &result_llvm, target, &value.operand, &merge)
             }
             _ => {
@@ -106,6 +111,7 @@ impl FunctionEmitter<'_, '_, '_> {
     }
 
     /// Float source: NaN and infinities, then the range, then the fraction.
+    /// The range and fraction checks are shared with the trapping conversion.
     fn exact_float(
         &mut self,
         expression: &Expression,
@@ -114,14 +120,6 @@ impl FunctionEmitter<'_, '_, '_> {
         operand: &str,
         merge: &str,
     ) -> Vec<Outcome> {
-        let ty = llvm_integer(target);
-        let bits = u32::from(target.bits);
-        let (minimum, maximum_exponent) = if target.signed {
-            (double_power_of_two(bits - 1, true), bits - 1)
-        } else {
-            ("0.0".to_owned(), bits)
-        };
-        let maximum_exclusive = double_power_of_two(maximum_exponent, false);
         let mut outcomes = Vec::new();
 
         // Non-finite: NaN, +inf and -inf. These are tested before any range or
@@ -161,21 +159,7 @@ impl FunctionEmitter<'_, '_, '_> {
 
         // Range: only values in [minimum, maximum) may be truncated.
         self.start_block(&finite_label);
-        let at_or_above = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {at_or_above} = fcmp oge double {operand}, {minimum}"
-        );
-        let below_maximum = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {below_maximum} = fcmp olt double {operand}, {maximum_exclusive}"
-        );
-        let in_range = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {in_range} = and i1 {at_or_above}, {below_maximum}"
-        );
+        let in_range = self.float_to_integer_in_range(target, operand);
         let whole_label = self.label("exact.conversion.in.range");
         let out_of_range_label = self.label("exact.conversion.out.of.range");
         let _ = writeln!(
@@ -189,26 +173,7 @@ impl FunctionEmitter<'_, '_, '_> {
 
         // Fraction: truncate, widen back, and compare with the source.
         self.start_block(&whole_label);
-        let (truncate, widen) = if target.signed {
-            ("fptosi", "sitofp")
-        } else {
-            ("fptoui", "uitofp")
-        };
-        let truncated = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {truncated} = {truncate} double {operand} to {ty}"
-        );
-        let round_trip = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {round_trip} = {widen} {ty} {truncated} to double"
-        );
-        let whole = self.temp();
-        let _ = writeln!(
-            self.output,
-            "  {whole} = fcmp oeq double {operand}, {round_trip}"
-        );
+        let (truncated, whole) = self.float_to_integer_truncate(target, operand);
         let success_label = self.label("exact.conversion.exact");
         let fractional_label = self.label("exact.conversion.fractional");
         let _ = writeln!(
