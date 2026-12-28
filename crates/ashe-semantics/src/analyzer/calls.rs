@@ -2,6 +2,66 @@ use super::*;
 use crate::IntegerKind;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
+    /// Types the explicit floating-point conversions `Float(...)`,
+    /// `Float64(...)`, and `Float32(...)`. `Int` converts to either width,
+    /// rounding to nearest with ties to even; `Float32` widens exactly to
+    /// `Float64`; `Float64` narrows to `Float32` by IEEE 754 rounding (D17).
+    fn float_conversion(
+        &mut self,
+        name: &str,
+        target: Type,
+        arguments: &[Expression],
+        argument_labels: Option<&[Option<String>]>,
+        symbols: &HashMap<String, LocalBinding>,
+        call_span: Span,
+    ) -> Option<Type> {
+        if let Some(label) = argument_labels
+            .and_then(|labels| labels.first())
+            .and_then(|label| label.as_deref())
+        {
+            for argument in arguments {
+                self.expression_type(argument, symbols);
+            }
+            self.error(
+                SemanticErrorKind::UnsupportedFloatConversion(format!(
+                    "the `{label}:` form of `{name}(...)` is not available"
+                )),
+                call_span,
+            );
+            return None;
+        }
+        if arguments.len() != 1 {
+            self.error(
+                SemanticErrorKind::ArgumentCount {
+                    function: name.to_owned(),
+                    expected: 1,
+                    actual: arguments.len(),
+                },
+                call_span,
+            );
+            for argument in arguments {
+                self.expression_type(argument, symbols);
+            }
+            return None;
+        }
+        let argument_type = self.expression_type_expected(&arguments[0], symbols, Some(&target))?;
+        match (&target, argument_type) {
+            (_, Type::Integer(IntegerKind::INT))
+            | (Type::Float64, Type::Float32)
+            | (_, Type::Float32 | Type::Float64) => Some(target),
+            (_, actual) => {
+                self.error(
+                    SemanticErrorKind::TypeMismatch {
+                        expected: Type::Integer(IntegerKind::INT),
+                        actual,
+                    },
+                    arguments[0].span,
+                );
+                None
+            }
+        }
+    }
+
     pub(super) fn call_type(
         &mut self,
         callee: &Expression,
@@ -249,10 +309,21 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             return Some(Type::Unit);
         }
 
-        let integer_target = IntegerKind::from_type_name(name);
-        if (integer_target.is_some() || matches!(name.as_str(), "Float" | "Float64"))
+        if let Some(target) = float_conversion_target(name)
             && !self.signatures.contains_key(name)
         {
+            return self.float_conversion(
+                name,
+                target,
+                arguments,
+                argument_labels,
+                symbols,
+                call_span,
+            );
+        }
+
+        let integer_target = IntegerKind::from_type_name(name);
+        if integer_target.is_some() && !self.signatures.contains_key(name) {
             if arguments.len() != 1 {
                 self.error(
                     SemanticErrorKind::ArgumentCount {
@@ -301,7 +372,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 None => self.expression_type(&arguments[0], symbols)?,
             };
             if let Some(target) = integer_target
-                && !(target == IntegerKind::INT && argument_type == Type::Float64)
+                && !matches!(argument_type, Type::Float32 | Type::Float64)
             {
                 let Type::Integer(_) = argument_type else {
                     self.error(
@@ -319,14 +390,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
 
             let result = match (integer_target, argument_type) {
-                (Some(_), Type::Float64) => {
+                (Some(target), Type::Float32 | Type::Float64) => {
                     if self.try_depth == 0 {
                         self.error(SemanticErrorKind::MissingTry, call_span);
                     }
-                    Type::Integer(IntegerKind::INT)
+                    Type::Integer(target)
                 }
-                (None, Type::Integer(IntegerKind::INT)) => Type::Float64,
-                (None, Type::Float64) => Type::Float64,
                 (_, actual) => {
                     self.error(
                         SemanticErrorKind::TypeMismatch {
@@ -577,12 +646,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         );
         let argument_type = self.conversion_argument_type(argument, symbols, target, true);
         match argument_type {
-            Some(Type::Integer(_) | Type::Float64) => {
+            Some(Type::Integer(_) | Type::Float32 | Type::Float64) => {
                 self.exact_integer_conversions.insert(call_span);
             }
             Some(_) => self.error(
                 SemanticErrorKind::UnsupportedIntegerConversion(format!(
-                    "`{name}(exactly:)` takes an integer or Float64 value"
+                    "`{name}(exactly:)` takes an integer, Float32, or Float64 value"
                 )),
                 argument.span,
             ),
@@ -608,5 +677,14 @@ fn is_direct_integer_literal(expression: &Expression, target: IntegerKind) -> bo
             operand,
         } => target.signed && matches!(operand.kind, ExpressionKind::IntegerLiteral(_)),
         _ => false,
+    }
+}
+
+/// The floating-point type named by an explicit conversion call, if any.
+fn float_conversion_target(name: &str) -> Option<Type> {
+    match name {
+        "Float" | "Float64" => Some(Type::Float64),
+        "Float32" => Some(Type::Float32),
+        _ => None,
     }
 }

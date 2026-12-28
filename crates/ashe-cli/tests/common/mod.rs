@@ -1,6 +1,9 @@
 #![allow(dead_code)]
 
 mod client_budget;
+mod opaque_library;
+#[allow(unused_imports)]
+pub(crate) use opaque_library::{OPAQUE_LIBRARY, build_opaque_library};
 pub(crate) mod sanitizer_controls;
 pub(crate) use std::fs;
 use std::path::{Path, PathBuf};
@@ -130,10 +133,16 @@ pub(crate) fn assert_generated_llvm_has_sanitizer_hooks(llvm_ir: &str) {
 }
 
 const ASYNC_RUNTIME_C: &str = include_str!("../../src/commands/io_runtime.c");
-/// Vendored Ryu digit core followed by Ashe's Float64 layout (one translation unit).
+/// Vendored Ryu binary64 digit core followed by Ashe's text layout, one
+/// translation unit per width (the Ryu units define the same static tables).
 const FLOAT64_TEXT_RUNTIME_C: &str = concat!(
     include_str!("../../src/commands/float_text/vendor/ryu/ryu_d2s.c"),
-    "\n",
+    "\n#define ASHE_FLOAT_TEXT_BINARY64 1\n",
+    include_str!("../../src/commands/float_text/ashe_float_text.c"),
+);
+const FLOAT32_TEXT_RUNTIME_C: &str = concat!(
+    include_str!("../../src/commands/float_text/vendor/ryu/ryu_f2s.c"),
+    "\n#define ASHE_FLOAT_TEXT_BINARY32 1\n",
     include_str!("../../src/commands/float_text/ashe_float_text.c"),
 );
 pub(crate) const IO_BRIDGE_TEST_STUB: &str = r#"
@@ -247,6 +256,7 @@ fn assert_sanitized_ir_execution(llvm_ir: &str, expected_stdout: &str) {
     let uses_async_runtime = llvm_ir.contains("call ptr @ashe_io_queue_create")
         || llvm_ir.contains("call i1 @ashe_io_prepare_park(ptr");
     let uses_float64_text = llvm_ir.contains("call ptr @ashe_float64_text(");
+    let uses_float32_text = llvm_ir.contains("call ptr @ashe_float32_text(");
     let needs_c_source = uses_async_runtime || uses_float64_text;
     if needs_c_source {
         let mut source = String::new();
@@ -257,6 +267,11 @@ fn assert_sanitized_ir_execution(llvm_ir: &str, expected_stdout: &str) {
             source.push_str(FLOAT64_TEXT_RUNTIME_C);
         }
         fs::write(&c_path, source).expect("write runtime support source");
+    }
+    let c32_path = stem.with_extension("float32.c");
+    let _c32_file = BuiltFile(c32_path.clone());
+    if uses_float32_text {
+        fs::write(&c32_path, FLOAT32_TEXT_RUNTIME_C).expect("write binary32 text source");
     }
 
     for (profile, optimization_flag) in [("debug", "-O0"), ("release", "-O2")] {
@@ -277,6 +292,9 @@ fn assert_sanitized_ir_execution(llvm_ir: &str, expected_stdout: &str) {
             .args(needs_c_source.then_some("-x"))
             .args(needs_c_source.then_some("c"))
             .args(needs_c_source.then_some(c_path.as_os_str()))
+            .args(uses_float32_text.then_some("-x"))
+            .args(uses_float32_text.then_some("c"))
+            .args(uses_float32_text.then_some(c32_path.as_os_str()))
             .args(uses_async_runtime.then_some("-pthread"))
             .arg("-o")
             .arg(&executable_path)

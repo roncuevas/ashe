@@ -8,7 +8,8 @@ not), on the same package. `field` and `requirement` compare a member with its
 owner in the same way; they are the `--suite members` cases. `--suite scale` and
 `--suite calls` are exploratory: one field, or one function, with 100 to 20 000
 uses. `--suite declarations` is also exploratory: `symbols` and `references` over
-one file of 100 to 20 000 structs.
+one file of 100 to 20 000 structs. `--suite types` compares `types`, for one
+offset and for a whole file of 1000 typed expressions, with `symbols`.
 
 `--baseline` adds the same `references` query on a second binary and pairs
 against it, which separates one change's effect from another's.
@@ -265,6 +266,87 @@ def expected_declarations(files: dict[str, str], count: int) -> bytes:
     return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode()
 
 
+TYPED_LINES = 500
+
+
+def types_project(lines: int = TYPED_LINES) -> dict[str, str]:
+    """Each line holds two typed expressions, the call and its argument."""
+    return {
+        "Package.ashe": 'package "Typed" {\n    version "0.1.0"\n}\n',
+        "Sources/main.ashe": "fn main() {\n" + "    print(1)\n" * lines + "}\n",
+    }
+
+
+def expected_types(files: dict[str, str], offset: int | None = None) -> bytes:
+    """The `types` document of `types_project`, for one offset or all."""
+    file = "Sources/main.ashe"
+    text = files[file]
+
+    def entry(start: int, end: int, type_: str) -> dict:
+        place = _place(file, text, start, text[start:end])
+        return {
+            "location": place["location"],
+            "range": place["range"],
+            "symbols": [],
+            "type": type_,
+        }
+
+    entries, found = [], 0
+    while (found := text.find("print(1)", found)) >= 0:
+        entries.append(entry(found, found + len("print(1)"), "Unit"))
+        entries.append(entry(found + 6, found + 7, "Int"))
+        found += 1
+    if offset is not None:
+        inside = [e for e in entries if e["range"]["start"] <= offset < e["range"]["end"]]
+        entries = [min(inside, key=lambda e: e["range"]["end"] - e["range"]["start"])]
+    document = {
+        "command": "types",
+        "files": [{"file": file, "sha256": hashlib.sha256(text.encode()).hexdigest()}],
+        "schemaVersion": 1,
+        "success": True,
+        "total": len(entries),
+        "truncated": False,
+        "types": entries,
+    }
+    return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode()
+
+
+def expected_main_symbols(files: dict[str, str]) -> bytes:
+    """The `symbols` document of a package holding only `fn main`."""
+    file = "Sources/main.ashe"
+    text = files[file]
+    start = text.index("fn main")
+    record = {
+        "abi": None,
+        "file": file,
+        "id": "Typed.main#function:main",
+        "kind": "function",
+        "library": None,
+        "location": _place(file, text, start, "fn")["location"],
+        "module": "main",
+        "name": "main",
+        "namespace": "value",
+        "package": "Typed",
+        "range": {"end": text.rindex("}") + 1, "start": start},
+        "signature": "fn main()",
+        "visibility": "private",
+    }
+    document = {"command": "symbols", "schemaVersion": 1, "success": True, "symbols": [record]}
+    return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode()
+
+
+def types_fixtures(work: Path) -> dict[str, tuple]:
+    """The same shape as `fixtures`; a list selects `types`."""
+    files = types_project()
+    root = mcl.write_files(work / "typed", files)
+    offset = files["Sources/main.ashe"].index("print(1)") + 6 + 13 * (TYPED_LINES // 2)
+    symbols = expected_main_symbols(files)
+    return {
+        "types_offset": (root, ["--offset", str(offset)], expected_types(files, offset), symbols),
+        "types_file": (root, [], expected_types(files), symbols),
+    }
+
+
 def member_fixtures(work: Path, suite: str) -> dict[str, tuple]:
     """The same shape as `fixtures`, with the owner as the baseline."""
     cases = {}
@@ -383,7 +465,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--warmup", type=int, default=5)
     p.add_argument("--repeats", type=int, default=60)
-    p.add_argument("--suite", choices=("default", "members", "scale", "calls", "declarations"), default="default")
+    p.add_argument("--suite", choices=("default", "members", "scale", "calls", "declarations", "types"), default="default")
     p.add_argument("--baseline", type=Path)
     a = p.parse_args(argv)
     if not a.binary.is_file():
@@ -395,7 +477,12 @@ def main(argv: list[str] | None = None) -> int:
     binary = a.binary.resolve()
 
     with tempfile.TemporaryDirectory(prefix="ashe-references-") as d:
-        cases = fixtures(Path(d)) if a.suite == "default" else member_fixtures(Path(d), a.suite)
+        if a.suite == "default":
+            cases = fixtures(Path(d))
+        elif a.suite == "types":
+            cases = types_fixtures(Path(d))
+        else:
+            cases = member_fixtures(Path(d), a.suite)
         report: dict = {
             "loadavg_before_run": list(os.getloadavg()),
             "warmup": a.warmup,
@@ -412,9 +499,15 @@ def main(argv: list[str] | None = None) -> int:
             def query(under_test: Path) -> list[str]:
                 if symbol is None:
                     return measure_symbols.symbols_command(under_test, root)
+                if isinstance(symbol, list):
+                    return [str(under_test), "types", "--format", "json", str(root),
+                            "--file", "Sources/main.ashe", *symbol]
                 return references_command(under_test, root, symbol)
 
-            subject = "symbols" if symbol is None else "references"
+            if isinstance(symbol, list):
+                subject = "types"
+            else:
+                subject = "symbols" if symbol is None else "references"
             commands = {subject: (query(binary), references.decode())}
             if symbols is not None:
                 commands["symbols"] = (measure_symbols.symbols_command(binary, root), symbols.decode())
@@ -468,7 +561,7 @@ def main(argv: list[str] | None = None) -> int:
     report["loadavg_after_run"] = list(os.getloadavg())
     a.output.write_text(json.dumps(report, indent=2) + "\n")
     for name, row in report["classes"].items():
-        for label in ("symbols", "references"):
+        for label in ("symbols", "references", "types"):
             if label in row:
                 m = row[label]
                 print(f"{name:7} {label:10} p50={m['p50_ms']:.2f} p95={m['p95_ms']:.2f} "

@@ -76,6 +76,42 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
     }
 
+    /// Types a floating-point literal from its context. A literal takes
+    /// `Float32` when expected to be one and otherwise is `Float64`, the
+    /// default. Each is parsed directly to its own width (never through
+    /// `Float64`), and rounding to infinity is a located error (D18).
+    fn float_literal_type(
+        &mut self,
+        expression: &Expression,
+        digits: &str,
+        expected: Option<&Type>,
+    ) -> Option<Type> {
+        let expected = match expected {
+            Some(Type::Optional(inner)) => Some(inner.as_ref()),
+            other => other,
+        };
+        let type_ = if expected == Some(&Type::Float32) {
+            Type::Float32
+        } else {
+            Type::Float64
+        };
+        let finite = match type_ {
+            Type::Float32 => digits.parse::<f32>().is_ok_and(f32::is_finite),
+            _ => digits.parse::<f64>().is_ok_and(f64::is_finite),
+        };
+        if finite {
+            return Some(type_);
+        }
+        self.error(
+            SemanticErrorKind::FloatLiteralOutOfRange {
+                literal: digits.to_owned(),
+                kind: type_,
+            },
+            expression.span,
+        );
+        None
+    }
+
     /// Types both operands of a binary operator. A literal-like operand takes
     /// its type from the other operand, so `x + 1` with `x: UInt8` types the
     /// `1` as `UInt8`.
@@ -235,7 +271,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             ExpressionKind::IntegerLiteral(digits) => {
                 self.integer_literal_type(expression, digits, false, expected)
             }
-            ExpressionKind::FloatLiteral(_) => Some(Type::Float64),
+            ExpressionKind::FloatLiteral(digits) => {
+                self.float_literal_type(expression, digits, expected)
+            }
             ExpressionKind::CharacterLiteral(_) => Some(Type::Char),
             ExpressionKind::StringLiteral(_) => Some(Type::String),
             ExpressionKind::StringInterpolation(parts) => {
@@ -791,7 +829,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         };
 
         if let Some(type_) = &result {
-            self.expression_types.insert(expression.span, type_.clone());
+            let previous = self.expression_types.insert(expression.span, type_.clone());
+            self.retyped |= previous.is_some();
             if matches!(type_, Type::Future(..)) && !self.is_repeatable_future_type(type_) {
                 self.single_use_future_expressions.insert(expression.span);
             }
@@ -804,7 +843,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 /// literal, or arithmetic and unary signs applied only to such literals.
 fn is_literal_like(expression: &Expression) -> bool {
     match &expression.kind {
-        ExpressionKind::IntegerLiteral(_) => true,
+        ExpressionKind::IntegerLiteral(_) | ExpressionKind::FloatLiteral(_) => true,
         ExpressionKind::Unary {
             operator: UnaryOperator::Positive | UnaryOperator::Negative | UnaryOperator::BitwiseNot,
             operand,

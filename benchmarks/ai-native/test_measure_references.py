@@ -57,6 +57,15 @@ class ExpectedDocumentTest(unittest.TestCase):
         self.assertTrue(covered[2].startswith("fn main()"))
         self.assertEqual([s["location"]["line"] for s in symbols], [1, 2, 3])
 
+    def test_type_places_cover_the_call_and_its_argument(self) -> None:
+        files = mr.types_project(lines=2)
+        text = files["Sources/main.ashe"]
+        entries = json.loads(mr.expected_types(files))["types"]
+        covered = [text[e["range"]["start"]:e["range"]["end"]] for e in entries]
+        self.assertEqual(covered, ["print(1)", "1"] * 2)
+        one = json.loads(mr.expected_types(files, entries[1]["range"]["start"]))
+        self.assertEqual(one["types"], [entries[1]])
+
     def test_missing_binary_is_rejected(self) -> None:
         with self.assertRaises(SystemExit):
             mr.main(["--binary", "/nonexistent/ashe", "--output", "unused.json"])

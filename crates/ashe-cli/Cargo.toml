@@ -43,6 +43,7 @@ http = ["dep:reqwest"]
 tokio = { version = "=1.54.2", default-features = false, features = ["macros", "net", "rt", "sync", "time"] }
 
 [dev-dependencies]
+ashe-ast = { path = "../ashe-ast", version = "0.1.0" }
 tokio = { version = "=1.54.2", default-features = false, features = ["macros", "rt", "sync", "time"] }
 
 [[bin]]

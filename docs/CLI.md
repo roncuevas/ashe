@@ -20,6 +20,8 @@ ashe bridge discover <AsheBridge.toml> [--offline]
 ashe check <source-file> --diagnostics json
 ashe symbols --format json <package-root>
 ashe references --format json <package-root> (--symbol <id> | --file <path> --offset <byte>)
+ashe types --format json <package-root> --file <path> --offset <byte>
+ashe types --format json <package-root> --file <path> [--start <byte> --end <byte>] [--limit <count>]
 ashe --version
 ```
 
@@ -49,6 +51,28 @@ Struct fields, enum cases and protocol requirements have the id `{owner id}.{mem
 Built-in members, tuple indices, cases of `Result` and the other synthetic enums, generic type parameters and argument labels are not supported. Neither `references` nor `relatedTo` is by itself a safe rename set.
 
 The response is in [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md), section 8. `target.kind` and `target.name` were added to schema version 1; no field changed. Consumers must ignore fields they do not know.
+
+## Expression types
+
+`ashe types` prints the types of expressions of one source file of the root package. It has the same checks and read-only behaviour as `symbols`, and answers nothing for a program that fails them.
+
+```text
+{ "schemaVersion": 1, "command": "types", "success": true,
+  "total": 1, "truncated": false,
+  "types": [ { "range": {"start","end"}, "location": {"line","column"},
+               "type": "Array<Point>", "symbols": ["Pkg.main#struct:Point"] } ],
+  "files": [ { "file", "sha256" } ] }
+```
+
+- **Selection.** Without one, every typed expression of the file, with no limit. `--start`/`--end` (both, `start <= end`, half open) keep those lying wholly inside the range; one that only overlaps it is left out. `--limit n` (`n >= 1`) keeps the first `n`. `total` counts the matches before the limit; `truncated` says whether any was left out. `--offset` answers the shortest typed expression holding that byte and takes no other selector.
+- **Order.** `(range.start, range.end)` ascending, so of two expressions that start together the inner one comes first. No two entries share a range.
+- **Offsets** are UTF-8 bytes of the file. `location.column` counts characters.
+- **No type.** Only expressions have one: a name at its declaration does not. Neither does a callee that names a function or a method. The target of an assignment (`v`, `p.x`, `l[0]`) is an expression and has one. `--offset` there answers the enclosing typed expression, or `query.no_type_at_position`.
+- **Type text**, fixed by the query and independent of diagnostic wording: `Int`, `Int8`, `Int16`, `Int32`, `UInt`, `UInt8`, `UInt16`, `UInt32`, `Float32`, `Float64`, `Bool`, `Char`, `String`, `Unit`, `Error`, `OverflowError`, `DivisionError`, `BoundsError`, `ArithmeticError`, `ConversionError`; the source name of a declared struct or enum; a type parameter's name; `Array<T>`, `Result<T, E>`, `(A, B)`, `T?`, `Future<T>` and `Future<T, E>`. `Unit` and `Future` cannot be written in source. An alias is resolved to its target. A literal argument of an integer conversion has the target's type when it fits.
+- **Identity.** `symbols` lists, sorted and without repeats, the canonical ids of the declared structs and enums composing the type; two declarations with one name differ only there.
+- **Errors.** `query.unknown_file` (not a source file of the root package; dependency, `Std` and generated files are not answered) and `query.no_type_at_position`.
+
+Mandatory limits for context and transport are to be defined before the query is exposed through MCP.
 
 ## Shared-library builds
 

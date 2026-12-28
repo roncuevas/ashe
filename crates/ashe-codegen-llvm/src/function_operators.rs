@@ -135,21 +135,22 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 expression.span,
             );
         }
-        let (ty, opcode) = match (&left_value.type_, operator) {
-            (Type::Float64, BinaryOperator::Add) => ("double", "fadd"),
-            (Type::Float64, BinaryOperator::Subtract) => ("double", "fsub"),
-            (Type::Float64, BinaryOperator::Multiply) => ("double", "fmul"),
-            (Type::Float64, BinaryOperator::Divide) => ("double", "fdiv"),
-            _ => {
-                self.report(
-                    CodegenErrorKind::UnsupportedExpression("arithmetic operand type"),
-                    expression.span,
-                );
-                return Value {
-                    type_: expression.type_.clone(),
-                    operand: "undef".to_owned(),
-                };
-            }
+        let opcode = match operator {
+            BinaryOperator::Add => Some("fadd"),
+            BinaryOperator::Subtract => Some("fsub"),
+            BinaryOperator::Multiply => Some("fmul"),
+            BinaryOperator::Divide => Some("fdiv"),
+            _ => None,
+        };
+        let (Some(ty), Some(opcode)) = (float_llvm_type(&left_value.type_), opcode) else {
+            self.report(
+                CodegenErrorKind::UnsupportedExpression("arithmetic operand type"),
+                expression.span,
+            );
+            return Value {
+                type_: expression.type_.clone(),
+                operand: "undef".to_owned(),
+            };
         };
         let result = self.temp();
         let _ = writeln!(
@@ -251,5 +252,15 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             type_: Type::Bool,
             operand: result,
         }
+    }
+}
+
+/// The LLVM type of a binary floating-point value: `float` for binary32 and
+/// `double` for binary64. Returns `None` for every other type.
+pub(super) fn float_llvm_type(type_: &Type) -> Option<&'static str> {
+    match type_ {
+        Type::Float32 => Some("float"),
+        Type::Float64 => Some("double"),
+        _ => None,
     }
 }

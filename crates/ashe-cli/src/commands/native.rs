@@ -16,12 +16,18 @@ pub(super) struct ToolFailure {
     pub(super) message: String,
 }
 
-/// Private Ryu-backed Float64 text support: vendored digit core plus Ashe's
-/// layout (docs/FLOAT64_TEXT_FORMAT.md). Compiled only for programs whose IR
-/// calls `ashe_float64_text`.
+/// Private Ryu-backed float text support: a vendored digit core plus Ashe's
+/// layout (docs/FLOAT64_TEXT_FORMAT.md). Each width is compiled only for
+/// programs whose IR calls its runtime function. The layout file selects the
+/// wrapper for the width defined before it.
 const FLOAT64_TEXT_C: &str = concat!(
     include_str!("float_text/vendor/ryu/ryu_d2s.c"),
-    "\n",
+    "\n#define ASHE_FLOAT_TEXT_BINARY64 1\n",
+    include_str!("float_text/ashe_float_text.c"),
+);
+const FLOAT32_TEXT_C: &str = concat!(
+    include_str!("float_text/vendor/ryu/ryu_f2s.c"),
+    "\n#define ASHE_FLOAT_TEXT_BINARY32 1\n",
     include_str!("float_text/ashe_float_text.c"),
 );
 
@@ -31,6 +37,7 @@ pub(super) struct NativeOutputSettings<'a> {
     pub(super) uses_async_runtime: bool,
     pub(super) uses_http_runtime: bool,
     pub(super) uses_float64_text: bool,
+    pub(super) uses_float32_text: bool,
     pub(super) libraries: &'a [String],
     pub(super) exported_symbols: &'a [String],
 }
@@ -47,6 +54,7 @@ pub(super) fn compile_native(
         uses_async_runtime,
         uses_http_runtime,
         uses_float64_text,
+        uses_float32_text,
         libraries,
         exported_symbols,
     } = settings;
@@ -72,6 +80,7 @@ pub(super) fn compile_native(
                 uses_http_runtime,
                 libraries,
                 uses_float64_text,
+                uses_float32_text,
                 exported_symbols,
             },
         );
@@ -143,11 +152,12 @@ pub(super) fn compile_native(
             None
         };
 
-        let float64_text_object = if uses_float64_text {
-            Some(stage_float64_text_object(staging_directory, profile)?)
-        } else {
-            None
-        };
+        let float_text_objects = stage_float_text_objects(
+            staging_directory,
+            profile,
+            uses_float64_text,
+            uses_float32_text,
+        )?;
 
         let mut oso_prefix = staging_directory.as_os_str().to_os_string();
         oso_prefix.push(std::path::MAIN_SEPARATOR.to_string());
@@ -162,7 +172,7 @@ pub(super) fn compile_native(
             .arg(oso_prefix)
             .arg(&object_file)
             .args(async_runtime_object.iter())
-            .args(float64_text_object.iter());
+            .args(float_text_objects.iter());
         if uses_async_runtime {
             // Foreign static wrappers can introduce bridge references; GNU ld will not rescan an archive.
             append_libraries(&mut linker, libraries);
@@ -188,16 +198,17 @@ pub(super) fn compile_native(
             .current_dir(staging_directory);
         run_tool(&mut dsymutil, "dsymutil", "generating the dSYM bundle")?;
     } else {
-        let float64_text_object = if uses_float64_text {
-            Some(stage_float64_text_object(staging_directory, profile)?)
-        } else {
-            None
-        };
+        let float_text_objects = stage_float_text_objects(
+            staging_directory,
+            profile,
+            uses_float64_text,
+            uses_float32_text,
+        )?;
         let mut clang = Command::new("clang");
         clang
             .arg("-g")
             .arg(profile.optimization_flag())
-            .args(float64_text_object.iter())
+            .args(float_text_objects.iter())
             .arg("-Wno-override-module")
             .arg("-x")
             .arg("ir")
@@ -259,6 +270,7 @@ fn compile_library(
         uses_async_runtime,
         uses_http_runtime,
         uses_float64_text,
+        uses_float32_text,
         libraries,
         exported_symbols,
         ..
@@ -333,11 +345,12 @@ fn compile_library(
     } else {
         None
     };
-    let float64_text_object = if uses_float64_text {
-        Some(stage_float64_text_object(staging_directory, profile)?)
-    } else {
-        None
-    };
+    let float_text_objects = stage_float_text_objects(
+        staging_directory,
+        profile,
+        uses_float64_text,
+        uses_float32_text,
+    )?;
     let io_bridge_archive = if uses_async_runtime {
         Some(write_io_bridge_archive(
             staging_directory,
@@ -357,7 +370,7 @@ fn compile_library(
     linker
         .arg(&object_file)
         .args(async_runtime_object.iter())
-        .args(float64_text_object.iter())
+        .args(float_text_objects.iter())
         .args(io_bridge_archive.iter())
         .arg("-o")
         .arg(output);
@@ -383,26 +396,55 @@ fn compile_library(
     run_tool(&mut linker, "clang", "building a shared library")
 }
 
-/// Stages the Float64 text unit and compiles it with hidden visibility so its
-/// symbols do not leave a shared library.
-fn stage_float64_text_object(
+/// Stages the float text units the program calls. Each width is its own
+/// translation unit, so a program never links the tables of a width it does not
+/// print.
+fn stage_float_text_objects(
     staging_directory: &Path,
     profile: BuildProfile,
+    binary64: bool,
+    binary32: bool,
+) -> Result<Vec<PathBuf>, ToolFailure> {
+    let mut objects = Vec::new();
+    if binary64 {
+        objects.push(stage_float_text_object(
+            staging_directory,
+            profile,
+            ("ashe-float64-text", FLOAT64_TEXT_C, "Float64"),
+        )?);
+    }
+    if binary32 {
+        objects.push(stage_float_text_object(
+            staging_directory,
+            profile,
+            ("ashe-float32-text", FLOAT32_TEXT_C, "Float32"),
+        )?);
+    }
+    Ok(objects)
+}
+
+/// Stages one float text unit and compiles it with hidden visibility so its
+/// symbols do not leave a shared library. `unit` is (file stem, source, label).
+fn stage_float_text_object(
+    staging_directory: &Path,
+    profile: BuildProfile,
+    unit: (&str, &str, &str),
 ) -> Result<PathBuf, ToolFailure> {
-    let source = staging_directory.join("ashe-float64-text.c");
+    let (stem, text, label) = unit;
+    let source = staging_directory.join(format!("{stem}.c"));
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&source)
         .and_then(|mut file| {
             use std::io::Write;
-            file.write_all(FLOAT64_TEXT_C.as_bytes())
+            file.write_all(text.as_bytes())
         })
         .map_err(|error| ToolFailure {
-            code: "io.write_float64_text",
-            message: format!("unable to stage Float64 text support: {error}"),
+            code: "io.write_float_text",
+            message: format!("unable to stage {label} text support: {error}"),
         })?;
-    let object = staging_directory.join("ashe-float64-text.o");
+    let object = staging_directory.join(format!("{stem}.o"));
     let mut compiler = Command::new("clang");
     compiler
         .arg("-fPIC")
@@ -420,7 +462,7 @@ fn stage_float64_text_object(
     file_map.push(staging_directory.as_os_str());
     file_map.push("=.");
     compiler.arg(file_map);
-    run_tool(&mut compiler, "clang", "compiling Float64 text support")?;
+    run_tool(&mut compiler, "clang", "compiling float text support")?;
     Ok(object)
 }
 

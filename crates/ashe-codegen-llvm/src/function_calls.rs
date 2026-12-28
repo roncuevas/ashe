@@ -1,3 +1,4 @@
+use super::function_operators::float_llvm_type;
 use super::*;
 use ashe_ir::IntegerKind;
 
@@ -21,14 +22,25 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let shadowed = self.module.functions.contains_key(function)
             || self.module.foreign_functions.contains_key(function);
         let integer_target = IntegerKind::from_type_name(function).filter(|_| !shadowed);
-        if (integer_target.is_some() || (!shadowed && matches!(function, "Float" | "Float64")))
-            && arguments.len() == 1
-        {
+        let float_target = match function {
+            _ if shadowed => None,
+            "Float32" => Some(Type::Float32),
+            "Float" | "Float64" => Some(Type::Float64),
+            _ => None,
+        };
+        if (integer_target.is_some() || float_target.is_some()) && arguments.len() == 1 {
             let value = self.expression(&arguments[0]);
-            if let Some(target) = integer_target
-                && !(target == IntegerKind::INT && value.type_ == Type::Float64)
-            {
-                let Type::Integer(source) = arguments[0].type_ else {
+            if let Some(target) = float_target {
+                return self.float_conversion(target, value, expression.span);
+            }
+            let target = integer_target.expect("a conversion has a float or integer target");
+            if let Type::Integer(source) = arguments[0].type_ {
+                return self.integer_conversion(source, target, value);
+            }
+            let float = match value.type_ {
+                Type::Float32 => self.widen_float32(value),
+                Type::Float64 => value,
+                _ => {
                     self.report(
                         CodegenErrorKind::UnsupportedExpression("integer conversion operand"),
                         expression.span,
@@ -37,38 +49,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                         type_: expression.type_.clone(),
                         operand: "undef".to_owned(),
                     };
-                };
-                return self.integer_conversion(source, target, value);
-            }
-            match (integer_target, &value.type_) {
-                (Some(_), Type::Float64) => {
-                    return self.checked_float_to_integer(IntegerKind::INT, value, expression.span);
                 }
-                (None, Type::Integer(kind)) => {
-                    let result = self.temp();
-                    let _ = writeln!(
-                        self.output,
-                        "  {result} = sitofp {} {} to double",
-                        llvm_integer(*kind),
-                        value.operand
-                    );
-                    return Value {
-                        type_: Type::Float64,
-                        operand: result,
-                    };
-                }
-                (None, Type::Float64) => return value,
-                _ => {
-                    self.report(
-                        CodegenErrorKind::UnsupportedExpression("numeric conversion operand"),
-                        expression.span,
-                    );
-                    return Value {
-                        type_: expression.type_.clone(),
-                        operand: "undef".to_owned(),
-                    };
-                }
-            }
+            };
+            return self.checked_float_to_integer(target, float, expression.span);
         }
         if function == "print" {
             if let [argument] = arguments {
@@ -310,6 +293,68 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         Value {
             type_: optional_type.clone(),
             operand: value,
+        }
+    }
+
+    /// Lowers an explicit floating-point conversion whose argument has already
+    /// been checked by the analyzer. `Int` rounds to nearest with ties to even
+    /// (`sitofp`); `Float32` widens exactly to `Float64` (`fpext`).
+    fn float_conversion(&mut self, target: Type, value: Value, span: Span) -> Value {
+        let llvm_target = float_llvm_type(&target);
+        match (&target, &value.type_) {
+            (Type::Float32 | Type::Float64, Type::Integer(source)) => {
+                let result = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {result} = sitofp {} {} to {}",
+                    llvm_integer(*source),
+                    value.operand,
+                    llvm_target.expect("float conversion target")
+                );
+                Value {
+                    type_: target,
+                    operand: result,
+                }
+            }
+            (Type::Float64, Type::Float32) => self.widen_float32(value),
+            (Type::Float32, Type::Float64) => {
+                let result = self.temp();
+                let _ = writeln!(
+                    self.output,
+                    "  {result} = fptrunc double {} to float",
+                    value.operand
+                );
+                Value {
+                    type_: target,
+                    operand: result,
+                }
+            }
+            (Type::Float32, Type::Float32) | (Type::Float64, Type::Float64) => value,
+            _ => {
+                self.report(
+                    CodegenErrorKind::UnsupportedExpression("numeric conversion operand"),
+                    span,
+                );
+                Value {
+                    type_: target,
+                    operand: "undef".to_owned(),
+                }
+            }
+        }
+    }
+
+    /// Widens a binary32 value to binary64. The conversion is exact, so it is
+    /// used only to reuse binary64 checks such as `Int(Float64)`.
+    pub(super) fn widen_float32(&mut self, value: Value) -> Value {
+        let result = self.temp();
+        let _ = writeln!(
+            self.output,
+            "  {result} = fpext float {} to double",
+            value.operand
+        );
+        Value {
+            type_: Type::Float64,
+            operand: result,
         }
     }
 }

@@ -66,3 +66,12 @@ fn rejects_recursive_and_duplicate_type_aliases() {
         );
     }
 }
+
+#[test]
+fn a_method_on_the_wrong_receiver_reports_errors_and_does_not_panic() {
+    // Recovery types the receiver twice.
+    for call in ["x.checkedAt(0)", "x.append(0)"] {
+        let source = format!("fn main() {{ const x = 1 const y = {call} }}");
+        analyze_source(&source).expect_err("an Int has no array methods");
+    }
+}

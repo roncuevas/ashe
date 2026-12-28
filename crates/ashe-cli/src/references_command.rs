@@ -69,6 +69,9 @@ fn report(root: &std::path::Path, error: QueryError) {
                 vec![diagnostics::ambiguous(root, message, candidates)],
             );
         }
+        QueryError::UnknownFile(_) | QueryError::NoTypeAtPosition { .. } => {
+            unreachable!("`references` asks for no types")
+        }
     }
 }
 

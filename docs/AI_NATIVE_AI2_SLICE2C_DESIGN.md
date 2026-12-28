@@ -1,6 +1,6 @@
 # AI-2 slice 2c: expression types (design)
 
-**Status:** H1–H5 approved on 2026-12-28 (section 8). Implementation is **authorized** in its own pull request, which is not to be merged without authorization; it is **not implemented** yet. It details section 7 of [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md) under the approved E1–E6. Partial analysis and AI-3 are not authorized.
+**Status:** H1–H5 approved on 2026-12-28 (section 8). **2c is closed** (PR #136, section 10). It details section 7 of [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md) under the approved E1–E6. Partial analysis is not authorized; [AI-3](AI_NATIVE_AI3_DESIGN.md) was decided later.
 
 ## 1. Scope
 
@@ -63,6 +63,7 @@ The vocabulary is the one diagnostics use (H2), but the query has **its own form
 ```text
 type     = "Int" | "Int8" | … | "UInt64" | "Float64" | "Bool" | "Char" | "String"
          | "Unit" | "Error" | "OverflowError" | "DivisionError" | "BoundsError"
+         | "ArithmeticError" | "ConversionError"
          | name                               (declared struct or enum, or type parameter)
          | "Array<" type ">" | "Result<" type ", " type ">"
          | "Future<" type [", " type] ">"     (value, then error if it can fail)
@@ -77,6 +78,7 @@ type     = "Int" | "Int8" | … | "UInt64" | "Float64" | "Bool" | "Char" | "Stri
 Identities come from `Type`, never from the text (H3):
 
 - **Declared structs and enums** carry the name the resolver built. `ashe-modules` exports the function that builds it (`canonical_name`, private today); the query applies it to the declarations it already lists and looks the `Type` name up in that map. The text uses the source name, so two declarations with one name differ only in `symbols`.
+- **`ArithmeticError` and `ConversionError`** are enums of the compiler with no declaration and no id; they keep their name.
 - **Synthetic `Result` enums** are rebuilt from `Analysis.synthetic_enums`, recursively.
 
 A name that neither map explains is a bug: the query fails instead of printing it.
@@ -110,7 +112,7 @@ Suspending the 0.25 ms gate (H5) keeps its measurements, A/A controls and accumu
 
 ## 7. Delivery
 
-One pull request: `ashe-query` (selection and rendering), `ashe-cli` (command), `ashe-modules` (one function made public), tests, docs. No change to `ashe-semantics` is expected; needing one means this design is wrong and goes back to review. Partial analysis and AI-3 are not part of it.
+One pull request: `ashe-query` (selection and rendering), `ashe-cli` (command), `ashe-modules` (one function made public), tests, docs. No change to `ashe-semantics` behaviour is expected; needing one means this design is wrong and goes back to review. Partial analysis and AI-3 are not part of it.
 
 ## 8. Decisions
 
@@ -123,3 +125,40 @@ Approved on 2026-12-28.
 | H3 | Type text plus the canonical ids of the symbols composing it, taken from semantic information, never parsed from the text |
 | H4 | Whole-file queries without a mandatory limit in the local CLI, plus range selection and an optional limit; limits for MCP are defined before that exposure |
 | H5 | The 0.25 ms gate is suspended while #133 is open; the other budgets and all evidence stay |
+
+## 9. Results (2026-12-28)
+
+- **Delivered:** `ashe types` as in sections 3 and 4. `ashe-semantics` gains only the debug assertion of criterion 3, made at the end of an analysis that reported no error: recovery from an error may type a span twice (a method on the wrong receiver does), so an assertion at each insertion panicked in debug builds where diagnostics were due. Review found it; a regression test covers it. `ashe-modules` also gets a one-line fix: `SourceFile::local_offset` overflowed in debug builds for an offset before the file.
+- **Criteria:** `crates/ashe-cli/tests/symbols/types.rs` covers 1–5 and 7. For 6, 467 `check`, `symbols` and `references` comparisons against `main` at `5b50a58` over the repository's `.ashe` files gave no difference; `build` behaviour is covered by the existing suite.
+- **Cost**, taken against `main` at `4e8eea0`, before #135 was merged into this branch and before the assertion moved; Release, macOS ARM64, shared host under load, Rust 1.100.1; files `results/ai2-slice2c-*` under `benchmarks/ai-native/`:
+
+| Measurement | Result (paired median) | Limit |
+|---|---|---|
+| `types --offset` against `symbols` | -0.14 ms, +0.08 MiB | +2 ms, +2 MiB |
+| whole file, 1,000 typed expressions, against `symbols` | +1.51 ms, +0.25 MiB | +5 ms, +4 MiB |
+| `check`, `build`, `symbols`, `references` against `main`, RSS | at most +0.09 MiB | +0.5 MiB |
+
+- The first version built a JSON tree of the whole answer and used +4.21 MiB on the whole-file case, over the limit; entries are now serialized one at a time.
+- **Latency against `main`** (gate suspended, H5) is inconclusive: small `check` read +0.25 ms (95% interval +0.12 to +0.51), while the A/A intervals of `check` and `symbols` in the same session spanned -0.55 to +0.24 ms. It is not evidence that there is no regression.
+- **Output size:** 461 bytes for one expression and 193,729 bytes for the 1,000-expression file, about 194 bytes per entry.
+- **Outside 2c:** diagnostics can still print internal names such as `__ashe…`; the queries' own output does not.
+
+### Final measurement before merge
+
+`4fea779` against `main` at `5b50a58`, Release, load 4–13; files `results/ai2-slice2c-final-4fea779-*`. The measurements above are kept as taken.
+
+| Measurement | Result (paired median) | Limit |
+|---|---|---|
+| `types --offset` against `symbols` | +0.04 ms, +0.05 MiB | +2 ms, +2 MiB |
+| whole file, 1,000 typed expressions, against `symbols` | +1.31 ms, +0.20 MiB | +5 ms, +4 MiB |
+| `check` RSS, large | +0.44 MiB; +0.45 MiB when repeated (95% interval +0.44 to +0.48) | +0.5 MiB |
+| `references` RSS, large | +0.36 MiB | +0.5 MiB |
+| every other RSS delta of the four commands | at most +0.20 MiB | +0.5 MiB |
+
+- **Narrow margin.** The budget passes. In a separate 30-sample run with `/usr/bin/time -l` on the large `check` fixture, peak memory footprint rose 0.50 MiB and RSS 0.47 MiB; a build with `ashe-semantics` as in `main` rose 0.18 and 0.15. So about 0.3 MiB comes from recording repeated typing for the debug assertion, in Release too, where nothing reads it. Why a flag costs that much is not established. Compiling the flag only under `debug_assertions` is left as technical debt.
+- **Latency** of the existing commands stays **inconclusive** (gate suspended, #133): large `check` read +0.29 and +0.24 ms; `build` paired medians ranged from -3.7 to +2.1 ms with intervals several ms wide. Neither is evidence that there is no regression.
+- **Raw data** of all `ai2-slice2c-*` files was scanned: no user or host names, home paths, addresses or credentials; they hold timings, hashes, the OS version and temporary binary paths.
+
+## 10. Closure
+
+PR #136 was authorized at `4fea779` on the condition of repeated measurements and gates, and merged as `6f880d1` from head `aaa8607`, which adds only documentation and benchmark data. On that head CI, Fedora 44, the three fuzzers, GitGuardian and Codex passed with no open thread. The push runs on `6f880d1` passed. Accepted with it: the `local_offset` fix, the `ashe-ast` test dependency and the entry-by-entry serialization.

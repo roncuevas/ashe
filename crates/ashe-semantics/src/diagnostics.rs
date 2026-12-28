@@ -88,6 +88,10 @@ pub enum SemanticErrorKind {
         literal: String,
         kind: crate::IntegerKind,
     },
+    FloatLiteralOutOfRange {
+        literal: String,
+        kind: Type,
+    },
     MissingTry,
     UnnecessaryTry,
     UnhandledError(Type),
@@ -116,6 +120,7 @@ pub enum SemanticErrorKind {
     RecursiveValueType(String),
     UnsupportedProtocol(String),
     UnsupportedIntegerConversion(String),
+    UnsupportedFloatConversion(String),
     DuplicateProtocolConformance(String),
     DuplicateProtocolDeclaration(String),
     DuplicateProtocolProperty(String),
@@ -336,6 +341,9 @@ impl SemanticError {
             SemanticErrorKind::IntegerDivisionByZero => {
                 "division by zero in constant expression".to_owned()
             }
+            SemanticErrorKind::FloatLiteralOutOfRange { literal, kind } => {
+                format!("floating-point literal {literal} is out of range for {kind}")
+            }
             SemanticErrorKind::MissingTry => {
                 "this operation can fail; handle it with `try`".to_owned()
             }
@@ -441,6 +449,9 @@ impl SemanticError {
             SemanticErrorKind::UnsupportedIntegerConversion(reason) => {
                 format!("unsupported integer conversion: {reason}")
             }
+            SemanticErrorKind::UnsupportedFloatConversion(reason) => {
+                format!("unsupported floating-point conversion: {reason}")
+            }
             SemanticErrorKind::DuplicateProtocolDeclaration(name) => {
                 format!("protocol `{name}` is declared more than once")
             }
@@ -467,6 +478,7 @@ impl fmt::Display for Type {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Type::Integer(kind) => formatter.write_str(&kind.name()),
+            Type::Float32 => formatter.write_str("Float32"),
             Type::Float64 => formatter.write_str("Float64"),
             Type::Bool => formatter.write_str("Bool"),
             Type::Char => formatter.write_str("Char"),
