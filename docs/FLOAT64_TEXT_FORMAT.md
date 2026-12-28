@@ -121,3 +121,15 @@ Visibility: every Ryu and layout symbol in the executable is non-external. The o
 Compiler binary (debug, `ashe`): 76,074,424 → 76,158,328 bytes (+83,904, +0.11 %); the compiler embeds the layout and Ryu source text. The release compiler was not measured.
 
 Limits: the debug and release profiles only, on macOS ARM64; the Linux executable size and link time were not measured on native hardware. Build measurements are single-process wall times with no pinning.
+
+## 8. Technical debt (recorded, not implemented)
+
+Owner decision on integrating CORE-2B-0, 2026-12-28. None of these items is in the CORE-2B-0 scope.
+
+- **Reusable compiled runtime object cache.** The Ryu and layout unit (73 ms at `-O0`, 132 ms at `-O2`) and the async IO runtime are compiled on every build that uses them. The cache must be general runtime infrastructure for every staged runtime unit, not a Ryu-only mechanism. Key it on the source, the vendored upstream commit, the compiler and the flags.
+- **Dead stripping and section removal.** The native link passes neither `-dead_strip` nor `--gc-sections`. The measured effect on the Float64 executable is small (240 bytes when the formatter is used). Evaluate it on both platforms before any change.
+- **LTO evaluation.** Not evaluated. Measure build time, executable size and runtime before proposing it.
+- **Linux native size and link time.** Measured only on macOS ARM64. Measure executable size, link time and the first-run effect on native Linux x86_64 and aarch64.
+- **Release compiler size.** Only the debug compiler binary was measured (+83,904 bytes, +0.11 %).
+- **Vendored upstream warnings.** Six `unused-function` warnings from Ryu helpers used only by the Float32 path. They are kept unmodified so the vendored file stays identical to upstream `4c0618b`.
+
