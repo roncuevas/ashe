@@ -116,7 +116,7 @@ fn render(found: &References) -> String {
         "command": COMMAND,
         "success": true,
         "target": target,
-        "references": found.references.iter().map(place_value).collect::<Vec<_>>(),
+        "references": [],
         "files": found
             .files
             .iter()
@@ -137,7 +137,39 @@ fn render(found: &References) -> String {
             .collect::<Vec<_>>()
             .into();
     }
-    serde_json::to_string_pretty(&document).expect("reference document serializes")
+    with_references(&pretty(&document), &found.references)
+}
+
+fn pretty(value: &Value) -> String {
+    serde_json::to_string_pretty(value).expect("reference document serializes")
+}
+
+/// Fills the empty `references` array one place at a time, so the uses of a
+/// declaration are never all held as JSON values. The result is what printing
+/// the whole document at once gives.
+fn with_references(document: &str, references: &[Place]) -> String {
+    // The quotes of a string are escaped, so only the key can match.
+    const EMPTY: &str = "\n  \"references\": []";
+    let (head, tail) = document
+        .split_once(EMPTY)
+        .expect("the document has an empty `references` array");
+    if references.is_empty() {
+        return document.to_owned();
+    }
+    let mut out = String::from(head);
+    out.push_str("\n  \"references\": [");
+    for (index, place) in references.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        for line in pretty(&place_value(place)).lines() {
+            out.push_str("\n    ");
+            out.push_str(line);
+        }
+    }
+    out.push_str("\n  ]");
+    out.push_str(tail);
+    out
 }
 
 fn place_value(place: &Place) -> Value {
@@ -152,6 +184,36 @@ fn place_value(place: &Place) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn streamed_references_print_as_the_whole_document_would() {
+        let place = |offset: usize| Place {
+            // Text that would confuse a naive splice or re-indent.
+            file: "a \"references\": []\n\t\u{e9}.ashe".into(),
+            range: ashe_ir::Span {
+                start: offset,
+                end: offset + 1,
+            },
+            location: ashe_query::Location {
+                line: 1,
+                column: offset + 1,
+            },
+            origin: ashe_query::Origin::Source,
+        };
+        for count in [0, 1, 3] {
+            let references: Vec<Place> = (0..count).map(place).collect();
+            let values: Vec<Value> = references.iter().map(place_value).collect();
+            let whole =
+                json!({ "command": "x\n  \"references\": []", "references": values, "z": 1 });
+            let mut empty = whole.clone();
+            empty["references"] = json!([]);
+            assert_eq!(
+                with_references(&pretty(&empty), &references),
+                pretty(&whole),
+                "{count}"
+            );
+        }
+    }
 
     #[test]
     fn accepts_one_selector_and_rejects_the_rest() {
