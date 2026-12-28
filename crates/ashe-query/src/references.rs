@@ -5,6 +5,7 @@
 //! resolver and the analyzer. This module only attaches identities, name ranges
 //! and provenance.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
@@ -14,8 +15,9 @@ use ashe_loader::GeneratedModules;
 use ashe_modules::{DeclarationKind, ModuleId, ModuleSource};
 use sha2::{Digest, Sha256};
 
-use crate::collect::{location, push_module};
+use crate::collect::push_module;
 use crate::locals::locals;
+use crate::positions::Positions;
 use crate::symbol::{Kind, Location, SymbolRecord};
 use crate::{QueryError, load, load_references};
 
@@ -206,6 +208,8 @@ pub(crate) struct Index<'a> {
     pub(crate) modules: HashMap<&'a ModuleId, &'a ModuleSource>,
     files: HashMap<&'a str, &'a ModuleSource>,
     tokens: HashMap<&'a str, Vec<Token>>,
+    /// Built for a file the first time one of its names is placed.
+    positions: HashMap<&'a str, OnceCell<Positions>>,
     /// Declarations of every loaded module, keyed as the resolver names them.
     pub(crate) records: BTreeMap<(&'a ModuleId, Kind, &'a str), SymbolRecord>,
 }
@@ -235,6 +239,10 @@ impl<'a> Index<'a> {
                     let tokens = lex(&module.source).expect("a resolved module lexes");
                     (module.display_path.as_str(), tokens)
                 })
+                .collect(),
+            positions: modules
+                .iter()
+                .map(|module| (module.display_path.as_str(), OnceCell::new()))
                 .collect(),
             records,
         }
@@ -333,7 +341,9 @@ impl<'a> Index<'a> {
         Place {
             file: file.to_owned(),
             range,
-            location: location(&module.source, range.start),
+            location: self.positions[file]
+                .get_or_init(|| Positions::new(&module.source))
+                .location(&module.source, range.start),
             origin,
         }
     }

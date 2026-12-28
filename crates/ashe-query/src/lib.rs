@@ -6,6 +6,7 @@
 
 mod collect;
 mod locals;
+mod positions;
 mod references;
 mod signature;
 mod symbol;

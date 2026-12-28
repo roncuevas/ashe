@@ -471,3 +471,22 @@ fn output_is_deterministic_and_the_tree_is_untouched() {
     assert_eq!(snapshot(&first), before);
     assert!(!first.join("Package.lock").exists());
 }
+
+/// Lines and columns in a CRLF file with multi-byte characters, a last line with
+/// no newline and an empty module beside it.
+#[test]
+fn positions_count_lines_and_characters_in_crlf_files() {
+    let main = "// é 🦀\r\nfn target() -> Int { return 1 }\r\n\r\nfn main() {\r\n    print(\"ñ\") print(target())\r\n    print(target()) }";
+    let root = write_package("crlf", &[("main.ashe", main), ("Empty.ashe", "")]);
+    let found = of(&root, "Fixture.main#function:target");
+    let places: Vec<(u64, u64)> = std::iter::once(&found["target"])
+        .chain(found["references"].as_array().expect("uses"))
+        .map(|place| {
+            (
+                place["location"]["line"].as_u64().expect("line"),
+                place["location"]["column"].as_u64().expect("column"),
+            )
+        })
+        .collect();
+    assert_eq!(places, [(2, 4), (5, 22), (6, 11)]);
+}
