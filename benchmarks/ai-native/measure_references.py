@@ -7,7 +7,8 @@ a local (the analyzer records too) with `references` of its function (it does
 not), on the same package. `field` and `requirement` compare a member with its
 owner in the same way; they are the `--suite members` cases. `--suite scale` and
 `--suite calls` are exploratory: one field, or one function, with 100 to 20 000
-uses.
+uses. `--suite declarations` is also exploratory: `symbols` and `references` over
+one file of 100 to 20 000 structs.
 
 `--baseline` adds the same `references` query on a second binary and pairs
 against it, which separates one change's effect from another's.
@@ -223,6 +224,47 @@ def expected_requirement_document(files: dict[str, str]) -> tuple[str, bytes]:
     return symbol, _member_document(files, target, [use], related)
 
 
+def declarations_project(count: int) -> dict[str, str]:
+    """One file of `count` structs, the last one used once."""
+    structs = "".join(f"struct S{i:05} {{ value: Int }}\n" for i in range(count))
+    return {
+        "Package.ashe": 'package "Declarations" {\n    version "0.1.0"\n}\n',
+        "Sources/main.ashe": structs
+        + f"fn main() {{\n    print(S{count - 1:05}(value: 1).value)\n}}\n",
+    }
+
+
+def expected_declarations(files: dict[str, str], count: int) -> bytes:
+    """The `symbols` document of `declarations_project(count)`."""
+    file = "Sources/main.ashe"
+    text = files[file]
+
+    def record(kind: str, name: str, head: str, signature: str | None) -> dict:
+        start = text.index(f"{head} {name}")
+        end = text.index("}", start) + 1
+        place = _place(file, text, start, name)
+        return {
+            "abi": None,
+            "file": file,
+            "id": f"Declarations.main#{kind}:{name}",
+            "kind": kind,
+            "library": None,
+            "location": place["location"],
+            "module": "main",
+            "name": name,
+            "namespace": "value" if kind == "function" else "type",
+            "package": "Declarations",
+            "range": {"end": end, "start": start},
+            "signature": signature,
+            "visibility": "private",
+        }
+
+    records = [record("struct", f"S{i:05}", "struct", None) for i in range(count)]
+    records.append(record("function", "main", "fn", "fn main()"))
+    document = {"command": "symbols", "schemaVersion": 1, "success": True, "symbols": records}
+    return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode()
+
+
 def member_fixtures(work: Path, suite: str) -> dict[str, tuple]:
     """The same shape as `fixtures`, with the owner as the baseline."""
     cases = {}
@@ -238,6 +280,17 @@ def member_fixtures(work: Path, suite: str) -> dict[str, tuple]:
             owned = expected_document(files, owner, "Sources/main.ashe", [("Sources/main.ashe", uses)])
             root = mcl.write_files(work / name, files)
             cases[name] = (root, expected[0], expected[1], None, (owner, owned))
+    elif suite == "declarations":
+        for count in (*SCALE[:2], 5000, *SCALE[2:]):
+            files = declarations_project(count)
+            root = mcl.write_files(work / f"declarations{count}", files)
+            cases[f"symbols{count}"] = (root, None, expected_declarations(files, count), None)
+            symbol = f"Declarations.main#struct:S{count - 1:05}"
+            document = expected_document(
+                files, symbol, "Sources/main.ashe",
+                [("Sources/main.ashe", f"print(S{count - 1:05}")],
+            )
+            cases[f"references{count}"] = (root, symbol, document, None)
     elif suite == "calls":
         for count in SCALE:
             files = dense_project(count)
@@ -330,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--warmup", type=int, default=5)
     p.add_argument("--repeats", type=int, default=60)
-    p.add_argument("--suite", choices=("default", "members", "scale", "calls"), default="default")
+    p.add_argument("--suite", choices=("default", "members", "scale", "calls", "declarations"), default="default")
     p.add_argument("--baseline", type=Path)
     a = p.parse_args(argv)
     if not a.binary.is_file():
@@ -356,16 +409,19 @@ def main(argv: list[str] | None = None) -> int:
             "classes": {},
         }
         for name, (root, symbol, references, symbols, *baseline) in cases.items():
-            commands = {"references": (references_command(binary, root, symbol), references.decode())}
+            def query(under_test: Path) -> list[str]:
+                if symbol is None:
+                    return measure_symbols.symbols_command(under_test, root)
+                return references_command(under_test, root, symbol)
+
+            subject = "symbols" if symbol is None else "references"
+            commands = {subject: (query(binary), references.decode())}
             if symbols is not None:
                 commands["symbols"] = (measure_symbols.symbols_command(binary, root), symbols.decode())
             for function, document in baseline:
                 commands["top_level"] = (references_command(binary, root, function), document.decode())
             if a.baseline is not None:
-                commands["baseline"] = (
-                    references_command(a.baseline.resolve(), root, symbol),
-                    references.decode(),
-                )
+                commands["baseline"] = (query(a.baseline.resolve()), references.decode())
             samples: dict[str, list[dict]] = {label: [] for label in commands}
             for r in range(a.warmup + a.repeats):
                 order = list(commands) if r % 2 == 0 else list(reversed(commands))
@@ -387,19 +443,24 @@ def main(argv: list[str] | None = None) -> int:
                     "all_rss_mib": [round(x, 3) for x in rss],
                 }
             reference_point = next(
-                (name for name in ("baseline", "symbols", "top_level") if name in samples), None
+                (
+                    name
+                    for name in ("baseline", "symbols", "top_level")
+                    if name in samples and name != subject
+                ),
+                None,
             )
             if reference_point in samples:
                 row["paired_against"] = reference_point
                 deltas = [
                     (on["elapsed_seconds"] - off["elapsed_seconds"]) * 1000
-                    for on, off in zip(samples["references"], samples[reference_point])
+                    for on, off in zip(samples[subject], samples[reference_point])
                 ]
                 row["paired_median_delta_ms"] = statistics.median(deltas)
                 row["paired_median_delta_ci95_ms"] = list(ab.bootstrap_median_ci(deltas))
                 memory = [
                     (on["peak_rss_bytes"] - off["peak_rss_bytes"]) / (1024 * 1024)
-                    for on, off in zip(samples["references"], samples[reference_point])
+                    for on, off in zip(samples[subject], samples[reference_point])
                 ]
                 row["paired_median_rss_delta_mib"] = statistics.median(memory)
                 row["paired_median_rss_delta_ci95_mib"] = list(ab.bootstrap_median_ci(memory))
