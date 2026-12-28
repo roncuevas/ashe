@@ -235,6 +235,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .insert(snapshot_binding.to_owned(), snapshot_local.clone());
         self.binding_locals
             .insert((snapshot_binding.to_owned(), span), snapshot_local);
+        // Cancellation inside the body must release the snapshot.
+        self.register_owned_binding(snapshot_binding, span, &snapshot.type_);
 
         let data = self.temp();
         let _ = writeln!(
@@ -343,6 +345,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .insert(snapshot_binding.to_owned(), snapshot_local.clone());
         self.binding_locals
             .insert((snapshot_binding.to_owned(), span), snapshot_local);
+        // Cancellation inside the body must release the snapshot.
+        self.register_owned_binding(snapshot_binding, span, &snapshot.type_);
 
         let data = self.temp();
         let _ = writeln!(

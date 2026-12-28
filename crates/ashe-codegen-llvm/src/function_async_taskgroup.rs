@@ -169,7 +169,14 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             return;
         }
 
+        // A group inside an expression can be cancelled while its join is suspended.
+        let held_temporaries = if self.is_async {
+            self.hold_temporaries_across_suspension()
+        } else {
+            Vec::new()
+        };
         let primary_error = self.emit_taskgroup_join(&children, queue.as_deref());
+        self.release_held_temporaries(&held_temporaries);
         self.await_cleanup = None;
         self.active_taskgroups.pop();
 
