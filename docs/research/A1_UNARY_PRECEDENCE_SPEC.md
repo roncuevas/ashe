@@ -1,6 +1,6 @@
 # A1: unary minus precedence specification
 
-Status: **approved by the owner (2026-12-28), including `%`.** This document changes no parser, grammar, or semantics. The implementation (A1-IMPL) goes in its own pull request.
+Status: **approved by the owner (2026-12-28), including `%`.** The specification itself changed no parser, grammar, or semantics; A1-IMPL, in its own pull request, implements it.
 
 - **Approved:** the grammar in [section 3.3](#33-proposed-grammar), the literal and conversion rules in [section 4](#4-integer-edge-cases), and the tests in [section 8](#8-required-tests-for-a1-impl). [Section 9](#9-decisions) records each decision.
 - **Authorization:** A1-IMPL may start from `main` once this document is integrated. Merging A1-IMPL needs separate explicit authorization.
@@ -549,6 +549,7 @@ Run-time rows use values the compiler cannot fold, in Debug and Release. The exi
 | M12 | `m.checkedRemainder(-1)`, `m.checkedRemainder(0)` with `m = MIN`; `(-7).checkedRemainder(2)`, through bindings | `failure(overflow)`; `failure(divisionByZero)`; `success(-1)` | |
 | M13 | `a.checkedRemainder(-b)` with `b = MIN`; `-7.checkedRemainder(2)` | The argument traps; rejected, `-` on a `Result` | |
 | M14 | `-a == (-a / b) * b + -a % b` over a fixed sample set without `MIN` | `true` | |
+| M15 | Added with the owner's acceptance of this case: `const x: T = -M % -1` and `(-M) % -1`, each width; `m.checkedRemainder(-1)` with `m = -M` and `(-M)` | Compiles and traps; `failure(overflow)` | |
 
 ## 9. Decisions
 
