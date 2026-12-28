@@ -1,7 +1,9 @@
 # A2: cleanup scaling on Linux
 
-Status: **characterization evidence for roadmap unit A2, pending review**. Measured 2026-12-28.
-No compiler code changed. Nothing here selects a cleanup representation (A3).
+Status: **A2 characterized on Fedora 44 aarch64 in a container. Cross-platform validation is
+pending**: native Fedora x86_64 has not been measured, so A2 is not validated on every
+supported platform. Measured 2026-12-28. No compiler code changed. Nothing here selects a
+cleanup representation (A3).
 
 ## Summary
 
@@ -20,7 +22,7 @@ No compiler code changed. Nothing here selects a cleanup representation (A3).
 | Item | Value |
 |---|---|
 | Measured source | `729bb8f78edd15ba679c5dec6fd91ea039585457` |
-| Compared source | `16e9f7131b1964c7c1dd167021e6a4064d224421`; IR also against `5b50a5831a687c74eddd41900e20ec7fbc143e8e` (both `origin/main` on 2026-12-28) |
+| Compared source | `16e9f7131b1964c7c1dd167021e6a4064d224421`; IR also against `5b50a5831a687c74eddd41900e20ec7fbc143e8e` and `6f880d12c6cd752cfd3879ca75d3e72a1f552046` (all `origin/main` on 2026-12-28) |
 | Host | Apple M1 Pro, 16 GiB, macOS 27.3.1 |
 | Virtualization | Docker Desktop linuxkit VM, kernel 7.0.14, aarch64, 8 CPUs, 7.7 GiB |
 | Container | Fedora 44, `fedora@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e`, cgroup 6 GiB, no swap |
@@ -121,7 +123,7 @@ Extended series, 5 GiB per process, 600 s, one sample each (`extend.jsonl`):
 
 | workload | Debug | Release |
 |---|---|---|
-| async_call_int | 300 ok (7.1 s, 2.3 GiB); **400 censored by memory** | 400 ok (92 s, 982 MiB) |
+| async_call_int | 300 ok (7.1 s, 2.3 GiB); **400 censored by memory** | 400 ok (92 s, 983 MiB) |
 | async_try_int | 300 ok (7.2 s, 2.3 GiB); **400 censored by memory** | 400 ok (128 s, 1.3 GiB) |
 | async_try_owned | **250 censored by memory** | 250 ok (374 s); **300 censored by time** |
 
@@ -150,8 +152,10 @@ code is linear. Early `return` behaves the same way. This is independent of asyn
 
 `probe_cleanup_cause.py intervene` edits the IR, never the compiler. `shared_cancel_tail`
 redirects all cancellation edges to the function's last tail, which is valid for these
-fixtures because live flags start false. Behaviour (stdout) was checked at n=25; **the
-cancellation path itself was not executed**. This is a diagnostic, not a design.
+fixtures because live flags start false. Behaviour (stdout) was checked at n=25; **neither
+the cancellation path nor pending temporaries were executed**. The intervention is therefore
+**not a semantically validated implementation**: it is a diagnostic, not a design. A smaller
+IR also does not by itself show a faster Release build.
 
 Clang object compilation, p50 (`intervene.jsonl`, 3 rounds; 2 for owned n=200):
 
@@ -179,7 +183,8 @@ Removing all debug information cuts IR bytes by about 18 % and leaves Debug RSS 
 The dominant pass depends on the case: Machine Instruction Scheduler for `Int` (15 of 23 s
 with shared tails), Machine code sinking for owned values (55 s shared, 80 s original).
 CoroSplit is not dominant in Release; it is the largest single pass in Debug at n=200.
-Disabling the scheduler is a diagnostic and does **not** make growth linear.
+Disabling the scheduler is only a diagnostic intervention, **not an approved solution**, and
+it does not make growth linear.
 
 ## Independent finding: LLVM backend cost of the coroutine resume function
 
@@ -187,9 +192,18 @@ Even with linear IR, `async_call_int` Release goes from 2.9 s (n=100) to 23 s (n
 synchronous control with the same number of calls builds in 0.04 s. A3 cannot be expected to
 fix this by sharing cleanup.
 
-Proposed treatment, **not started**: a separate unit to reduce the case outside Ashe, attribute
-it per pass with repeated samples, and compare options such as splitting or outlining the
-resume function, outlining drop glue, or reporting upstream.
+Registered as candidate unit **A13** in [`ROADMAP.md`](../ROADMAP.md), **not started**. Its
+later scope:
+
+- a minimal reproduction outside Ashe;
+- per-pass attribution with repeated samples;
+- large functions against small ones;
+- outlining drop glue;
+- splitting the resume function;
+- compatible LLVM versions compared;
+- a possible upstream report with the minimal reproduction.
+
+No backend change is part of A2.
 
 ## Comparison with earlier evidence
 
@@ -206,7 +220,8 @@ The preliminary file stays marked inconclusive and is not mixed with this baseli
 
 For all **172 cases**, the compilers built from `729bb8f` and `16e9f71` emit **byte-identical
 IR** (`compare.jsonl`). The same holds for the later `5b50a58`
-(`compare-5b50a58.jsonl`). The IR, pass and size results therefore hold on both.
+(`compare-5b50a58.jsonl`) and for `6f880d1` (`compare-6f880d1.jsonl`). The IR, pass and size
+results therefore hold on all three.
 
 Frontend code did change (parser, semantics, query). The interleaved timing control
 (`control.jsonl`, `729bb8f` against `16e9f71`, 7 rounds, 4 cases) shows build p50 within 4 % between both compilers.
@@ -214,30 +229,43 @@ Semantic-stage p50 moved between +3 % and +34 % (0.20 → 0.27 ms in the largest
 negligible against totals but not representative of the newer analyzer if quoted alone. The
 two populations are not mixed.
 
-## Proposed quantitative criteria for A3
+## Criteria for evaluating A3
 
-Proposed, not approved. Compare paired and interleaved on one host and toolchain with these
-fixtures.
+C1–C7 were approved by the maintainer on 2026-12-28 with the qualifications below. C8 was
+requested in the same review; its 10 % threshold is **proposed**. None of them selects a
+representation. Compare paired and interleaved on one host and toolchain with these fixtures.
 
-| # | Criterion | Today |
-|---|---|---|
-| C1 | Drop-site exponent 100→200 ≤ 1.1 for async cancel and destroy paths, `Int` and owned | 1.95–1.98 |
-| C2 | Drop-site exponent ≤ 1.1 for `sync_try_owned` and `early_returns` | 1.98–1.99 |
-| C3 | IR-byte exponent ≤ 1.2 for every fixture | up to 1.94 |
-| C4 | Grid: added drop sites per extra live value independent of n | n+2 |
-| C5 | Debug peak RSS ≤ 1 GiB for `async_try_owned` n=200; `async_*_int` n=400 builds within 5 GiB | 3.9 GiB; censored |
-| C6 | No case slower than baseline p50 by more than 10 % beyond noise, Debug or Release; controls and taskgroup fixtures with no IR growth | — |
-| C7 | Same stdout, same number and order of destructions, including **executed** cancellation and pending temporaries (A5) | not covered here |
+| # | Kind | Criterion | Today |
+|---|---|---|---|
+| C1 | Fundamental structural goal | Drop-site exponent 100→200 ≤ 1.1 for async cancel and destroy paths, `Int` and owned | 1.95–1.98 |
+| C2 | Fundamental structural goal | Drop-site exponent ≤ 1.1 for `sync_try_owned` and `early_returns` | 1.98–1.99 |
+| C3 | Quantitative, to verify experimentally | IR-byte exponent ≤ 1.2 for every fixture | up to 1.94 |
+| C4 | Fundamental structural goal | Grid: added drop sites per extra live value independent of n | n+2 |
+| C5 | Quantitative, to verify experimentally | Debug peak RSS ≤ 1 GiB for `async_try_owned` n=200; `async_*_int` n=400 builds within 5 GiB | 3.9 GiB; censored |
+| C6 | Build performance | No case slower than baseline p50 by more than 10 % beyond noise, Debug or Release; controls and taskgroup fixtures with no IR growth | — |
+| C7 | **Mandatory semantic correctness** | Same stdout, same number and order of destructions, including **executed** cancellation and pending temporaries (A5) | not covered here |
+| C8 | Runtime performance and memory | Generated programs no worse than baseline by more than 10 % beyond noise in run time and peak RSS, so compile cost is not moved to run time | not covered here |
 
-C6 matters: the counterfactual made Release `Int` builds about 20 % slower. A3 should not be
-judged on an absolute Release time for async code while the second cause is open.
+- **C6** needs interleaved, repeated measurements under comparable conditions. When noise makes
+  the evidence inconclusive, do not attribute a regression to the design.
+- **C8** needs new runtime workloads. These fixtures run for milliseconds and execute each
+  path once: their run time and RSS are recorded, but cannot detect a runtime regression.
+  The workloads must exercise the success, error, early-exit and cancellation paths
+  repeatedly, with live owned values.
+- A smaller IR is not evidence of a faster Release build. The counterfactual made Release
+  `Int` builds about 20 % slower with far less IR, so A3 should not be judged on an absolute
+  Release time for async code while the second cause is open.
 
-## Limitations and pending work
+## Pending evidence, limitations
 
-- Only Fedora 44 aarch64 in a container on a VM. **Native Fedora x86_64 is not reproduced**;
-  the two environments must not be treated as equivalent.
+- **Native Fedora x86_64 reproduction is pending**; no such host was available. It should cover
+  a bounded matrix (for example the factorial and `early_returns` fixtures at n=50, 100 and
+  200, under the same limits), not the whole campaign. Fedora CI runs are not a benchmark
+  reproduction, and the two environments must not be treated as equivalent.
+- Only Fedora 44 aarch64 in a container on a VM.
 - Shared, loaded host; times are noisy. No CPU pinning.
-- Executed cancellation and pending temporaries are not exercised by these fixtures.
+- Executed cancellation and pending temporaries are not exercised.
+- No runtime performance workload (C8).
 - Phase-one IR, pass and linker figures are one instrumented build per case.
 - Pass attribution uses one sample per cell.
 - Optimized IR reports no `ashe_drop_*` calls because they are inlined or removed; optimized
@@ -245,8 +273,9 @@ judged on an absolute Release time for async code while the second cause is open
 
 ## Data and reproduction
 
-Raw data, host load logs and full per-case tables (all stages, run time, run RSS, linker,
-passes, optimized IR) are in
+Raw data, host load logs, full per-case tables (`tables.md`: all stages, run time, run RSS,
+linker, passes, optimized IR, censored cases) and follow-up tables (`follow-up-tables.md`:
+extended sizes and limits, interventions, passes, timing control, IR comparisons) are in
 [`benchmarks/results/a2-cleanup-linux-aarch64-729bb8f-2026-12-28/`](../../benchmarks/results/a2-cleanup-linux-aarch64-729bb8f-2026-12-28/).
 `probe_sha256` in the follow-up files records the probe script of each run; the script gained
 the `control` and `passes` subcommands between runs.
@@ -260,7 +289,7 @@ python3 benchmarks/measure_cleanup_scaling.py \
   --source-commit "$(git rev-parse HEAD)" --host-label "<hardware, VM, image, limits>" \
   --output results.jsonl
 python3 benchmarks/measure_cleanup_scaling.py --summarize results.jsonl
-python3 benchmarks/tabulate_cleanup.py results.jsonl
+python3 benchmarks/tabulate_cleanup.py results.jsonl        # or any follow-up .jsonl
 python3 benchmarks/probe_cleanup_cause.py <verify|compare|control|intervene|passes|extend> \
   --source-commit <sha> --host-label "<label>" --output <new>.jsonl
 # compare and control also need: --other <second ashe binary> --other-commit <sha>
