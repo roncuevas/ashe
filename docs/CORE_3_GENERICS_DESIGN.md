@@ -177,20 +177,22 @@ Results (`docs/research/core-3/scale_results.tsv`, all PASS). Provenance recorde
 
 | Mode | N | Build p50 (s) | Build p95 (s) | Peak RSS (MB) | Executable (bytes) | Unique specializations (`nm`) |
 | --- | --- | --- | --- | --- | --- | --- |
-| independent | 1 | 0.236 | 0.538 | 47.5 | 34,040 | 1 |
-| independent | 10 | 0.234 | 0.236 | 47.4 | 35,048 | 10 |
-| independent | 100 | 0.267 | 0.275 | 51.5 | 45,288 | 100 |
-| independent | 512 | 0.424 | 0.530 | 76.5 | 92,632 | 512 |
-| independent | 1000 | 0.629 | 1.086 | 103.4 | 165,192 | 1000 |
-| repeated | 1 | 0.274 | 0.290 | 47.4 | 34,040 | 1 |
-| repeated | 10 | 0.346 | 0.395 | 47.5 | 34,040 | 1 |
-| repeated | 100 | 0.268 | 0.334 | 47.6 | 34,040 | 1 |
-| repeated | 512 | 0.281 | 0.342 | 54.7 | 34,040 | 1 |
-| repeated | 1000 | 0.327 | 0.405 | 62.9 | 50,568 | 1 |
+| independent | 1 | 0.188 | 0.204 | 47.4 | 34,040 | 1 |
+| independent | 10 | 0.200 | 0.209 | 47.5 | 35,048 | 10 |
+| independent | 100 | 0.222 | 0.234 | 51.5 | 45,288 | 100 |
+| independent | 512 | 0.324 | 0.364 | 76.5 | 92,632 | 512 |
+| independent | 1000 | 0.466 | 0.494 | 103.7 | 165,192 | 1000 |
+| repeated | 1 | 0.191 | 0.200 | 47.4 | 34,040 | 1 |
+| repeated | 10 | 0.197 | 0.199 | 47.7 | 34,040 | 1 |
+| repeated | 100 | 0.194 | 0.200 | 47.4 | 34,040 | 1 |
+| repeated | 512 | 0.232 | 0.238 | 54.5 | 34,040 | 1 |
+| repeated | 1000 | 0.264 | 0.270 | 63.0 | 50,568 | 1 |
 
-Notes:
-- Five samples per row; p95 is nearest-rank over five values, so with five samples it is the maximum. Full sample lists are in the TSV.
-- Build times drift between runs on this host (an earlier run gave 1.20 s at N=1000 and a later one 0.57 s). The table is one harness run, not a benchmark claim. Interleaved, repeated runs with a fixed host state belong to CORE-3g.
+Method:
+- **Interleaved rounds.** Each of the five rounds measures every configuration once, in the same order. Host drift is spread across configurations; round identities are kept in the TSV (`round_samples_s`).
+- p95 is nearest-rank over five values, so with five samples it is the maximum.
+- Each sample is recorded only after stdout matches the expected bytes, stderr is empty and the exit status is 0.
+- Single run on one host. Earlier runs on the same code gave different absolute times (up to 2× on this host). The table supports relative trends only, not a performance claim. Repeated runs on a fixed host state, and the cross-module and IR measurements, belong to CORE-3g.
 - Peak RSS includes a fixed cost of about 47 MB, which dominates small N.
 - The earlier "3 KB per instance" figure did not reproduce. Marginal size here is about 130 bytes per trivial instance, for this program only.
 - **Pending for CORE-3g (approved requirement):** cross-module specializations, recursive expansion inside the guards of §5.3, IR size, compile-time per phase, and compiler memory on realistic bodies. Each needs a fixture and an emit or phase-timing option.

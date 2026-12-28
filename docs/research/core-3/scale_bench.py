@@ -70,28 +70,42 @@ print(f"# host: {os.uname().sysname} {os.uname().machine} {first_line(['sw_vers'
 print(f"# ashe: {first_line([ASHE, '--version'])}  binary_sha256={sha256(ASHE)}")
 print(f"# clang: {first_line(['clang', '--version'])}")
 print(f"# git: {first_line(['git', '-C', os.path.dirname(os.path.abspath(ASHE)), 'rev-parse', 'HEAD'])}")
-print("mode\tn\tsamples\tp50_build_s\tp95_build_s\tpeak_rss_bytes\texe_bytes\tunique_identity_symbols\tstdout_check\tsource_sha256\texe_sha256\tsample_list_s")
 os.makedirs(WORK, exist_ok=True)
+
+# Interleaved rounds: each round measures every configuration once, in the same
+# order, so host drift is spread across all configurations (AGENTS.md: pair by round).
+state = {}
 for mode, n in CONFIGS:
     d = os.path.join(WORK, f"{mode}_{n}")
     os.makedirs(d, exist_ok=True)
-    src, exe = os.path.join(d, "main.ashe"), os.path.join(d, "main.bin")
-    with open(src, "w") as f:
+    src_path = os.path.join(d, "main.ashe")
+    with open(src_path, "w") as f:
         f.write(source(mode, n))
-    expected = "".join(f"{i}\n" for i in range(n))
-    builds, rss_values = [], []
-    ok = True
-    for _ in range(SAMPLES):
-        rc, wall, rss, err = timed([ASHE, "build", src, "-o", exe, "--release"])
+    state[(mode, n)] = {"dir": d, "src": src_path, "exe": os.path.join(d, "main.bin"),
+                        "expected": "".join(f"{i}\n" for i in range(n)),
+                        "builds": [], "rss": [], "failed": False}
+
+for rnd in range(1, SAMPLES + 1):
+    for mode, n in CONFIGS:
+        s = state[(mode, n)]
+        if s["failed"]:
+            continue
+        rc, wall, rss, err = timed([ASHE, "build", s["src"], "-o", s["exe"], "--release"])
         if rc != 0 or err.strip():
-            print(f"REJECTED build {mode} {n}: rc={rc} stderr={err[:200]}", file=sys.stderr); ok = False; break
-        builds.append(wall); rss_values.append(rss)
-        r = run([exe])
-        if r.stdout != expected or r.stderr != "" or r.returncode != 0:
-            print(f"REJECTED output {mode} {n}: rc={r.returncode}", file=sys.stderr); ok = False; break
-    if not ok:
-        print(f"{mode}\t{n}\t-\t-\t-\t-\t-\t-\tFAILED\t-\t-\t-")
+            print(f"REJECTED build {mode} {n} round {rnd}: rc={rc} stderr={err[:200]}", file=sys.stderr)
+            s["failed"] = True; continue
+        r = run([s["exe"]])
+        if r.stdout != s["expected"] or r.stderr != "" or r.returncode != 0:
+            print(f"REJECTED output {mode} {n} round {rnd}: rc={r.returncode}", file=sys.stderr)
+            s["failed"] = True; continue
+        s["builds"].append(wall); s["rss"].append(rss)
+
+print("mode\tn\trounds\tp50_build_s\tp95_build_s\tpeak_rss_bytes\texe_bytes\tunique_identity_symbols\tstdout_check\tsource_sha256\texe_sha256\tround_samples_s")
+for mode, n in CONFIGS:
+    s = state[(mode, n)]
+    if s["failed"] or len(s["builds"]) != SAMPLES:
+        print(f"{mode}\t{n}\t{len(s['builds'])}\t-\t-\t-\t-\t-\tFAILED\t-\t-\t-")
         continue
-    nm = subprocess.run(["nm", exe], capture_output=True, text=True).stdout
-    uniq = sum(1 for l in nm.splitlines() if "identity" in l and " T " in l or ("identity" in l and " t " in l))
-    print(f"{mode}\t{n}\t{len(builds)}\t{pct(builds,0.5):.3f}\t{pct(builds,0.95):.3f}\t{max(rss_values)}\t{os.path.getsize(exe)}\t{uniq}\tPASS\t{sha256(src)}\t{sha256(exe)}\t{','.join(f'{b:.3f}' for b in builds)}")
+    nm = subprocess.run(["nm", s["exe"]], capture_output=True, text=True).stdout
+    uniq = sum(1 for l in nm.splitlines() if "identity" in l and (" T " in l or " t " in l))
+    print(f"{mode}\t{n}\t{len(s['builds'])}\t{pct(s['builds'],0.5):.3f}\t{pct(s['builds'],0.95):.3f}\t{max(s['rss'])}\t{os.path.getsize(s['exe'])}\t{uniq}\tPASS\t{sha256(s['src'])}\t{sha256(s['exe'])}\t{','.join(f'{b:.3f}' for b in s['builds'])}")
