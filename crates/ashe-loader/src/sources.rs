@@ -102,17 +102,6 @@ pub(crate) fn validate_source_root(package_root: &Path, source_root: &Path) -> s
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::validate_source_root;
-    use std::path::Path;
-
-    #[test]
-    fn empty_lexical_package_root_means_current_directory() {
-        assert!(validate_source_root(Path::new(""), Path::new("src")).is_ok());
-    }
-}
-
 fn source_root(path: &Path) -> Option<(PathBuf, PathBuf)> {
     let mut current = path.parent()?;
     loop {
@@ -179,4 +168,15 @@ pub(crate) fn package_identity(package_root: &Path) -> String {
         normalized.insert(0, '_');
     }
     normalized
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_source_root;
+    use std::path::Path;
+
+    #[test]
+    fn empty_lexical_package_root_means_current_directory() {
+        assert!(validate_source_root(Path::new(""), Path::new("src")).is_ok());
+    }
 }
