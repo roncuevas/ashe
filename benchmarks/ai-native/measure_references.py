@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-"""Cost of recording references: `ashe symbols` (recording off) against
-`ashe references` (recording on) for one binary, interleaved per round.
+"""Cost of recording references, one binary, variants interleaved per round.
+
+`medium`, `large` and `dense` compare `ashe symbols` with `ashe references` of a
+top-level declaration (the resolver records). `locals` compares `references` of
+a local (the analyzer records too) with `references` of its function (it does
+not), on the same package.
 
 Each sample must print exactly the expected document. The `references`
 documents are computed here from the fixture text, never by the binary under
@@ -89,9 +93,42 @@ def expected_document(
         "references": references,
         "schemaVersion": 1,
         "success": True,
-        "target": {**target, "id": symbol},
+        "target": {**target, "id": symbol, "kind": "struct" if "#struct:" in symbol else "function", "name": name},
     }
     return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode()
+
+
+LOCALS = 1000
+
+
+def locals_project(count: int = LOCALS) -> dict[str, str]:
+    """One function with `count` bindings, each used twice."""
+    body = "".join(f"    const v{i:04} = {i}\n    print(v{i:04} + v{i:04})\n" for i in range(count))
+    return {
+        "Package.ashe": 'package "Locals" {\n    version "0.1.0"\n}\n',
+        "Sources/main.ashe": "fn main() {\n" + body + "}\n",
+    }
+
+
+def expected_local_document(files: dict[str, str], name: str) -> tuple[str, bytes]:
+    """The id and document of the local `name` of `main`."""
+    file = "Sources/main.ashe"
+    text = files[file]
+    definition = text.index(f"const {name}") + len("const ")
+    first = text.index(f"print({name}") + len("print(")
+    symbol = f"Locals.main#function:main/local:{name}@{definition}"
+    document = {
+        "command": "references",
+        "files": [{"file": file, "sha256": hashlib.sha256(text.encode()).hexdigest()}],
+        "references": [
+            _place(file, text, first, name),
+            _place(file, text, first + len(name) + len(" + "), name),
+        ],
+        "schemaVersion": 1,
+        "success": True,
+        "target": {**_place(file, text, definition, name), "id": symbol, "kind": "local", "name": name},
+    }
+    return symbol, (json.dumps(document, indent=2, sort_keys=True) + "\n").encode()
 
 
 def tree_files(root: Path) -> dict[str, str]:
@@ -101,12 +138,18 @@ def tree_files(root: Path) -> dict[str, str]:
     }
 
 
-def fixtures(work: Path) -> dict[str, tuple[Path, str, bytes, bytes | None]]:
-    """`name -> (root, symbol, expected references, expected symbols)`."""
+def fixtures(work: Path) -> dict[str, tuple]:
+    """`name -> (root, symbol, expected references, expected symbols[, baseline])`."""
     medium = work / "medium"
     shutil.copytree(mcl.MEDIUM, medium, ignore=shutil.ignore_patterns(".ashe"))
     large = mcl.write_files(work / "large", mcl.generated_large_project())
     dense = mcl.write_files(work / "dense", dense_project())
+    many = mcl.write_files(work / "locals", locals_project())
+    local_symbol, local_document = expected_local_document(locals_project(), "v0500")
+    function_symbol = "Locals.main#function:main"
+    function_document = expected_document(
+        locals_project(), function_symbol, "Sources/main.ashe", []
+    )
     medium_symbol = "ModulesBasic.Geometry.Point#struct:Point"
     large_symbol = "LargeGenerated.Gen.M000#function:f000_00"
     dense_symbol = "Dense.Lib#function:target"
@@ -146,6 +189,7 @@ def fixtures(work: Path) -> dict[str, tuple[Path, str, bytes, bytes | None]]:
             ),
             None,
         ),
+        "locals": (many, local_symbol, local_document, None, (function_symbol, function_document)),
     }
 
 
@@ -179,10 +223,12 @@ def main(argv: list[str] | None = None) -> int:
             },
             "classes": {},
         }
-        for name, (root, symbol, references, symbols) in cases.items():
+        for name, (root, symbol, references, symbols, *baseline) in cases.items():
             commands = {"references": (references_command(binary, root, symbol), references.decode())}
             if symbols is not None:
                 commands["symbols"] = (measure_symbols.symbols_command(binary, root), symbols.decode())
+            for function, document in baseline:
+                commands["top_level"] = (references_command(binary, root, function), document.decode())
             samples: dict[str, list[dict]] = {label: [] for label in commands}
             for r in range(a.warmup + a.repeats):
                 order = list(commands) if r % 2 == 0 else list(reversed(commands))
@@ -203,10 +249,12 @@ def main(argv: list[str] | None = None) -> int:
                     "all_ms": [round(x, 3) for x in ms],
                     "all_rss_mib": [round(x, 3) for x in rss],
                 }
-            if symbols is not None:
+            reference_point = "symbols" if "symbols" in samples else "top_level"
+            if reference_point in samples:
+                row["paired_against"] = reference_point
                 deltas = [
                     (on["elapsed_seconds"] - off["elapsed_seconds"]) * 1000
-                    for on, off in zip(samples["references"], samples["symbols"])
+                    for on, off in zip(samples["references"], samples[reference_point])
                 ]
                 row["paired_median_delta_ms"] = statistics.median(deltas)
                 row["paired_median_delta_ci95_ms"] = list(ab.bootstrap_median_ci(deltas))

@@ -1,0 +1,7 @@
+struct U { id: Int, name: String }
+fn main() { const s = "user 777x"
+ var us = [U(id: 0, name: "a")]
+ for i in 0..<1000000 { us.append(U(id: i, name: s)) }
+ var c = 0
+ for u in us { if u.name == "user 777" { c = c + u.id } }
+ print(c) }

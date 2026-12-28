@@ -1,3 +1,5 @@
+mod recording;
+
 use ashe_ast::{ExpressionKind, Statement};
 use ashe_parser::parse;
 

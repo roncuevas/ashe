@@ -5,6 +5,10 @@
 ## Design objective
 Ashe intends to provide deterministic memory management and statically checked memory safety without a tracing garbage collector. The intended model is inspired by Rust, with more descriptive syntax.
 
+### Owner-approved resource direction (design only)
+
+The owner approved designing noncopyable resource values with deterministic destruction, conceptually separate from reference types. This does not finalize `Copyable` conformance, destructor spelling, initialization/drop semantics, or runtime behavior. Before implementation, specify moves and reassignment, destruction exactly once, partial initialization/destruction, `throw` and early exits, cancellation/suspension/taskgroups, FFI ownership, and interaction with a future `defer`. The current supported ownership snapshot below remains the implementation evidence; the proposed direction adds no current guarantee.
+
 ## Confirmed parameter modes
 
 | Syntax | Meaning | Ownership transfer | Mutation |

@@ -110,6 +110,10 @@ The compiler crates listed above are implemented. The v0.5 bundled standard-libr
 - Keep room for ownership and concurrency semantics.
 - Preserve source spans for diagnostics/debug locations; these are source positions, not stable semantic node identities.
 
+#### Ownership and cleanup contract direction (proposed; not implemented)
+
+Research found a cleanup-route scaling concern, but the shared DAG prototype is not the selected representation and its measurements are not current-main performance claims. The IR should explicitly carry the ownership/initialization state and cleanup obligations a backend needs, so LLVM does not infer source semantics. A future IR verifier should check valid moves, initialization, exact-once destruction, transfer, join compatibility, exits and cleanup ordering before LLVM emission. It must validate IR/lowering invariants without duplicating source-level type or borrow analysis. Compare cleanup scopes/trees, shared DAG nodes and CFG blocks using reproducible growth, compile-time, semantic-equivalence, maintainability and sanitizer evidence; include early return, error routes, temporaries, async, cancellation and taskgroups before choosing.
+
 ### `ashe-codegen-llvm`
 - Convert Ashe IR to LLVM IR.
 - Currently emit textual LLVM IR for a tested initial subset.
@@ -219,7 +223,7 @@ Use multiple representative tasks, interleaved runs and a held-out corpus. Prese
 
 The current recursive-descent/Pratt parser remains the human frontend. `docs/AGENT_OPTIMIZATION.md` already records Rowan, rust-analyzer, SwiftSyntax, Prism and JuliaSyntax as research references; this proposal adopts no dependency. Rowan/rust-analyzer are candidates for lossless trees and syntax/semantic separation at AI-4; SwiftSyntax and Prism are references for source-accurate trees/trivia and diagnostics. Recheck exact versions, licenses, platform fit and measured migration cost before selecting anything. Do not build a generic parser framework or a general optimizer for this proposal.
 
-CORE owns canonical language constructs, AST/type/ownership semantics, and grammar approval. IO owns transport behavior but must express APIs through the shared language model; IO3-B2 remains a separate design proposal and does not settle public syntax. AI-Native owns symbol/context contracts and agent-task measurements. CI owns bounded parser fuzzing, differential test runtime and cache/resource policy. Changes to shared AST, semantic IDs, source maps or CI require their respective review; this document alone authorizes none of them.
+CORE owns canonical language constructs, AST/type/ownership semantics, and grammar approval. IO owns transport behavior but must express APIs through the shared language model; IO3-B2 is an integrated documentation proposal, not accepted public syntax or HTTP implementation. AI-Native owns symbol/context contracts and agent-task measurements. CI owns bounded parser fuzzing, differential test runtime and cache/resource policy. Cross-component contracts become dependencies only after sequential PR integration into `main`; agents do not coordinate directly or depend on unmerged branches. This document authorizes none of these changes.
 
 ### Related architecture proposals and current status
 
@@ -229,7 +233,7 @@ The following proposals overlap at boundaries but make different claims. Status 
 |---|---|---|
 | Human source loading, lexer/parser, AST, semantic analysis and lowering | Implemented for the current human syntax. | This proves one working path, not a generic frontend plugin API or substitutability of any stage. |
 | Alternative syntax frontend and lossless CST/source maps | Proposed. | No second frontend, shared CST contract, conversion tool or differential conformance suite is implemented. |
-| `ashe-query` top-level symbol listing | Implemented in main by #78 (`42bfc23`). | Its identity and query contract cover the listed declarations; local references and cross-syntax node correspondence are not established. |
+| `ashe-query` symbol and reference queries | Top-level symbols by #78, and parameter/local references by #118, are integrated. | IDs for parameters and locals are valid only for the analyzed version. Cross-syntax node correspondence, persistent identity and safe rename are not established. |
 | Executor/provider boundary and allocator contract | Existing IO0 boundary plus the P4 candidate contract from #95. | One private Tokio bridge exists. A second provider, alternative scheduler or allocator has not passed the contract and is not demonstrated as substitutable. |
 | Workspace/bridge dependency guard | Implemented in main by #92 (`804704c`) and #94 (`e6a96aa`). | Static dependency graphs are checked, including explicit `ashe-query` classification (used by #78) and the private bridge variants. Source-to-IR equivalence and binary-level archive selection remain outside those checks. |
 
@@ -237,12 +241,12 @@ The following proposals overlap at boundaries but make different claims. Status 
 
 | PR | Scope and relation to this proposal | Integration constraint |
 |---|---|---|
-| #78 | Merged AI-2 `ashe-query`/`ashe symbols` (`42bfc23`); it is a semantic query over the current human frontend, not an agent syntax. Its identity covers top-level declarations only. | Phase 0b (PR #104, `150d52d`, closed) lists the root package's generated modules through the CLI discovery hook; it has no references. The [slice 2 design](AI_NATIVE_AI2_SLICE2_DESIGN.md) records reference targets inside the existing resolver and analyzer; only phase 2a is authorized. Keep it separate from AI-5. |
+| #78, #114, #117, #118, #120 | AI-2 uses the current human frontend and shared analyzer. #114 integrated top-level references; #117 recorded the 2a closure and 2b design; #118 integrated root-package parameter/local references (2b-1); #120 integrated the 2b-2 design and its recorded implementation authorization and conditions. | Parameter/local IDs remain snapshot-local. The #120 design does not establish persistent IDs, cross-syntax correspondence, safe rename, or an agent syntax; 2c, partial analysis and AI-3 remain unauthorized. Keep AI-2 separate from AI-5. |
 | #92 | Integrated CI check of workspace dependency layering (`804704c`). | `ashe-query` is explicitly classified and was integrated by #78. The check retains fail-closed behavior for unclassified crates. |
 | #94 | Integrated bridge dependency audit (`e6a96aa`), originally stacked on #92. | It checks workspace and bridge dependency graphs, not runtime selection or syntax equivalence. |
 | #93 | Substitutable-component audit and this syntax-independent frontend architecture proposal. Its §8 describes the current `.ashe` implementation, classifies `ashe symbols` as a query, and leaves future source authority open. | Compatible with the first-class alternate-syntax principle. The original `b2e5d67` content was recovered locally and its five-document change is present in this proposal; remaining measurements and reviews are listed as backlog. |
 | #95 | Merged executor, scheduler and memory contracts audit (`66205ea`). | It treats syntax as out of scope. Runtime/provider and archive choice follow semantic/IR use, never frontend identity. It separates round-robin strategy from the semantic earliest-failure rule. |
-| #87 | Draft IO3-B2 Bytes/HTTP design gate; it also changes `ROADMAP.md`. | It is a public API proposal; it neither defines a source representation nor authorizes HTTP implementation or a syntax-specific runtime. Reconcile its roadmap update before publishing this documentation change. |
+| #87 | Integrated IO3-B2 Bytes/HTTP documentation proposal; its official roadmap update is in `main`. | It does not accept public API details, implement `Bytes`/HTTP, authorize public streaming, define a source representation, or require a syntax-specific runtime. |
 
 The AI-Native sequence remains staged: AI-2 reuses the current human frontend and shared semantic index; AI-3 selects context from shared identities; AI-4 specifies lossless CST, formatters and source maps; AI-5 may prototype a measured agent syntax; AI-6 performs structured edits; AI-7 evaluates incremental identity/caches; AI-8 exposes the shared engine through MCP/LSP. This advances the boundaries, not AI-5 implementation or grammar approval.
 

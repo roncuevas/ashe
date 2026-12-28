@@ -1,7 +1,9 @@
-//! References to top-level declarations (AI-2 slice 2, phase 2a).
+//! References to top-level declarations, parameters and locals (AI-2 slice 2,
+//! phases 2a and 2b-1).
 //!
-//! Nothing here decides what a name means: targets come from the resolver's
-//! record. This module only attaches identities, name ranges and provenance.
+//! Nothing here decides what a name means: targets come from the records of the
+//! resolver and the analyzer. This module only attaches identities, name ranges
+//! and provenance.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
@@ -13,7 +15,8 @@ use ashe_modules::{DeclarationKind, ModuleId, ModuleSource};
 use sha2::{Digest, Sha256};
 
 use crate::collect::{location, push_module};
-use crate::symbol::{Kind, Location, SymbolId, SymbolRecord};
+use crate::locals::locals;
+use crate::symbol::{Kind, Location, SymbolRecord};
 use crate::{QueryError, load, load_references};
 
 /// What to look up.
@@ -55,10 +58,21 @@ pub struct Place {
     pub origin: Origin,
 }
 
+/// What was looked up.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Target {
+    /// A top-level symbol id, or
+    /// `{function id}/parameter|local:{name}@{offset}`. The latter is valid only
+    /// for the analyzed version of the file.
+    pub id: String,
+    pub kind: &'static str,
+    pub name: String,
+}
+
 /// One declaration and the uses of it in the root package.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct References {
-    pub target: SymbolId,
+    pub target: Target,
     pub definition: Place,
     /// Sorted by file and offset. Uses inside generated bodies are omitted.
     pub references: Vec<Place>,
@@ -67,7 +81,8 @@ pub struct References {
     pub files: Vec<(String, String)>,
 }
 
-/// Finds the references to one top-level declaration of the package at `root`.
+/// Finds the references to one declaration, parameter or local of the package at
+/// `root`.
 /// It fails closed like [`crate::package_symbols`].
 pub fn package_references(
     root: &Path,
@@ -75,12 +90,17 @@ pub fn package_references(
     query: &ReferenceQuery,
 ) -> Result<References, QueryError> {
     let project = load(root, generated)?;
-    let recorded = load_references(&project)?;
+    // A local id contains `/`, which no top-level id can.
+    let wants_locals = match query {
+        ReferenceQuery::Symbol(id) => id.contains('/'),
+        ReferenceQuery::Position { .. } => true,
+    };
+    let recorded = load_references(&project, wants_locals)?;
     let index = Index::new(project.modules(), project.root_name());
 
     // Every use in the root package, by target identity.
     let mut uses = BTreeMap::<String, BTreeSet<(&str, usize, usize)>>::new();
-    for reference in &recorded {
+    for reference in &recorded.references {
         let module = index.modules[&reference.module];
         if reference.module.package != project.root_name() || is_generated(module) {
             continue;
@@ -93,41 +113,73 @@ pub fn package_references(
             range.end,
         ));
     }
+    let mut bindings = locals(&index, &recorded.locals, &recorded.files);
 
+    let at = |offset: usize, file: &str, name: (&str, usize, usize)| {
+        name.0 == file && (name.1..name.2).contains(&offset)
+    };
     let record = match query {
         ReferenceQuery::Symbol(id) => index
             .records
             .values()
-            .find(|record| record.id.canonical() == *id)
-            .ok_or_else(|| QueryError::UnknownSymbol(id.clone()))?,
-        ReferenceQuery::Position { file, offset } => {
-            let at = |name_file: &str, start: usize, end: usize| {
-                name_file == file && (start..end).contains(offset)
-            };
-            index
-                .records
-                .values()
-                .find(|record| {
-                    let id = record.id.canonical();
-                    let name = index.definition_range(record);
-                    at(&record.file, name.start, name.end)
-                        || uses
-                            .get(&id)
-                            .is_some_and(|set| set.iter().any(|u| at(u.0, u.1, u.2)))
-                })
-                .ok_or_else(|| QueryError::NoSymbolAtPosition {
+            .find(|record| record.id.canonical() == *id),
+        ReferenceQuery::Position { file, offset } => index.records.values().find(|record| {
+            let name = index.definition_range(record);
+            at(*offset, file, (&record.file, name.start, name.end))
+                || uses
+                    .get(&record.id.canonical())
+                    .is_some_and(|set| set.iter().any(|u| at(*offset, file, *u)))
+        }),
+    };
+    let (target, file, range, found) = if let Some(record) = record {
+        let id = record.id.canonical();
+        let found = uses.remove(&id).unwrap_or_default();
+        let target = Target {
+            id,
+            kind: record.id.kind.as_str(),
+            name: record.id.name.clone(),
+        };
+        (
+            target,
+            record.file.as_str(),
+            index.definition_range(record),
+            found,
+        )
+    } else {
+        let position = bindings.iter().position(|local| match query {
+            ReferenceQuery::Symbol(id) => local.id == *id,
+            ReferenceQuery::Position { file, offset } => {
+                let name = local.definition;
+                at(*offset, file, (local.file, name.start, name.end))
+                    || local.uses.iter().any(|u| at(*offset, file, *u))
+            }
+        });
+        let Some(position) = position else {
+            return Err(match query {
+                ReferenceQuery::Symbol(id) => QueryError::UnknownSymbol(id.clone()),
+                ReferenceQuery::Position { file, offset } => QueryError::NoSymbolAtPosition {
                     file: file.clone(),
                     offset: *offset,
-                })?
-        }
+                },
+            });
+        };
+        let local = bindings.swap_remove(position);
+        let target = Target {
+            id: local.id,
+            kind: if local.parameter {
+                "parameter"
+            } else {
+                "local"
+            },
+            name: local.name,
+        };
+        (target, local.file, local.definition, local.uses)
     };
 
-    let definition = index.place(&record.file, index.definition_range(record));
-    let references = uses
-        .get(&record.id.canonical())
+    let definition = index.place(file, range);
+    let references = found
         .into_iter()
-        .flatten()
-        .map(|&(file, start, end)| index.place(file, Span { start, end }))
+        .map(|(file, start, end)| index.place(file, Span { start, end }))
         .collect::<Vec<_>>();
     let files = std::iter::once(&definition)
         .chain(&references)
@@ -142,20 +194,20 @@ pub fn package_references(
         .collect();
 
     Ok(References {
-        target: record.id.clone(),
+        target,
         definition,
         references,
         files,
     })
 }
 
-struct Index<'a> {
-    root: &'a str,
-    modules: HashMap<&'a ModuleId, &'a ModuleSource>,
+pub(crate) struct Index<'a> {
+    pub(crate) root: &'a str,
+    pub(crate) modules: HashMap<&'a ModuleId, &'a ModuleSource>,
     files: HashMap<&'a str, &'a ModuleSource>,
     tokens: HashMap<&'a str, Vec<Token>>,
     /// Declarations of every loaded module, keyed as the resolver names them.
-    records: BTreeMap<(&'a ModuleId, Kind, &'a str), SymbolRecord>,
+    pub(crate) records: BTreeMap<(&'a ModuleId, Kind, &'a str), SymbolRecord>,
 }
 
 impl<'a> Index<'a> {
@@ -202,6 +254,11 @@ impl<'a> Index<'a> {
         if kind == DeclarationKind::Protocol {
             return self.token_named(module, span, name, true);
         }
+        self.spelled_name(module, span, name)
+    }
+
+    /// The first token spelled `name` in the text of `span`.
+    pub(crate) fn spelled_name(&self, module: &ModuleSource, span: Span, name: &str) -> Span {
         // The span alone is lexed: inside a string interpolation the file's
         // tokens stop at the whole literal.
         let text = &module.source[span.start..span.end];
@@ -210,6 +267,22 @@ impl<'a> Index<'a> {
             .into_iter()
             .find(|token| &text[token.span.start..token.span.end] == name)
             .expect("a reference spells its name");
+        Span {
+            start: span.start + token.span.start,
+            end: span.start + token.span.end,
+        }
+    }
+
+    /// The last token spelled `name` before the first `:` of `span`.
+    pub(crate) fn name_before_colon(&self, module: &ModuleSource, span: Span, name: &str) -> Span {
+        let text = &module.source[span.start..span.end];
+        let token = lex(text)
+            .expect("a resolved syntax node lexes")
+            .into_iter()
+            .take_while(|token| &text[token.span.start..token.span.end] != ":")
+            .filter(|token| &text[token.span.start..token.span.end] == name)
+            .last()
+            .expect("a parameter spells its name");
         Span {
             start: span.start + token.span.start,
             end: span.start + token.span.end,
@@ -289,7 +362,7 @@ fn declared_name<'a>(module: &'a ModuleSource, record: &SymbolRecord) -> &'a str
 }
 
 /// The root package's generated modules; their bodies are placeholders.
-fn is_generated(module: &ModuleSource) -> bool {
+pub(crate) fn is_generated(module: &ModuleSource) -> bool {
     module.display_path.starts_with("Generated/")
 }
 
