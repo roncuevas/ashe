@@ -1,6 +1,6 @@
 # AI-2 slice 2c: expression types (design)
 
-**Status:** H1–H5 approved on 2026-12-28 (section 8). Implementation is **authorized** in its own pull request, which is not to be merged without authorization; it is **not implemented** yet. It details section 7 of [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md) under the approved E1–E6. Partial analysis and AI-3 are not authorized.
+**Status:** H1–H5 approved on 2026-12-28 (section 8). Implemented in its own pull request, which is not to be merged without authorization; results in section 9. It details section 7 of [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIGN.md) under the approved E1–E6. Partial analysis and AI-3 are not authorized.
 
 ## 1. Scope
 
@@ -112,7 +112,7 @@ Suspending the 0.25 ms gate (H5) keeps its measurements, A/A controls and accumu
 
 ## 7. Delivery
 
-One pull request: `ashe-query` (selection and rendering), `ashe-cli` (command), `ashe-modules` (one function made public), tests, docs. No change to `ashe-semantics` is expected; needing one means this design is wrong and goes back to review. Partial analysis and AI-3 are not part of it.
+One pull request: `ashe-query` (selection and rendering), `ashe-cli` (command), `ashe-modules` (one function made public), tests, docs. No change to `ashe-semantics` behaviour is expected; needing one means this design is wrong and goes back to review. Partial analysis and AI-3 are not part of it.
 
 ## 8. Decisions
 
@@ -125,3 +125,21 @@ Approved on 2026-12-28.
 | H3 | Type text plus the canonical ids of the symbols composing it, taken from semantic information, never parsed from the text |
 | H4 | Whole-file queries without a mandatory limit in the local CLI, plus range selection and an optional limit; limits for MCP are defined before that exposure |
 | H5 | The 0.25 ms gate is suspended while #133 is open; the other budgets and all evidence stay |
+
+## 9. Results (2026-12-28)
+
+- **Delivered:** `ashe types` as in sections 3 and 4. `ashe-semantics` gains only the debug assertion of criterion 3; no span was typed twice in the workspace suite. `ashe-modules` also gets a one-line fix: `SourceFile::local_offset` overflowed in debug builds for an offset before the file.
+- **Criteria:** `crates/ashe-cli/tests/symbols/types.rs` covers 1–5 and 7. For 6, 467 `check`, `symbols` and `references` comparisons against `main` at `4e8eea0` over the repository's `.ashe` files gave no difference; `build` behaviour is covered by the existing suite.
+- **Cost**, Release, macOS ARM64, shared host under load, Rust 1.100.1; files `results/ai2-slice2c-*` under `benchmarks/ai-native/`:
+
+| Measurement | Result (paired median) | Limit |
+|---|---|---|
+| `types --offset` against `symbols` | -0.14 ms, +0.08 MiB | +2 ms, +2 MiB |
+| whole file, 1,000 typed expressions, against `symbols` | +1.51 ms, +0.25 MiB | +5 ms, +4 MiB |
+| `check`, `build`, `symbols`, `references` against `main`, RSS | at most +0.09 MiB | +0.5 MiB |
+
+- The first version built a JSON tree of the whole answer and used +4.21 MiB on the whole-file case, over the limit; entries are now serialized one at a time.
+- **Latency against `main`** (gate suspended, H5) is inconclusive: small `check` read +0.25 ms (95% interval +0.12 to +0.51), while the A/A intervals of `check` and `symbols` in the same session spanned -0.55 to +0.24 ms. It is not evidence that there is no regression.
+- **Output size:** 461 bytes for one expression and 193,729 bytes for the 1,000-expression file, about 194 bytes per entry.
+- **Outside 2c:** diagnostics can still print internal names such as `__ashe…`; the queries' own output does not.
+

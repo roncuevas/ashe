@@ -358,70 +358,38 @@ fn failures_are_diagnostics_and_no_types() {
     );
 }
 
-/// Every expression form, as `Debug` names it in a parsed program. A new form
-/// does not compile until it is named here, and the list then requires it in
-/// the fixture.
-const FORMS: [&str; 24] = [
-    "Identifier(",
-    "IntegerLiteral(",
-    "FloatLiteral(",
-    "CharacterLiteral(",
-    "StringLiteral(",
-    "StringInterpolation(",
-    "BooleanLiteral(",
-    "NilLiteral",
-    "NilCoalescing {",
-    "Await(",
-    "UnsafeBlock(",
-    "StructLiteral {",
-    "Unary {",
-    "Binary {",
-    "Call {",
-    "LabeledCall {",
-    "Try(",
-    "ArrayLiteral(",
-    "TupleLiteral(",
-    "Subscript {",
-    "MemberAccess {",
-    "Negative",
-    "Not",
-    "Multiply",
-];
+/// One list is both the names looked for and an exhaustive match, so a new
+/// expression form does not compile until it is named here, and the fixture
+/// must then use it.
+macro_rules! expression_forms {
+    ($($form:ident)*) => {
+        const FORMS: &[&str] = &[$(stringify!($form)),*];
 
-#[allow(dead_code)]
-fn every_form_is_listed(kind: &ExpressionKind) {
-    match kind {
-        ExpressionKind::Identifier(_)
-        | ExpressionKind::IntegerLiteral(_)
-        | ExpressionKind::FloatLiteral(_)
-        | ExpressionKind::CharacterLiteral(_)
-        | ExpressionKind::StringLiteral(_)
-        | ExpressionKind::StringInterpolation(_)
-        | ExpressionKind::BooleanLiteral(_)
-        | ExpressionKind::NilLiteral
-        | ExpressionKind::NilCoalescing { .. }
-        | ExpressionKind::Await(_)
-        | ExpressionKind::UnsafeBlock(_)
-        | ExpressionKind::StructLiteral { .. }
-        | ExpressionKind::Unary { .. }
-        | ExpressionKind::Binary { .. }
-        | ExpressionKind::Call { .. }
-        | ExpressionKind::LabeledCall { .. }
-        | ExpressionKind::Try(_)
-        | ExpressionKind::ArrayLiteral(_)
-        | ExpressionKind::TupleLiteral(_)
-        | ExpressionKind::Subscript { .. }
-        | ExpressionKind::MemberAccess { .. } => {}
-    }
+        #[allow(dead_code)]
+        fn every_form_is_listed(kind: &ExpressionKind) {
+            match kind {
+                $(ExpressionKind::$form { .. })|* => {}
+            }
+        }
+    };
 }
+
+expression_forms!(
+    Identifier IntegerLiteral FloatLiteral CharacterLiteral StringLiteral
+    StringInterpolation BooleanLiteral NilLiteral NilCoalescing Await UnsafeBlock
+    StructLiteral Unary Binary Call LabeledCall Try ArrayLiteral TupleLiteral
+    Subscript MemberAccess
+);
 
 #[test]
 fn the_fixture_has_every_expression_form() {
     let (source, _) = marked(MAIN);
-    let program = ashe_parser::parse(&source.replace("import Lib.Api\nimport Model\n", ""))
-        .expect("the fixture parses");
+    let source = source.replace("import Lib.Api\nimport Model\n", "");
+    let program = ashe_parser::parse(&source).expect("the fixture parses");
     let tree = format!("{program:?}");
     for form in FORMS {
-        assert!(tree.contains(form), "no `{form}` in the fixture");
+        // The whole name: `Call` must not be found inside `LabeledCall`.
+        let printed = format!("Expression {{ kind: {form}");
+        assert!(tree.contains(&printed), "no `{form}` in the fixture");
     }
 }
