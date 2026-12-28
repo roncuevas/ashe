@@ -247,11 +247,7 @@ pub fn package_references(
         .map(|place| place.file.as_str())
         .collect::<BTreeSet<_>>()
         .into_iter()
-        .map(|file| {
-            let digest = Sha256::digest(index.files[file].source.as_bytes());
-            let hex = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-            (file.to_owned(), hex)
-        })
+        .map(|file| (file.to_owned(), file_digest(&index.files[file].source)))
         .collect();
 
     Ok(References {
@@ -261,6 +257,12 @@ pub fn package_references(
         related,
         files,
     })
+}
+
+/// Hex SHA-256 of the bytes the compiler consumed.
+pub(crate) fn file_digest(source: &str) -> String {
+    let digest = Sha256::digest(source.as_bytes());
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn target_of(found: Found<'_>) -> Target {

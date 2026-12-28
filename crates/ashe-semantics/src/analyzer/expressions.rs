@@ -822,7 +822,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         };
 
         if let Some(type_) = &result {
-            self.expression_types.insert(expression.span, type_.clone());
+            let previous = self.expression_types.insert(expression.span, type_.clone());
+            self.retyped |= previous.is_some();
             if matches!(type_, Type::Future(..)) && !self.is_repeatable_future_type(type_) {
                 self.single_use_future_expressions.insert(expression.span);
             }

@@ -19,6 +19,7 @@ mod rust_api_discovery;
 mod rust_api_normalizer;
 mod rust_api_recipe;
 mod symbols_command;
+mod types_command;
 
 use ashe_loader::SourceReadError;
 use ashe_parser::FrontendError;
@@ -57,6 +58,9 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
     }
     if command == OsStr::new("symbols") {
         return symbols_command::run(&raw_arguments);
+    }
+    if command == OsStr::new("types") {
+        return types_command::run(&raw_arguments);
     }
     if command == OsStr::new("init") {
         if raw_arguments.is_empty() {
@@ -474,6 +478,9 @@ fn usage() {
     println!("       ashe symbols --format json <package-root>");
     println!(
         "       ashe references --format json <package-root> (--symbol <id> | --file <path> --offset <byte>)"
+    );
+    println!(
+        "       ashe types --format json <package-root> --file <path> (--offset <byte> | [--start <byte> --end <byte>] [--limit <count>])"
     );
     println!("       ashe build <source-file> [-o <output-file>] [--release] [--diagnostics json]");
     println!("       ashe build <source-file> --library [-o <output-file>] [--release]");
