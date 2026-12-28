@@ -5,8 +5,8 @@ Status: **semantic directions accepted by the owner (2026-12-27); grammar awaiti
 - **Accepted:** the directions recorded in [section 9.1](#91-accepted-directions).
 - **Awaiting approval:** the grammar in [section 3.3](#33-proposed-grammar), and one contradiction in the literal rule ([section 4.2](#42-contradiction-conversion-arguments)).
 - **Origin of the direction:** [`CORE_2_NUMERICS.md`](../CORE_2_NUMERICS.md), "Cross-cutting unary-minus direction"; D1 in [`CORE_LANGUAGE_II.md`](../CORE_LANGUAGE_II.md) and [`ARCHITECTURE_DECISION_MATRIX.md`](ARCHITECTURE_DECISION_MATRIX.md).
-- **Baseline:** `origin/main` at `ae24c80`.
-- **Out of scope:** implementing `%`, changing rule D3, float remainder, trap reporting (A12), PR #119.
+- **Baseline:** `origin/main` at `37ba813`. The first revision used `ae24c80`; the evidence was run again after PR #119 changed `Float64` text.
+- **Out of scope:** implementing `%`, changing rule D3, float remainder, trap reporting (A12), `Float64` text.
 
 ## 1. Summary
 
@@ -22,7 +22,7 @@ Status: **semantic directions accepted by the owner (2026-12-27); grammar awaiti
 | Source reading | Lexer, parser, constant evaluation, literal typing, and codegen at the baseline | – |
 | Probes | About 130 small programs run with the baseline compiler and with a throwaway prototype, most in both Debug and Release | macOS ARM64, Clang 22.1.8 only. Fedora and Ubuntu were not run |
 | Prototype | One changed operand power for prefix `+` and `-`, built outside the repository and discarded | Not proposed code; not implementation evidence for a gate |
-| Workspace tests on the prototype | 937 tests passed and 1 failed: `negation_keeps_its_existing_precedence_relative_to_shifts_and_bitwise`, which asserts the current shape | Existing tests do not cover the right-hand case |
+| Workspace tests on the prototype | 955 tests passed and 1 failed: `negation_keeps_its_existing_precedence_relative_to_shifts_and_bitwise`, which asserts the current shape | Existing tests do not cover the right-hand case |
 | Literal matrix | 14 literal forms in 17 contexts for `Int8`, `Int16`, `Int32`, `Int`, and `Int64`: 1,190 programs on the prototype, each in Debug and Release, with no difference between profiles. Also run on the baseline in Debug | Same host only |
 | Grammar check | 100,000 random expressions parsed by an independent parser written from sections 3.2 and 3.3, compared with the real parser of the baseline and of the prototype: no difference in either | Covers the operators, `try`, `await`, calls, subscripts, members, and parentheses; not tuples, arrays, or `unsafe` blocks |
 | Optimized code | LLVM IR of `-a * b`, `-a / b`, and `--a` before and after `-O2` | Clang 22.1.8, ARM64 |
@@ -298,7 +298,7 @@ These cases are part of the required tests, because a later optimization could b
 ### 4.6 `Float64`
 
 - A leading sign does not change numeric results: IEEE 754 multiplication and division are symmetric in sign. The sign bit of a NaN is not covered here.
-- A right-hand sign changes them, as with integers: `a / -b * c` with `12, 2, 3` gives `-2` today and `-18` proposed.
+- A right-hand sign changes them, as with integers: `a / -b * c` with `12.0, 2.0, 3.0` gives `-2.0` today and `-18.0` proposed.
 - `a * -b * c` can also change by rounding. For `0.1, 0.2, 0.3` it equals `a * -(b * c)` today and does not after the change.
 
 ## 5. Compatibility
@@ -411,7 +411,7 @@ The other value-changing classes from section 5.2 are also regressions:
 | R7 | `12 / -1 / 2` | Compile error for constants; trap at run time | `-6` | `(/ (/ 12 (- 1)) 2)` |
 | R8 | `~-5 * 3` | `14` | `12` | `(* (~ (- 5)) 3)` |
 | R9 | `12 / +2 * 3` | `2` | `18` | `(* (/ 12 (+ 2)) 3)` |
-| R10 | `12.0 / -2.0 * 3.0` | `-2` | `-18` | `(* (/ 12.0 (- 2.0)) 3.0)` |
+| R10 | `12.0 / -2.0 * 3.0` | `-2.0` | `-18.0` | `(* (/ 12.0 (- 2.0)) 3.0)` |
 
 ### 8.1 Shape (parser)
 
