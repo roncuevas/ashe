@@ -1,0 +1,38 @@
+U4 access-policy benchmark raw sample capture
+head=54cabed8f1c5289c282cd77b01317280004b066a
+os=27.3.1
+arch=arm64
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+rustc 1.100.1 (20ddd0171 2026-11-25)
+Homebrew clang version 22.1.8
+53c4eee1857562f5ea45d6ca1debdffb2c8e90b9b799fc24130cf53fe2ab650e  benchmarks/u4-access-policy/src/main.rs
+f63bdfe96ba9b8bc07f04062d64a505c11681aa9c69479fce6e49172a9586276  benchmarks/u4-access-policy/Cargo.lock
+   Compiling typenum v1.20.1
+   Compiling libc v0.2.192
+   Compiling ashe-lexer v0.1.0 (/private/tmp/ashe-u4/repo/crates/ashe-lexer)
+   Compiling ashe-ast v0.1.0 (/private/tmp/ashe-u4/repo/crates/ashe-ast)
+   Compiling cpufeatures v0.3.2
+   Compiling cfg-if v1.0.5
+   Compiling ashe-parser v0.1.0 (/private/tmp/ashe-u4/repo/crates/ashe-parser)
+   Compiling ashe-package v0.1.0 (/private/tmp/ashe-u4/repo/crates/ashe-package)
+   Compiling ashe-modules v0.1.0 (/private/tmp/ashe-u4/repo/crates/ashe-modules)
+   Compiling ashe-loader v0.1.0 (/private/tmp/ashe-u4/repo/crates/ashe-loader)
+   Compiling hybrid-array v0.4.16
+   Compiling block-buffer v0.12.3
+   Compiling crypto-common v0.2.2
+   Compiling digest v0.11.3
+   Compiling sha2 v0.11.3
+   Compiling ashe-semantics v0.1.0 (/private/tmp/ashe-u4/repo/crates/ashe-semantics)
+   Compiling ashe-query v0.1.0 (/private/tmp/ashe-u4/repo/crates/ashe-query)
+   Compiling ashe-u4-access-policy-bench v0.1.0 (/private/tmp/ashe-u4/repo/benchmarks/u4-access-policy)
+    Finished `release` profile [optimized] target(s) in 9.08s
+4d05dee521e393af27644bec98bdeb9cec5a53d9438bf289d03df3f3a3f99bf2  benchmarks/u4-access-policy/target/release/ashe-u4-access-policy-bench
+host=macos arch=aarch64 files=100 warmups=5 samples=30 questions_per_batch=10
+loader_permissive_ms p50=1.869 p95=6.762
+loader_restrictive_allow_ms p50=7.275 p95=17.090
+loader_paired_samples_ms=[(1.947125, 7.123125), (6.762084, 11.501958), (1.85425, 8.552166), (1.7727089999999999, 15.604667), (1.88675, 17.089916), (3.356375, 7.686041), (2.046959, 7.275334), (1.870042, 7.31625), (2.066417, 7.619), (3.459292, 8.212125), (1.793375, 7.04475), (1.759, 7.010625), (1.73525, 7.569249999999999), (1.7931659999999998, 13.021708), (1.9019169999999999, 7.056209), (1.776833, 6.991542), (1.72725, 6.925792), (13.523042, 10.694291999999999), (2.06325, 7.046292), (1.7865419999999999, 6.931125), (1.7261659999999999, 20.057709), (1.868541, 7.0632079999999995), (1.749625, 6.9877910000000005), (5.604834, 7.182041999999999), (1.7778340000000001, 6.999458), (1.789834, 7.050875), (1.7537500000000001, 6.968792), (1.7398330000000002, 7.092708), (1.95075, 7.506541), (2.050958, 13.011541)]
+snapshot_reuse_10_symbols_ms p50=0.386 p95=1.351
+fresh_package_symbols_10_calls_ms p50=29.770 p95=77.254
+query_paired_samples_ms=[(0.38741699999999996, 42.759541), (0.388083, 21.196792), (0.38587499999999997, 27.296084), (0.385209, 39.514292), (0.385417, 21.294459000000003), (0.385708, 20.942290999999997), (0.38525000000000004, 21.552708), (0.385291, 22.112292), (0.38620899999999997, 29.8485), (0.384833, 28.539125), (0.384542, 77.2535), (0.386541, 28.557667), (0.38566700000000004, 35.217708), (0.39525, 27.888042), (0.387583, 86.94608299999999), (0.38745799999999997, 38.992792), (1.200333, 41.263374999999996), (5.026167, 41.446542), (0.38725, 26.177), (0.38545799999999997, 34.53425), (0.386, 22.994709), (0.386167, 38.931124999999994), (0.38537499999999997, 34.154834), (0.38491699999999995, 21.833291000000003), (0.385834, 22.929667000000002), (0.38537499999999997, 25.445249999999998), (1.3512909999999998, 42.693542), (0.38608400000000004, 28.836875000000003), (0.38654200000000005, 37.121125), (0.38675, 29.77025)]
+loader_restrictive_minus_permissive_paired_delta_ms_median=5.233 bootstrap95_percentile_ci=[5.197,5.400] seed=20261229 resamples=10000
+fresh_queries_minus_snapshot_reuse_paired_delta_ms_median=28.917 bootstrap95_percentile_ci=[26.350,35.626] seed=20261230 resamples=10000

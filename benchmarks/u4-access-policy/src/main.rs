@@ -86,8 +86,14 @@ fn main() {
     );
     print_stats("loader_permissive_ms", &permissive_loads);
     print_stats("loader_restrictive_allow_ms", &restrictive_loads);
+    print_paired_samples(
+        "loader_paired_samples_ms",
+        &permissive_loads,
+        &restrictive_loads,
+    );
     print_stats("snapshot_reuse_10_symbols_ms", &snapshot_reuse);
     print_stats("fresh_package_symbols_10_calls_ms", &fresh_loads);
+    print_paired_samples("query_paired_samples_ms", &snapshot_reuse, &fresh_loads);
 
     let _ = fs::remove_dir_all(root);
 }
@@ -155,6 +161,16 @@ fn print_stats(label: &str, samples: &[Duration]) {
     let p50 = millis[percentile_index(millis.len(), 0.50)];
     let p95 = millis[percentile_index(millis.len(), 0.95)];
     println!("{label} p50={p50:.3} p95={p95:.3}");
+}
+
+fn print_paired_samples(label: &str, left: &[Duration], right: &[Duration]) {
+    assert_eq!(left.len(), right.len());
+    let pairs = left
+        .iter()
+        .zip(right)
+        .map(|(left, right)| (left.as_secs_f64() * 1_000.0, right.as_secs_f64() * 1_000.0))
+        .collect::<Vec<_>>();
+    println!("{label}={pairs:?}");
 }
 
 fn percentile_index(len: usize, percentile: f64) -> usize {

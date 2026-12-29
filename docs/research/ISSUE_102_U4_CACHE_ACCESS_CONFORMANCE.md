@@ -92,18 +92,18 @@ Final local validation after synchronizing the branch to `29c5d76040ced2d6300bb9
 
 ## Performance measurement
 
-Run the standalone harness with `PATH=/opt/homebrew/opt/llvm@22/bin:$PATH cargo +1.100.1 run --release --locked --manifest-path benchmarks/u4-access-policy/Cargo.toml`. It has no third-party dependencies, uses 5 warmups and 30 paired samples, verifies equal module path/identity/content between loader modes and equal symbol results before timing query reuse. It is a manual local measurement and is not a CI gate.
+Run the standalone harness with `CARGO_INCREMENTAL=0 PATH=/opt/homebrew/opt/llvm@22/bin:$PATH cargo +1.100.1 build --release --locked --manifest-path benchmarks/u4-access-policy/Cargo.toml`, then execute `benchmarks/u4-access-policy/target/release/ashe-u4-access-policy-bench`. It has no third-party dependencies, uses 5 warmups and 30 paired samples, verifies equal module path/identity/content between loader modes and equal symbol results before timing query reuse. It is a manual local measurement and is not a CI gate.
 
 Recorded on macOS 27.3.1 ARM64, Rust `1.100.1 (20ddd0171 2026-11-25)`, Clang `22.1.8`, with 100 source files:
 
 | Measurement | p50 | p95 |
 |---|---:|---:|
-| Permissive loader, one load | 1.905 ms | 2.545 ms |
-| Restrictive allow loader, one load | 7.643 ms | 8.407 ms |
-| Reuse one snapshot for 10 symbol questions | 0.386 ms | 0.392 ms |
-| Run 10 fresh package-symbol queries | 22.108 ms | 24.097 ms |
+| Permissive loader, one load | 1.869 ms | 6.762 ms |
+| Restrictive allow loader, one load | 7.275 ms | 17.090 ms |
+| Reuse one snapshot for 10 symbol questions | 0.386 ms | 1.351 ms |
+| Run 10 fresh package-symbol queries | 29.770 ms | 77.254 ms |
 
-On this hot local fixture, the restrictive path measured about 4.01x the permissive loader p50 (about 301% additional time). Reusing a snapshot for 10 questions measured about 57.3x less time than 10 fresh package-symbol calls. These are host/filesystem-specific observations, not general user-latency claims or budgets; this fixture does not measure cold storage, denied requests, concurrent requests, or a restrictive query API. The benchmark source and lockfile are retained at `benchmarks/u4-access-policy/` to make the command repeatable.
+The raw 30-round paired samples, command, tool versions, source/lockfile hashes and binary hash are retained in [`u4-access-policy-macos-arm64-2026-12-29.txt`](../../benchmarks/results/u4-access-policy-macos-arm64-2026-12-29.txt). The paired median delta for restrictive minus permissive loading was 5.233 ms, with a 95% percentile bootstrap interval of 5.197–5.400 ms (10,000 resamples, seed 20261229). For ten fresh queries minus one snapshot's ten questions, the median delta was 28.917 ms, interval 26.350–35.626 ms (10,000 resamples, seed 20261230). The fixture and hot filesystem showed large p95 tails, so these results are local observations only; they do not establish general user latency or a budget. The fixture does not measure cold storage, denied requests, concurrent requests, or a restrictive query API.
 
 ## Residual limits and next boundary
 
