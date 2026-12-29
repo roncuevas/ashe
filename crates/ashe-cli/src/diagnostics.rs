@@ -248,6 +248,9 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 SemanticErrorKind::MissingStructFields(_) => "semantic.missing_struct_fields",
                 SemanticErrorKind::RecursiveStruct(_) => "semantic.recursive_struct",
                 SemanticErrorKind::DuplicateTypeParameter(_) => "semantic.duplicate_type_parameter",
+                SemanticErrorKind::UnsupportedGenericDeclaration { .. } => {
+                    "semantic.generic_declaration_unsupported"
+                }
                 SemanticErrorKind::DuplicateProtocolConstraint(_) => {
                     "semantic.duplicate_protocol_constraint"
                 }
