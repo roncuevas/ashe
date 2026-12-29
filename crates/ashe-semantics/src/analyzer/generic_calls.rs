@@ -129,9 +129,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 call_span,
             );
         } else {
-            let specialized_name = self.register_generic_instance(name, type_arguments);
-            self.generic_call_targets
-                .insert(call_span, specialized_name);
+            match self.register_generic_instance(name, type_arguments) {
+                Ok(specialized_name) => {
+                    self.generic_call_targets
+                        .insert(call_span, specialized_name);
+                }
+                Err(kind) => self.error(kind, call_span),
+            }
         }
 
         let return_type = signature

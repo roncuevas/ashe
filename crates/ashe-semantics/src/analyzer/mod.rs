@@ -1,5 +1,22 @@
 use super::*;
 
+mod specialization_identity;
+
+use specialization_identity::{canonical_key, mangled_name};
+
+/// Test hook: analyzes with a replacement specialization digest, to force
+/// name collisions. Production code never calls it.
+#[cfg(test)]
+pub(crate) fn analyze_with_specialization_digest(
+    source: &str,
+    program: &Program,
+    digest: specialization_identity::DigestFn,
+) -> Result<Analysis, Vec<SemanticError>> {
+    let mut analyzer = Analyzer::new(source, program, true);
+    analyzer.specialization_digest = digest;
+    analyzer.run()
+}
+
 #[derive(Clone)]
 pub(super) struct Analyzer<'source, 'program> {
     source: &'source str,
@@ -30,6 +47,9 @@ pub(super) struct Analyzer<'source, 'program> {
     enum_payloads: HashMap<(String, String), Vec<Type>>,
     synthetic_enums: Vec<SyntheticEnum>,
     result_enum_names: HashMap<(Type, Type), String>,
+    /// Inverse of `result_enum_names`: components by synthetic name, for
+    /// constant-time canonical identity of Result arguments.
+    result_enum_components: HashMap<String, (Type, Type)>,
     struct_names: HashSet<String>,
     struct_fields: HashMap<String, Vec<(String, Type)>>,
     type_alias_declarations: HashMap<String, TypeAliasDecl>,
@@ -43,7 +63,13 @@ pub(super) struct Analyzer<'source, 'program> {
     current_equatable_parameters: HashSet<String>,
     current_protocol_constraints: BTreeMap<String, Vec<String>>,
     generic_instances: Vec<GenericInstance>,
-    generic_instance_indices: Option<HashMap<(String, Vec<Type>), usize>>,
+    generic_instance_indices: Option<HashMap<(String, Vec<u8>), usize>>,
+    /// Canonical key of every registered specialization name. Detects a name
+    /// shared by two distinct keys in constant time, at every instance count.
+    specialized_name_keys: HashMap<String, Vec<u8>>,
+    /// Names specializations from their canonical key. Tests replace it to
+    /// force a collision; production uses `specialization_identity::default_digest`.
+    specialization_digest: specialization_identity::DigestFn,
     generic_call_targets: HashMap<Span, String>,
     generic_call_templates: HashMap<(String, Span), GenericCallTarget>,
     specialized_generic_call_targets: HashMap<(String, Span), String>,
@@ -224,6 +250,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             enum_payloads,
             synthetic_enums,
             result_enum_names: HashMap::new(),
+            result_enum_components: HashMap::new(),
             struct_names: HashSet::new(),
             struct_fields: HashMap::new(),
             type_alias_declarations: HashMap::new(),
@@ -238,6 +265,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             current_protocol_constraints: BTreeMap::new(),
             generic_instances: Vec::new(),
             generic_instance_indices: None,
+            specialized_name_keys: HashMap::new(),
+            specialization_digest: specialization_identity::default_digest,
             generic_call_targets: HashMap::new(),
             generic_call_templates: HashMap::new(),
             specialized_generic_call_targets: HashMap::new(),
