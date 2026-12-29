@@ -731,6 +731,41 @@ mod access_policy_tests {
 
     #[cfg(unix)]
     #[test]
+    fn nested_source_symlink_is_skipped_without_resolving_its_external_target() {
+        let package = Package::new();
+        let outside = package.0.with_file_name(format!(
+            "{}-nested-target",
+            package.0.file_name().unwrap().to_string_lossy()
+        ));
+        let _ = fs::remove_dir_all(&outside);
+        fs::create_dir_all(&outside).expect("create outside source tree");
+        fs::write(outside.join("secret.ashe"), "fn hidden() {}\n").expect("write target source");
+        std::os::unix::fs::symlink(&outside, package.0.join("Sources/ignored"))
+            .expect("link nested source entry outside package");
+        let mut allowed = manifest_grants();
+        allowed.extend(source_grants(true));
+        let policy =
+            AccessPolicy::restrictive([package.0.clone()], allowed).expect("valid policy roots");
+        let _ = crate::read::take_source_reads();
+
+        let loaded = load_project_sources_with_policy(
+            &package.0,
+            LockPolicy::Ignore,
+            &no_generated,
+            &policy,
+        )
+        .unwrap_or_else(|_| panic!("authorized source tree loads and skips nested symlinks"));
+        assert_eq!(loaded.modules().len(), 1);
+        assert!(
+            crate::read::take_source_reads()
+                .iter()
+                .all(|path| !path.starts_with(&outside))
+        );
+        let _ = fs::remove_dir_all(outside);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn sources_link_to_similar_prefix_is_denied_before_source_read() {
         let package = Package::new();
         let outside = package.0.with_file_name(format!(

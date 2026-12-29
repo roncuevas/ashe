@@ -32,6 +32,8 @@ pub(crate) fn authorize(
 }
 
 /// Checks a non-following lookup such as `symlink_metadata` before it occurs.
+/// Directory-suffixed paths are resolved first because the OS lookup follows
+/// the final symlink when the path ends in a separator or `/.`.
 pub(crate) fn authorize_lookup(
     policy: &AccessPolicy,
     class: FileClass,
@@ -48,17 +50,22 @@ pub(crate) fn authorize_lookup(
         return Err(AccessDenied);
     }
 
-    let effective = match logical.canonicalize() {
-        Ok(effective) => effective,
-        Err(_) => {
-            let name = logical.file_name().ok_or(AccessDenied)?;
-            let parent = logical.parent().ok_or(AccessDenied)?;
-            if policy.decide(class, FileOperation::ResolveSymlink, parent) == AccessDecision::Denied
-            {
-                return Err(AccessDenied);
-            }
+    let effective = if has_directory_suffix(&logical) {
+        logical.canonicalize().map_err(|_| AccessDenied)?
+    } else if let Some(name) = logical.file_name() {
+        let parent = logical.parent().ok_or(AccessDenied)?;
+        if policy.decide(class, FileOperation::ResolveSymlink, parent) == AccessDecision::Allowed {
             parent.canonicalize().map_err(|_| AccessDenied)?.join(name)
+        } else if policy.decide(class, FileOperation::ResolveSymlink, &logical)
+            == AccessDecision::Allowed
+        {
+            // An explicitly authorized root may have an unauthorized parent.
+            logical.canonicalize().map_err(|_| AccessDenied)?
+        } else {
+            return Err(AccessDenied);
         }
+    } else {
+        logical.canonicalize().map_err(|_| AccessDenied)?
     };
     if policy.decide(class, operation, &effective) == AccessDecision::Allowed
         && policy.decide(class, FileOperation::ResolveSymlink, &effective)
@@ -67,6 +74,26 @@ pub(crate) fn authorize_lookup(
         Ok(())
     } else {
         Err(AccessDenied)
+    }
+}
+
+fn has_directory_suffix(path: &Path) -> bool {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    #[cfg(unix)]
+    {
+        bytes.ends_with(b"/") || bytes.ends_with(b"/.")
+    }
+    #[cfg(windows)]
+    {
+        bytes.ends_with(b"/")
+            || bytes.ends_with(b"\\")
+            || bytes.ends_with(b"/.")
+            || bytes.ends_with(b"\\.")
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = bytes;
+        false
     }
 }
 
