@@ -140,6 +140,12 @@ pub enum SemanticErrorKind {
     MissingStructFields(Vec<String>),
     RecursiveStruct(String),
     DuplicateTypeParameter(String),
+    /// Temporary CORE-3b boundary: generic `struct` and `enum` declarations are
+    /// parsed and resolved, but not yet instantiated semantically (CORE-3c/3d).
+    UnsupportedGenericDeclaration {
+        kind: &'static str,
+        name: String,
+    },
     DuplicateProtocolConstraint(String),
     UnsupportedTypeParameterConstraint(String),
     TypeDoesNotConform {
@@ -430,6 +436,9 @@ impl SemanticError {
             }
             SemanticErrorKind::DuplicateTypeParameter(name) => {
                 format!("generic type parameter `{name}` is declared more than once")
+            }
+            SemanticErrorKind::UnsupportedGenericDeclaration { kind, name } => {
+                format!("generic {kind} `{name}` is not supported yet")
             }
             SemanticErrorKind::DuplicateProtocolConstraint(name) => {
                 format!("protocol constraint `{name}` is repeated")

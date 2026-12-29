@@ -204,6 +204,7 @@ impl Parser<'_, '_> {
     ) -> Result<StructDecl, ParseError> {
         let start = self.expect(TokenKind::Struct, "`struct`")?.span.start;
         let (name, _, _) = self.identifier("struct name")?;
+        let type_parameters = self.generic_type_parameters()?;
         let conformances = self.type_conformances()?;
         self.expect(TokenKind::LeftBrace, "`{` after struct name")?;
         let mut fields = Vec::new();
@@ -242,6 +243,7 @@ impl Parser<'_, '_> {
         }
         Ok(StructDecl {
             name,
+            type_parameters,
             conformances,
             fields,
             visibility,
@@ -255,6 +257,7 @@ impl Parser<'_, '_> {
     ) -> Result<EnumDecl, ParseError> {
         let start = self.expect(TokenKind::Enum, "`enum`")?.span.start;
         let (name, _, _) = self.identifier("enum name")?;
+        let type_parameters = self.generic_type_parameters()?;
         let conformances = self.type_conformances()?;
         self.expect(TokenKind::LeftBrace, "`{` after enum name")?;
         let mut cases = Vec::new();
@@ -306,6 +309,7 @@ impl Parser<'_, '_> {
         }
         Ok(EnumDecl {
             name,
+            type_parameters,
             conformances,
             cases,
             visibility,
@@ -368,13 +372,11 @@ impl Parser<'_, '_> {
         })
     }
 
-    fn function_signature(
+    /// Parses an optional `<T, U: A & B>` list after a declaration name.
+    /// Shared by functions, structs and enums; an absent list is empty.
+    pub(super) fn generic_type_parameters(
         &mut self,
-        async_span: Option<Span>,
-    ) -> Result<ashe_ast::ForeignFunctionDecl, ParseError> {
-        let function_start = self.expect(TokenKind::Fn, "`fn`")?.span.start;
-        let start = async_span.map_or(function_start, |span| span.start);
-        let name = self.expect_identifier("function name")?;
+    ) -> Result<Vec<ashe_ast::TypeParameter>, ParseError> {
         let mut type_parameters = Vec::new();
         if self.take(TokenKind::Less) {
             loop {
@@ -399,6 +401,17 @@ impl Parser<'_, '_> {
             }
             self.expect_generic_close("`>` after generic type parameters")?;
         }
+        Ok(type_parameters)
+    }
+
+    fn function_signature(
+        &mut self,
+        async_span: Option<Span>,
+    ) -> Result<ashe_ast::ForeignFunctionDecl, ParseError> {
+        let function_start = self.expect(TokenKind::Fn, "`fn`")?.span.start;
+        let start = async_span.map_or(function_start, |span| span.start);
+        let name = self.expect_identifier("function name")?;
+        let type_parameters = self.generic_type_parameters()?;
         self.expect(TokenKind::LeftParen, "`(`")?;
 
         let mut parameters = Vec::new();
