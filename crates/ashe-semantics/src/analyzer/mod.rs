@@ -47,6 +47,9 @@ pub(super) struct Analyzer<'source, 'program> {
     enum_payloads: HashMap<(String, String), Vec<Type>>,
     synthetic_enums: Vec<SyntheticEnum>,
     result_enum_names: HashMap<(Type, Type), String>,
+    /// Inverse of `result_enum_names`: components by synthetic name, for
+    /// constant-time canonical identity of Result arguments.
+    result_enum_components: HashMap<String, (Type, Type)>,
     struct_names: HashSet<String>,
     struct_fields: HashMap<String, Vec<(String, Type)>>,
     type_alias_declarations: HashMap<String, TypeAliasDecl>,
@@ -247,6 +250,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             enum_payloads,
             synthetic_enums,
             result_enum_names: HashMap::new(),
+            result_enum_components: HashMap::new(),
             struct_names: HashSet::new(),
             struct_fields: HashMap::new(),
             type_alias_declarations: HashMap::new(),

@@ -14,10 +14,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 
     fn synthetic_result_components(&self, name: &str) -> Option<(Type, Type)> {
-        self.result_enum_names
-            .iter()
-            .find(|(_, existing)| existing.as_str() == name)
-            .map(|((success, failure), _)| (success.clone(), failure.clone()))
+        self.result_enum_components.get(name).cloned()
     }
 
     /// Returns the deterministic name of the specialization of `function_name`

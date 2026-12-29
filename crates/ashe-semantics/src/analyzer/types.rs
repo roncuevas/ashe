@@ -175,6 +175,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
 
         let name = format!("__AsheResult{}", self.result_enum_names.len());
+        self.result_enum_components
+            .insert(name.clone(), key.clone());
         self.result_enum_names.insert(key, name.clone());
         self.enum_cases.insert(
             name.clone(),
