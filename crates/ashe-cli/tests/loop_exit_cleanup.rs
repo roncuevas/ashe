@@ -249,7 +249,7 @@ fn an_exit_after_a_suspension_releases_each_temporary_once() {
 }
 
 #[test]
-fn a_taskgroup_inside_the_abandoned_expression_is_left_first() {
+fn a_joined_taskgroup_inside_the_abandoned_expression_releases_its_child_first() {
     let work = "async fn work() -> Int {
     var index = 0
     while index < 1 {
@@ -276,4 +276,72 @@ fn the_real_runtime_releases_abandoned_temporaries() {
     // `runs` awaits `run` through the runtime with no IR driving.
     let functions = SUSPENDED_EXIT.replace("fn work()", "fn run()");
     runs(&functions, &["drop 1", "drop 1", "7"]);
+}
+
+#[test]
+fn a_taskgroup_around_the_loop_keeps_its_children() {
+    let work = "async fn work() -> Int {
+    taskgroup {
+        async const child = numbers()
+        var index = 0
+        while index < 2 {
+            index = index + 1
+            const n = one([index], unsafe {
+                if true {
+                    continue
+                }
+                0
+            })
+        }
+        const values = await child
+    }
+    return await ready()
+}";
+    completes(work, &["drop 1", "drop 2", "drop 70"]);
+}
+
+#[test]
+fn a_childless_taskgroup_left_by_the_exit_releases_its_temporaries() {
+    let body = format!(
+        "taskgroup {{
+            const n = one([1], {})
+        }}",
+        leave("break")
+    );
+    let functions = looping(&body).replace("fn run()", "async fn run()");
+    runs(&functions, &["drop 1", "5"]);
+}
+
+#[test]
+fn exits_after_caught_and_propagated_errors_release_each_temporary_once() {
+    let fail = "fn fail() throws Failure -> Int {
+    throw Failure.failed()
+}
+";
+    let leave_break = leave("break");
+    let in_catch = looping(&format!(
+        "do {{
+            const x = try fail()
+        }} catch error {{
+            const n = one([1], {leave_break})
+        }}"
+    ));
+    returns(&format!("{fail}{in_catch}"), &["drop 1", "5"]);
+    // The error leaves the loop: everything it started is released.
+    returns(
+        &format!(
+            "{fail}fn run() -> Int {{
+    do {{
+        var index = 0
+        while index < 1 {{
+            index = index + 1
+            const n = two([1], [2], try fail())
+        }}
+    }} catch error {{
+    }}
+    return 5
+}}"
+        ),
+        &["drop 2", "drop 1", "5"],
+    );
 }
