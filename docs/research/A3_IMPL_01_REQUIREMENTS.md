@@ -38,7 +38,63 @@ The prototype patch predates A3-FIX-02 and must be rewritten, not applied.
   95 % interval to be entirely on one side of 1.10.
 - This unit is not required to satisfy C1–C5 on its own.
 
-## Related open defect
+## Destroying the future held by the shared slot
 
-`break` and `continue` inside an `unsafe` expression leak pending temporaries (#163). It is
-independent of the shared slot, but C7 cannot be claimed for those paths while it is open.
+Read in the code of `f02fa0d2`. Nothing below is implemented.
+
+| Aspect | Current representation |
+| --- | --- |
+| Type | `Type::Future(output, failure)`; only calls create it (`ashe-semantics/src/analyzer/calls.rs`) |
+| Storage | One `ptr` to the coroutine frame, 8 bytes, for every output and failure type |
+| Promise, inside the frame | `%ashe.promise.<T>`: complete, failed, consumed, result `T`, error, cancel, one more flag |
+| Initialization state | An `i1` owner flag per owner, set at registration |
+| Destroy | One drop glue function per future type, all with the same body: load the frame, call `@ashe_runtime_future_destroy` |
+| Result and error | Released by the destroyed coroutine's own promise cleanup (`emit_async_promise_cleanup`), which knows `T` |
+| Transfer | `await` of a moved future stores `consumed = true`; otherwise it retains the result |
+
+So the owner does not need the concrete type to destroy a future: `llvm.coro.destroy` runs the
+destroy function stored in the frame, and that function releases the typed result and error.
+This holds only for **destroying**. Cancelling a child needs the type: the cancel helper
+addresses the promise's cancel field, whose offset depends on `T`. The await temporaries are
+never `async const` children.
+
+### Alternatives
+
+| Alternative | What it adds | Assessment |
+| --- | --- | --- |
+| A. One destroy obligation for the shared slot | Nothing at run time | Candidate. The frame already dispatches by type |
+| B. Obligation plus a discriminant of the active future | A frame byte and a switch | Every arm would call the same function; it adds state that can go stale |
+| C. Destroy descriptor stored with the value | A pointer per slot | Duplicates the destroy function that the coroutine frame already holds |
+| D. Separate slots | Keeps today's growth | Required wherever equivalence is not proven: children, held temporaries, any future kind with owner-side teardown |
+
+A is not selected yet. It needs every proof below; if one fails, use D for that case.
+
+| Reuse must not | Required proof |
+| --- | --- |
+| Run the wrong destructor | A test that fails if drop glue bodies differ between future types; a mixed `Int`, `String` and `Array` sequence in one slot |
+| Free a future twice | The owner flag is cleared at consumption and checked by every release; ASan |
+| Omit the live future | Suspend and destroy at each `await` of a sequence; leak registry; the obligation-dropping mutant |
+| Use stale type information | The slot's recorded type must not drive anything but destruction: result loads and retains use the `await` expression's type |
+| Change the destruction order | The obligation is recorded once, so its position no longer says it is newest: release it first explicitly, and compare traces |
+| Lose obligations of paths already emitted | Tails emitted earlier and `frame_obligations` entries are not edited when an owner is retired |
+| Hold a child | Registering an `async const` child in the slot is an ownership invariant error |
+
+### Rust, for comparison
+
+At `rust-lang/rust` 543beefe, the coroutine transform keeps each saved local typed. It overlaps
+storage only for locals that are never live together (`compute_storage_conflicts`,
+`compiler/rustc_mir_transform/src/coroutine/layout.rs`), and builds drop paths from MIR `Drop`
+terminators per suspension state (`coroutine/drop.rs`, `elaborate_drop.rs`), so the state acts
+as the discriminant of alternative B. Ashe differs in one respect: the value in the slot is a
+handle whose destructor travels with it, closer to dropping a `Box<dyn Future>` through its
+vtable.
+
+## Related open defects
+
+C7 cannot be claimed for the affected paths while these are open. All are independent of the
+shared slot.
+
+- #166: catching an error inside an expression releases temporaries still in use
+  (use-after-free).
+- #167: `break` or `continue` out of a taskgroup with child tasks frees a child frame and then
+  uses it.
