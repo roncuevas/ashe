@@ -520,6 +520,7 @@ pub(super) fn collect_sources_with_policy(
 
 #[cfg(test)]
 mod access_policy_tests {
+    use std::cell::Cell;
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -624,6 +625,122 @@ mod access_policy_tests {
             Err(LoadError::AccessDenied)
         ));
         assert!(crate::read::take_source_reads().is_empty());
+    }
+
+    #[test]
+    fn a_new_request_with_revoked_source_access_does_not_reuse_loaded_content() {
+        let package = Package::new();
+        let mut allowed = manifest_grants();
+        allowed.extend(source_grants(true));
+        let initial =
+            AccessPolicy::restrictive([package.0.clone()], allowed).expect("valid initial policy");
+        let loaded = load_project_sources_with_policy(
+            &package.0,
+            LockPolicy::Ignore,
+            &no_generated,
+            &initial,
+        )
+        .unwrap_or_else(|_| panic!("the initial request can read the source"));
+        assert_eq!(loaded.modules().len(), 1);
+
+        let mut revoked = manifest_grants();
+        revoked.extend(source_grants(false));
+        let next_request =
+            AccessPolicy::restrictive([package.0.clone()], revoked).expect("valid new policy");
+        let _ = crate::read::take_source_reads();
+
+        assert!(matches!(
+            load_project_sources_with_policy(
+                &package.0,
+                LockPolicy::Ignore,
+                &no_generated,
+                &next_request
+            ),
+            Err(LoadError::AccessDenied)
+        ));
+        assert!(crate::read::take_source_reads().is_empty());
+        // Revocation governs the next request; it does not rewrite an active
+        // request's already loaded values.
+        assert_eq!(loaded.modules()[0].source, "fn main() {}\n");
+    }
+
+    #[test]
+    fn a_transitive_denial_returns_no_partial_project_or_generated_modules() {
+        let package = Package::new();
+        let dependency = package.0.with_file_name(format!(
+            "{}-private",
+            package.0.file_name().unwrap().to_string_lossy()
+        ));
+        let _ = fs::remove_dir_all(&dependency);
+        fs::create_dir_all(&dependency).expect("create dependency");
+        fs::write(
+            dependency.join("Package.ashe"),
+            "package \"Private\" { version \"0.1.0\" }\n",
+        )
+        .expect("write dependency manifest");
+        let dependency_name = dependency.file_name().unwrap().to_string_lossy();
+        fs::write(
+            package.0.join("Package.ashe"),
+            format!(
+                "package \"Demo\" {{ version \"0.1.0\" dependencies {{ package \"Private\" path \"../{dependency_name}\" }} }}\n"
+            ),
+        )
+        .expect("declare dependency");
+        let mut allowed = manifest_grants();
+        allowed.extend(source_grants(true));
+        let policy =
+            AccessPolicy::restrictive([package.0.clone()], allowed).expect("valid policy roots");
+        let generated_called = Cell::new(false);
+        let generated = |_root: &Path,
+                         _name: &str,
+                         _policy: &AccessPolicy|
+         -> Result<Vec<ashe_modules::ModuleSource>, LoadError> {
+            generated_called.set(true);
+            Ok(Vec::new())
+        };
+        let _ = crate::read::take_source_reads();
+
+        let result =
+            load_project_sources_with_policy(&package.0, LockPolicy::Ignore, &generated, &policy);
+
+        assert!(matches!(result, Err(LoadError::AccessDenied)));
+        assert!(crate::read::take_source_reads().is_empty());
+        assert!(!generated_called.get());
+        let _ = fs::remove_dir_all(dependency);
+    }
+
+    #[test]
+    fn generated_provider_receives_the_request_policy_and_cannot_expand_it() {
+        let package = Package::new();
+        let mut allowed = manifest_grants();
+        allowed.extend(source_grants(true));
+        let policy =
+            AccessPolicy::restrictive([package.0.clone()], allowed).expect("valid policy roots");
+        let generated_path = package.0.join("Generated/bridge.ashe");
+        let provider_called = Cell::new(false);
+        let generated = |root: &Path,
+                         _name: &str,
+                         request: &AccessPolicy|
+         -> Result<Vec<ashe_modules::ModuleSource>, LoadError> {
+            provider_called.set(true);
+            assert_eq!(request, &policy);
+            assert_eq!(
+                request.decide(
+                    FileClass::GeneratedModule,
+                    FileOperation::ReadContent,
+                    &root.join("Generated/bridge.ashe")
+                ),
+                ashe_package::AccessDecision::Denied
+            );
+            assert!(!generated_path.exists());
+            Err(LoadError::AccessDenied)
+        };
+
+        assert!(matches!(
+            load_project_sources_with_policy(&package.0, LockPolicy::Ignore, &generated, &policy),
+            Err(LoadError::AccessDenied)
+        ));
+        assert!(provider_called.get());
     }
 
     #[test]
