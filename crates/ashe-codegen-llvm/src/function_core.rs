@@ -38,6 +38,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             active_taskgroups: Vec::new(),
             owned_flags: HashMap::new(),
             owned_binding_order: Vec::new(),
+            frame_obligations: Vec::new(),
             requires_drop_flags: function_move_tracking::move_sources(&function.body),
             async_group_children: HashSet::new(),
             is_async: matches!(&function.return_type, Type::Future(..)),
@@ -255,6 +256,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     pub(super) fn emit_error_drops(&mut self) {
+        self.emit_pending_temporary_drops();
+        for drop in self.current_error_drops.clone() {
+            self.emit_drop_binding(&drop);
+        }
+    }
+
+    /// Releases, newest first, every temporary still owned by an expression in
+    /// progress, for an exit that abandons those expressions. Dispositions are
+    /// unchanged: the code emitted after the exit still accounts for them.
+    pub(super) fn emit_pending_temporary_drops(&mut self) {
         let temporary_values = self
             .temporary_cleanup_scopes
             .iter()
@@ -265,9 +276,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .collect::<Vec<_>>();
         for value in &temporary_values {
             self.emit_drop_value(value);
-        }
-        for drop in self.current_error_drops.clone() {
-            self.emit_drop_binding(&drop);
         }
     }
 
@@ -510,6 +518,24 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 .push(format!("store i1 false, ptr {flag}"));
             let _ = writeln!(self.output, "  store i1 true, ptr {flag}");
             self.await_cleanup = None;
+            if self.is_async {
+                if let Some(local) = self.binding_locals.get(&key) {
+                    self.frame_obligations.push(FrameObligation {
+                        name: name.to_owned(),
+                        span,
+                        local: local.clone(),
+                        flag: flag.clone(),
+                        async_child: self.async_group_children.contains(&key),
+                    });
+                } else {
+                    self.report(
+                        CodegenErrorKind::OwnershipInvariant(
+                            "async cleanup owner has no registered storage",
+                        ),
+                        span,
+                    );
+                }
+            }
             self.owned_flags.insert(key, flag);
             self.owned_binding_order.push((name.to_owned(), span));
         }
