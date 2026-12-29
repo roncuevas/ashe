@@ -8,31 +8,34 @@ from itertools import product
 
 
 def release(child):
-    """The owner-flag guarded drop of a child: cancel, then destroy."""
-    return [("cancel", child), ("destroy", child), ("clear", child)]
+    """`emit_drop_binding` of a child: flag cleared, cancelled, then destroyed."""
+    return ("if_owned", child, [("clear", child), ("cancel", child), ("destroy", child)])
 
 
 def sequence(order, children):
-    drops = [("if_owned", child, release(child)) for child in children]
-    teardown = []
+    drops = [release(child) for child in children]
+    # `emit_taskgroup_exit_cleanup`: the guarded release of every child.
+    teardown = [release(child) for child in children]
+    unguarded = []
     for child in children:
-        teardown += [("cancel", child), ("if_owned", child, release(child))]
+        unguarded += [("cancel", child), release(child)]
     finish = [("finish_queue", None)]
-    if order == "break_today":
-        return drops + teardown + finish
-    if order in ("return_today", "candidate"):
-        return teardown + finish + drops
-    if order == "no_destroy":
-        return [("cancel", child) for child in children] + finish
-    if order == "no_cancel":
-        return [("destroy", child) for child in children] + finish
-    raise ValueError(order)
+    orders = {
+        "break_before": drops + unguarded + finish,
+        "return_before": unguarded + finish + drops,
+        "now": teardown + finish + drops,
+        # Negative controls: the guarded release with one step missing.
+        "no_destroy": [("if_owned", c, [("cancel", c)]) for c in children] + finish,
+        "no_cancel": [("if_owned", c, [("destroy", c)]) for c in children] + finish,
+    }
+    return orders[order]
 
 
 def run(order, initial):
-    done = [state == "completed" for state in initial]
-    destroyed = [False] * len(initial)
-    owned = [True] * len(initial)
+    # "released": the child's owner was consumed before the exit.
+    done = [state != "suspended" for state in initial]
+    destroyed = [state == "released" for state in initial]
+    owned = [state != "released" for state in initial]
     broken = set()
     queue = list(sequence(order, range(len(initial))))
     while queue:
@@ -53,26 +56,25 @@ def run(order, initial):
         elif action == "clear":
             owned[child] = False
         elif action == "finish_queue" and not all(destroyed) and order != "no_destroy":
-            # Today's teardown releases every child before finishing the queue.
             broken.add("I5 queue finished before its children")
     if not all(destroyed):
         broken.add("I4 child never destroyed")
     return broken
 
 
-def violations(order):
+def violations(order, states=("suspended", "completed", "released")):
     found = set()
     for count in (1, 2, 3):
-        for initial in product(("suspended", "completed"), repeat=count):
+        for initial in product(states, repeat=count):
             found |= run(order, initial)
     return sorted(found)
 
 
 if __name__ == "__main__":
     expected = {
-        "break_today": ["I1 use after destroy"],
-        "return_today": [],
-        "candidate": [],
+        "break_before": ["I1 use after destroy"],
+        "return_before": ["I1 use after destroy"],
+        "now": [],
         "no_destroy": ["I4 child never destroyed"],
         "no_cancel": ["I3 destroyed before completion"],
     }
@@ -80,3 +82,4 @@ if __name__ == "__main__":
     for order, found in results.items():
         print(f"{order}: {found or 'no violation'}")
     assert results == expected
+    assert violations("return_before", ("suspended", "completed")) == []

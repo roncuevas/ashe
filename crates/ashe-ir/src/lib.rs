@@ -264,10 +264,14 @@ pub enum Statement {
         body: Vec<Statement>,
         span: Span,
     },
+    /// `drops` are the bindings the loop body owns, released after whatever
+    /// else the exit abandons, as for `Return`.
     Break {
+        drops: Vec<DropBinding>,
         span: Span,
     },
     Continue {
+        drops: Vec<DropBinding>,
         span: Span,
     },
     Drop {

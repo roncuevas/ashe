@@ -37,9 +37,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                         slot + 1
                     );
                 }
-                let frame = self.temp();
-                let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
-                self.emit_cancel_future_frame(&frame, &local.type_, *span);
                 self.emit_drop_binding(&DropBinding {
                     name: name.clone(),
                     type_: local.type_,
