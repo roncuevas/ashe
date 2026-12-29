@@ -605,6 +605,10 @@ mod access_policy_tests {
     fn denied_source_content_never_reaches_the_reader() {
         let package = Package::new();
         let mut allowed = manifest_grants();
+        allowed.push(AccessGrant::new(
+            FileClass::Manifest,
+            FileOperation::DiscoverEntry,
+        ));
         allowed.extend(source_grants(false));
         let policy =
             AccessPolicy::restrictive([package.0.clone()], allowed).expect("valid policy roots");
@@ -654,6 +658,33 @@ mod access_policy_tests {
             events,
             vec![(FileOperation::EnumerateDirectory, package.0.join("Sources"))]
         );
+    }
+
+    #[test]
+    fn package_root_can_be_discovered_without_authorizing_its_parent() {
+        let package = Package::new();
+        let mut allowed = manifest_grants();
+        allowed.push(AccessGrant::new(
+            FileClass::Manifest,
+            FileOperation::DiscoverEntry,
+        ));
+        allowed.extend(source_grants(true));
+        allowed.extend(grants(
+            FileClass::Metadata,
+            &[
+                FileOperation::ResolveSymlink,
+                FileOperation::CheckExistence,
+                FileOperation::QueryMetadata,
+            ],
+        ));
+        let policy =
+            AccessPolicy::restrictive([package.0.clone()], allowed).expect("valid policy roots");
+
+        let discovered = match super::project_root_with_policy(&package.0, &policy) {
+            Ok(discovered) => discovered,
+            Err(_) => panic!("authorized package root is discoverable"),
+        };
+        assert_eq!(discovered, Some(package.0.clone()));
     }
 
     #[test]

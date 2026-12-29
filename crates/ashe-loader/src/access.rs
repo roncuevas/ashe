@@ -47,11 +47,18 @@ pub(crate) fn authorize_lookup(
     } else {
         let effective = if let Some(name) = logical.file_name() {
             let parent = logical.parent().ok_or(AccessDenied)?;
-            if policy.decide(class, FileOperation::ResolveSymlink, parent) == AccessDecision::Denied
+            if policy.decide(class, FileOperation::ResolveSymlink, parent)
+                == AccessDecision::Allowed
             {
+                parent.canonicalize().map_err(|_| AccessDenied)?.join(name)
+            } else if policy.decide(class, FileOperation::ResolveSymlink, &logical)
+                == AccessDecision::Allowed
+            {
+                // An explicitly authorized root may have an unauthorized parent.
+                logical.canonicalize().map_err(|_| AccessDenied)?
+            } else {
                 return Err(AccessDenied);
             }
-            parent.canonicalize().map_err(|_| AccessDenied)?.join(name)
         } else {
             logical.canonicalize().map_err(|_| AccessDenied)?
         };
