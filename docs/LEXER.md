@@ -9,3 +9,20 @@ Run the lexer tests with:
 ```sh
 cargo test -p ashe-lexer
 ```
+
+## Lossless view
+
+`lex_lossless(source)` accounts for every byte (AI-4A, [design](AI_NATIVE_AI4_DESIGN.md)). It returns consecutive, non-empty pieces that start at 0 and end at the source's length, so their texts in order are the source. A piece is a token of `lex`, whitespace, one line break (`\n` or `\r\n`), a `//` comment, or the bytes of a lexical error. It works on valid and invalid input; `errors()` returns what `lex` would.
+
+- Pieces hold spans, not text: the view borrows the source.
+- A literal is one piece, with delimiters, escapes and interpolations as written. A comment inside an interpolation is part of that literal.
+- A `\r` before a line break belongs to the line break. A lone `\r` is whitespace, and part of a comment it does not end, as in `lex`.
+- `lex` does no work for the view: it is built from the tokens and errors afterwards, and there is one lexer.
+
+This is textual reversibility only, not a statement about meaning. It is not a syntax tree: it does not attach comments to declarations or say which bytes belong to a node.
+
+```rust
+let view = ashe_lexer::lex_lossless(source);
+let rebuilt: String = view.pieces().iter().filter_map(|p| view.text(p.span)).collect();
+assert_eq!(rebuilt, source);
+```
