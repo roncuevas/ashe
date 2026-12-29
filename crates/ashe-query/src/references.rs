@@ -318,7 +318,7 @@ fn related_entry(index: &Index<'_>, relation: &'static str, found: Found<'_>) ->
 pub(crate) struct Index<'a> {
     pub(crate) root: &'a str,
     pub(crate) modules: HashMap<&'a ModuleId, &'a ModuleSource>,
-    files: HashMap<&'a str, &'a ModuleSource>,
+    pub(crate) files: HashMap<&'a str, &'a ModuleSource>,
     tokens: HashMap<&'a str, Vec<Token>>,
     /// Built for a file the first time one of its names is placed.
     positions: HashMap<&'a str, OnceCell<Positions>>,
@@ -327,7 +327,7 @@ pub(crate) struct Index<'a> {
 }
 
 impl<'a> Index<'a> {
-    fn new(modules: &'a [ModuleSource], root: &'a str) -> Self {
+    pub(crate) fn new(modules: &'a [ModuleSource], root: &'a str) -> Self {
         let mut records = BTreeMap::new();
         let positions: HashMap<&str, OnceCell<Positions>> = modules
             .iter()
@@ -372,7 +372,7 @@ impl<'a> Index<'a> {
     /// and comments, as in `(f)()`, so the name is the first such token in it.
     /// Conformances report the declaration and constraints the type parameter;
     /// there the name follows the next `:`.
-    fn name_range(
+    pub(crate) fn name_range(
         &self,
         module: &ModuleSource,
         span: Span,
@@ -447,9 +447,9 @@ impl<'a> Index<'a> {
             .expect("a declaration or conformance spells its name")
     }
 
-    fn place(&self, file: &str, range: Span) -> Place {
+    pub(crate) fn origin(&self, file: &str) -> Origin {
         let module = self.files[file];
-        let origin = if file.starts_with("Std/") {
+        if file.starts_with("Std/") {
             Origin::Std
         } else if module.id.package != self.root {
             Origin::Dependency
@@ -457,7 +457,12 @@ impl<'a> Index<'a> {
             Origin::Generated
         } else {
             Origin::Source
-        };
+        }
+    }
+
+    fn place(&self, file: &str, range: Span) -> Place {
+        let module = self.files[file];
+        let origin = self.origin(file);
         Place {
             file: file.to_owned(),
             range,
@@ -495,7 +500,7 @@ pub(crate) fn is_generated(module: &ModuleSource) -> bool {
     module.display_path.starts_with("Generated/")
 }
 
-fn kind(kind: DeclarationKind) -> Kind {
+pub(crate) fn kind(kind: DeclarationKind) -> Kind {
     match kind {
         DeclarationKind::Function => Kind::Function,
         DeclarationKind::Foreign => Kind::ForeignFunction,

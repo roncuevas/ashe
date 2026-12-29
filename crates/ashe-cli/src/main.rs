@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 mod bridge_generator;
 mod bridge_recipe;
 mod commands;
+mod context_command;
 mod diagnostics;
 mod module_loader;
 mod package_cli;
@@ -52,6 +53,9 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
     let raw_arguments = arguments.collect::<Vec<_>>();
     if command == OsStr::new("bridge") {
         return bridge_recipe::run(&raw_arguments);
+    }
+    if command == OsStr::new("context") {
+        return context_command::run(&raw_arguments);
     }
     if command == OsStr::new("references") {
         return references_command::run(&raw_arguments);
@@ -476,6 +480,9 @@ fn usage() {
     println!("Usage: ashe check <source-file> [--diagnostics json]");
     println!("       ashe check [<package-root>] [--locked] [--diagnostics json]");
     println!("       ashe symbols --format json <package-root>");
+    println!(
+        "       ashe context --format json <package-root> (--symbol <id> | --file <path> --offset <byte>) --budget <bytes>"
+    );
     println!(
         "       ashe references --format json <package-root> (--symbol <id> | --file <path> --offset <byte>)"
     );

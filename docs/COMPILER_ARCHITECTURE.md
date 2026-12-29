@@ -62,7 +62,7 @@ The compiler crates listed above are implemented. The v0.5 bundled standard-libr
 
 ### AI-Native crates
 
-Dependencies run one way: `ashe-cli` → `ashe-query` → loader, resolver and analyzer. `ashe-query` is the shared semantic engine of the query commands. Its `Snapshot` loads and analyzes once and answers several questions from that text. The approved [AI-3 design](AI_NATIVE_AI3_DESIGN.md) adds an optional `ashe-context` between `ashe-cli` and `ashe-query`; it does not exist yet. No compiler crate depends on these, on MCP, on LSP or on an AI provider, and Ashe works fully without them.
+Dependencies run one way: `ashe-cli` → `ashe-query` → loader, resolver and analyzer. `ashe-query` is the shared semantic engine of the query commands. Its `Snapshot` loads and analyzes once and answers several questions from that text. The optional `ashe-context` sits between `ashe-cli` and `ashe-query` ([AI-3 design](AI_NATIVE_AI3_DESIGN.md)): the query layer states what a declaration names and who uses it, and `ashe-context` only orders, cuts and measures that. No compiler crate depends on these, on MCP, on LSP or on an AI provider, and Ashe works fully without them.
 
 ## Responsibilities
 

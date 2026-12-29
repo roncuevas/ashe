@@ -19,6 +19,7 @@ include = [
 
 [dependencies]
 ashe-codegen-llvm = { path = "../ashe-codegen-llvm", version = "0.1.0" }
+ashe-context = { path = "../ashe-context", version = "0.1.0" }
 ashe-ir = { path = "../ashe-ir", version = "0.1.0" }
 ashe-lexer = { path = "../ashe-lexer", version = "0.1.0" }
 ashe-loader = { path = "../ashe-loader", version = "0.1.0" }
