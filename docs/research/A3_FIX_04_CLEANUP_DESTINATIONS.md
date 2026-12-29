@@ -95,8 +95,10 @@ changes the language.
 Invariants: (I1) no load, cancel or resume after Destroyed; (I2) destroy at most once;
 (I3) destroy only after Completed, or through the frame's own destroy path when the parent is
 destroyed; (I4) every started child reaches Destroyed; (I5) a queue is destroyed after its
-children. #167 breaks I1. This table is a model for review, not an executable check; a bounded
-executable model is still to be written.
+children. [`task_exit_model.py`](experiments/a3_fix_04/task_exit_model.py) checks I1 to I5 for one to
+three children, each suspended or completed. Today's `break` order breaks I1 (#167), today's
+`return` order and the candidate break nothing, and two negative controls break I3 and I4. It
+models action order only, not the compiler, the runtime, sibling failures or parent destruction.
 
 ## 7. Representation to prototype later
 
@@ -130,7 +132,7 @@ destroy, and only the group destroys its children (#167 fails both).
 | Exit drops carried as data by `break` and `continue` | ADOPT NOW |
 | Drop tree shared between exits | PROTOTYPE |
 | Lifetime-end verifier in the IR | INVESTIGATE (A4) |
-| Bounded model of task states | INVESTIGATE |
+| Bounded model of task states | ADOPT NOW, as test evidence |
 | Proof obligations (Rattle) | DEFER |
 | ASAP destruction, mandatory GC, banning exits across groups | DISCARD |
 
