@@ -89,6 +89,7 @@ Limitations of this PR:
 
 - Generic `struct` declarations stay rejected; no program reaches instances, layout, IR or backend.
 - Conformances of generic declarations are checked for existence only.
+- Generic applications are checked in concrete struct fields and enum payloads (resolved before the boundary). Function signatures and bodies are resolved after the boundary, so their applications are checked only from CORE-3c-3, which moves the boundary for construction.
 - Copyability of generic instances is conservatively `false` (D3).
 - `ashe-query` output does not change (D7, CORE-3c-5).
 

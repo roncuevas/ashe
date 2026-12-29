@@ -312,6 +312,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         // collected, so constraint checks see their conformances and fields (CORE-3c-2).
         self.resolve_generic_struct_fields();
         self.validate_generic_struct_declarations();
+        self.check_concrete_applications();
         // Temporary CORE-3b boundary: no instance below this line reaches lowering.
         if self.reject_generic_declarations() {
             return Err(self.errors);

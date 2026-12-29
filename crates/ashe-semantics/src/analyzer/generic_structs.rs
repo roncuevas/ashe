@@ -195,6 +195,48 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
     }
 
+    /// Checks the generic applications of concrete declarations that are resolved
+    /// before the boundary: struct fields and enum payloads. Each declaration gets
+    /// its own registry and budget, as for generic declarations. Function signatures
+    /// and bodies are resolved after the boundary and are checked from CORE-3c-3.
+    pub(super) fn check_concrete_applications(&mut self) {
+        let program = self.program;
+        for declaration in &program.structs {
+            if !declaration.type_parameters.is_empty() {
+                continue;
+            }
+            let Some(fields) = self.struct_fields.get(&declaration.name).cloned() else {
+                continue;
+            };
+            self.generic_structs.instances.clear();
+            self.generic_structs.substitution_budget = MAX_SUBSTITUTION_WORK;
+            for (name, type_) in &fields {
+                let span = declaration
+                    .fields
+                    .iter()
+                    .find(|field| &field.name == name)
+                    .map_or(declaration.span, |field| field.span);
+                self.check_applications(type_, span, true);
+            }
+        }
+        for declaration in &program.enums {
+            if !declaration.type_parameters.is_empty() {
+                continue;
+            }
+            for case in &declaration.cases {
+                let key = (declaration.name.clone(), case.name.clone());
+                let Some(payloads) = self.enum_payloads.get(&key).cloned() else {
+                    continue;
+                };
+                self.generic_structs.instances.clear();
+                self.generic_structs.substitution_budget = MAX_SUBSTITUTION_WORK;
+                for payload in &payloads {
+                    self.check_applications(payload, case.span, true);
+                }
+            }
+        }
+    }
+
     /// Resolves `Name<Arguments>` for a generic declaration, checking its arity.
     pub(super) fn resolve_generic_application(
         &mut self,

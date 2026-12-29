@@ -228,3 +228,25 @@ fn generic_enums_do_not_produce_payload_diagnostics_before_the_boundary() {
     let kinds = error_kinds("enum Maybe<U> { case some(U) case none } fn main() {}");
     assert_eq!(kinds, [unsupported("enum", "Maybe")]);
 }
+
+#[test]
+fn generic_applications_in_concrete_fields_are_constraint_checked() {
+    let kinds = error_kinds(
+        "protocol Marker {} struct Holder<T: Marker> { value: T } struct Outer { h: Holder<Int> } fn main() {}",
+    );
+    assert!(kinds.contains(&SemanticErrorKind::TypeDoesNotConform {
+        type_: Type::Integer(crate::IntegerKind::INT),
+        protocol: "Marker".to_owned(),
+    }));
+}
+
+#[test]
+fn generic_applications_in_enum_payloads_are_constraint_checked() {
+    let kinds = error_kinds(
+        "protocol Marker {} struct Holder<T: Marker> { value: T } enum Choice { case held(Holder<Int>) } fn main() {}",
+    );
+    assert!(kinds.contains(&SemanticErrorKind::TypeDoesNotConform {
+        type_: Type::Integer(crate::IntegerKind::INT),
+        protocol: "Marker".to_owned(),
+    }));
+}
