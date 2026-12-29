@@ -155,7 +155,7 @@ Formats Ashe sources in the one official style. There are no options. Without a 
 
 **Refusals.** A file that does not lex and parse, holds a line break character the lexer does not count (a lone carriage return, form feed, U+2028 and the like outside comments and literals), is read-only, has other hard links or is a symbolic link is refused. Every file is checked before any is written: one refusal leaves all of them as they were. Before returning a result the formatter verifies that tokens, comments and line breaks are the same in the same order (but for added commas) and that the program is equal apart from positions.
 
-**Writing.** Each file is written to a temporary file beside it, given the original's permissions, compared once more with what was formatted, and renamed over it. A file changed meanwhile is left as it is; a write after that comparison and before the rename, one system call later, is not detected. Ownership and extended attributes are those of a new file. An error while writing stops there; files already listed stay formatted.
+**Writing.** Each file is written to a temporary file beside it that only the owner can open, then given the original's permissions, compared once more with what was formatted, and renamed over it. A file changed meanwhile is left as it is; a write after that comparison and before the rename, one system call later, is not detected. Ownership and extended attributes are those of a new file. An error while writing stops there; files already listed stay formatted.
 
 **Exit status.** 0: nothing to report. 1: with `--check`, files would change (they are listed); otherwise a file was refused or could not be written. 2: usage. `--check` writes nothing.
 

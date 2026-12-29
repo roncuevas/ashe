@@ -19,7 +19,7 @@
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::Ordering;
@@ -193,11 +193,7 @@ fn replace(change: &Change) -> Result<(), String> {
         NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
     ));
     let temporary = change.path.with_file_name(temporary_name);
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)
-        .map_err(|error| format!("cannot write: {error}"))?;
+    let mut file = create_private(&temporary).map_err(|error| format!("cannot write: {error}"))?;
     let outcome = (|| {
         let failed = |error: std::io::Error| format!("cannot write: {error}");
         file.write_all(change.formatted.as_bytes())
@@ -219,6 +215,16 @@ fn replace(change: &Change) -> Result<(), String> {
         let _ = fs::remove_file(&temporary);
     }
     outcome
+}
+
+/// A new file that only the owner can open, so that a private source is never
+/// readable through its temporary copy. The original's permissions follow.
+fn create_private(path: &Path) -> std::io::Result<fs::File> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
 }
 
 #[cfg(test)]
@@ -252,6 +258,17 @@ mod tests {
             "someone else's text\n"
         );
         assert_eq!(fs::read_dir(&directory).expect("list").count(), 1);
+        fs::remove_dir_all(directory).expect("remove");
+    }
+
+    #[test]
+    fn a_temporary_file_is_private_from_its_creation() {
+        let directory = directory();
+        let path = directory.join("t");
+        create_private(&path).expect("create");
+        let mode = fs::metadata(&path).expect("metadata").mode();
+        assert_eq!(mode & 0o077, 0, "{mode:o}");
+        create_private(&path).expect_err("never reuses a file");
         fs::remove_dir_all(directory).expect("remove");
     }
 
