@@ -339,9 +339,22 @@ fn generic_index_promotion_preserves_order_and_reuses_existing_specializations()
 
     let analysis = analyze_source(&source).expect("generic specializations should analyze");
     assert_eq!(analysis.generic_instances.len(), 65);
-    for (index, instance) in analysis.generic_instances.iter().enumerate() {
+    let mut names = std::collections::HashSet::new();
+    for instance in &analysis.generic_instances {
         assert_eq!(instance.function_name, "identity");
-        assert_eq!(instance.specialized_name, format!("identity$ashe${index}"));
+        let digest = instance
+            .specialized_name
+            .strip_prefix("identity$ashe$")
+            .expect("specialized name is the function name and a digest");
+        assert_eq!(
+            digest.len(),
+            32,
+            "digest names do not depend on discovery order"
+        );
+        assert!(
+            names.insert(instance.specialized_name.clone()),
+            "names are unique"
+        );
     }
 }
 
