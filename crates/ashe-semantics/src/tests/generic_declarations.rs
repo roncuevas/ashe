@@ -203,3 +203,28 @@ fn homonymous_generic_and_plain_structs_are_duplicates() {
     let kinds = error_kinds("struct Box<T> { value: T } struct Box { value: Int } fn main() {}");
     assert!(kinds.contains(&SemanticErrorKind::DuplicateStruct("Box".to_owned())));
 }
+
+#[test]
+fn concrete_conformances_are_visible_to_generic_constraint_checks() {
+    // The constraint sees `Plain`'s fields and `Tag`'s user conformance, which are
+    // collected before generic declarations are validated.
+    let kinds = error_kinds(
+        "struct Plain { x: Int } protocol Marker {} struct Tag: Marker { x: Int } \
+         struct Holder<T: Copyable> { value: T } struct Other<T: Marker> { value: T } \
+         struct Outer { h: Holder<Plain>, o: Other<Tag> } fn main() {}",
+    );
+    // Only the generic declarations are reported at the boundary; no constraint fails.
+    assert_eq!(
+        kinds,
+        [
+            unsupported("struct", "Holder"),
+            unsupported("struct", "Other")
+        ]
+    );
+}
+
+#[test]
+fn generic_enums_do_not_produce_payload_diagnostics_before_the_boundary() {
+    let kinds = error_kinds("enum Maybe<U> { case some(U) case none } fn main() {}");
+    assert_eq!(kinds, [unsupported("enum", "Maybe")]);
+}

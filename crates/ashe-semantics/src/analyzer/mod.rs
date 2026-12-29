@@ -304,17 +304,18 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         self.collect_enums();
         self.collect_struct_names();
         self.collect_type_aliases();
-        // Generic structs are validated here, once, with opaque parameters (CORE-3c-2).
-        self.resolve_generic_struct_fields();
-        self.validate_generic_struct_declarations();
-        // Temporary CORE-3b boundary: no concrete type below this line sees a generic.
-        if self.reject_generic_declarations() {
-            return Err(self.errors);
-        }
         self.collect_struct_fields();
         self.collect_enum_payloads();
         self.collect_protocol_properties();
         self.collect_type_conformances();
+        // Generic structs are validated after the concrete types they may constrain are
+        // collected, so constraint checks see their conformances and fields (CORE-3c-2).
+        self.resolve_generic_struct_fields();
+        self.validate_generic_struct_declarations();
+        // Temporary CORE-3b boundary: no instance below this line reaches lowering.
+        if self.reject_generic_declarations() {
+            return Err(self.errors);
+        }
         self.validate_value_type_layouts();
         self.collect_signatures();
         self.collect_foreign_signatures();

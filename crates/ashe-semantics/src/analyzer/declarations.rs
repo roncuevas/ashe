@@ -231,10 +231,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 
     pub(super) fn collect_type_conformances(&mut self) {
+        // Generic declarations are checked by `validate_generic_struct_declarations`
+        // (structs) or are outside the scope of CORE-3c (enums).
         for (name, conformances, span, type_) in self
             .program
             .structs
             .iter()
+            .filter(|declaration| declaration.type_parameters.is_empty())
             .map(|declaration| {
                 (
                     declaration.name.as_str(),
@@ -243,14 +246,20 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     Type::Struct(declaration.name.clone()),
                 )
             })
-            .chain(self.program.enums.iter().map(|declaration| {
-                (
-                    declaration.name.as_str(),
-                    &declaration.conformances,
-                    declaration.span,
-                    Type::Enum(declaration.name.clone()),
-                )
-            }))
+            .chain(
+                self.program
+                    .enums
+                    .iter()
+                    .filter(|declaration| declaration.type_parameters.is_empty())
+                    .map(|declaration| {
+                        (
+                            declaration.name.as_str(),
+                            &declaration.conformances,
+                            declaration.span,
+                            Type::Enum(declaration.name.clone()),
+                        )
+                    }),
+            )
         {
             let mut seen = HashSet::new();
             for protocol in conformances {
@@ -337,7 +346,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 
     pub(super) fn collect_enum_payloads(&mut self) {
-        for declaration in &self.program.enums {
+        // Generic enums have no concrete payloads until CORE-3d.
+        for declaration in self
+            .program
+            .enums
+            .iter()
+            .filter(|declaration| declaration.type_parameters.is_empty())
+        {
             for case in &declaration.cases {
                 let payload_types = case
                     .payload_types

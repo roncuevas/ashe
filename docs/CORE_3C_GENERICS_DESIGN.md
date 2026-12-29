@@ -74,7 +74,8 @@ Full monomorphization is the initial strategy. These are not discarded permanent
   - an instance has the states in progress, complete and failed. Re-entering an instance in progress is an inline cycle;
   - substitution uses the budget of D4;
   - applications in array or future positions check arity and constraints but do not expand fields.
-- **Pipeline:** the protocol, enum, struct-name and alias collections, then validation, run before the temporary boundary. The boundary still returns the same `semantic.generic_declaration_unsupported` diagnostic. Consequence: a program with a generic struct may also report errors from those earlier stages (for example an unknown protocol or a duplicate name); it never reaches field resolution of concrete structs, signatures or bodies.
+- **Pipeline:** the concrete collections (names, aliases, fields, enum payloads, conformances) run first, so constraint checks see the conformances and fields of concrete types. Then generic declarations are validated, then the temporary boundary returns the same `semantic.generic_declaration_unsupported` diagnostic. Generic enums have no payloads collected until CORE-3d, and generic declarations are skipped by the concrete conformance check.
+- **Known consequence:** a concrete declaration whose conformance depends on a generic instance (for example `struct P: Copyable { b: Box<Int> }`) can receive a `semantic.type_does_not_conform` diagnostic, because generic instances are conservatively not Copyable (D3). Such a program is already rejected at the boundary. The diagnostic disappears with per-instance Copyable in CORE-3c-4.
 
 Provisional values, to be replaced by measured values (§5):
 
