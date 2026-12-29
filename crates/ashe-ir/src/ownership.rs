@@ -361,17 +361,19 @@ fn rewrite_owned_scope(
                     span,
                 });
             }
-            Statement::Break { span } => {
-                if let Some((break_depth, _)) = context.loop_depths.last() {
-                    rewritten.extend(drop_bindings(&active, *break_depth));
-                }
-                rewritten.push(Statement::Break { span });
+            Statement::Break { span, .. } => {
+                let drops = context
+                    .loop_depths
+                    .last()
+                    .map_or_else(Vec::new, |(depth, _)| drop_binding_targets(&active, *depth));
+                rewritten.push(Statement::Break { drops, span });
             }
-            Statement::Continue { span } => {
-                if let Some((_, continue_depth)) = context.loop_depths.last() {
-                    rewritten.extend(drop_bindings(&active, *continue_depth));
-                }
-                rewritten.push(Statement::Continue { span });
+            Statement::Continue { span, .. } => {
+                let drops = context
+                    .loop_depths
+                    .last()
+                    .map_or_else(Vec::new, |(_, depth)| drop_binding_targets(&active, *depth));
+                rewritten.push(Statement::Continue { drops, span });
             }
             Statement::Drop { name, type_, span } => {
                 rewritten.push(Statement::Drop { name, type_, span });

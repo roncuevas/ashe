@@ -185,15 +185,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .last()
             .map_or(0, |target| target.taskgroup_depth);
         let target = self.catch_targets.last().cloned();
+        // An error that leaves the function abandons every expression.
+        let abandoned = target
+            .as_ref()
+            .map_or_else(TemporaryMark::default, |target| target.temporaries);
         let pending_temporaries = self
-            .temporary_cleanup_scopes
-            .iter()
-            .rev()
-            .flat_map(|scope| scope.entries.iter().rev())
-            .filter(|temporary| temporary.disposition == TemporaryDisposition::Pending)
-            .map(|temporary| ErrorCleanupTemporary {
-                type_: temporary.value.type_.clone(),
-                operand: temporary.value.operand.clone(),
+            .pending_temporaries_since(abandoned)
+            .into_iter()
+            .map(|value| ErrorCleanupTemporary {
+                type_: value.type_,
+                operand: value.operand,
             })
             .collect::<Vec<_>>();
         let binding_state = |name: &str, span: Span| {
@@ -257,7 +258,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let routed_error = self.temp();
         let _ = writeln!(self.output, "  {routed_error} = load ptr, ptr {error_slot}");
         self.emit_taskgroup_exit_cleanup(taskgroup_depth);
-        self.emit_error_drops();
+        self.emit_error_drops(abandoned);
         self.emit_error_destination(&routed_error, target, span);
         self.error_cleanup_tail = Some((key, cleanup_label, error_slot));
     }
@@ -311,6 +312,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let outer_locals = self.locals.clone();
 
         self.catch_targets.push(CatchTarget {
+            temporaries: self.temporary_mark(),
             label: catch_label.clone(),
             error_slot: error_slot.clone(),
             taskgroup_depth: self.active_taskgroups.len(),
