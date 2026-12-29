@@ -1,5 +1,5 @@
 U4 access-policy benchmark raw sample capture
-head=54cabed8f1c5289c282cd77b01317280004b066a
+benchmark_code_commit=9c2578dc849b6ef05d75e0c8a26153e60981442d
 os=27.3.1
 arch=arm64
 cargo 1.100.1 (3acc79c0c 2026-11-05)
