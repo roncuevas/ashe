@@ -2,6 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::access_policy::{AccessGrant, AccessPolicy, FileClass, FileOperation};
+use crate::graph::{resolve_graph_with_policy, take_manifest_reads};
 use crate::{resolve_graph, update_lockfile};
 
 static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
@@ -71,6 +73,223 @@ fn resolves_transitive_local_dependencies_and_renders_stable_lockfile() {
     assert_eq!(
         graph.lock_contents,
         resolve_graph(directory.root()).unwrap().lock_contents
+    );
+}
+
+fn manifest_policy(roots: &[&Path]) -> AccessPolicy {
+    let roots = roots
+        .iter()
+        .map(|root| root.canonicalize().expect("canonical authorization root"));
+    let grants = [
+        FileOperation::ResolveSymlink,
+        FileOperation::CheckExistence,
+        FileOperation::QueryMetadata,
+        FileOperation::ReadContent,
+    ]
+    .into_iter()
+    .map(|operation| AccessGrant::new(FileClass::Manifest, operation));
+    AccessPolicy::restrictive(roots, grants).expect("valid restrictive policy")
+}
+
+#[test]
+fn denied_root_manifest_is_not_read_and_diagnostic_is_sanitized() {
+    let directory = Directory::new();
+    let allowed = directory.package("allowed", "Allowed", "1", "");
+    let denied = directory.package("private-name", "Private", "1", "");
+    let policy = manifest_policy(&[&allowed]);
+    let denied_manifest = denied.join("Package.ashe");
+
+    take_manifest_reads();
+    let error = resolve_graph_with_policy(&denied, &policy).unwrap_err();
+
+    assert!(take_manifest_reads().is_empty(), "denied content was read");
+    assert_eq!(
+        error.message,
+        "package manifest access denied by request policy"
+    );
+    assert!(
+        !error
+            .manifest_path
+            .to_string_lossy()
+            .contains("private-name")
+    );
+    assert!(
+        !error
+            .message
+            .contains(&denied_manifest.display().to_string())
+    );
+}
+
+#[test]
+fn denied_transitive_manifest_is_not_read_and_parent_does_not_authorize_child() {
+    let directory = Directory::new();
+    let app = directory.package(
+        "workspace/app",
+        "App",
+        "1",
+        "dependencies { package \"Private\" path \"../private\" }",
+    );
+    let private = directory.package("workspace/private", "Private", "1", "");
+    let policy = manifest_policy(&[&app]);
+    let canonical_app = app.canonicalize().unwrap();
+
+    take_manifest_reads();
+    let error = resolve_graph_with_policy(&canonical_app, &policy).unwrap_err();
+    let reads = take_manifest_reads();
+
+    assert_eq!(reads, vec![canonical_app.join("Package.ashe")]);
+    assert_eq!(
+        error.message,
+        "package manifest access denied by request policy"
+    );
+    assert!(error.manifest_path.starts_with(&canonical_app));
+    assert!(!error.manifest_path.starts_with(&private));
+    assert!(!error.message.contains(&private.display().to_string()));
+}
+
+#[test]
+fn permissive_cli_policy_keeps_external_local_dependencies() {
+    let directory = Directory::new();
+    let app = directory.package(
+        "workspace/app",
+        "App",
+        "1",
+        "dependencies { package \"Shared\" path \"../shared\" }",
+    );
+    directory.package("workspace/shared", "Shared", "2", "");
+
+    let graph = resolve_graph(&app).expect("external local dependency remains supported");
+
+    assert_eq!(graph.packages.len(), 2);
+    assert_eq!(graph.direct_dependencies["App"], ["Shared"]);
+    assert_eq!(graph.edges[0].path, "../shared");
+}
+
+#[test]
+fn restrictive_policy_uses_path_components_not_similar_prefixes() {
+    let directory = Directory::new();
+    let allowed = directory.package("workspace/allowed", "Allowed", "1", "");
+    let prefix_neighbor = directory.package("workspace/allowed-secret", "Secret", "1", "");
+    let policy = manifest_policy(&[&allowed]);
+    let canonical_neighbor = prefix_neighbor.canonicalize().unwrap();
+
+    take_manifest_reads();
+    let error = resolve_graph_with_policy(&canonical_neighbor, &policy).unwrap_err();
+
+    assert!(take_manifest_reads().is_empty());
+    assert_eq!(
+        error.message,
+        "package manifest access denied by request policy"
+    );
+}
+
+#[test]
+fn restrictive_policy_without_read_grant_never_calls_manifest_reader() {
+    let directory = Directory::new();
+    let package = directory.package("workspace/app", "App", "1", "");
+    let canonical_package = package.canonicalize().unwrap();
+    let policy = AccessPolicy::restrictive(
+        [canonical_package.clone()],
+        [
+            AccessGrant::new(FileClass::Manifest, FileOperation::ResolveSymlink),
+            AccessGrant::new(FileClass::Manifest, FileOperation::CheckExistence),
+            AccessGrant::new(FileClass::Manifest, FileOperation::QueryMetadata),
+        ],
+    )
+    .unwrap();
+
+    take_manifest_reads();
+    let error = resolve_graph_with_policy(&canonical_package, &policy).unwrap_err();
+
+    assert!(take_manifest_reads().is_empty());
+    assert_eq!(
+        error.message,
+        "package manifest access denied by request policy"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn restrictive_policy_allows_internal_manifest_symlink_and_preserves_identity() {
+    use std::os::unix::fs::symlink;
+
+    let directory = Directory::new();
+    let package = directory.package("workspace/app", "App", "1", "");
+    let target_directory = package.join("manifests");
+    fs::create_dir_all(&target_directory).unwrap();
+    fs::rename(
+        package.join("Package.ashe"),
+        target_directory.join("real.ashe"),
+    )
+    .unwrap();
+    symlink("manifests/real.ashe", package.join("Package.ashe")).unwrap();
+    let policy = manifest_policy(&[&package]);
+    let canonical_package = package.canonicalize().unwrap();
+
+    let graph = resolve_graph_with_policy(&canonical_package, &policy).unwrap();
+
+    assert_eq!(graph.root_name, "App");
+    assert_eq!(graph.packages[0].manifest.name, "App");
+    assert_eq!(graph.packages[0].root, package.canonicalize().unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn restrictive_policy_rejects_manifest_symlink_outside_its_package_even_if_authorized() {
+    use std::os::unix::fs::symlink;
+
+    let directory = Directory::new();
+    let package = directory.package("workspace/app", "App", "1", "");
+    let other = directory.package("workspace/shared", "Shared", "1", "");
+    fs::remove_file(package.join("Package.ashe")).unwrap();
+    symlink(other.join("Package.ashe"), package.join("Package.ashe")).unwrap();
+    let policy = manifest_policy(&[&package, &other]);
+    let canonical_package = package.canonicalize().unwrap();
+
+    take_manifest_reads();
+    let error = resolve_graph_with_policy(&canonical_package, &policy).unwrap_err();
+
+    assert!(take_manifest_reads().is_empty(), "linked target was read");
+    assert_eq!(
+        error.message,
+        "package manifest access denied by request policy"
+    );
+    assert!(!error.manifest_path.starts_with(&other));
+    assert!(!error.message.contains(&other.display().to_string()));
+}
+
+#[test]
+fn authorized_graph_preserves_identity_edges_and_declared_dependency_path() {
+    let directory = Directory::new();
+    let app = directory.package(
+        "workspace/app",
+        "App",
+        "1",
+        "dependencies { package \"Shared\" path \"../shared\" }",
+    );
+    let shared = directory.package("workspace/shared", "Shared", "2", "");
+    let policy = manifest_policy(&[&app, &shared]);
+    let canonical_app = app.canonicalize().unwrap();
+
+    let graph = resolve_graph_with_policy(&canonical_app, &policy).unwrap();
+
+    assert_eq!(graph.root_name, "App");
+    assert_eq!(graph.direct_dependencies["App"], ["Shared"]);
+    assert_eq!(graph.edges.len(), 1);
+    assert_eq!(graph.edges[0].from, "App");
+    assert_eq!(graph.edges[0].to, "Shared");
+    assert_eq!(graph.edges[0].path, "../shared");
+    assert!(
+        graph
+            .packages
+            .iter()
+            .any(|package| package.root == app.canonicalize().unwrap())
+    );
+    assert!(
+        graph
+            .packages
+            .iter()
+            .any(|package| package.root == shared.canonicalize().unwrap())
     );
 }
 
