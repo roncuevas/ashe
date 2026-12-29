@@ -259,6 +259,58 @@ fn restrictive_policy_rejects_manifest_symlink_outside_its_package_even_if_autho
 }
 
 #[test]
+fn intersected_roots_do_not_let_a_request_authorize_a_transitive_manifest() {
+    let directory = Directory::new();
+    let app = directory.package(
+        "workspace/app",
+        "App",
+        "1",
+        "dependencies { package \"Shared\" path \"../shared\" }",
+    );
+    let shared = directory.package("workspace/shared", "Shared", "2", "");
+    let server = manifest_policy(&[&app]);
+    let request = manifest_policy(&[&app, &shared]);
+    let effective = server.constrained_by(&request);
+    let canonical_app = app.canonicalize().unwrap();
+
+    take_manifest_reads();
+    let error = resolve_graph_with_policy(&canonical_app, &effective).unwrap_err();
+    let reads = take_manifest_reads();
+
+    assert_eq!(reads, vec![canonical_app.join("Package.ashe")]);
+    assert_eq!(
+        error.message,
+        "package manifest access denied by request policy"
+    );
+    assert!(!error.manifest_path.starts_with(&shared));
+}
+
+#[cfg(unix)]
+#[test]
+fn restrictive_policy_allows_a_chain_of_internal_manifest_symlinks() {
+    use std::os::unix::fs::symlink;
+
+    let directory = Directory::new();
+    let package = directory.package("workspace/app", "App", "1", "");
+    let target_directory = package.join("manifests");
+    fs::create_dir_all(&target_directory).unwrap();
+    fs::rename(
+        package.join("Package.ashe"),
+        target_directory.join("real.ashe"),
+    )
+    .unwrap();
+    symlink("real.ashe", target_directory.join("alias.ashe")).unwrap();
+    symlink("manifests/alias.ashe", package.join("Package.ashe")).unwrap();
+    let policy = manifest_policy(&[&package]);
+    let canonical_package = package.canonicalize().unwrap();
+
+    let graph = resolve_graph_with_policy(&canonical_package, &policy).unwrap();
+
+    assert_eq!(graph.root_name, "App");
+    assert_eq!(graph.packages[0].root, package.canonicalize().unwrap());
+}
+
+#[test]
 fn authorized_graph_preserves_identity_edges_and_declared_dependency_path() {
     let directory = Directory::new();
     let app = directory.package(
