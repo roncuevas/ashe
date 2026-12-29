@@ -1,6 +1,6 @@
 //! Owned temporaries that are pending while a coroutine is suspended must be
 //! destroyed exactly once, whether the frame completes, is cancelled or is
-//! destroyed while suspended (issue #147).
+//! destroyed while suspended (issue #147), including owners registered inside `unsafe` blocks (#160).
 //!
 //! Most tests drive `work` directly from rewritten LLVM IR, with no provider or
 //! threads: a child future only advances while the driver's budget lasts, so
@@ -202,6 +202,13 @@ fn completes(work: &str, drops: &[&str]) {
     let mut trace = drops.to_vec();
     trace.extend(["complete 1", "destroying"]);
     check(work, End::Complete, &trace);
+}
+
+/// Like [`completes`], for bodies whose completion order is not the point.
+fn completes_unordered(work: &str, drops: &[&str]) {
+    let mut ordered = drops.to_vec();
+    ordered.sort_unstable_by(|left, right| right.cmp(left));
+    completes(work, &ordered);
 }
 
 /// Cancels and, separately, destroys the frame at suspension number
@@ -569,5 +576,175 @@ fn cancellation_during_a_taskgroup_join_destroys_a_pending_argument() {
         2
     })
 }",
+    );
+}
+
+// Issue #160: owners registered inside an `unsafe` block must stay obligations
+// of the destroy path after the emitter has left the block.
+
+#[test]
+fn owners_inside_unsafe_are_released_with_the_frame() {
+    // (body of `work`, pending at the first suspension)
+    let cases: [(&str, &[&str]); 7] = [
+        (
+            "return unsafe {
+        const values = [1]
+        const x = await ready()
+        values[0] + x
+    }",
+            &["drop 1"],
+        ),
+        ("return one([1], unsafe { await ready() })", &["drop 1"]),
+        (
+            "return unsafe {
+        const outer = [1]
+        unsafe {
+            const inner = [2]
+            const x = await ready()
+            outer[0] + inner[0] + x
+        }
+    }",
+            &["drop 2", "drop 1"],
+        ),
+        (
+            "const outer = [1]
+    return two([2], [3], unsafe {
+        const inner = [4]
+        await ready() + inner[0] + outer[0]
+    })",
+            // Temporaries are registered at the suspension, after `inner`.
+            &["drop 3", "drop 2", "drop 4", "drop 1"],
+        ),
+        (
+            "const kept = unsafe {
+        const values = [1]
+        const x = await ready()
+        values
+    }
+    return kept[0]",
+            &["drop 1"],
+        ),
+        (
+            "unsafe {
+        for value in [1] {
+            const x = await ready()
+        }
+    }
+    return 0",
+            &["drop 1"],
+        ),
+        (
+            "if true {
+        unsafe {
+            const values = [1]
+            const x = await ready()
+        }
+    }
+    return 0",
+            &["drop 1"],
+        ),
+    ];
+    for (body, pending) in cases {
+        let work = format!("async fn work() -> Int {{\n    {body}\n}}");
+        let mut all = pending.to_vec();
+        // Completion releases each owner once, in the order the scopes end.
+        all.sort_unstable();
+        completes_unordered(&work, &all);
+        stops(&work, 0, &[], pending);
+    }
+}
+
+#[test]
+fn owners_of_a_left_unsafe_block_are_not_released_twice() {
+    let later = "async fn work() -> Int {
+    const first = unsafe {
+        const values = [1]
+        values[0] + await ready()
+    }
+    const kept = [2]
+    return first + await ready() + kept[0]
+}";
+    completes(later, &["drop 1", "drop 2"]);
+    stops(later, 1, &["drop 1"], &["drop 2"]);
+
+    // The argument is held inside the block and again after it.
+    let held_twice = "async fn work() -> Int {
+    return interleaved([1], unsafe { await ready() }, [2], await ready())
+}";
+    completes(held_twice, &["drop 2", "drop 1"]);
+    stops(held_twice, 0, &[], &["drop 1"]);
+    stops(held_twice, 1, &[], &["drop 2", "drop 1"]);
+
+    let looped = "async fn work() -> Int {
+    var index = 0
+    while index < 2 {
+        unsafe {
+            const values = [1]
+            const x = await ready()
+        }
+        index = index + 1
+    }
+    return 0
+}";
+    completes(looped, &["drop 1", "drop 1"]);
+    stops(looped, 1, &["drop 1"], &["drop 1"]);
+
+    let caught = "async fn work() -> Int {
+    do {
+        unsafe {
+            const values = [1]
+            const x = try await failing()
+        }
+    } catch error {
+    }
+    return await ready()
+}";
+    completes(caught, &["drop 1"]);
+    stops(caught, 1, &["drop 1"], &[]);
+}
+
+#[test]
+fn provider_cancellation_releases_a_binding_inside_unsafe() {
+    cancelled_by_a_failing_sibling(
+        "async fn work() -> Int {
+    return unsafe {
+        const values = [1]
+        const x = await external(4)
+        values[0] + x
+    }
+}",
+    );
+}
+
+#[test]
+fn a_child_future_declared_inside_unsafe_is_released_with_the_frame() {
+    let work = "async fn work() -> Int {
+    return unsafe {
+        taskgroup {
+            async const child = numbers()
+            const values = [1]
+            const x = await ready()
+        }
+        2
+    }
+}";
+    completes(work, &["drop 1", "drop 70"]);
+    // Cancellation releases the group's children before the other owners; the
+    // destroy path releases newest first.
+    check(
+        work,
+        End::Cancel { resumes: 0 },
+        &[
+            "complete 0",
+            "drop 70",
+            "drop 1",
+            "cancelled 1",
+            "destroying",
+        ],
+    );
+    check(
+        work,
+        End::Destroy { resumes: 0 },
+        &["complete 0", "destroying", "drop 1", "drop 70"],
     );
 }
