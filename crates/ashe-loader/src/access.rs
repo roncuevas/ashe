@@ -1,4 +1,4 @@
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use ashe_package::{AccessDecision, AccessPolicy, FileClass, FileOperation};
 
@@ -15,7 +15,7 @@ pub(crate) fn authorize(
         return Ok(());
     }
 
-    let logical = absolute_lexical(path).ok_or(AccessDenied)?;
+    let logical = absolute_path(path).ok_or(AccessDenied)?;
     if policy.decide(class, operation, &logical) == AccessDecision::Denied
         || policy.decide(class, FileOperation::ResolveSymlink, &logical) == AccessDecision::Denied
     {
@@ -41,7 +41,7 @@ pub(crate) fn authorize_lookup(
     if policy.is_permissive() {
         return Ok(());
     }
-    let logical = absolute_lexical(path).ok_or(AccessDenied)?;
+    let logical = absolute_path(path).ok_or(AccessDenied)?;
     if policy.decide(class, operation, &logical) == AccessDecision::Denied {
         Err(AccessDenied)
     } else {
@@ -66,24 +66,69 @@ pub(crate) fn authorize_lookup(
     }
 }
 
-fn absolute_lexical(path: &Path) -> Option<PathBuf> {
+fn absolute_path(path: &Path) -> Option<PathBuf> {
     let absolute = if path.is_absolute() {
         path.to_path_buf()
     } else {
         std::env::current_dir().ok()?.join(path)
     };
-    let mut normalized = PathBuf::new();
-    for component in absolute.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normalized.pop();
-            }
-            part => normalized.push(part.as_os_str()),
-        }
-    }
-    normalized.is_absolute().then_some(normalized)
+    absolute.is_absolute().then_some(absolute)
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AccessDenied;
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use ashe_package::{AccessGrant, AccessPolicy, FileClass, FileOperation};
+
+    use super::{AccessDenied, authorize_lookup};
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+    #[cfg(unix)]
+    #[test]
+    fn parent_navigation_is_denied_before_following_a_symlinked_parent() {
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let scratch = std::env::temp_dir().join(format!(
+            "ashe-loader-parent-symlink-{}-{id}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&scratch);
+        let allowed = scratch.join("allowed");
+        let outside = scratch.join("outside");
+        fs::create_dir_all(allowed.join("unused")).expect("create allowed root");
+        fs::create_dir_all(outside.join("victim")).expect("create outside target");
+        fs::write(
+            outside.join("victim/Package.ashe"),
+            "package \"Secret\" { version \"0.1.0\" }\n",
+        )
+        .expect("write outside manifest");
+        let allowed = allowed.canonicalize().expect("canonical allowed root");
+        std::os::unix::fs::symlink(outside.join("unused"), allowed.join("link"))
+            .expect("link outside directory");
+        let path = allowed.join("link/../victim/Package.ashe");
+        let policy = AccessPolicy::restrictive(
+            [allowed],
+            [
+                AccessGrant::new(FileClass::Manifest, FileOperation::QueryMetadata),
+                AccessGrant::new(FileClass::Manifest, FileOperation::ResolveSymlink),
+            ],
+        )
+        .expect("valid policy roots");
+
+        assert!(matches!(
+            authorize_lookup(
+                &policy,
+                FileClass::Manifest,
+                FileOperation::QueryMetadata,
+                &path
+            ),
+            Err(AccessDenied)
+        ));
+        let _ = fs::remove_dir_all(scratch);
+    }
+}
