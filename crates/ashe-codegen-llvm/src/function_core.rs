@@ -256,6 +256,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     pub(super) fn emit_error_drops(&mut self) {
+        self.emit_pending_temporary_drops();
+        for drop in self.current_error_drops.clone() {
+            self.emit_drop_binding(&drop);
+        }
+    }
+
+    /// Releases, newest first, every temporary still owned by an expression in
+    /// progress, for an exit that abandons those expressions. Dispositions are
+    /// unchanged: the code emitted after the exit still accounts for them.
+    pub(super) fn emit_pending_temporary_drops(&mut self) {
         let temporary_values = self
             .temporary_cleanup_scopes
             .iter()
@@ -266,9 +276,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .collect::<Vec<_>>();
         for value in &temporary_values {
             self.emit_drop_value(value);
-        }
-        for drop in self.current_error_drops.clone() {
-            self.emit_drop_binding(&drop);
         }
     }
 
