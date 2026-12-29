@@ -1,3 +1,5 @@
+use ashe_ast::TypeParameter;
+
 use super::builtins::BuiltinProtocol;
 use super::*;
 
@@ -64,6 +66,35 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
     }
 
+    /// Reports duplicate and unsupported constraints of one type parameter and
+    /// returns the supported ones, in source order. Shared by generic functions
+    /// and generic structs.
+    pub(super) fn supported_type_parameter_constraints(
+        &mut self,
+        parameter: &TypeParameter,
+    ) -> Vec<String> {
+        let mut seen_constraints = HashSet::new();
+        let mut supported_constraints = Vec::new();
+        for constraint in &parameter.constraints {
+            if !seen_constraints.insert(constraint) {
+                self.error(
+                    SemanticErrorKind::DuplicateProtocolConstraint(constraint.clone()),
+                    parameter.span,
+                );
+            } else if BuiltinProtocol::from_name(constraint).is_some()
+                || self.protocol_names.contains(constraint)
+            {
+                supported_constraints.push(constraint.clone());
+            } else {
+                self.error(
+                    SemanticErrorKind::UnsupportedTypeParameterConstraint(constraint.clone()),
+                    parameter.span,
+                );
+            }
+        }
+        supported_constraints
+    }
+
     pub(super) fn collect_signatures(&mut self) {
         for function in &self.program.functions {
             let mut type_parameters = Vec::new();
@@ -77,27 +108,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     );
                 } else {
                     type_parameters.push(parameter.name.clone());
-                    let mut seen_constraints = HashSet::new();
-                    let mut supported_constraints = Vec::new();
-                    for constraint in &parameter.constraints {
-                        if !seen_constraints.insert(constraint) {
-                            self.error(
-                                SemanticErrorKind::DuplicateProtocolConstraint(constraint.clone()),
-                                parameter.span,
-                            );
-                        } else if BuiltinProtocol::from_name(constraint).is_some()
-                            || self.protocol_names.contains(constraint)
-                        {
-                            supported_constraints.push(constraint.clone());
-                        } else {
-                            self.error(
-                                SemanticErrorKind::UnsupportedTypeParameterConstraint(
-                                    constraint.clone(),
-                                ),
-                                parameter.span,
-                            );
-                        }
-                    }
+                    let supported_constraints =
+                        self.supported_type_parameter_constraints(parameter);
                     if !supported_constraints.is_empty() {
                         protocol_constraints.insert(parameter.name.clone(), supported_constraints);
                     }
