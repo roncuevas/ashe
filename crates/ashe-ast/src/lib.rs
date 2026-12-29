@@ -289,6 +289,9 @@ impl Program {
         }
         for declaration in &mut self.enums {
             shift(&mut declaration.span, offset);
+            for parameter in &mut declaration.type_parameters {
+                shift(&mut parameter.span, offset);
+            }
             for case in &mut declaration.cases {
                 shift(&mut case.span, offset);
                 for type_name in &mut case.payload_types {
@@ -298,6 +301,9 @@ impl Program {
         }
         for declaration in &mut self.structs {
             shift(&mut declaration.span, offset);
+            for parameter in &mut declaration.type_parameters {
+                shift(&mut parameter.span, offset);
+            }
             for field in &mut declaration.fields {
                 shift(&mut field.span, offset);
                 shift_type(&mut field.type_name, offset);
@@ -399,6 +405,8 @@ pub struct ProtocolPropertyRequirement {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StructDecl {
     pub name: String,
+    /// Generic parameters of `struct Name<T, U>`; empty for non-generic structs.
+    pub type_parameters: Vec<TypeParameter>,
     pub conformances: Vec<String>,
     pub fields: Vec<StructFieldDecl>,
     pub visibility: Visibility,
@@ -415,6 +423,8 @@ pub struct StructFieldDecl {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EnumDecl {
     pub name: String,
+    /// Generic parameters of `enum Name<T>`; empty for non-generic enums.
+    pub type_parameters: Vec<TypeParameter>,
     pub conformances: Vec<String>,
     pub cases: Vec<EnumCaseDecl>,
     pub visibility: Visibility,

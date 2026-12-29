@@ -45,6 +45,62 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
     }
 
+    /// Temporary CORE-3b boundary. Generic structs and enums stop analysis
+    /// before any type is resolved, so no specialized layout, IR or backend
+    /// code can see them. Returns `true` when analysis must stop.
+    pub(super) fn reject_generic_declarations(&mut self) -> bool {
+        let mut rejected = false;
+        for declaration in &self.program.structs {
+            rejected |= self.reject_generic_declaration(
+                "struct",
+                &declaration.name,
+                &declaration.type_parameters,
+                declaration.span,
+            );
+        }
+        for declaration in &self.program.enums {
+            rejected |= self.reject_generic_declaration(
+                "enum",
+                &declaration.name,
+                &declaration.type_parameters,
+                declaration.span,
+            );
+        }
+        rejected
+    }
+
+    fn reject_generic_declaration(
+        &mut self,
+        kind: &'static str,
+        name: &str,
+        type_parameters: &[ashe_ast::TypeParameter],
+        span: ashe_ast::Span,
+    ) -> bool {
+        if type_parameters.is_empty() {
+            return false;
+        }
+        let mut seen = HashSet::new();
+        for parameter in type_parameters {
+            if !seen.insert(parameter.name.as_str()) {
+                self.error(
+                    SemanticErrorKind::DuplicateTypeParameter(parameter.name.clone()),
+                    parameter.span,
+                );
+            }
+        }
+        // Package-mode names are canonical (`__ashe.<package>.<module>.<kind>.<name>`);
+        // identifiers contain no dots, so the last segment is the source name.
+        let source_name = name.rsplit('.').next().unwrap_or(name);
+        self.error(
+            SemanticErrorKind::UnsupportedGenericDeclaration {
+                kind,
+                name: source_name.to_owned(),
+            },
+            span,
+        );
+        true
+    }
+
     pub(super) fn collect_enums(&mut self) {
         for enum_decl in &self.program.enums {
             if is_builtin_type_name(&enum_decl.name)

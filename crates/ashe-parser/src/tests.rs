@@ -4,6 +4,8 @@ mod bitwise_and_shifts;
 mod declarations;
 #[path = "tests/expressions.rs"]
 mod expressions;
+#[path = "tests/generic_declarations.rs"]
+mod generic_declarations;
 #[path = "tests/literals.rs"]
 mod literals;
 #[path = "tests/shape.rs"]
