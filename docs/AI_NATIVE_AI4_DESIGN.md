@@ -165,3 +165,7 @@ Those reports carry binary hashes but no source revisions, compiler or input has
 | L5 | Met in four of five tandas, **over the limit in the loaded one** | Time ×10.73 (validated), ×10.84, ×10.92 and ×11.15 for ten times the input (limit 12); ×16.54 at load up to 137. Pieces ×9.7 always |
 
 **What the first L2 excess is not.** A temporary counting allocator built into `ashe check` of both revisions of the first session gave the same number of allocations (1,810,377) and the same peak of live heap bytes (64,962,816) on large ×10; the total of bytes requested differs by 3 in 206 million. The program does not ask for more memory. Attributing resident pages to binary layout and the allocator is a reading of the evidence, not a measured cause.
+
+**`lex` against `main`.** `benchmarks/ai-native/lex_equivalence.py` builds the crate at two revisions and compares tokens and errors on 3,000,000 seeded inputs (seed `0x123456789ABCDEF1`). `f02fa0d` against `cfb9c34` gives identical results, 600,576 valid and 2,399,424 invalid (`ai4a-lex-equivalence-2026-12-29.json`). It covers the fragments it mixes, not every input.
+
+**Accepted by the user on 2026-12-29** for merging 4A: L1 inconclusive, L2 on large ×10 not resolved, L5 over the limit in the tanda under extreme load, the cost of the lossless view, and spans over the original buffer. These are accepted exceptions, not budgets met and not evidence of no regression. The limits of the measurement are recorded in #133.
