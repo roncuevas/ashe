@@ -29,6 +29,7 @@ pub(super) struct Analyzer<'source, 'program> {
     /// do it; a program that checks must not.
     retyped: bool,
     single_use_future_expressions: HashSet<Span>,
+    future_value_expressions: HashSet<Span>,
     exact_integer_conversions: HashSet<Span>,
     constant_integers: HashMap<Span, i128>,
     current_function_throws: Option<Type>,
@@ -219,6 +220,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             expression_types: HashMap::new(),
             retyped: false,
             single_use_future_expressions: HashSet::new(),
+            future_value_expressions: HashSet::new(),
             exact_integer_conversions: HashSet::new(),
             constant_integers: HashMap::new(),
             current_function_throws: None,
@@ -317,6 +319,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             self.source,
             self.program,
             std::mem::take(&mut self.single_use_future_expressions),
+            std::mem::take(&mut self.future_value_expressions),
             &self.task_captures,
         );
         self.profile.record("ownership_analysis", ownership_started);

@@ -191,7 +191,9 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 }
                 SemanticErrorKind::MoveWhileBorrowed(_) => "semantic.move_while_borrowed",
                 SemanticErrorKind::MutationWhileBorrowed(_) => "semantic.mutation_while_borrowed",
-                SemanticErrorKind::UseAfterMove(_) => "semantic.use_after_move",
+                SemanticErrorKind::UseAfterMove(_)
+                | SemanticErrorKind::FutureHandleMoved { .. } => "semantic.use_after_move",
+                SemanticErrorKind::TaskHandleEscape { .. } => "semantic.task_handle_escape",
                 SemanticErrorKind::MaybeMoved(_) => "semantic.maybe_moved",
                 SemanticErrorKind::PartialMoveUnsupported => "semantic.partial_move_unsupported",
                 SemanticErrorKind::CannotMoveBorrowed(_) => "semantic.cannot_move_borrowed",

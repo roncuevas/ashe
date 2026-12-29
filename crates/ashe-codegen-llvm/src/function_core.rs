@@ -320,6 +320,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 
     pub(super) fn retain_owned_value_at(&mut self, type_: &Type, storage: &str) {
+        // A coroutine frame has no reference count: a second owner frees it twice.
+        if holds_future(type_) {
+            self.report(
+                CodegenErrorKind::OwnershipInvariant(
+                    "a Future handle has one owner and cannot be retained",
+                ),
+                self.function.span,
+            );
+            return;
+        }
         match type_ {
             Type::String | Type::Error | Type::BoundsError => {
                 let string = self.temp();
@@ -554,5 +564,14 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             return;
         };
         let _ = writeln!(self.output, "  store i1 {}, ptr {flag}", live);
+    }
+}
+
+fn holds_future(type_: &Type) -> bool {
+    match type_ {
+        Type::Future(..) => true,
+        Type::Optional(inner) | Type::Array(inner) => holds_future(inner),
+        Type::Tuple(elements) => elements.iter().any(holds_future),
+        _ => false,
     }
 }
