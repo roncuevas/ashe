@@ -1,0 +1,191 @@
+diff --git a/crates/ashe-codegen-llvm/src/function_async.rs b/crates/ashe-codegen-llvm/src/function_async.rs
+index ab39eaf..f5a72ae 100644
+--- a/crates/ashe-codegen-llvm/src/function_async.rs
++++ b/crates/ashe-codegen-llvm/src/function_async.rs
+@@ -89,17 +89,47 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+         // Registered before the awaited future's owner, which is dropped first.
+         let held_temporaries = self.hold_temporaries_across_suspension();
+         let temporary_owner = if future_expression.ownership == ValueOwnership::Owned {
+-            let name = format!("__ashe_await_temporary_{}", self.next_value);
+-            let slot = self.stack_slot("ptr");
+-            let _ = writeln!(self.output, "  store ptr {}, ptr {slot}", future.operand);
+-            let local = Local {
+-                type_: future.type_.clone(),
+-                pointer: slot,
++            // Leaving an `unsafe` block forgets an owner registered inside it.
++            let (name, span) = match self.await_owner.clone() {
++                Some(owner) if self.owned_flags.contains_key(&owner) => {
++                    let slot = self.binding_locals[&owner].pointer.clone();
++                    let _ = writeln!(self.output, "  store ptr {}, ptr {slot}", future.operand);
++                    let _ = writeln!(
++                        self.output,
++                        "  store i1 true, ptr {}",
++                        self.owned_flags[&owner]
++                    );
++                    self.binding_locals.insert(
++                        owner.clone(),
++                        Local {
++                            type_: future.type_.clone(),
++                            pointer: slot,
++                        },
++                    );
++                    self.retired_owners.remove(&owner);
++                    self.await_cleanup = None;
++                    owner
++                }
++                _ => {
++                    let owner = (
++                        format!("__ashe_await_temporary_{}", self.next_value),
++                        expression.span,
++                    );
++                    let slot = self.stack_slot("ptr");
++                    let _ = writeln!(self.output, "  store ptr {}, ptr {slot}", future.operand);
++                    self.binding_locals.insert(
++                        owner.clone(),
++                        Local {
++                            type_: future.type_.clone(),
++                            pointer: slot,
++                        },
++                    );
++                    self.register_owned_binding(&owner.0, owner.1, &future.type_);
++                    self.await_owner = Some(owner.clone());
++                    owner
++                }
+             };
+-            self.binding_locals
+-                .insert((name.clone(), expression.span), local);
+-            self.register_owned_binding(&name, expression.span, &future.type_);
+-            Some((name, expression.span, future.type_.clone()))
++            Some((name, span, future.type_.clone()))
+         } else {
+             None
+         };
+@@ -293,11 +323,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+         if output_type == Type::Unit {
+             if let Some((name, span, type_)) = temporary_owner {
+                 self.emit_drop_binding(&DropBinding {
+-                    name,
++                    name: name.clone(),
+                     type_,
+                     span,
+                     path: Vec::new(),
+                 });
++                self.retired_owners.insert((name, span));
+             }
+             return Value {
+                 type_: Type::Unit,
+@@ -331,11 +362,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+ 
+         if let Some((name, span, type_)) = temporary_owner {
+             self.emit_drop_binding(&DropBinding {
+-                name,
++                name: name.clone(),
+                 type_,
+                 span,
+                 path: Vec::new(),
+             });
++            self.retired_owners.insert((name, span));
+         }
+         Value {
+             type_: output_type,
+@@ -477,7 +509,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+         };
+         self.emit_async_final_suspend_block(&final_label, &cleanup_label, &end_label);
+         self.start_block(&cleanup_label);
+-        self.emit_async_owned_cleanup();
++        let owners = self.owned_binding_order.iter().rev().cloned().collect();
++        let owners = self.await_owner_first(owners);
++        self.emit_owner_drops(owners);
+         self.emit_async_promise_cleanup(&coroutine_handle);
+ 
+         let frame_memory = self.temp();
+@@ -496,8 +530,26 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+         self.terminated = true;
+     }
+ 
++    /// Cleanup of the owners that can still be live on a cancellation edge.
+     pub(super) fn emit_async_owned_cleanup(&mut self) {
+-        for (name, span) in self.owned_binding_order.clone().into_iter().rev() {
++        let owners = self
++            .owned_binding_order
++            .iter()
++            .rev()
++            .filter(|owner| !self.retired_owners.contains(owner))
++            .cloned()
++            .collect();
++        let owners = self.await_owner_first(owners);
++        self.emit_owner_drops(owners);
++    }
++
++    fn await_owner_first(&self, mut owners: Vec<(String, Span)>) -> Vec<(String, Span)> {
++        owners.sort_by_key(|owner| Some(owner) != self.await_owner.as_ref());
++        owners
++    }
++
++    fn emit_owner_drops(&mut self, owners: Vec<(String, Span)>) {
++        for (name, span) in owners {
+             let Some(local) = self.binding_locals.get(&(name.clone(), span)).cloned() else {
+                 self.report(
+                     CodegenErrorKind::OwnershipInvariant(
+diff --git a/crates/ashe-codegen-llvm/src/function_core.rs b/crates/ashe-codegen-llvm/src/function_core.rs
+index da53d4d..4f911ed 100644
+--- a/crates/ashe-codegen-llvm/src/function_core.rs
++++ b/crates/ashe-codegen-llvm/src/function_core.rs
+@@ -38,6 +38,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+             active_taskgroups: Vec::new(),
+             owned_flags: HashMap::new(),
+             owned_binding_order: Vec::new(),
++            retired_owners: HashSet::new(),
++            await_owner: None,
+             requires_drop_flags: function_move_tracking::move_sources(&function.body),
+             async_group_children: HashSet::new(),
+             is_async: matches!(&function.return_type, Type::Future(..)),
+diff --git a/crates/ashe-codegen-llvm/src/function_loops.rs b/crates/ashe-codegen-llvm/src/function_loops.rs
+index da7f7cf..374e28f 100644
+--- a/crates/ashe-codegen-llvm/src/function_loops.rs
++++ b/crates/ashe-codegen-llvm/src/function_loops.rs
+@@ -317,6 +317,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+             span,
+             path: Vec::new(),
+         });
++        self.retired_owners
++            .insert((snapshot_binding.to_owned(), span));
+         self.locals = outer_locals;
+     }
+ 
+@@ -423,6 +425,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+             span,
+             path: Vec::new(),
+         });
++        self.retired_owners
++            .insert((snapshot_binding.to_owned(), span));
+         self.locals = outer_locals;
+     }
+ }
+diff --git a/crates/ashe-codegen-llvm/src/function_temporaries.rs b/crates/ashe-codegen-llvm/src/function_temporaries.rs
+index 3fde750..6bd5b41 100644
+--- a/crates/ashe-codegen-llvm/src/function_temporaries.rs
++++ b/crates/ashe-codegen-llvm/src/function_temporaries.rs
+@@ -174,6 +174,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+             .pop()
+             .expect("temporary cleanup scope was pushed");
+         for temporary in scope.entries {
++            self.retired_owners.extend(temporary.suspension_owner);
+             if temporary.disposition == TemporaryDisposition::Pending {
+                 self.report(
+                     CodegenErrorKind::OwnershipInvariant(
+diff --git a/crates/ashe-codegen-llvm/src/lib.rs b/crates/ashe-codegen-llvm/src/lib.rs
+index 98b4f9b..79ea7df 100644
+--- a/crates/ashe-codegen-llvm/src/lib.rs
++++ b/crates/ashe-codegen-llvm/src/lib.rs
+@@ -781,6 +781,10 @@ struct FunctionEmitter<'function, 'module, 'debug> {
+     active_taskgroups: Vec<ActiveTaskGroup>,
+     owned_flags: HashMap<(String, Span), String>,
+     owned_binding_order: Vec<(String, Span)>,
++    /// Owners already consumed: cancellation tails skip them, the destroy path does not.
++    retired_owners: HashSet<(String, Span)>,
++    /// The single frame owner reused by every awaited future: two are never live at once.
++    await_owner: Option<(String, Span)>,
+     requires_drop_flags: HashSet<String>,
+     async_group_children: HashSet<(String, Span)>,
+     is_async: bool,
