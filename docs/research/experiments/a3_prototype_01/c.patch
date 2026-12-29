@@ -1,0 +1,146 @@
+diff --git a/crates/ashe-codegen-llvm/src/function_async.rs b/crates/ashe-codegen-llvm/src/function_async.rs
+index ab39eaf..aab1e85 100644
+--- a/crates/ashe-codegen-llvm/src/function_async.rs
++++ b/crates/ashe-codegen-llvm/src/function_async.rs
+@@ -292,12 +292,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+         self.start_block(&success_label);
+         if output_type == Type::Unit {
+             if let Some((name, span, type_)) = temporary_owner {
+-                self.emit_drop_binding(&DropBinding {
+-                    name,
+-                    type_,
+-                    span,
+-                    path: Vec::new(),
+-                });
++                self.drop_consumed_await_owner(&name, span, &type_);
++                self.retired_owners.insert((name, span));
+             }
+             return Value {
+                 type_: Type::Unit,
+@@ -330,12 +326,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+         );
+ 
+         if let Some((name, span, type_)) = temporary_owner {
+-            self.emit_drop_binding(&DropBinding {
+-                name,
+-                type_,
+-                span,
+-                path: Vec::new(),
+-            });
++            self.drop_consumed_await_owner(&name, span, &type_);
++            self.retired_owners.insert((name, span));
+         }
+         Value {
+             type_: output_type,
+@@ -477,7 +469,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+         };
+         self.emit_async_final_suspend_block(&final_label, &cleanup_label, &end_label);
+         self.start_block(&cleanup_label);
+-        self.emit_async_owned_cleanup();
++        let owners = self.owned_binding_order.iter().rev().cloned().collect();
++        self.emit_owner_drops(owners);
+         self.emit_async_promise_cleanup(&coroutine_handle);
+ 
+         let frame_memory = self.temp();
+@@ -496,8 +489,41 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+         self.terminated = true;
+     }
+ 
++    fn drop_consumed_await_owner(&mut self, name: &str, span: Span, type_: &Type) {
++        let key = (name.to_owned(), span);
++        let (Some(flag), Some(local)) = (
++            self.owned_flags.get(&key).cloned(),
++            self.binding_locals.get(&key).cloned(),
++        ) else {
++            self.report(
++                CodegenErrorKind::OwnershipInvariant("awaited future has no frame owner"),
++                span,
++            );
++            return;
++        };
++        let _ = writeln!(self.output, "  store i1 false, ptr {flag}");
++        let frame = self.temp();
++        let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
++        self.emit_drop_value(&Value {
++            type_: type_.clone(),
++            operand: frame,
++        });
++    }
++
++    /// Cleanup of the owners that can still be live on a cancellation edge.
+     pub(super) fn emit_async_owned_cleanup(&mut self) {
+-        for (name, span) in self.owned_binding_order.clone().into_iter().rev() {
++        let owners = self
++            .owned_binding_order
++            .iter()
++            .rev()
++            .filter(|owner| !self.retired_owners.contains(owner))
++            .cloned()
++            .collect();
++        self.emit_owner_drops(owners);
++    }
++
++    fn emit_owner_drops(&mut self, owners: Vec<(String, Span)>) {
++        for (name, span) in owners {
+             let Some(local) = self.binding_locals.get(&(name.clone(), span)).cloned() else {
+                 self.report(
+                     CodegenErrorKind::OwnershipInvariant(
+diff --git a/crates/ashe-codegen-llvm/src/function_core.rs b/crates/ashe-codegen-llvm/src/function_core.rs
+index da53d4d..57780f4 100644
+--- a/crates/ashe-codegen-llvm/src/function_core.rs
++++ b/crates/ashe-codegen-llvm/src/function_core.rs
+@@ -38,6 +38,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+             active_taskgroups: Vec::new(),
+             owned_flags: HashMap::new(),
+             owned_binding_order: Vec::new(),
++            retired_owners: HashSet::new(),
+             requires_drop_flags: function_move_tracking::move_sources(&function.body),
+             async_group_children: HashSet::new(),
+             is_async: matches!(&function.return_type, Type::Future(..)),
+diff --git a/crates/ashe-codegen-llvm/src/function_loops.rs b/crates/ashe-codegen-llvm/src/function_loops.rs
+index da7f7cf..374e28f 100644
+--- a/crates/ashe-codegen-llvm/src/function_loops.rs
++++ b/crates/ashe-codegen-llvm/src/function_loops.rs
+@@ -317,6 +317,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+             span,
+             path: Vec::new(),
+         });
++        self.retired_owners
++            .insert((snapshot_binding.to_owned(), span));
+         self.locals = outer_locals;
+     }
+ 
+@@ -423,6 +425,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+             span,
+             path: Vec::new(),
+         });
++        self.retired_owners
++            .insert((snapshot_binding.to_owned(), span));
+         self.locals = outer_locals;
+     }
+ }
+diff --git a/crates/ashe-codegen-llvm/src/function_temporaries.rs b/crates/ashe-codegen-llvm/src/function_temporaries.rs
+index 3fde750..6bd5b41 100644
+--- a/crates/ashe-codegen-llvm/src/function_temporaries.rs
++++ b/crates/ashe-codegen-llvm/src/function_temporaries.rs
+@@ -174,6 +174,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+             .pop()
+             .expect("temporary cleanup scope was pushed");
+         for temporary in scope.entries {
++            self.retired_owners.extend(temporary.suspension_owner);
+             if temporary.disposition == TemporaryDisposition::Pending {
+                 self.report(
+                     CodegenErrorKind::OwnershipInvariant(
+diff --git a/crates/ashe-codegen-llvm/src/lib.rs b/crates/ashe-codegen-llvm/src/lib.rs
+index 98b4f9b..4784721 100644
+--- a/crates/ashe-codegen-llvm/src/lib.rs
++++ b/crates/ashe-codegen-llvm/src/lib.rs
+@@ -781,6 +781,8 @@ struct FunctionEmitter<'function, 'module, 'debug> {
+     active_taskgroups: Vec<ActiveTaskGroup>,
+     owned_flags: HashMap<(String, Span), String>,
+     owned_binding_order: Vec<(String, Span)>,
++    /// Owners already consumed: cancellation tails skip them, the destroy path does not.
++    retired_owners: HashSet<(String, Span)>,
+     requires_drop_flags: HashSet<String>,
+     async_group_children: HashSet<(String, Span)>,
+     is_async: bool,
