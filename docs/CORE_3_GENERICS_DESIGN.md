@@ -241,6 +241,8 @@ Required properties, each with a test in CORE-3a:
 8. Collision detection and treatment (injected collision).
 9. The existing semantic behavior is preserved: the program corpus and existing generic tests give the same results and outputs.
 
+**Implementation status (CORE-3a, PR #157).** The key and the name are implemented as above, with one deliberate gap. The declaration part of the key is currently the resolver's canonical function name (`__ashe.<package>.<module>.function.<name>`), which is unique per declaration because overload resolution is not implemented yet. Overload signatures are **not** part of the key. When overloading lands, the declaration part must include the full overload signature (base name, arity, ordered labels, parameter types, per `ARGUMENT_LABELS.md`) so that the key selects the declaration unambiguously; two overloads that share a canonical name must never share a specialization. That change alters names and requires its own review; it is not part of CORE-3a.
+
 ### 7.3 Code generation strategy
 
 - **Monomorphization** for CORE-3. Each distinct key yields one instance.

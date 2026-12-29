@@ -2,6 +2,17 @@ use crate::{LexError, LexErrorKind, Span, Token, TokenKind};
 
 /// Converts source text into tokens, returning all lexical errors found.
 pub fn lex(source: &str) -> Result<Vec<Token>, Vec<LexError>> {
+    let (tokens, errors) = scan(source);
+    if errors.is_empty() {
+        Ok(tokens)
+    } else {
+        Err(errors)
+    }
+}
+
+/// The tokens and the errors. With errors, the tokens around them are kept and
+/// there is no `Eof`.
+pub(crate) fn scan(source: &str) -> (Vec<Token>, Vec<LexError>) {
     Lexer::new(source).tokenize()
 }
 
@@ -26,7 +37,7 @@ impl<'source> Lexer<'source> {
         }
     }
 
-    fn tokenize(mut self) -> Result<Vec<Token>, Vec<LexError>> {
+    fn tokenize(mut self) -> (Vec<Token>, Vec<LexError>) {
         while let Some(character) = self.peek() {
             if character.is_whitespace() {
                 self.advance();
@@ -156,10 +167,8 @@ impl<'source> Lexer<'source> {
                     end: self.offset,
                 },
             });
-            Ok(self.tokens)
-        } else {
-            Err(self.errors)
         }
+        (self.tokens, self.errors)
     }
 
     fn identifier(&mut self, start: usize) {

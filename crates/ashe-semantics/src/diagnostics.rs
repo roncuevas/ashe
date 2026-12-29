@@ -148,6 +148,9 @@ pub enum SemanticErrorKind {
     },
     CannotInferTypeParameter(String),
     RecursiveGenericInstantiation(String),
+    /// Internal: two different specialization keys produced the same name.
+    /// Reported instead of merging the instances.
+    SpecializationNameCollision(String),
 }
 
 impl fmt::Display for SemanticError {
@@ -442,6 +445,9 @@ impl SemanticError {
             }
             SemanticErrorKind::RecursiveGenericInstantiation(name) => format!(
                 "recursive generic instantiation of `{name}` changes type arguments and cannot be monomorphized finitely"
+            ),
+            SemanticErrorKind::SpecializationNameCollision(name) => format!(
+                "internal compiler error: two distinct generic specializations share the name `{name}`"
             ),
             SemanticErrorKind::UnsupportedProtocol(name) => {
                 format!("protocol `{name}` is not available")

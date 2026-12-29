@@ -117,7 +117,11 @@ pub enum LexErrorKind {
 }
 
 mod lexer;
+mod lossless;
 pub use lexer::lex;
+pub use lossless::{Lossless, Piece, PieceKind, lex_lossless};
 
+#[cfg(test)]
+mod lossless_tests;
 #[cfg(test)]
 mod tests;
