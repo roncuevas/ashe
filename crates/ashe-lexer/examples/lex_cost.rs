@@ -9,7 +9,11 @@ use std::time::Instant;
 fn main() {
     let mut arguments = std::env::args().skip(1);
     let path = arguments.next().expect("a file");
-    let repeats: usize = arguments.next().expect("repeats").parse().expect("a number");
+    let repeats: usize = arguments
+        .next()
+        .expect("repeats")
+        .parse()
+        .expect("a number");
     let source = std::fs::read_to_string(path).expect("read");
     let mut samples = Vec::with_capacity(repeats);
     let mut count = 0;
