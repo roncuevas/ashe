@@ -1,6 +1,6 @@
 # AI-4 design: lossless syntax, formatter and source maps
 
-**Status:** approved by the user on 2026-12-28 with decisions F1-F7 (section 9). Only **AI-4A**, the lossless lexical layer, is authorized. Nothing is implemented yet. It adds no dependency and changes no grammar. It follows [ADR-004](AI_NATIVE_ROADMAP.md) (re-evaluate a concrete tree at AI-4) and the AI-4 gate of the roadmap.
+**Status:** approved by the user on 2026-12-28 with decisions F1-F7 (section 9). Only **AI-4A**, the lossless lexical layer, is authorized; it is implemented (section 11), with L1 inconclusive and L2 not met on the largest input. 4B and 4C are not started. It adds no dependency and changes no grammar. It follows [ADR-004](AI_NATIVE_ROADMAP.md) (re-evaluate a concrete tree at AI-4) and the AI-4 gate of the roadmap.
 
 ## 1. What AI-4 has to give
 
@@ -144,3 +144,18 @@ Fixed before implementation and not changed after seeing results. Release builds
 | L5 | Lossless | Inputs of about 20 kB, 200 kB and 2 MB | time and pieces grow no more than 1.2 times the input |
 
 Determinism and exact reconstruction are tests, not budgets.
+
+## 11. AI-4A: results
+
+`main` at `9b9d6d1` against the branch, macOS ARM64, 2026-12-28, shared host with load averages between 22 and 78. Raw results are `benchmarks/ai-native/results/ai4a-*`. The bytes measured are those of commit `28b0e7e`; later commits change no library or command source (only the formatting of the probe examples).
+
+| # | Verdict | Result |
+|---|---|---|
+| L1 | **Inconclusive** on all four sizes | The A/A intervals are wider than 2 % of the median (large ×10: [-6.6, +20.0] ms against 4.2 ms). The A/B medians were -0.06, +0.11, -0.63 and -2.68 ms, which is no evidence either way |
+| L2 | Met on small, medium and large (+0.00, +0.00, +0.09 MiB). **Not met on large ×10** | +0.56 MiB and +0.56 MiB in two runs, limit 0.25, on 112 MiB (0.5 %). The A/A control gave +0.16 and -0.06 MiB |
+| L3 | Met | Time +0.00 to +0.24 % (limit 3 %); peak RSS +0.00 MiB |
+| L4 | Met | Lossless takes 1.38-1.39 times `lex` (limit 2); it adds 0.52, 2.06 and 19.9 MiB against limits of 1.42, 5.08 and 40.8 |
+| L5 | Met | Ten times the input: time ×9.67 and ×10.84 (limit 12), pieces ×9.7 |
+
+**What the L2 excess is not.** A temporary counting allocator built into `ashe check` of both revisions gave the same number of allocations (1,810,377) and the same peak of live heap bytes (64,962,816) on large ×10; the total of bytes requested differs by 3 in 206 million. The program does not ask for more memory. The extra resident pages are therefore attributed to the layout of the binary and the allocator, which is a reading of the evidence and not a measured cause. The budget stays recorded as not met.
+
