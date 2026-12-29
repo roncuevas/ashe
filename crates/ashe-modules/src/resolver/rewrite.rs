@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use ashe_ast::{Block, Expression, ExpressionKind, Program, Statement, TypeName, TypeNameKind};
 
 use super::{DeclarationKind, ModuleScope, Namespace};
@@ -46,9 +44,11 @@ pub(super) fn rewrite_program(
             &enum_decl.name,
             DeclarationKind::Enum,
         );
+        let generic_names = generic_names(&enum_decl.type_parameters);
+        rewrite_type_parameter_constraints(&mut enum_decl.type_parameters, module, scope, sink);
         for case in &mut enum_decl.cases {
             for payload in &mut case.payload_types {
-                rewrite_type(payload, module, scope, &[], sink);
+                rewrite_type(payload, module, scope, &generic_names, sink);
             }
         }
         rewrite_conformances(
@@ -66,8 +66,10 @@ pub(super) fn rewrite_program(
             &struct_decl.name,
             DeclarationKind::Struct,
         );
+        let generic_names = generic_names(&struct_decl.type_parameters);
+        rewrite_type_parameter_constraints(&mut struct_decl.type_parameters, module, scope, sink);
         for field in &mut struct_decl.fields {
-            rewrite_type(&mut field.type_name, module, scope, &[], sink);
+            rewrite_type(&mut field.type_name, module, scope, &generic_names, sink);
         }
         rewrite_conformances(
             &mut struct_decl.conformances,
@@ -102,12 +104,7 @@ pub(super) fn rewrite_program(
                 DeclarationKind::Function,
             );
         }
-        let generic_names = function
-            .type_parameters
-            .iter()
-            .map(|parameter| parameter.name.clone())
-            .collect::<BTreeSet<_>>();
-        let generic_names = generic_names.into_iter().collect::<Vec<_>>();
+        let generic_names = generic_names(&function.type_parameters);
         for parameter in &mut function.parameters {
             rewrite_type(
                 &mut parameter.type_name,
@@ -117,15 +114,7 @@ pub(super) fn rewrite_program(
                 sink,
             );
         }
-        for type_parameter in &mut function.type_parameters {
-            rewrite_conformances(
-                &mut type_parameter.constraints,
-                module,
-                scope,
-                type_parameter.span,
-                sink,
-            );
-        }
+        rewrite_type_parameter_constraints(&mut function.type_parameters, module, scope, sink);
         if let Some(return_type) = &mut function.return_type {
             rewrite_type(return_type, module, scope, &generic_names, sink);
         }
@@ -133,6 +122,32 @@ pub(super) fn rewrite_program(
             rewrite_type(throws_type, module, scope, &generic_names, sink);
         }
         rewrite_block(&mut function.body, module, scope, sink);
+    }
+}
+
+fn generic_names(type_parameters: &[ashe_ast::TypeParameter]) -> Vec<String> {
+    type_parameters
+        .iter()
+        .map(|parameter| parameter.name.clone())
+        .collect()
+}
+
+/// Resolves protocol constraints of generic parameters. Parameter names are not
+/// module symbols, so they are never rewritten themselves.
+fn rewrite_type_parameter_constraints(
+    type_parameters: &mut [ashe_ast::TypeParameter],
+    module: &ModuleId,
+    scope: &ModuleScope,
+    sink: &mut Sink,
+) {
+    for type_parameter in type_parameters {
+        rewrite_conformances(
+            &mut type_parameter.constraints,
+            module,
+            scope,
+            type_parameter.span,
+            sink,
+        );
     }
 }
 
