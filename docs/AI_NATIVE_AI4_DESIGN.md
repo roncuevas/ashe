@@ -1,8 +1,12 @@
 # AI-4 design: lossless syntax, formatter and source maps
 
-**Status:** proposal for review. **Nothing of AI-4 is implemented**, and nothing may be until this design is approved. It adds no dependency and changes no grammar. It follows [ADR-004](AI_NATIVE_ROADMAP.md) (re-evaluate a concrete tree at AI-4) and the AI-4 gate of the roadmap.
+**Status:** approved by the user on 2026-12-28 with decisions F1-F7 (section 9). Only **AI-4A**, the lossless lexical layer, is authorized. Nothing is implemented yet. It adds no dependency and changes no grammar. It follows [ADR-004](AI_NATIVE_ROADMAP.md) (re-evaluate a concrete tree at AI-4) and the AI-4 gate of the roadmap.
 
 ## 1. What AI-4 has to give
+
+The aim is to prepare Ashe to preserve, format and transform source without losing information, as ground for a later compact agent representation and structured edits. One semantic authority; the existing frontend is reused; the compiler does not depend on agent or AI tooling. The human `.ashe` text stays the authoritative source.
+
+**Textual reversibility is not semantic equivalence.** Rebuilding a file byte for byte says nothing about what two different texts mean; an equivalent syntax tree says nothing about the bytes. Each is claimed and tested separately.
 
 1. A formatter whose output means the same program and loses no comment.
 2. A lossless view of a source file: every byte accounted for.
@@ -39,7 +43,7 @@ So a formatter that prints from today's AST would be wrong. It has to print from
 | Nim | `nimpretty` lays out tokens. `nph`, third party, prints from an AST and documents trouble placing comments | [`layouter.nim` at `83d1d23`](https://github.com/nim-lang/Nim/blob/83d1d23c73/compiler/layouter.nim), [`nph` FAQ](https://arnetheduck.github.io/nph/faq.html) | `nph` describes itself as an experiment |
 | Ruby, Prism | Hand-written, error-tolerant: inserts missing tokens and nodes, skips what it cannot read; comments returned apart from the tree | [`design.md` at `5880c66`](https://github.com/ruby/prism/blob/5880c66e58/docs/design.md) | Mature parser; its document calls the recovery design still in flux |
 | Mojo | `mblack`, a fork of Python's Black with its own `lib2to3`-style tree, apart from the compiler's parser | File listing of [`modular` at `30aec89`](https://github.com/modular/modular/tree/30aec89727/Mojo/tools/mblack) only | The design is inferred from the file names |
-| Goose ([`aardappel/goose`](https://github.com/aardappel/goose/tree/55c1b442f6)) | `goose format` prints the file's own tokens and comments, keeps the author's line breaks, asks the parser what each token is, and checks that the result has the same tokens, comments and parse. The parser recovers per statement and declaration | `src/format.h`, `src/parser.h` | Young (created 2026-08); several unrelated projects are called Goose, and this one is assumed |
+| Goose ([`aardappel/goose`](https://github.com/aardappel/goose/tree/55c1b442f6)) | `goose format` prints the file's own tokens and comments, keeps the author's line breaks, asks the parser what each token is, and checks that the result has the same tokens, comments and parse. The parser recovers per statement and declaration | `src/format.h`, `src/parser.h` | Young (created 2026-08); confirmed as the intended project |
 | Blood ([`anomalyco/blood`](https://github.com/anomalyco/blood/tree/81796dcecd)) | Lexer skips `//` comments as trivia and reads `///` as documentation. No official formatter: [issue 1166](https://github.com/anomalyco/blood/issues/1166) asks for one. Community ones exist | `compiler/syntax/parse/lex.blood`, the issue | Young; formatter is a proposal |
 | Rattle ([`anthropics/rattle`](https://github.com/anthropics/rattle/tree/3237c1496b)) | Parser proved against an executable grammar that covers only valid input, so recovery may change freely; one packed array behind typed views; bodies parsed on demand; no recursion | [`rattle/compiler/syntax/README.md`](https://github.com/anthropics/rattle/blob/3237c1496b/rattle/compiler/syntax/README.md) | Young. No official formatter was found in the directories listed; third-party pages mention one |
 
@@ -80,7 +84,7 @@ What carries over:
 
 ## 6. Modules
 
-`ashe-lexer` gains trivia. `ashe-parser` can report token roles when asked, at no cost when not asked. A new crate `ashe-format` depends on the lexer, parser and AST only; `ashe-cli` adds the command; `scripts/check_architecture.py` enforces that no compiler crate depends on it. It does not need name resolution or types, so it works on one file.
+`ashe-lexer` gains trivia. `ashe-parser` can report token roles when asked, at no cost when not asked. A new crate `ashe-fmt` depends on the lexer, parser and AST only; `ashe-cli` adds the command; `scripts/check_architecture.py` enforces that no compiler crate depends on it. It does not need name resolution or types, so it works on one file.
 
 ## 7. Cost
 
@@ -99,23 +103,28 @@ Budgets are fixed before implementation, in this document, with the method propo
 
 ## 8. Delivery and evidence
 
-| Slice | Content | Evidence |
-|---|---|---|
-| 4a | Trivia, source snapshot | Round trip of every `.ashe` file in the repository; a fuzz target (any accepted input rebuilds byte for byte); Unicode, CRLF and tabs |
-| 4b | `ashe-format` and the command | Hand-written expected outputs; idempotence; the self-check on every file in the repository; every comment present; examples still run with identical output; fuzzing |
+AI-4 is three deliveries, each one reviewable pull request. **AI-4 is not complete with a lossless lexer or a formatter alone.**
 
-Each is one reviewable pull request.
+| Delivery | Content | State | Evidence |
+|---|---|---|---|
+| **4A** | Lossless lexical layer: tokens, comments, whitespace, tabs, line breaks, delimiters, literals and escapes; the source rebuilt byte for byte; spans over the original buffer without copying its text; opt-in, so ordinary compilation does not pay | **Authorized** | Exact round trip; Unicode, LF, CRLF, empty files and span limits; valid and invalid inputs; the existing lexer and parser unchanged; properties and fuzzing; determinism and scaling; memory and latency against `main`, ordinary and lossless measured apart |
+| **4B** | Formatter `ashe-fmt` and `ashe fmt`: deterministic and idempotent; syntax validated before and after; structurally equal AST; comments and content kept; `--check` strictly read-only; safe writing that detects concurrent modification | Waits for 4A | Hand-written expected outputs; idempotence; the self-check on every file in the repository; examples still run with identical output; fuzzing |
+| **4C** | Concrete tree and node correspondence: own tree or `rowan`; tokens, nodes, AST and positions; memory, speed, preservation, error recovery, AI-5 and AI-6 | Design waits for 4B | A full tree is not assumed if something lighter meets the demonstrated needs |
 
-## 9. Decisions for review
+No second lexer, parser or grammar, and no change of public semantics. Performance budgets of 4A are fixed before its implementation, with the method proposed in #133; all results are kept, and noise is not presented as absence of regressions.
 
-| # | Question | Recommendation |
-|---|---|---|
-| F1 | Keep the author's line breaks, or choose them | Keep them in the first version |
-| F2 | May the formatter change any token | Only add the trailing comma of a list whose closing bracket starts a line, and only where the grammar accepts it today |
-| F3 | Indentation and width | Four spaces, as the examples; no line limit while breaks are the author's |
-| F4 | Command | `ashe fmt <file-or-package>`, with `--check` to report without writing. A new public command: needs approval |
-| F5 | Options | None. One style |
-| F6 | Files that do not parse | Refused with the parser's diagnostic |
-| F7 | A concrete tree | Deferred to the gate of section 5 |
+## 9. Decisions
 
-Open: whether generated modules are ever formatted (recommended: no), and how the style follows CORE-3 grammar such as `extension` when it lands.
+Approved by the user on 2026-12-28.
+
+| # | Decision |
+|---|---|
+| F1 | Keep the author's line breaks in the first version |
+| F2 | The only token change is adding a trailing comma where the existing grammar accepts it and syntactic equivalence is shown. Operators, parentheses, literals, identifiers, comments and modifiers are never changed |
+| F3 | Four spaces of indentation; no width limit at first |
+| F4 | `ashe fmt` and `ashe fmt --check` |
+| F5 | One official style, no options at first |
+| F6 | A syntactically invalid file is refused and left unmodified |
+| F7 | The full concrete tree and the choice about `rowan` wait; the lossless layer they would need is built now |
+
+Goose is [`aardappel/goose`](https://github.com/aardappel/goose), as confirmed by the user. Not decided: the agent syntax, a second frontend, persistent node identifiers. Open for 4B: whether generated modules are formatted (recommended: no), and how the style follows CORE-3 grammar such as `extension`.
