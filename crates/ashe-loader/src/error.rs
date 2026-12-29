@@ -10,6 +10,8 @@ use crate::read::SourceReadError;
 /// A structured failure while loading sources. Each variant carries the data
 /// the CLI needs to report it exactly as before the loader was extracted.
 pub enum LoadError {
+    /// A request policy denied a filesystem operation. No denied path is kept.
+    AccessDenied,
     /// Package manifest, dependency graph, or lockfile failure for `root`.
     Package { root: PathBuf, error: PackageError },
     /// A directory in the module tree could not be read.
