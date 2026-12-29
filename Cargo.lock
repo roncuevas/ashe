@@ -22,6 +22,7 @@ dependencies = [
  "ashe-ast",
  "ashe-codegen-llvm",
  "ashe-context",
+ "ashe-fmt",
  "ashe-ir",
  "ashe-lexer",
  "ashe-loader",
@@ -50,6 +51,15 @@ version = "0.1.0"
 dependencies = [
  "ashe-ast",
  "ashe-query",
+]
+
+[[package]]
+name = "ashe-fmt"
+version = "0.1.0"
+dependencies = [
+ "ashe-ast",
+ "ashe-lexer",
+ "ashe-parser",
 ]
 
 [[package]]

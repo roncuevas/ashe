@@ -1,0 +1,204 @@
+//! Writes the source again, line by line.
+
+use ashe_lexer::{Lossless, Piece, PieceKind, TokenKind};
+use ashe_parser::TokenRoles;
+
+use crate::spacing::{Code, space};
+
+const INDENT: &str = "    ";
+
+pub(crate) struct LaidOut {
+    pub text: String,
+    /// The starts of the source tokens a comma was added after, in order.
+    pub commas_after: Vec<usize>,
+}
+
+struct Writer<'source> {
+    source: &'source str,
+    /// Every token of the source, in order, without `Eof`.
+    code: Vec<Code<'source>>,
+    switch_labels: Vec<usize>,
+    commas_after: Vec<usize>,
+    /// For each delimiter still open, the indentation its closer returns to.
+    open: Vec<usize>,
+    /// How many tokens of `code` are written.
+    written: usize,
+    out: String,
+}
+
+pub(crate) fn lay_out(view: &Lossless<'_>, mut roles: TokenRoles) -> LaidOut {
+    roles.generic_angles.sort_unstable();
+    roles.switch_labels.sort_unstable();
+    roles.open_list_ends.sort_unstable();
+    let source = view.source();
+    let code: Vec<Code<'_>> = view
+        .pieces()
+        .iter()
+        .filter_map(|piece| match piece.kind {
+            PieceKind::Token(kind) => Some(Code {
+                kind,
+                text: &source[piece.span.start..piece.span.end],
+                start: piece.span.start,
+                generic: roles
+                    .generic_angles
+                    .binary_search(&piece.span.start)
+                    .is_ok(),
+            }),
+            _ => None,
+        })
+        .collect();
+    // A list closed at the start of a line gets its comma after the element.
+    let commas_after = code
+        .windows(2)
+        .filter(|pair| {
+            let closer = pair[1].start;
+            roles.open_list_ends.binary_search(&closer).is_ok()
+                && source[..closer]
+                    .trim_end_matches(|c: char| c != '\n' && c.is_whitespace())
+                    .ends_with('\n')
+        })
+        .map(|pair| pair[0].start)
+        .collect();
+    let mut writer = Writer {
+        source,
+        code,
+        switch_labels: roles.switch_labels,
+        commas_after,
+        open: Vec::new(),
+        written: 0,
+        out: String::with_capacity(source.len() + source.len() / 8),
+    };
+    for line in view
+        .pieces()
+        .split_inclusive(|piece| piece.kind == PieceKind::LineBreak)
+    {
+        writer.line(line);
+    }
+    LaidOut {
+        text: writer.out,
+        commas_after: writer.commas_after,
+    }
+}
+
+impl<'source> Writer<'source> {
+    fn line(&mut self, pieces: &[Piece]) {
+        let mut pieces = pieces;
+        let mut line_break = "";
+        if let Some((last, rest)) = pieces.split_last()
+            && last.kind == PieceKind::LineBreak
+        {
+            line_break = &self.source[last.span.start..last.span.end];
+            pieces = rest;
+        }
+        if pieces
+            .iter()
+            .any(|piece| piece.kind != PieceKind::Whitespace)
+        {
+            self.content(pieces);
+        }
+        self.out.push_str(line_break);
+    }
+
+    /// A line that holds a token or a comment.
+    fn content(&mut self, pieces: &[Piece]) {
+        // How many closing delimiters this line begins with.
+        let closers = pieces
+            .iter()
+            .filter(|piece| piece.kind != PieceKind::Whitespace)
+            .take_while(|piece| {
+                matches!(
+                    piece.kind,
+                    PieceKind::Token(
+                        TokenKind::RightParen | TokenKind::RightBracket | TokenKind::RightBrace
+                    )
+                )
+            })
+            .count();
+        let (indent, base) = self.indentation(closers);
+        for _ in 0..indent {
+            self.out.push_str(INDENT);
+        }
+        let mut first = true;
+        let mut gap = "";
+        for piece in pieces {
+            let text = &self.source[piece.span.start..piece.span.end];
+            match piece.kind {
+                PieceKind::Whitespace => gap = text,
+                PieceKind::Comment => {
+                    if !first {
+                        // The author's alignment of a trailing comment stays.
+                        self.out.push_str(if gap.is_empty() { " " } else { gap });
+                    }
+                    self.out.push_str(text);
+                    first = false;
+                    gap = "";
+                }
+                PieceKind::Token(kind) => {
+                    let token = self.code[self.written];
+                    if !first {
+                        let left = self.code[self.written - 1];
+                        let before = self.written.checked_sub(2).map(|i| self.code[i]);
+                        if space(before, left, token) {
+                            self.out.push(' ');
+                        }
+                    }
+                    self.out.push_str(text);
+                    if self.commas_after.binary_search(&token.start).is_ok() {
+                        self.out.push(',');
+                    }
+                    if token.opens() {
+                        self.open.push(base);
+                    } else if token.closes() {
+                        self.open.pop();
+                    }
+                    debug_assert_eq!(kind, token.kind);
+                    self.written += 1;
+                    first = false;
+                    gap = "";
+                }
+                PieceKind::LineBreak | PieceKind::Error => {}
+            }
+        }
+    }
+
+    /// The indentation of the line about to be written, and the one that a
+    /// delimiter opened on it returns to. A comment line is indented as the
+    /// code that follows it, or as the inside of the block it ends.
+    fn indentation(&self, closers: usize) -> (usize, usize) {
+        let inside = self.open.last().map_or(0, |base| base + 1);
+        let Some(next) = self.code.get(self.written).copied() else {
+            return (inside, inside);
+        };
+        if next.closes() {
+            // A comment line stays inside the block that the next line ends.
+            if closers == 0 {
+                return (inside, inside);
+            }
+            // As the line that opened the last delimiter closed up front.
+            let at = self.open.len().saturating_sub(closers);
+            let base = self.open.get(at).copied().unwrap_or(0);
+            return (base, base);
+        }
+        if self.switch_labels.binary_search(&next.start).is_ok() {
+            let base = self.open.last().copied().unwrap_or(0);
+            return (base, base);
+        }
+        let Some(previous) = self.written.checked_sub(1).map(|i| self.code[i]) else {
+            return (inside, inside);
+        };
+        use TokenKind::{Arrow, Dot, Equal};
+        let member = next.kind == Dot && previous.ends_operand();
+        let operator = (next.is_binary() && previous.ends_operand())
+            || next.kind == Arrow
+            || previous.is_binary()
+            || matches!(previous.kind, Equal | Arrow);
+        if member {
+            (inside + 1, inside + 1)
+        } else if operator {
+            // A block opened on a continued condition closes with its `if`.
+            (inside + 1, inside)
+        } else {
+            (inside, inside)
+        }
+    }
+}
