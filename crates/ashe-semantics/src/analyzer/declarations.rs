@@ -129,14 +129,29 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
     pub(super) fn collect_struct_names(&mut self) {
         for declaration in &self.program.structs {
-            if is_builtin_type_name(&declaration.name)
+            let taken = is_builtin_type_name(&declaration.name)
                 || self.enum_cases.contains_key(&declaration.name)
-                || !self.struct_names.insert(declaration.name.clone())
-            {
+                || self.generic_structs.is_declared(&declaration.name);
+            if declaration.type_parameters.is_empty() {
+                if taken || !self.struct_names.insert(declaration.name.clone()) {
+                    self.error(
+                        SemanticErrorKind::DuplicateStruct(declaration.name.clone()),
+                        declaration.span,
+                    );
+                }
+            } else if taken || self.struct_names.contains(&declaration.name) {
                 self.error(
                     SemanticErrorKind::DuplicateStruct(declaration.name.clone()),
                     declaration.span,
                 );
+            } else {
+                let parameters = declaration
+                    .type_parameters
+                    .iter()
+                    .map(|parameter| parameter.name.clone())
+                    .collect();
+                self.generic_structs
+                    .register(&declaration.name, parameters, declaration.span);
             }
         }
     }
@@ -147,6 +162,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             if is_builtin_type_name(name)
                 || self.enum_cases.contains_key(name)
                 || self.struct_names.contains(name)
+                || self.generic_structs.is_declared(name)
                 || self.protocol_names.contains(name)
                 || self.type_alias_declarations.contains_key(name)
             {

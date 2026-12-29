@@ -1,4 +1,5 @@
 use super::*;
+use crate::InstantiationLimit;
 
 /// Temporary CORE-3b boundary: generic structs and enums parse and resolve but
 /// stop analysis with one localized diagnostic each, before any instantiation.
@@ -46,4 +47,159 @@ fn non_generic_declarations_are_unaffected_by_the_boundary() {
         "struct Point { x: Int } enum Direction { case north } fn main() { const p = Point(x: 1) }",
     )
     .expect("non-generic declarations should keep analyzing");
+}
+
+/// Analyzes with the production limits and returns every diagnostic kind.
+fn error_kinds(source: &str) -> Vec<SemanticErrorKind> {
+    match analyze_source(source) {
+        Ok(_) => Vec::new(),
+        Err(errors) => errors.into_iter().map(|error| error.kind).collect(),
+    }
+}
+
+fn unsupported(kind: &'static str, name: &str) -> SemanticErrorKind {
+    SemanticErrorKind::UnsupportedGenericDeclaration {
+        kind,
+        name: name.to_owned(),
+    }
+}
+
+#[test]
+fn generic_struct_bodies_are_validated_even_if_never_instantiated() {
+    let kinds = error_kinds("struct Box<T> { value: Missing } fn main() {}");
+    assert!(kinds.contains(&SemanticErrorKind::UnknownType("Missing".to_owned())));
+    assert!(kinds.contains(&unsupported("struct", "Box")));
+}
+
+#[test]
+fn undeclared_type_parameters_in_generic_struct_bodies_are_rejected() {
+    let kinds = error_kinds("struct Box<T> { value: U } fn main() {}");
+    assert!(kinds.contains(&SemanticErrorKind::UnknownType("U".to_owned())));
+}
+
+#[test]
+fn generic_applications_must_match_the_declared_arity() {
+    let kinds = error_kinds(
+        "struct Pair<A, B> { first: A, second: B } struct Wrap<T> { pair: Pair<T> } fn main() {}",
+    );
+    assert!(kinds.contains(&SemanticErrorKind::GenericArgumentCount {
+        declaration: "Pair".to_owned(),
+        expected: 2,
+        actual: 1,
+    }));
+}
+
+#[test]
+fn valid_generic_composition_stops_only_at_the_temporary_boundary() {
+    let kinds = error_kinds(
+        "struct Pair<A, B> { first: A, second: B } struct Wrap<T> { pair: Pair<T, Bool> } fn main() {}",
+    );
+    assert_eq!(
+        kinds,
+        [unsupported("struct", "Pair"), unsupported("struct", "Wrap")]
+    );
+}
+
+#[test]
+fn inline_self_instantiation_is_a_recursive_struct() {
+    let kinds = error_kinds("struct Node<T> { next: Node<T> } fn main() {}");
+    assert!(kinds.contains(&SemanticErrorKind::RecursiveStruct("Node".to_owned())));
+}
+
+#[test]
+fn array_self_reference_is_indirect_and_does_not_expand() {
+    let kinds = error_kinds("struct Node<T> { children: Array<Node<T>> } fn main() {}");
+    assert_eq!(kinds, [unsupported("struct", "Node")]);
+}
+
+#[test]
+fn unbounded_argument_nesting_hits_the_depth_limit() {
+    let kinds = error_kinds(
+        "struct Wrap<T> { value: T } struct Grow<T> { next: Grow<Wrap<T>> } fn main() {}",
+    );
+    assert!(
+        kinds.contains(&SemanticErrorKind::InstantiationLimitExceeded {
+            declaration: "Grow".to_owned(),
+            limit: InstantiationLimit::ArgumentDepth(64),
+        })
+    );
+}
+
+#[test]
+fn doubling_argument_growth_hits_the_substitution_budget_before_the_depth_limit() {
+    // Each level doubles the argument, so the work budget ends the expansion long
+    // before the nesting depth would.
+    let kinds = error_kinds(
+        "struct Pair<A, B> { first: A, second: B } struct Double<T> { next: Double<Pair<T, T>> } fn main() {}",
+    );
+    assert!(
+        kinds.contains(&SemanticErrorKind::InstantiationLimitExceeded {
+            declaration: "Double".to_owned(),
+            limit: InstantiationLimit::SubstitutionWork(250_000),
+        })
+    );
+}
+
+#[test]
+fn distinct_instances_are_limited_per_declaration() {
+    let source = "struct Wrap<T> { value: T } struct Grow<T> { next: Grow<Wrap<T>> } fn main() {}";
+    let program = parse(source).expect("test source should parse");
+    let errors = crate::analyzer::analyze_with_unique_instance_limit(source, &program, 3)
+        .expect_err("the instance limit is exceeded");
+    assert!(errors.iter().any(|error| error.kind
+        == SemanticErrorKind::InstantiationLimitExceeded {
+            declaration: "Grow".to_owned(),
+            limit: InstantiationLimit::UniqueInstances(3),
+        }));
+}
+
+#[test]
+fn constraints_are_checked_for_opaque_parameters() {
+    let kinds = error_kinds(
+        "struct Holder<T: Copyable> { value: T } struct Outer<U> { holder: Holder<U> } fn main() {}",
+    );
+    assert!(kinds.contains(&SemanticErrorKind::TypeDoesNotConform {
+        type_: Type::TypeParameter("U".to_owned()),
+        protocol: "Copyable".to_owned(),
+    }));
+}
+
+#[test]
+fn constraints_hold_through_substitution_when_the_parameter_is_copyable() {
+    // `Array<U>` is Copyable exactly when `U` is, and `U` is Copyable here.
+    let kinds = error_kinds(
+        "struct Holder<T: Copyable> { value: T } struct Outer<U: Copyable> { holder: Holder<Array<U>> } fn main() {}",
+    );
+    assert_eq!(
+        kinds,
+        [
+            unsupported("struct", "Holder"),
+            unsupported("struct", "Outer")
+        ]
+    );
+}
+
+#[test]
+fn constraints_fail_through_substitution_when_the_parameter_is_not_copyable() {
+    let kinds = error_kinds(
+        "struct Holder<T: Copyable> { value: T } struct Outer<U> { holder: Holder<Array<U>> } fn main() {}",
+    );
+    assert!(kinds.contains(&SemanticErrorKind::TypeDoesNotConform {
+        type_: Type::Array(Box::new(Type::TypeParameter("U".to_owned()))),
+        protocol: "Copyable".to_owned(),
+    }));
+}
+
+#[test]
+fn unsupported_conformance_of_a_generic_struct_is_reported() {
+    let kinds = error_kinds("struct Box<T>: Missing { value: T } fn main() {}");
+    assert!(kinds.contains(&SemanticErrorKind::UnsupportedProtocol(
+        "Missing".to_owned()
+    )));
+}
+
+#[test]
+fn homonymous_generic_and_plain_structs_are_duplicates() {
+    let kinds = error_kinds("struct Box<T> { value: T } struct Box { value: Int } fn main() {}");
+    assert!(kinds.contains(&SemanticErrorKind::DuplicateStruct("Box".to_owned())));
 }

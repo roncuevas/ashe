@@ -157,6 +157,30 @@ pub enum SemanticErrorKind {
     /// Internal: two different specialization keys produced the same name.
     /// Reported instead of merging the instances.
     SpecializationNameCollision(String),
+    /// A generic struct application with a number of type arguments other than
+    /// the declared arity.
+    GenericArgumentCount {
+        declaration: String,
+        expected: usize,
+        actual: usize,
+    },
+    /// Instantiation stopped at an internal budget (CORE-3c-2). The limit is
+    /// deterministic and checked before the work it bounds.
+    InstantiationLimitExceeded {
+        declaration: String,
+        limit: InstantiationLimit,
+    },
+}
+
+/// The internal instantiation budget that was exceeded, with its maximum.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InstantiationLimit {
+    /// Nesting depth of the type arguments.
+    ArgumentDepth(usize),
+    /// Distinct instances registered for one generic declaration.
+    UniqueInstances(usize),
+    /// Type nodes built or cloned by substitution.
+    SubstitutionWork(usize),
 }
 
 impl fmt::Display for SemanticError {
@@ -458,6 +482,24 @@ impl SemanticError {
             SemanticErrorKind::SpecializationNameCollision(name) => format!(
                 "internal compiler error: two distinct generic specializations share the name `{name}`"
             ),
+            SemanticErrorKind::GenericArgumentCount {
+                declaration,
+                expected,
+                actual,
+            } => format!(
+                "generic type `{declaration}` expects {expected} type argument(s), but received {actual}"
+            ),
+            SemanticErrorKind::InstantiationLimitExceeded { declaration, limit } => match limit {
+                InstantiationLimit::ArgumentDepth(max) => format!(
+                    "instantiating generic type `{declaration}` nests type arguments deeper than {max} levels"
+                ),
+                InstantiationLimit::UniqueInstances(max) => format!(
+                    "instantiating generic type `{declaration}` creates more than {max} distinct instances"
+                ),
+                InstantiationLimit::SubstitutionWork(max) => format!(
+                    "instantiating generic type `{declaration}` substitutes more than {max} type nodes"
+                ),
+            },
             SemanticErrorKind::UnsupportedProtocol(name) => {
                 format!("protocol `{name}` is not available")
             }
@@ -518,6 +560,20 @@ impl fmt::Display for Type {
             }
             Type::Enum(name) => formatter.write_str(name),
             Type::Struct(name) => formatter.write_str(name),
+            Type::GenericStruct(application) => {
+                // Source name: identifiers contain no dots, so the last segment of a
+                // canonical name is the declared name.
+                let declaration = application.declaration.as_str();
+                formatter.write_str(declaration.rsplit('.').next().unwrap_or(declaration))?;
+                formatter.write_str("<")?;
+                for (index, argument) in application.arguments.iter().enumerate() {
+                    if index > 0 {
+                        formatter.write_str(", ")?;
+                    }
+                    write!(formatter, "{argument}")?;
+                }
+                formatter.write_str(">")
+            }
             Type::TypeParameter(name) => formatter.write_str(name),
             Type::Unit => formatter.write_str("Unit"),
         }
