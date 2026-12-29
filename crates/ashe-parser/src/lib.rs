@@ -1,6 +1,8 @@
 //! Parser for the provisional v0.1 syntax slice.
 
+use std::collections::HashSet;
 use std::fmt;
+use std::rc::Rc;
 use std::time::Instant;
 
 mod declarations;
@@ -144,7 +146,8 @@ impl std::error::Error for ParseError {}
 struct Parser<'source, 'tokens> {
     source: &'source str,
     tokens: &'tokens [Token],
-    known_struct_names: Vec<String>,
+    /// Every struct the file declares, shared with interpolation parsers.
+    known_struct_names: Rc<HashSet<&'source str>>,
     current: usize,
     /// The second `>` of a `>>` token that a nested generic list has partly
     /// consumed. It stands in for the token at `current` until it is advanced past.
@@ -159,8 +162,9 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             .filter(|pair| {
                 pair[0].kind == TokenKind::Struct && pair[1].kind == TokenKind::Identifier
             })
-            .map(|pair| source[pair[1].span.start..pair[1].span.end].to_owned())
+            .map(|pair| &source[pair[1].span.start..pair[1].span.end])
             .collect();
+        let known_struct_names = Rc::new(known_struct_names);
         Self {
             source,
             tokens,
