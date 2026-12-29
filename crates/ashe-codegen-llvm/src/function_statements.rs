@@ -225,6 +225,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             Statement::Break { span } => {
                 if let Some(target) = self.loop_targets.last().cloned() {
                     self.emit_taskgroup_exit_cleanup(target.taskgroup_depth);
+                    self.emit_pending_temporary_drops(target.temporaries);
                     let _ = writeln!(self.output, "  br label %{}", target.break_label);
                     self.terminated = true;
                 } else {
@@ -237,6 +238,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             Statement::Continue { span } => {
                 if let Some(target) = self.loop_targets.last().cloned() {
                     self.emit_taskgroup_exit_cleanup(target.taskgroup_depth);
+                    self.emit_pending_temporary_drops(target.temporaries);
                     let _ = writeln!(self.output, "  br label %{}", target.continue_label);
                     self.terminated = true;
                 } else {
@@ -264,7 +266,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     /// taskgroup children, pending temporaries, then bindings.
     fn emit_return_cleanup(&mut self, drops: &[DropBinding]) {
         self.emit_taskgroup_exit_cleanup(0);
-        self.emit_pending_temporary_drops();
+        self.emit_pending_temporary_drops(TemporaryMark::default());
         for drop in drops {
             self.emit_drop_binding(drop);
         }

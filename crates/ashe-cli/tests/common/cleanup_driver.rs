@@ -1,6 +1,9 @@
 //! Shared driver for the cleanup regressions: it runs `work` or `run` with every
 //! release traced, under ASan and UBSan with the allocation registry.
 
+// Each test binary that includes this module uses a subset of it.
+#![allow(dead_code)]
+
 use crate::common::assert_sanitized_execution;
 
 #[derive(Clone, Copy)]
@@ -218,12 +221,23 @@ pub(crate) fn stops(work: &str, resumes: u32, before: &[&str], pending: &[&str])
 
 /// Runs the synchronous `functions` and prints `run()`, under ASan and UBSan.
 pub(crate) fn returns(functions: &str, trace: &[&str]) {
-    let source = format!("{PRELUDE}\n{functions}\nfn main() {{\n    print(run())\n}}\n");
-    let ast = ashe_parser::parse(&source).expect("source parses");
-    let analysis = ashe_semantics::analyze(&source, &ast).expect("source checks");
+    let main = "fn main() {\n    print(run())\n}";
+    check_program(&format!("{PRELUDE}\n{functions}\n{main}\n"), trace);
+}
+
+/// Runs `source` as emitted, with releases traced, under ASan and UBSan.
+fn check_program(source: &str, trace: &[&str]) {
+    let ast = ashe_parser::parse(source).expect("source parses");
+    let analysis = ashe_semantics::analyze(source, &ast).expect("source checks");
     let program = ashe_ir::lower(&ast, &analysis).expect("source lowers");
     let ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program).expect("source emits");
     let mut expected = trace.join("\n");
     expected.push('\n');
     assert_sanitized_execution(&trace_releases(&ir), &expected);
+}
+
+/// Like [`returns`], for an `async fn run` awaited from a taskgroup.
+pub(crate) fn runs(functions: &str, trace: &[&str]) {
+    let main = "fn main() {\n    taskgroup {\n        async const result = run()\n        print(await result)\n    }\n}";
+    check_program(&format!("{PRELUDE}\n{functions}\n{main}\n"), trace);
 }
