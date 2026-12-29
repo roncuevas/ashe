@@ -106,6 +106,10 @@ impl AccessPolicy {
         }
     }
 
+    pub(crate) fn is_permissive(&self) -> bool {
+        self.roots.is_none() && self.grants.is_none()
+    }
+
     /// Creates a restrictive policy from canonical roots and explicit grants.
     ///
     /// An empty root or grant list is valid and denies all operations. The
