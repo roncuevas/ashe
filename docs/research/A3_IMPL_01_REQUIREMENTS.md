@@ -91,10 +91,6 @@ vtable.
 
 ## Related open defects
 
-C7 cannot be claimed for the affected paths while these are open. All are independent of the
-shared slot.
-
-- #166: catching an error inside an expression releases temporaries still in use
-  (use-after-free).
-- #167: `break` or `continue` out of a taskgroup with child tasks frees a child frame and then
-  uses it.
+#166 and #167 are fixed. C7 cannot be claimed for programs that move an `async const` child to
+another binding while #174 is open. It is independent of the shared slot. Variant D remains
+blocked until the owner authorizes it.

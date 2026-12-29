@@ -410,8 +410,14 @@ impl Lowerer<'_> {
                     span: *span,
                 }
             }
-            AstStatement::Break { span } => Statement::Break { span: *span },
-            AstStatement::Continue { span } => Statement::Continue { span: *span },
+            AstStatement::Break { span } => Statement::Break {
+                drops: Vec::new(),
+                span: *span,
+            },
+            AstStatement::Continue { span } => Statement::Continue {
+                drops: Vec::new(),
+                span: *span,
+            },
             AstStatement::DoCatch {
                 body,
                 error_name,

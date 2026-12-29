@@ -108,7 +108,7 @@ fn nested_loops_release_only_what_the_inner_body_started() {
 }
 
 #[test]
-fn bindings_are_released_as_before_and_then_the_temporaries() {
+fn temporaries_are_released_before_the_bindings_as_on_return() {
     let body = "const kept = [3]
         const n = one([1], unsafe {
             const inner = [2]
@@ -117,7 +117,7 @@ fn bindings_are_released_as_before_and_then_the_temporaries() {
             }
             0
         })";
-    returns(&looping(body), &["drop 2", "drop 3", "drop 1", "5"]);
+    returns(&looping(body), &["drop 1", "drop 2", "drop 3", "5"]);
 }
 
 #[test]
