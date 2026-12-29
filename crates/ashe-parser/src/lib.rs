@@ -32,6 +32,30 @@ pub fn parse(source: &str) -> Result<Program, FrontendError> {
     program.map_err(FrontendError::Syntax)
 }
 
+/// What the parser knows about some tokens and a formatter cannot tell from the
+/// tokens alone. All positions are byte offsets into the source.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct TokenRoles {
+    /// The `<` and `>` that open and close generic lists. The two closers
+    /// that the lexer reads as one `>>` are listed separately.
+    pub generic_angles: Vec<usize>,
+    /// The `case` and `default` words that begin a `switch` branch.
+    pub switch_labels: Vec<usize>,
+    /// The closing delimiter of each list that accepts a trailing comma and
+    /// has none.
+    pub open_list_ends: Vec<usize>,
+}
+
+/// [`parse`], also recording [`TokenRoles`].
+pub fn parse_with_roles(source: &str) -> Result<(Program, TokenRoles), FrontendError> {
+    let tokens = lex(source).map_err(FrontendError::Lexical)?;
+    let mut parser = Parser::new(source, &tokens);
+    parser.roles = Some(TokenRoles::default());
+    let program = parser.program().map_err(FrontendError::Syntax)?;
+    let roles = parser.roles.take().unwrap_or_default();
+    Ok((program, roles))
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum FrontendError {
     Lexical(Vec<LexError>),
@@ -150,6 +174,8 @@ struct Parser<'source, 'tokens> {
     /// consumed. It stands in for the token at `current` until it is advanced past.
     split_closer: Option<Token>,
     interpolation_depth: usize,
+    /// Recorded only for [`parse_with_roles`].
+    roles: Option<TokenRoles>,
 }
 
 impl<'source, 'tokens> Parser<'source, 'tokens> {
@@ -168,10 +194,11 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             current: 0,
             split_closer: None,
             interpolation_depth: 0,
+            roles: None,
         }
     }
 
-    fn program(mut self) -> Result<Program, ParseError> {
+    fn program(&mut self) -> Result<Program, ParseError> {
         let mut imports = Vec::new();
         let mut foreign_blocks = Vec::new();
         let mut type_aliases = Vec::new();
@@ -319,6 +346,35 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         }
     }
 
+    fn note_generic_angle(&mut self, at: usize) {
+        if let Some(roles) = &mut self.roles {
+            roles.generic_angles.push(at);
+        }
+    }
+
+    fn note_switch_label(&mut self, at: usize) {
+        if let Some(roles) = &mut self.roles {
+            roles.switch_labels.push(at);
+        }
+    }
+
+    /// Called where a list that accepts a trailing comma stands before its
+    /// `closer`.
+    fn note_list_end(&mut self, closer: TokenKind) {
+        // An empty list takes no comma either.
+        let ends_with_element = !matches!(
+            self.previous_token().kind,
+            TokenKind::Comma | TokenKind::LeftParen | TokenKind::LeftBracket | TokenKind::LeftBrace
+        );
+        if !self.check(closer) || !ends_with_element {
+            return;
+        }
+        let at = self.current_token().span.start;
+        if let Some(roles) = &mut self.roles {
+            roles.open_list_ends.push(at);
+        }
+    }
+
     fn check(&self, kind: TokenKind) -> bool {
         self.current_token().kind == kind
     }
@@ -364,8 +420,11 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
     fn expect_generic_close(&mut self, expected: &'static str) -> Result<Token, ParseError> {
         let token = self.current_token();
         if token.kind != TokenKind::ShiftRight {
-            return self.expect(TokenKind::Greater, expected);
+            let closer = self.expect(TokenKind::Greater, expected)?;
+            self.note_generic_angle(closer.span.start);
+            return Ok(closer);
         }
+        self.note_generic_angle(token.span.start);
         let start = token.span.start;
         self.split_closer = Some(Token {
             kind: TokenKind::Greater,

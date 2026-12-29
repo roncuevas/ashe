@@ -200,6 +200,7 @@ impl Parser<'_, '_> {
                             found: self.current_token().kind,
                         }));
                     }
+                    self.note_list_end(TokenKind::RightParen);
                     let end = self
                         .expect(TokenKind::RightParen, "`)` after tuple elements")?
                         .span
@@ -303,6 +304,7 @@ impl Parser<'_, '_> {
                     break;
                 }
             }
+            self.note_list_end(TokenKind::RightParen);
             let end = self
                 .expect(TokenKind::RightParen, "`)` after struct fields")?
                 .span
@@ -347,6 +349,7 @@ impl Parser<'_, '_> {
                 }
             }
         }
+        self.note_list_end(TokenKind::RightParen);
         let end = self.expect(TokenKind::RightParen, "`)`")?.span.end;
         let kind = if has_labels {
             ExpressionKind::LabeledCall {
@@ -383,6 +386,7 @@ impl Parser<'_, '_> {
                 }
             }
         }
+        self.note_list_end(TokenKind::RightBracket);
         let end = self
             .expect(TokenKind::RightBracket, "`]` after array elements")?
             .span

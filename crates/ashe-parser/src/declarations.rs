@@ -224,6 +224,7 @@ impl Parser<'_, '_> {
                 break;
             }
         }
+        self.note_list_end(TokenKind::RightBrace);
         let end = self
             .expect(TokenKind::RightBrace, "`}` after struct fields")?
             .span
@@ -274,6 +275,7 @@ impl Parser<'_, '_> {
                         }
                     }
                 }
+                self.note_list_end(TokenKind::RightParen);
                 end = self
                     .expect(TokenKind::RightParen, "`)` after enum payload types")?
                     .span
@@ -377,6 +379,7 @@ impl Parser<'_, '_> {
         let name = self.expect_identifier("function name")?;
         let mut type_parameters = Vec::new();
         if self.take(TokenKind::Less) {
+            self.note_generic_angle(self.previous_token().span.start);
             loop {
                 let (name, start, end) = self.identifier("generic type parameter")?;
                 let constraints = if self.take(TokenKind::Colon) {
@@ -413,6 +416,7 @@ impl Parser<'_, '_> {
                 }
             }
         }
+        self.note_list_end(TokenKind::RightParen);
         self.expect(TokenKind::RightParen, "`)`")?;
 
         let throws_type = if self.take(TokenKind::Throws) {
@@ -485,6 +489,7 @@ impl Parser<'_, '_> {
         let (name, start, mut end) = self.identifier("type name")?;
         let mut arguments = Vec::new();
         if self.take(TokenKind::Less) {
+            self.note_generic_angle(self.previous_token().span.start);
             loop {
                 arguments.push(self.type_name()?);
                 if !self.take(TokenKind::Comma) {
@@ -530,6 +535,9 @@ impl Parser<'_, '_> {
                 expected: "a second tuple element type",
                 found: self.current_token().kind,
             }));
+        }
+        if is_tuple {
+            self.note_list_end(TokenKind::RightParen);
         }
         let end = self
             .expect(TokenKind::RightParen, "`)` after tuple type")?
