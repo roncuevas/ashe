@@ -152,12 +152,14 @@ macOS ARM64, 2026-12-28, shared host. Two sessions, all runs kept in `benchmarks
 - **First:** `main` at `9b9d6d1` against `28b0e7e`, load averages 22-78.
 - **Final** (files with `-final`): `main` at `f02fa0d` against `0a07a17`, the branch with that `main` merged, after `main` changed the LLVM backend. Load averages 19-137 in the first tanda; the repeat of L3-L5 (`final-run2`) was started once the load dropped, between 19 and 44.
 
+The harness of those runs did not check the probes' output. It now keeps a sample only with the expected token or piece count, empty stderr and success; the counts recorded earlier match the expected ones, stderr was not kept. A further run with the checking harness (`final-validated`, load 6-13, narrow A/A on every size) is the one to read for L3-L5.
+
 | # | Verdict | Result |
 |---|---|---|
 | L1 | **Inconclusive** on all four sizes, both sessions | The A/A intervals are wider than 2 % of the median. The A/B medians have both signs, which is no evidence either way |
 | L2 | Met on small, medium and large in both sessions. **Large ×10: not resolved** | First session: +0.56 MiB twice (A/A +0.16, -0.06), over the 0.25 limit. Final: -0.34 MiB, with an A/A of **+0.60**, itself over the limit. The measure cannot tell 0.25 MiB apart at 113 MiB, so the later figure does not cancel the earlier ones |
-| L3 | Met in both sessions | Final repeat: time -0.08 to +0.23 % (limit 3 %), peak RSS +0.00 MiB. The final first tanda was too noisy at 2 MB (A/A ±19 %) |
-| L4 | Met | Time 1.39-1.41 times `lex` when the A/A was narrow (limit 2; 1.54-1.58 in the loaded tanda); added memory 0.5-0.8, 2.1 and 19.9 MiB against 1.42, 5.08 and 40.8 |
-| L5 | Met in three of four tandas, **over the limit in the loaded one** | Time ×10.84, ×10.92 and ×11.15 for ten times the input (limit 12); ×16.54 at load up to 137. Pieces ×9.7 always |
+| L3 | Met in both sessions | Validated run: time +0.03 to +0.22 % (limit 3 %), peak RSS +0.00 MiB. The final first tanda was too noisy at 2 MB (A/A ±19 %) |
+| L4 | Met | Validated run: 1.37-1.39 times, +0.2, +2.1 and +19.9 MiB. All runs: time 1.37-1.41 times `lex` when the A/A was narrow (limit 2; 1.54-1.58 in the loaded tanda); added memory 0.5-0.8, 2.1 and 19.9 MiB against 1.42, 5.08 and 40.8 |
+| L5 | Met in four of five tandas, **over the limit in the loaded one** | Time ×10.73 (validated), ×10.84, ×10.92 and ×11.15 for ten times the input (limit 12); ×16.54 at load up to 137. Pieces ×9.7 always |
 
 **What the first L2 excess is not.** A temporary counting allocator built into `ashe check` of both revisions of the first session gave the same number of allocations (1,810,377) and the same peak of live heap bytes (64,962,816) on large ×10; the total of bytes requested differs by 3 in 206 million. The program does not ask for more memory. Attributing resident pages to binary layout and the allocator is a reading of the evidence, not a measured cause.
