@@ -744,6 +744,14 @@ struct CatchTarget {
     taskgroup_depth: usize,
 }
 
+struct FrameObligation {
+    name: String,
+    span: Span,
+    local: Local,
+    flag: String,
+    async_child: bool,
+}
+
 #[derive(Clone)]
 struct LoopTarget {
     break_label: String,
@@ -781,6 +789,10 @@ struct FunctionEmitter<'function, 'module, 'debug> {
     active_taskgroups: Vec<ActiveTaskGroup>,
     owned_flags: HashMap<(String, Span), String>,
     owned_binding_order: Vec<(String, Span)>,
+    /// Every owner the coroutine frame may still hold, in registration order.
+    /// Unlike `owned_binding_order`, leaving a scope removes nothing: the
+    /// destroy path is emitted once, after all scopes have closed.
+    frame_obligations: Vec<FrameObligation>,
     requires_drop_flags: HashSet<String>,
     async_group_children: HashSet<(String, Span)>,
     is_async: bool,

@@ -142,16 +142,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                         Some(value) => value,
                         None => return,
                     };
-                    self.emit_taskgroup_exit_cleanup(0);
-                    for drop in drops {
-                        self.emit_drop_binding(drop);
-                    }
+                    self.emit_return_cleanup(drops);
                     self.emit_success_return(Some(&value));
                 } else {
-                    self.emit_taskgroup_exit_cleanup(0);
-                    for drop in drops {
-                        self.emit_drop_binding(drop);
-                    }
+                    self.emit_return_cleanup(drops);
                     self.emit_success_return(None);
                 }
                 self.terminated = true;
@@ -263,6 +257,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
         if let Some(location_id) = debug_location {
             self.attach_debug_locations(output_start, location_id);
+        }
+    }
+
+    /// What a `return` releases, in the order error propagation uses:
+    /// taskgroup children, pending temporaries, then bindings.
+    fn emit_return_cleanup(&mut self, drops: &[DropBinding]) {
+        self.emit_taskgroup_exit_cleanup(0);
+        self.emit_pending_temporary_drops();
+        for drop in drops {
+            self.emit_drop_binding(drop);
         }
     }
 }
