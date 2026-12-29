@@ -1,7 +1,10 @@
 # #102 U4 — Access conformance, snapshots and cache evidence
 
-**Ashe base:** `fb7b17bbacb103dc6d8f279288f5c70262b2a7e4` (U3 integrated)
+**U3 baseline:** `fb7b17bbacb103dc6d8f279288f5c70262b2a7e4` (U3 integrated)
+**Final PR base:** `29c5d76040ced2d6300bb9c93d878c26643663dd`
 **Scope:** U4 evidence and regression tests only. No cache, protocol adapter, public query API, new crate, or external dependency is introduced.
+
+Before final validation, `origin/main` advanced to `29c5d76040ced2d6300bb9c93d878c26643663dd` through #175. Its intervening changes covered A3 cleanup tests, IR/LLVM lowering and research documents; none overlapped the U4 files. The branch incorporated that commit with a normal merge and no conflicts. The effective PR diff against this final base remains limited to the U4 tests, conformance report and manual benchmark.
 
 ## Executive result
 
@@ -85,22 +88,22 @@ The complete list of pre-existing controls remains in the tests themselves. U4 a
 
 The request-lifetime contract is intentionally two-sided: the old in-memory snapshot remains stable for its original request; a new request must load under its own current policy and cannot receive an old result from a process-wide query cache. Since no such cache exists, U4 adds no cache storage or invalidation machinery.
 
-Validation on macOS ARM64 (macOS 27.3.1), Rust `1.100.1 (20ddd0171 2026-11-25)`, and Clang `22.1.8`: `cargo +1.100.1 test --workspace --locked --all-targets` passed **1,211 tests, 5 ignored, 79 suites**. `cargo +1.100.1 clippy --workspace --all-targets --locked -- -D warnings`, workspace formatting, and the standalone benchmark's formatting and Clippy checks passed. The workspace test run took 338.77 seconds. Hosted Ubuntu/Fedora/fuzzer and GitGuardian results are tracked on the pull request checks; they are not inferred from this local run.
+Final local validation after synchronizing the branch to `29c5d76040ced2d6300bb9c93d878c26643663dd` ran `CARGO_INCREMENTAL=0 PATH=/opt/homebrew/opt/llvm@22/bin:$PATH cargo +1.100.1 test --workspace --locked --all-targets` to completion with exit status 0. `cargo +1.100.1 clippy --workspace --all-targets --locked -- -D warnings`, workspace formatting, and the standalone benchmark's formatting and Clippy checks passed. The supported toolchain was Rust `1.100.1 (20ddd0171 2026-11-25)` and Clang `22.1.8` on macOS 27.3.1 ARM64. Hosted Ubuntu/Fedora/fuzzer and GitGuardian results are tracked on the pull request checks; they are not inferred from this local run.
 
 ## Performance measurement
 
-Run the standalone harness with `PATH=/opt/homebrew/opt/llvm@22/bin:$PATH cargo +1.100.1 run --release --manifest-path benchmarks/u4-access-policy/Cargo.toml`. It has no third-party dependencies, uses 5 warmups and 30 paired samples, verifies equal module path/identity/content between loader modes and equal symbol results before timing query reuse. It is a manual local measurement and is not a CI gate.
+Run the standalone harness with `PATH=/opt/homebrew/opt/llvm@22/bin:$PATH cargo +1.100.1 run --release --locked --manifest-path benchmarks/u4-access-policy/Cargo.toml`. It has no third-party dependencies, uses 5 warmups and 30 paired samples, verifies equal module path/identity/content between loader modes and equal symbol results before timing query reuse. It is a manual local measurement and is not a CI gate.
 
 Recorded on macOS 27.3.1 ARM64, Rust `1.100.1 (20ddd0171 2026-11-25)`, Clang `22.1.8`, with 100 source files:
 
 | Measurement | p50 | p95 |
 |---|---:|---:|
-| Permissive loader, one load | 1.944 ms | 2.279 ms |
-| Restrictive allow loader, one load | 7.959 ms | 11.062 ms |
-| Reuse one snapshot for 10 symbol questions | 0.385 ms | 0.389 ms |
-| Run 10 fresh package-symbol queries | 22.655 ms | 24.357 ms |
+| Permissive loader, one load | 1.905 ms | 2.545 ms |
+| Restrictive allow loader, one load | 7.643 ms | 8.407 ms |
+| Reuse one snapshot for 10 symbol questions | 0.386 ms | 0.392 ms |
+| Run 10 fresh package-symbol queries | 22.108 ms | 24.097 ms |
 
-On this hot local fixture, the restrictive path measured about 4.09x the permissive loader p50 (about 309% additional time). Reusing a snapshot for 10 questions measured about 58.8x less time than 10 fresh package-symbol calls. These are host/filesystem-specific observations, not general user-latency claims or budgets; this fixture does not measure cold storage, denied requests, concurrent requests, or a restrictive query API. The benchmark source and lockfile are retained at `benchmarks/u4-access-policy/` to make the command repeatable.
+On this hot local fixture, the restrictive path measured about 4.01x the permissive loader p50 (about 301% additional time). Reusing a snapshot for 10 questions measured about 57.3x less time than 10 fresh package-symbol calls. These are host/filesystem-specific observations, not general user-latency claims or budgets; this fixture does not measure cold storage, denied requests, concurrent requests, or a restrictive query API. The benchmark source and lockfile are retained at `benchmarks/u4-access-policy/` to make the command repeatable.
 
 ## Residual limits and next boundary
 
