@@ -128,3 +128,19 @@ Approved by the user on 2026-12-28.
 | F7 | The full concrete tree and the choice about `rowan` wait; the lossless layer they would need is built now |
 
 Goose is [`aardappel/goose`](https://github.com/aardappel/goose), as confirmed by the user. Not decided: the agent syntax, a second frontend, persistent node identifiers. Open for 4B: whether generated modules are formatted (recommended: no), and how the style follows CORE-3 grammar such as `extension`.
+
+## 10. AI-4A: performance budgets
+
+Fixed before implementation and not changed after seeing results. Release builds, one host, `main` against the branch. "Ordinary" is what `check`, `build` and `run` execute; "lossless" is the new opt-in view.
+
+**Method** (proposed in #133). Memory on macOS: the median over eight copies of each build that differ only in `LC_UUID`, interleaved (`uuid_memory.py`). Latency: paired, interleaved rounds with the order alternating, with an A/A control in the same session. A latency budget is judged only if the A/A 95 % interval is narrower than the budget; otherwise it is **inconclusive**, which is neither met nor evidence of no regression. A memory budget over the limit is reported as not met. Every run is kept.
+
+| # | Mode | Workload | Budget |
+|---|---|---|---|
+| L1 | Ordinary | `check`: small, medium, large and large ×10 | latency: paired median ≤ +2 % of `main`'s median |
+| L2 | Ordinary | `check`: the same | peak RSS ≤ +0.25 MiB over `main` |
+| L3 | Ordinary | `lex` alone, a generated file of about 2 MB | time ≤ +3 % over `main`; peak RSS ≤ +0.25 MiB |
+| L4 | Lossless | The same file, against `lex` of it in the same build | time ≤ 2 times; added peak RSS ≤ 48 bytes per piece plus 1 MiB |
+| L5 | Lossless | Inputs of about 20 kB, 200 kB and 2 MB | time and pieces grow no more than 1.2 times the input |
+
+Determinism and exact reconstruction are tests, not budgets.
