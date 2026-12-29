@@ -1,0 +1,13 @@
+{
+  "revisions": {
+    "baseline": "f02fa0d2c9b6aeb163dd97a83d90d14e39162265",
+    "candidate": "cfb9c34be723e4ab4371e963dae36860f3a8a65b"
+  },
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: aarch64-apple-darwin\nrelease: 1.100.1\nLLVM version: 23.1.5",
+  "seed": 1311768467463790321,
+  "count": 3000000,
+  "identical": {
+    "valid": 600576,
+    "invalid": 2399424
+  }
+}
