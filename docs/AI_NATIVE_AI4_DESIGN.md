@@ -1,6 +1,6 @@
 # AI-4 design: lossless syntax, formatter and source maps
 
-**Status:** approved by the user on 2026-12-28 with decisions F1-F7 (section 9). **AI-4A**, the lossless lexical layer, is closed (#165, section 11), with the accepted exceptions listed there. **AI-4B**, the formatter, is authorized (section 12). 4C is not started, and AI-4 stays open until it is resolved. It adds no dependency and changes no grammar. It follows [ADR-004](AI_NATIVE_ROADMAP.md) (re-evaluate a concrete tree at AI-4) and the AI-4 gate of the roadmap.
+**Status:** approved by the user on 2026-12-28 with decisions F1-F7 (section 9). **AI-4A**, the lossless lexical layer, is closed (#165, section 11), with the accepted exceptions listed there. **AI-4B**, the formatter, is implemented and awaiting review (sections 12 and 13). 4C is not started, and AI-4 stays open until it is resolved. It adds no dependency and changes no grammar. It follows [ADR-004](AI_NATIVE_ROADMAP.md) (re-evaluate a concrete tree at AI-4) and the AI-4 gate of the roadmap.
 
 ## 1. What AI-4 has to give
 
@@ -184,3 +184,22 @@ Fixed before implementation and not changed after seeing results. Authorized on 
 | P4 | Scaling | about 20 kB, 200 kB and 2 MB; and nesting and line length grown apart | ten times the input takes at most 12 times the time |
 
 Determinism, idempotence and equivalence are tests, not budgets.
+
+## 13. AI-4B: what was built and measured
+
+`ashe-fmt` (a function of the text), `ashe fmt [--check]` in the CLI, and two small frontend changes: `ashe_parser::parse_with_roles` reports generic angles, `switch` labels and the lists that accept a trailing comma, only when asked; `Program::for_each_span` visits every position. The latter also visits the span of an `async const` binding, which `shift_spans` had skipped. The style and file rules are in [CLI.md](CLI.md#ashe-fmt). Generated modules (`Generated/`) and package manifests are not formatted. CORE-3 grammar is not in `main`; a new list form gets no trailing comma until the parser reports it.
+
+Results, `main` at `1450eb8` against `b05be43`, macOS ARM64, 2026-12-29, load averages 3-30, raw files `benchmarks/ai-native/results/ai4b-*`:
+
+| # | Verdict | Result |
+|---|---|---|
+| P1 latency | **Inconclusive** on all four sizes | The A/A intervals are wider than 2 % of the median |
+| P1 memory | Met | +0.02, -0.03, -0.02, -0.33 MiB; A/A on large and large ×10 +0.03 and -0.11 |
+| P2 | Met | `fmt --check` takes 0.58 times `check` and 0.19 times its peak RSS |
+| P3 | Met | 2 MB: 2.03 times parsing (limit 5), 3.04 times its peak RSS (limit 6) |
+| P4 | **Not met** | By size: ×40 and ×87 time for ×10 input. By line length: ×9.74 and ×11.66, within the limit. Nesting ×10 at equal input size: ×7.1 |
+
+**Why P4 fails.** Parsing is quadratic in structs times interpolations (#171, present in `main`), and formatting parses twice. Without `struct` declarations the same inputs grow ×11.11 from 200 kB to 2 MB; that series is a diagnosis added with the harness, not the budget, and it does not cover 20 kB to 200 kB.
+
+**A limit of the style.** The output grows with the square of the nesting depth, because every level adds four spaces to every line inside. A 60 kB file nested 500 deep takes 88 times its parse time and 213 MiB.
+
