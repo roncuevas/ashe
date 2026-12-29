@@ -1,7 +1,6 @@
 # A3-FIX-04: cleanup destinations, research and design notes
 
-Status: research only. No compiler change. Read against `aca87494` (without the A3-FIX-03
-change of #168, which the fix for #166 builds on).
+The research was read against `aca87494`. The fixes in section 5 build on #168 (`1958ed44`).
 
 ## 1. Summary
 
@@ -58,29 +57,46 @@ proposal, **H** hypothesis, **N** not applicable, **-** not read. Commits are th
 | Rattle | N | N | N | N | Proof obligations on MIR, checked by a kernel (D) |
 | Ruby | `ensure` on every exit, including block `break` (D) | `rescue` inside expressions keeps outer values (E) | N: garbage collected | N | N |
 
+### Order, cancellation, frames and cost
+
+| Language | Destruction order | Cancel and finish | Suspended frames | Layer | Applies to Ashe |
+| --- | --- | --- | --- | --- | --- |
+| Rust | Reverse declaration within a scope (D) | Dropping a future cancels it; no awaited join (D) | Coroutine drop path built from MIR (S) | MIR, before LLVM | Destination-indexed drops; explicit temporaries |
+| Swift | Lifetime classes; reverse for strict `deinit` (D) | Cooperative cancel; the group waits (D, E) | - | SIL, before LLVM | Join before destroying what children use |
+| C/Clang | Reverse, from the innermost cleanup (S) | N | C++ coroutine cleanups (-) | Frontend codegen | Destination depth |
+| Zig | Reverse (D) | - | - | ZIR, re-analyzed per exit | Walk to the target |
+| Nim | Reverse, through `finally` (H) | - | - | AST pass before backends | One pass owns cleanup |
+| Goose | No destructors; stacks rewound (D) | - | N | Frontend | Little: Ashe keeps the heap |
+| Mojo | Last use (D) | - | - | MLIR (H) | Not adopted |
+| Blood | - | Cooperative; scope joins (D) | N: OS threads or VM fibers (D) | - | Explicit non-wakeable waits |
+| Rattle | N | N | N | Verification of MIR | Invariants for A4 |
+| Ruby | `ensure` nesting (D) | N | N | Interpreter | Ergonomics of recovery |
+
+No cost or performance figure of another compiler was measured. In Ashe the fixes add one mark
+per `catch` target and move the existing binding drops; no coroutine frame grew on the fixtures
+compared, and one shrank.
+
 ## 4. Principles for Ashe
 
-| Principle | Today | Consequence |
+| Principle | State | Note |
 | --- | --- | --- |
-| P1. Cleanup belongs to the destination | Bindings and groups yes; temporaries yes for loops with #168, no for `catch` (#166) | Give `CatchTarget` a temporary boundary |
-| P2. Nothing is destroyed while a valid operation needs it | Violated by #166 and #167 | Tasks finish before their frames and captures are released |
-| P3. Cancel, finish, release, destroy are different steps | The cancel helper requests and drives to completion; the drop destroys | Keep the helper before any destroy, once per child |
-| P4. One semantic authority | Binding drops in the IR; temporaries, groups and their order in the backend | `break` and `continue` should carry drops as data, like `return` |
+| P1. Cleanup belongs to the destination | Loops, `catch`, groups | Returns and propagation abandon everything |
+| P2. Nothing is destroyed while a valid operation needs it | #166 and #167 fixed; #174 open | Tasks finish before their captures are released |
+| P3. Cancel, finish, release, destroy are different steps | The guarded child drop requests, drives to completion, then destroys | Once per child |
+| P4. One semantic authority | `break` and `continue` now carry drops like `return` | Temporaries and groups are still known only to the backend |
 | P5. Equivalent exits share cleanup | Only error tails are cached | A3-PROTOTYPE-02; not now |
 
-## 5. Candidate fixes (not implemented)
+## 5. Fixes
 
-**#166.** Store the temporary mark in `CatchTarget`; `route_error` releases only temporaries
-created after it, and all of them when the error leaves the function. It reuses the helper added
-for loops in #168. Catch bindings and taskgroup depth already follow the target.
+**#166.** `CatchTarget` stores a `TemporaryMark`; `route_error` releases only temporaries created
+after it, and all of them when the error leaves the function.
 
-**#167.** Carry the binding drops inside `Break` and `Continue`, as `Return` does, instead of
-placing `Drop` statements before them. The backend then emits, as for `return`: taskgroup
-teardown, pending temporaries, bindings. A child released by the teardown has its flag cleared,
-so its later binding drop is skipped. This changes internal order only and resolves the order
-difference recorded by A3-FIX-03. Rejected: guarding only the second cancel call, which leaves
-the IR destroying a child outside its group's protocol; forbidding `break` across a group, which
-changes the language.
+**#167.** Two causes. The IR placed child `Drop` statements before `break` and `continue`, so a
+frame was destroyed before its group was torn down: the exits now carry their drops and the
+backend emits teardown, temporaries, bindings. The teardown also called the cancel helper without
+checking the owner flag, then dropped the child, which cancels under that flag: the unguarded
+call is gone. Rejected: guarding only that call, which leaves the IR destroying a child outside
+its group; forbidding `break` across a group, which changes the language.
 
 ## 6. Child task states in the current implementation
 
@@ -90,15 +106,20 @@ changes the language.
 | Suspended | Frame not done | Resumed, CancelRequested |
 | CancelRequested | Promise cancel field set, I/O cancel requested | Completed |
 | Completed | `llvm.coro.done` | Result consumed or retained; Destroyed |
-| Destroyed | Owner flag cleared | Nothing |
+| Destroyed | Owner flag cleared, frame destroyed | Nothing |
 
 Invariants: (I1) no load, cancel or resume after Destroyed; (I2) destroy at most once;
 (I3) destroy only after Completed, or through the frame's own destroy path when the parent is
 destroyed; (I4) every started child reaches Destroyed; (I5) a queue is destroyed after its
-children. [`task_exit_model.py`](experiments/a3_fix_04/task_exit_model.py) checks I1 to I5 for one to
-three children, each suspended or completed. Today's `break` order breaks I1 (#167), today's
-`return` order and the candidate break nothing, and two negative controls break I3 and I4. It
-models action order only, not the compiler, the runtime, sibling failures or parent destruction.
+children.
+
+[`task_exit_model.py`](experiments/a3_fix_04/task_exit_model.py) checks I1 to I5 for one to
+three children, each suspended, completed or already released. Its transitions follow
+`emit_drop_binding` (clear flag, cancel, destroy) and `emit_taskgroup_exit_cleanup`. Both orders
+before the fix break I1, the current one breaks nothing, and two negative controls break I3 and
+I4. It models action order only: not the compiler, the runtime, sibling failures or parent
+destruction, and it is not evidence that the runtime is safe. #174 is outside it: ownership of a
+child moving to another binding is not modelled.
 
 ## 7. Representation to prototype later
 
@@ -136,7 +157,14 @@ destroy, and only the group destroys its children (#167 fails both).
 | Proof obligations (Rattle) | DEFER |
 | ASAP destruction, mandatory GC, banning exits across groups | DISCARD |
 
-## 9. Not verified
+## 9. Recommendations for A4 and A5
+
+- A4: first represent temporaries and child ownership in the IR; then check that each exit
+  releases exactly what lies between its source and destination.
+- A5: keep the finite matrix of exit kinds against owner kinds, with a release trace and a leak
+  check. The defects found so far were all at a combination of two of them.
+
+## 10. Not verified
 
 Columns marked `-` or **H**. Zig, Nim, Goose, Blood and Mojo were not executed: their
 toolchains are not installed. No performance was measured.
