@@ -61,6 +61,9 @@ pub(super) struct Analyzer<'source, 'program> {
     current_protocol_constraints: BTreeMap<String, Vec<String>>,
     generic_instances: Vec<GenericInstance>,
     generic_instance_indices: Option<HashMap<(String, Vec<u8>), usize>>,
+    /// Canonical key of every registered specialization name. Detects a name
+    /// shared by two distinct keys in constant time, at every instance count.
+    specialized_name_keys: HashMap<String, Vec<u8>>,
     /// Names specializations from their canonical key. Tests replace it to
     /// force a collision; production uses `specialization_identity::default_digest`.
     specialization_digest: specialization_identity::DigestFn,
@@ -258,6 +261,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             current_protocol_constraints: BTreeMap::new(),
             generic_instances: Vec::new(),
             generic_instance_indices: None,
+            specialized_name_keys: HashMap::new(),
             specialization_digest: specialization_identity::default_digest,
             generic_call_targets: HashMap::new(),
             generic_call_templates: HashMap::new(),

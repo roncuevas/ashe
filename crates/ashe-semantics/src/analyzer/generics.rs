@@ -43,16 +43,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
         let digest = (self.specialization_digest)(&key);
         let specialized_name = mangled_name(function_name, &digest);
-        if self
-            .generic_instances
-            .iter()
-            .any(|instance| instance.specialized_name == specialized_name)
-        {
+        if self.specialized_name_keys.contains_key(&specialized_name) {
             // Lookup missed, so the existing holder of this name has another key.
             return Err(SemanticErrorKind::SpecializationNameCollision(
                 specialized_name,
             ));
         }
+        self.specialized_name_keys
+            .insert(specialized_name.clone(), key.clone());
 
         let index = self.generic_instances.len();
         self.generic_instances.push(GenericInstance {
