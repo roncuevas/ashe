@@ -332,3 +332,22 @@ Inputs have `n` declarations of each kind named, for `n` = 1,000 (1×), 10,000 (
 | Q4 | Nothing else slows | parse time on `control`, and `ashe check` on small, medium, large and large ×10, at most +2 % of `main` |
 
 A latency budget is judged only if the A/A 95 % interval is narrower than the budget, and a memory budget only if the A/A difference is within it; otherwise it is inconclusive, neither met nor evidence of no regression.
+
+### Issue #171: cause, change and results
+
+**Cause.** One defect with two symptoms. The struct names were a `Vec<String>`: every interpolation copied it (structs × interpolations, allocating one string per struct each time), and every `Name(` call scanned it (structs × calls).
+
+**Change.** One sorted `Vec<&str>` per file, borrowed by the interpolation parsers and searched by bisection. No grammar, diagnostic, span or public API changes.
+
+**What others do** (sources read on 2026-12-29). None copies a name table per interpolation: Swift lexes the interpolated range with a temporary lexer and parses it with the same parser (`swiftlang/swift@6228f6664b`, `lib/Parse/ParseExpr.cpp`); Mojo makes a lexer over the same buffer (`modular/modular@15ef3b795b`, `Mojo/lib/MojoParser/ParserExprs.cpp`). Where the syntax alone cannot decide, Rust restricts where a struct literal may appear (`NO_STRUCT_LITERAL`) and Go tracks the expression nesting level (`xnest`); compilers that do consult names keep them in hash tables (Clang's identifier lookup, Goose's `unordered_map`). Zig, Nim, Ruby, Blood and Rattle were consulted or listed for comparison and need no change of design here; Ashe keeps its confirmed rule that a struct declared anywhere in the file can be constructed.
+
+**Results** (`issue171-*`; macOS ARM64, shared host, load 15 to 27 during this run). `issue171-hashset-*` keep the first version of the fix (a shared `HashSet`), which allocated slightly more than `main` and was replaced.
+
+| # | Result |
+|---|---|
+| Q1 | 10×→100×: met (×9.7 to ×10.4). 1×→10×: **not met** on three inputs with structs (×12.3, ×13.5, ×12.4; control ×11.99) |
+| Q2 | Allocations grow ×10.0 and never exceed `main`'s. Bytes grow ×13.4 on `structs-calls` 1×→10×, **over** ×11; `main` grows the same there |
+| Q3 | Met, except `check` large ×10: inconclusive (A/A differs by 0.41 MiB) |
+| Q4 | `control` 1×: met. `control` 10× and 100× and every `check` latency: **inconclusive** (A/A wider than 2 %) |
+
+`structs-interp` 10× parses in 12.3 ms against 3.3 s before (−99.6 %), with 130,066 allocations against 100,150,066. The regression test `crates/ashe-parser/tests/scaling.rs` counts allocations and fails on `main` (43,035 → 4,030,047 for ten times the input). It guards the copy, not the linear scan, which only the harness measures.
