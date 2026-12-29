@@ -1,6 +1,6 @@
 # AI-4 design: lossless syntax, formatter and source maps
 
-**Status:** approved by the user on 2026-12-28 with decisions F1-F7 (section 9). Only **AI-4A**, the lossless lexical layer, is authorized; it is implemented (section 11), with L1 inconclusive and L2 not resolved on the largest input. 4B and 4C are not started. It adds no dependency and changes no grammar. It follows [ADR-004](AI_NATIVE_ROADMAP.md) (re-evaluate a concrete tree at AI-4) and the AI-4 gate of the roadmap.
+**Status:** approved by the user on 2026-12-28 with decisions F1-F7 (section 9). **AI-4A**, the lossless lexical layer, is closed (#165, section 11), with the accepted exceptions listed there. **AI-4B**, the formatter, is authorized (section 12). 4C is not started, and AI-4 stays open until it is resolved. It adds no dependency and changes no grammar. It follows [ADR-004](AI_NATIVE_ROADMAP.md) (re-evaluate a concrete tree at AI-4) and the AI-4 gate of the roadmap.
 
 ## 1. What AI-4 has to give
 
@@ -72,7 +72,7 @@ What carries over:
 
 1. **Lossless tokens.** A second lexer entry point also returns comments and whitespace. `lex` and its result do not change. Property: tokens and trivia in order are the source, byte for byte.
 2. **Source snapshot.** The text, its digest, its line index and its tokens, addressed by byte offsets. This is the source map of one representation. A correspondence between representations is by semantic identity, never by offsets (ADR-002), and is left to AI-5.
-3. **Formatter.** As Goose's: keep the author's line breaks; normalize indentation, spaces between tokens, runs of blank lines, trailing space and the final newline; never reorder, never rewrite a spelling, never touch the inside of a literal. It asks the existing parser what a token is (generic `<` or comparison, unary or binary `-`).
+3. **Formatter.** As Goose's: keep the author's line breaks; normalize indentation, spaces between tokens and trailing space, keeping every line break as written, blank lines and the final one included (decision of 2026-12-29); never reorder, never rewrite a spelling, never touch the inside of a literal. It asks the existing parser what a token is (generic `<` or comparison, unary or binary `-`).
 4. **Self-check before writing.** Same tokens (bar an approved trailing comma), same comments in order, and an AST equal apart from spans. Otherwise the file is left untouched and the failure reported. The token comparison covers what the AST cannot see, such as parentheses.
 5. **A file that does not parse is not formatted.**
 
@@ -107,8 +107,8 @@ AI-4 is three deliveries, each one reviewable pull request. **AI-4 is not comple
 
 | Delivery | Content | State | Evidence |
 |---|---|---|---|
-| **4A** | Lossless lexical layer: tokens, comments, whitespace, tabs, line breaks, delimiters, literals and escapes; the source rebuilt byte for byte; spans over the original buffer without copying its text; opt-in, so ordinary compilation does not pay | **Authorized** | Exact round trip; Unicode, LF, CRLF, empty files and span limits; valid and invalid inputs; the existing lexer and parser unchanged; properties and fuzzing; determinism and scaling; memory and latency against `main`, ordinary and lossless measured apart |
-| **4B** | Formatter `ashe-fmt` and `ashe fmt`: deterministic and idempotent; syntax validated before and after; structurally equal AST; comments and content kept; `--check` strictly read-only; safe writing that detects concurrent modification | Waits for 4A | Hand-written expected outputs; idempotence; the self-check on every file in the repository; examples still run with identical output; fuzzing |
+| **4A** | Lossless lexical layer: tokens, comments, whitespace, tabs, line breaks, delimiters, literals and escapes; the source rebuilt byte for byte; spans over the original buffer without copying its text; opt-in, so ordinary compilation does not pay | **Closed** (#165) | Exact round trip; Unicode, LF, CRLF, empty files and span limits; valid and invalid inputs; the existing lexer and parser unchanged; properties and fuzzing; determinism and scaling; memory and latency against `main`, ordinary and lossless measured apart |
+| **4B** | Formatter `ashe-fmt` and `ashe fmt`: deterministic and idempotent; syntax validated before and after; structurally equal AST; comments and content kept; `--check` strictly read-only; safe writing that detects concurrent modification | **Authorized** | Hand-written expected outputs; idempotence; the self-check on every file in the repository; examples still run with identical output; fuzzing |
 | **4C** | Concrete tree and node correspondence: own tree or `rowan`; tokens, nodes, AST and positions; memory, speed, preservation, error recovery, AI-5 and AI-6 | Design waits for 4B | A full tree is not assumed if something lighter meets the demonstrated needs |
 
 No second lexer, parser or grammar, and no change of public semantics. Performance budgets of 4A are fixed before its implementation, with the method proposed in #133; all results are kept, and noise is not presented as absence of regressions.
@@ -169,3 +169,18 @@ Those reports carry binary hashes but no source revisions, compiler or input has
 **`lex` against `main`.** `benchmarks/ai-native/lex_equivalence.py` builds the crate at two revisions and compares tokens and errors on 3,000,000 seeded inputs (seed `0x123456789ABCDEF1`). `f02fa0d` against `cfb9c34` gives identical results, 600,576 valid and 2,399,424 invalid (`ai4a-lex-equivalence-2026-12-29.json`). It covers the fragments it mixes, not every input.
 
 **Accepted by the user on 2026-12-29** for merging 4A: L1 inconclusive, L2 on large ×10 not resolved, L5 over the limit in the tanda under extreme load, the cost of the lossless view, and spans over the original buffer. These are accepted exceptions, not budgets met and not evidence of no regression. The limits of the measurement are recorded in #133.
+
+## 12. AI-4B: contract and performance budgets
+
+Fixed before implementation and not changed after seeing results. Authorized on 2026-12-29: crate `ashe-fmt`, `ashe fmt` and `ashe fmt --check`, on the existing lossless lexer and parser only, with no new dependency, no style options and no width limit.
+
+**Method.** As section 10: release builds, `main` against the branch; memory as the median over eight `LC_UUID` copies, interleaved; latency paired and interleaved with an A/A control. **Rules for inconclusive, both fixed now:** a latency budget is judged only if the A/A 95 % interval is narrower than the budget; a memory budget is judged only if the A/A difference is within it. An inconclusive budget is neither met nor evidence of no regression. Every run is kept.
+
+| # | Subject | Workload | Budget |
+|---|---|---|---|
+| P1 | `check` is not slowed | small, medium, large, large ×10 | latency ≤ +2 % of `main`'s median; peak RSS ≤ +0.25 MiB |
+| P2 | `ashe fmt --check` against `ashe check`, same binary | the 80-module fixture, formatted | time ≤ 1.5 times `check`; peak RSS ≤ `check`'s |
+| P3 | Formatting one file of about 2 MB | against parsing it (`ashe_parser::parse`) | time ≤ 5 times; peak RSS ≤ 6 times |
+| P4 | Scaling | about 20 kB, 200 kB and 2 MB; and nesting and line length grown apart | ten times the input takes at most 12 times the time |
+
+Determinism, idempotence and equivalence are tests, not budgets.
