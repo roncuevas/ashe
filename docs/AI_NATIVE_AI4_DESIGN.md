@@ -154,6 +154,8 @@ macOS ARM64, 2026-12-28, shared host. Two sessions, all runs kept in `benchmarks
 
 The harness of those runs did not check the probes' output. It now keeps a sample only with the expected token or piece count, empty stderr and success; the counts recorded earlier match the expected ones, stderr was not kept. A further run with the checking harness (`final-validated`, load 6-13, narrow A/A on every size) is the one to read for L3-L5.
 
+Those reports carry binary hashes but no source revisions, compiler or input hashes. `ai4a-l345-lexer-provenance-2026-12-29.json` has all of them: probes rebuilt from clean checkouts of `f02fa0d` and `058c93a` (same Rust sources as `0a07a17`), load 5, narrow A/A. It meets L3 (+0.00 to +0.21 %), L4 (1.37-1.39 times; +0.2, +2.1, +19.9 MiB) and L5 (time ×9.67 and ×10.92).
+
 | # | Verdict | Result |
 |---|---|---|
 | L1 | **Inconclusive** on all four sizes, both sessions | The A/A intervals are wider than 2 % of the median. The A/B medians have both signs, which is no evidence either way |
