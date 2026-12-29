@@ -351,3 +351,11 @@ A latency budget is judged only if the A/A 95 % interval is narrower than the bu
 | Q4 | `control` 1×: met. `control` 10× and 100× and every `check` latency: **inconclusive** (A/A wider than 2 %) |
 
 `structs-interp` 10× parses in 12.3 ms against 3.3 s before (−99.6 %), with 130,066 allocations against 100,150,066. The regression test `crates/ashe-parser/tests/scaling.rs` counts allocations and fails on `main` (43,035 → 4,030,047 for ten times the input). It guards the copy, not the linear scan, which only the harness measures.
+
+#### On the head merged with `main` at `fb7b17b` (`issue171-merged-*`)
+
+Parser: the second run (`-rerun`) repeats the probes at lower load; the first is kept. In the rerun 10×→100× is met (×10.15 to ×10.72); the first gave ×19.6 on `mixed` while the load rose to 45. 1×→10× stays **over** ×12 on inputs with structs (×12.4 to ×12.7). `control` time is judged met at 1× only; 10× and 100× are inconclusive.
+
+`check` memory, pooled over UUIDs: small +0.125, medium +0.062, large +0.148 MiB (within 0.25), large ×10 +0.805 with an A/A of −0.49, **inconclusive**. These are higher than on the earlier base, and the interleaved run shows +0.27 (large) and +1.44 (large ×10). The fix requests the same allocations as `main`, and inert code changes move memory as much or more: [diagnosis](../benchmarks/ai-native/results/issue171-merged-memory-diagnosis.txt). `check` latency is inconclusive.
+
+**A test against a return of the linear scan** was evaluated and not added: a scan allocates nothing, so a deterministic test would need comparison counting inside the parser, and a timing test would be unreliable in CI. The `structs-calls` input of the harness is the check.
