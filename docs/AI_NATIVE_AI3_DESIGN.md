@@ -1,6 +1,6 @@
 # AI-3: Ashe Context (design)
 
-**Status:** approved by the user on 2026-12-28 with decisions I1-I6 (section 9). 3a (the snapshot) is closed through PR #150 (`b69abf5`, section 10). 3b was authorized after it and is delivered for review: budgets in section 11, results in section 12. It follows the [AI-2 review](AI_NATIVE_AI2_REVIEW.md) and section 12 of the [slice 2 design](AI_NATIVE_AI2_SLICE2_DESIGN.md). MCP, LSP and agent campaigns are not part of it.
+**Status:** approved by the user on 2026-12-28 with decisions I1-I6 (section 9). **AI-3 is closed:** 3a (snapshot) through PR #150 (`b69abf5`, section 10) and 3b (`ashe context`) through PR #155 (`a0c2494`, sections 11 and 12). Usage, examples and limits are in [CLI.md](CLI.md#declaration-context). It follows the [AI-2 review](AI_NATIVE_AI2_REVIEW.md) and section 12 of the [slice 2 design](AI_NATIVE_AI2_SLICE2_DESIGN.md). MCP, LSP and agent campaigns are not part of it.
 
 ## 1. Purpose
 
@@ -204,3 +204,5 @@ No reference index was added: B1, B3 and B4 do not call for it.
 **Run 5, the definitive HEAD.** `main` then added the request access-policy module (#156, the first slice of #102), which changed the binary, so the whole matrix ran again against that `main`. All within budget: B1 +0.06 ms and +0.13 MiB at most; B2 +0.08 MiB at most; B3 1.01 and 1.00 times; B4 7.3 times; B5 +4.3 ms and +0.98 MiB; over UUIDs -0.05 to +0.12 MiB. The same reading applies as for the runs above. This control was added after seeing the failure; the budget itself was not changed. Later memory budgets on macOS should be stated over several identities.
 
 **Not covered.** A type written on a local binding is not an edge (section 4). Linux memory and latency were not measured. Whether the context is sufficient for a task, or saves tokens, was not measured and is not claimed.
+
+#155 merged as `a0c2494`; CI on `main` then passed at the first attempt (Ubuntu, Fedora 44 and the three fuzzers), which closes 3b and AI-3.
