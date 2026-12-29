@@ -255,8 +255,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         }
     }
 
-    pub(super) fn emit_error_drops(&mut self) {
-        self.emit_pending_temporary_drops(TemporaryMark::default());
+    pub(super) fn emit_error_drops(&mut self, abandoned: TemporaryMark) {
+        self.emit_pending_temporary_drops(abandoned);
         for drop in self.current_error_drops.clone() {
             self.emit_drop_binding(&drop);
         }
