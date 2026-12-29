@@ -42,34 +42,31 @@ pub(crate) fn authorize_lookup(
         return Ok(());
     }
     let logical = absolute_path(path).ok_or(AccessDenied)?;
-    if policy.decide(class, operation, &logical) == AccessDecision::Denied {
-        Err(AccessDenied)
-    } else {
-        let effective = if let Some(name) = logical.file_name() {
+    if policy.decide(class, operation, &logical) == AccessDecision::Denied
+        || policy.decide(class, FileOperation::ResolveSymlink, &logical) == AccessDecision::Denied
+    {
+        return Err(AccessDenied);
+    }
+
+    let effective = match logical.canonicalize() {
+        Ok(effective) => effective,
+        Err(_) => {
+            let name = logical.file_name().ok_or(AccessDenied)?;
             let parent = logical.parent().ok_or(AccessDenied)?;
-            if policy.decide(class, FileOperation::ResolveSymlink, parent)
-                == AccessDecision::Allowed
+            if policy.decide(class, FileOperation::ResolveSymlink, parent) == AccessDecision::Denied
             {
-                parent.canonicalize().map_err(|_| AccessDenied)?.join(name)
-            } else if policy.decide(class, FileOperation::ResolveSymlink, &logical)
-                == AccessDecision::Allowed
-            {
-                // An explicitly authorized root may have an unauthorized parent.
-                logical.canonicalize().map_err(|_| AccessDenied)?
-            } else {
                 return Err(AccessDenied);
             }
-        } else {
-            logical.canonicalize().map_err(|_| AccessDenied)?
-        };
-        if policy.decide(class, operation, &effective) == AccessDecision::Allowed
-            && policy.decide(class, FileOperation::ResolveSymlink, &effective)
-                == AccessDecision::Allowed
-        {
-            Ok(())
-        } else {
-            Err(AccessDenied)
+            parent.canonicalize().map_err(|_| AccessDenied)?.join(name)
         }
+    };
+    if policy.decide(class, operation, &effective) == AccessDecision::Allowed
+        && policy.decide(class, FileOperation::ResolveSymlink, &effective)
+            == AccessDecision::Allowed
+    {
+        Ok(())
+    } else {
+        Err(AccessDenied)
     }
 }
 
@@ -136,6 +133,44 @@ mod tests {
             ),
             Err(AccessDenied)
         ));
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn directory_suffix_cannot_hide_an_external_symlink_target() {
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let scratch = std::env::temp_dir().join(format!(
+            "ashe-loader-symlink-suffix-{}-{id}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&scratch);
+        let allowed = scratch.join("allowed");
+        let outside = scratch.join("outside/dir");
+        fs::create_dir_all(&allowed).expect("create allowed root");
+        fs::create_dir_all(&outside).expect("create outside target");
+        let allowed = allowed.canonicalize().expect("canonical allowed root");
+        std::os::unix::fs::symlink(&outside, allowed.join("link")).expect("link outside root");
+        let policy = AccessPolicy::restrictive(
+            [allowed.clone()],
+            [
+                AccessGrant::new(FileClass::Metadata, FileOperation::QueryMetadata),
+                AccessGrant::new(FileClass::Metadata, FileOperation::ResolveSymlink),
+            ],
+        )
+        .expect("valid policy roots");
+
+        for path in [allowed.join("link/"), allowed.join("link/.")] {
+            assert!(matches!(
+                authorize_lookup(
+                    &policy,
+                    FileClass::Metadata,
+                    FileOperation::QueryMetadata,
+                    &path
+                ),
+                Err(AccessDenied)
+            ));
+        }
         let _ = fs::remove_dir_all(scratch);
     }
 }
