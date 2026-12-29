@@ -11,6 +11,6 @@ name = "ashe_fmt"
 path = "src/lib.rs"
 
 [dependencies]
-ashe-ast = { path = "../ashe-ast" }
-ashe-lexer = { path = "../ashe-lexer" }
-ashe-parser = { path = "../ashe-parser" }
+ashe-ast = { path = "../ashe-ast", version = "0.1.0" }
+ashe-lexer = { path = "../ashe-lexer", version = "0.1.0" }
+ashe-parser = { path = "../ashe-parser", version = "0.1.0" }
