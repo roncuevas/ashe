@@ -200,10 +200,14 @@ medians. The VM was idle when the campaign started; the host was running other w
   (`async_try_owned` 200: 6944 KiB to 5600 KiB with D).
 - **Controls.** `sync_try_owned`, `early_returns` and the three taskgroup fixtures produce
   byte-identical LLVM IR in all four variants.
-- **Runtime.** Three workloads of 2,000,000 iterations (success, error and early-exit paths):
-  median paired ratios to A lie between 0.91 and 1.08 for comparisons of one second or more, and
-  no comparison is more than 10 % slower beyond noise. Peak RSS is 1.75 MiB in all variants.
-  Cancellation is not exercised at run time.
+- **Uncertainty.** `results/summary.md` also gives same-round ratios to A with a 95 % bootstrap
+  interval. A comparison passes the 10 % gate only if the whole interval is at or below 1.10, and
+  fails only if it is entirely above; fewer than 3 pairs is inconclusive. Under this rule **no
+  comparison fails and many are inconclusive**: build time 13 of 35 (B), 14 (C), 10 (D).
+- **Runtime.** Three workloads of 2,000,000 iterations (success, error and early-exit paths), in
+  Debug and Release. Run time within the gate: 3 of 6 (B), 3 of 6 (C), 5 of 6 (D); the rest are
+  inconclusive (for example `runtime_success` Release C: 1.084, interval 0.984–1.165). Run RSS is
+  within the gate everywhere, at 1.75 MiB. Cancellation is not exercised at run time.
 - **The censored case.** `async_call_int` 400 Debug on A: Clang died on a signal at 4.98 GiB
   peak RSS. The driver labels it `censored_process_memory_inferred`. Whether the 5 GiB process
   limit or the 6 GiB cgroup limit fired was not determined (cgroup counters are cumulative).
@@ -218,12 +222,13 @@ medians. The VM was idle when the campaign started; the host was running other w
 | C4 grid independent of n | **no** (52 sites per live value at n=50) | **no** | **no** |
 | C5 Debug RSS | `async_try_owned` 200: 1.84 GiB **no** | 1.83 GiB **no** | 1.82 GiB **no** |
 | | `async_call_int` 400 builds (127 MiB); `async_try_int` 400 not measured | same | same |
-| C6 build p50 not > 10 % worse | yes | **no** (`async_try_int` 100 Release +13 %, `async_call_owned` 200 Release +26 %, two samples) | yes |
+| C6 build p50 not > 10 % worse | **not established**: 13 of 35 inconclusive, none demonstrably worse | **not established**: 14 inconclusive; `async_call_owned` 200 Release ratio 1.26 on only 2 pairs | **not established**: 10 inconclusive, none demonstrably worse |
 | C7 semantics | suite passes; cancellation driven by the IR harness, not by a real provider | **fails** a frame test | as B |
-| C8 runtime and RSS | yes on the measured paths; cancellation not measured | same | same |
+| C8 runtime and RSS | RSS within; run time **not established** (3 of 6 inconclusive); cancellation not measured | same, 3 of 6 inconclusive | RSS within; run time **not established** (1 of 6 inconclusive); cancellation not measured |
 
 The A2 criteria judge a full A3. This prototype addresses one of its two causes and does not
-claim C1–C5 beyond the `Int` fixtures.
+claim C1–C5 beyond the `Int` fixtures. Closing C6 and C8 needs more rounds on a dedicated host;
+the large `Int` speedups of D are far outside the noise and do not depend on that.
 
 ## 8. Relation to A13
 

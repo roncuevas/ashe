@@ -235,6 +235,46 @@ def measure(args) -> None:
         emit("end", {"cgroup_memory_events": a2.memory_events(), "conditions": a2.conditions()})
 
 
+def paired_verdict(base: list[dict], other: list[dict], metric: str, generator: random.Random):
+    """Median of same-round ratios to A, its 95% bootstrap interval and the 10% gate verdict."""
+    rounds = {s["round"]: s[metric] for s in base}
+    ratios = [s[metric] / rounds[s["round"]] for s in other if rounds.get(s["round"])]
+    if not ratios:
+        return None
+    medians = sorted(statistics.median(generator.choices(ratios, k=len(ratios))) for _ in range(10_000))
+    low, high = medians[250], medians[9749]
+    if len(ratios) < 3:
+        verdict = "inconclusive"
+    else:
+        verdict = "within" if high <= 1.10 else "worse" if low > 1.10 else "inconclusive"
+    return statistics.median(ratios), low, high, len(ratios), verdict
+
+
+def summarize_pairs(records: list[dict], samples: dict) -> None:
+    generator = random.Random(1)
+    print("\n## Paired ratios to A\n")
+    print("Median of same-round ratios, 95% bootstrap interval (10,000 resamples, seed 1). "
+          "`within`: interval at or below 1.10; `worse`: entirely above; otherwise, or with fewer "
+          "than 3 pairs, `inconclusive`. Run time and run RSS are listed only for the runtime "
+          "workloads; the other programs finish in milliseconds.\n")
+    print("| workload | n | profile | var | metric | ratio | 95% interval | pairs | verdict |")
+    print("|" + "---|" * 9)
+    for r in records:
+        if r["type"] != "diagnostic" or r["variant"] == "A":
+            continue
+        metrics = ["build_seconds", "build_peak_rss_bytes"]
+        if r["workload"].startswith("runtime_"):
+            metrics += ["run_seconds", "run_peak_rss_bytes"]
+        for metric in metrics:
+            result = paired_verdict(samples.get((r["case"], "A"), []),
+                                    samples.get((r["case"], r["variant"]), []), metric, generator)
+            if result:
+                ratio, low, high, count, verdict = result
+                print(f"| {r['workload']}{' L=' + str(r['live']) if r['live'] else ''} | {r['size']} "
+                      f"| {r['profile']} | {r['variant']} | {metric} | {ratio:.3f} "
+                      f"| {low:.3f}-{high:.3f} | {count} | {verdict} |")
+
+
 def summarize(path: Path) -> None:
     records = [json.loads(line) for line in path.read_text().splitlines()]
     samples: dict[tuple, list[dict]] = {}
@@ -264,6 +304,7 @@ def summarize(path: Path) -> None:
               f"| {p(key, 'build_seconds')} | {p(key, 'build_peak_rss_bytes', 2**20)} "
               f"| {p(key, 'run_seconds')} | {p(key, 'run_peak_rss_bytes', 2**20)} "
               f"| {r.get('executable_bytes', 0) // 1024} | {len(samples.get(key, []))} |")
+    summarize_pairs(records, samples)
 
 
 def main() -> int:

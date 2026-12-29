@@ -32,3 +32,7 @@ python3 docs/research/experiments/a3_prototype_01/measure.py \
   --source-commit <sha> --host-label "<hardware, VM, image, limits>" --output results.jsonl
 python3 docs/research/experiments/a3_prototype_01/measure.py --summarize results.jsonl
 ```
+
+`--summarize` was extended with the paired intervals after the campaign, so `script_sha256` in
+`results/results.jsonl` identifies the measuring version of `measure.py` (commit `6f0115c`); the
+measurement code is unchanged.
