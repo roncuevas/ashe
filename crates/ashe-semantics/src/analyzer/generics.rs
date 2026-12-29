@@ -5,41 +5,59 @@ use super::*;
 const GENERIC_INSTANCE_INDEX_THRESHOLD: usize = 64;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
+    /// Canonical key of a specialization's argument list. Synthetic `Result`
+    /// enums are encoded by their components, never by their discovery-order name.
+    fn instance_key(&self, type_arguments: &[Type]) -> Vec<u8> {
+        canonical_key(type_arguments, &|name| {
+            self.synthetic_result_components(name)
+        })
+    }
+
+    fn synthetic_result_components(&self, name: &str) -> Option<(Type, Type)> {
+        self.result_enum_components.get(name).cloned()
+    }
+
+    /// Returns the deterministic name of the specialization of `function_name`
+    /// for `type_arguments`, registering it on first use. Identity is the
+    /// canonical key (`specialization_identity`), so an equal argument list
+    /// always reuses one instance.
     pub(super) fn register_generic_instance(
         &mut self,
         function_name: &str,
         type_arguments: Vec<Type>,
-    ) -> String {
+    ) -> Result<String, SemanticErrorKind> {
+        let key = self.instance_key(&type_arguments);
         if let Some(indices) = &self.generic_instance_indices {
-            let key = (function_name.to_owned(), type_arguments);
-            if let Some(index) = indices.get(&key) {
-                return self.generic_instances[*index].specialized_name.clone();
+            if let Some(index) = indices.get(&(function_name.to_owned(), key.clone())) {
+                return Ok(self.generic_instances[*index].specialized_name.clone());
             }
-            let specialized_name = format!("{function_name}$ashe${}", self.generic_instances.len());
-            let index = self.generic_instances.len();
-            self.generic_instances.push(GenericInstance {
-                function_name: key.0.clone(),
-                specialized_name: specialized_name.clone(),
-                type_arguments: key.1.clone(),
-            });
-            self.generic_instance_indices
-                .as_mut()
-                .expect("specialization index remains initialized")
-                .insert(key, index);
-            return specialized_name;
-        }
-        if let Some(instance) = self.generic_instances.iter().find(|instance| {
-            instance.function_name == function_name && instance.type_arguments == type_arguments
+        } else if let Some(instance) = self.generic_instances.iter().find(|instance| {
+            instance.function_name == function_name
+                && self.instance_key(&instance.type_arguments) == key
         }) {
-            return instance.specialized_name.clone();
+            return Ok(instance.specialized_name.clone());
         }
-        let specialized_name = format!("{function_name}$ashe${}", self.generic_instances.len());
+
+        let digest = (self.specialization_digest)(&key);
+        let specialized_name = mangled_name(function_name, &digest);
+        if self.specialized_name_keys.contains_key(&specialized_name) {
+            // Lookup missed, so the existing holder of this name has another key.
+            return Err(SemanticErrorKind::SpecializationNameCollision(
+                specialized_name,
+            ));
+        }
+        self.specialized_name_keys
+            .insert(specialized_name.clone(), key.clone());
+
+        let index = self.generic_instances.len();
         self.generic_instances.push(GenericInstance {
             function_name: function_name.to_owned(),
             specialized_name: specialized_name.clone(),
             type_arguments,
         });
-        if self.generic_instances.len() > GENERIC_INSTANCE_INDEX_THRESHOLD {
+        if let Some(indices) = &mut self.generic_instance_indices {
+            indices.insert((function_name.to_owned(), key), index);
+        } else if self.generic_instances.len() > GENERIC_INSTANCE_INDEX_THRESHOLD {
             self.generic_instance_indices = Some(
                 self.generic_instances
                     .iter()
@@ -48,7 +66,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         (
                             (
                                 instance.function_name.clone(),
-                                instance.type_arguments.clone(),
+                                self.instance_key(&instance.type_arguments),
                             ),
                             index,
                         )
@@ -56,7 +74,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     .collect(),
             );
         }
-        specialized_name
+        Ok(specialized_name)
     }
 
     pub(super) fn expand_generic_instances(&mut self) {
@@ -146,8 +164,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     break;
                 }
 
-                let specialized_name =
-                    self.register_generic_instance(&target.function_name, type_arguments.clone());
+                let specialized_name = match self
+                    .register_generic_instance(&target.function_name, type_arguments.clone())
+                {
+                    Ok(name) => name,
+                    Err(kind) => {
+                        self.error(kind, span);
+                        break;
+                    }
+                };
                 self.specialized_generic_call_targets.insert(
                     (instance.specialized_name.clone(), span),
                     specialized_name.clone(),

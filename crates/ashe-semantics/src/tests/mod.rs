@@ -422,3 +422,4 @@ mod functions_and_errors;
 #[path = "generics_protocols.rs"]
 mod generics_protocols;
 mod integer_kinds;
+mod specialization_identity;
