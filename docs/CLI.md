@@ -83,6 +83,43 @@ Mandatory limits for context and transport are to be defined before the query is
 
 Each `text` is reading material, not a program: a source fragment starts at the declaring keyword, so it does not necessarily carry the original `public`, `package` or `@export` (see `visibility`), and the fragments are not guaranteed to compile on their own.
 
+### Examples
+
+For a package `Shapes` whose `Sources/main.ashe` is:
+
+```ashe
+public struct Point { x: Int, y: Int }
+
+fn sum(_ p: borrow Point) -> Int { return p.x + p.y }
+
+fn main() {
+    const p = Point(x: 1, y: 2)
+    print(sum(p))
+}
+```
+
+```text
+ashe context --format json . --symbol 'Shapes.main#function:sum' --budget 1000
+```
+
+returns three items, 93 bytes of text in all:
+
+| Tier | Item | Form | `text` |
+|---|---|---|---|
+| 0 | `Shapes.main#function:sum` | source | `fn sum(_ p: borrow Point) -> Int { return p.x + p.y }` |
+| 1 | `Shapes.main#struct:Point` | source | `struct Point { x: Int, y: Int }` |
+| 3 | `Shapes.main#function:main` | signature | `fn main()` |
+
+With `--budget 80`, selecting by position (`--file Sources/main.ashe --offset 45`), only the target is returned (53 bytes), `truncated` is `true` and `omitted` lists `Point` (31 bytes) and `main` (9 bytes). With `--budget 10` there is no document, only `context.budget_too_small`, which says the target needs 53 bytes. Ids are the ones `ashe symbols` prints.
+
+### Limits
+
+- Targets are top-level declarations. Members, parameters and locals are refused.
+- Only direct relations; nothing is followed further.
+- A type written on a local binding is not a relation (#116).
+- Each request loads and analyzes the package again; nothing is cached.
+- Input size, output size, time and memory are not bounded, and it is not a sandbox (#102, #139): do not expose it to untrusted input or an untrusted agent.
+
 ## Shared-library builds
 
 `ashe build <source> --library [-o <path>]` produces a host `.dylib` on macOS or `.so` on Linux, without requiring or synthesizing a process entry point. Only functions annotated with `@export(abi: "C", name: "...")` are exposed as public C symbols. Imported `foreign "C" from "library"` dependencies are passed to Clang as separate linker arguments. The current Stage A ABI supports only `Int`/`int64_t`, `Float64`/`double`, and `Void`/`void` on compatible 64-bit macOS and Linux targets. It does not add static archives, cross-compilation, arbitrary linker flags, or package-managed foreign dependencies. Foreign calls require an `unsafe` expression block. Traps terminate the host process; no unwind crosses the C boundary. See [`INTEROPERABILITY.md`](INTEROPERABILITY.md) for ABI and safety limits.
