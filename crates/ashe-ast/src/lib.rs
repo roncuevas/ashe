@@ -25,40 +25,45 @@ impl Program {
     /// Shifts every source span by `offset`, for deterministic multi-source bundles.
     #[doc(hidden)]
     pub fn shift_spans(&mut self, offset: usize) {
-        fn shift(span: &mut Span, offset: usize) {
+        self.for_each_span(&mut |span| {
             span.start += offset;
             span.end += offset;
-        }
+        });
+    }
 
-        fn shift_type(type_name: &mut TypeName, offset: usize) {
-            shift(&mut type_name.span, offset);
+    /// Visits every source span in the program, so that positions can be
+    /// moved, or cleared to compare two programs by structure alone.
+    #[doc(hidden)]
+    pub fn for_each_span<F: FnMut(&mut Span)>(&mut self, visit: &mut F) {
+        fn visit_type<F: FnMut(&mut Span)>(type_name: &mut TypeName, visit: &mut F) {
+            visit(&mut type_name.span);
             if let TypeNameKind::Named { arguments, .. } = &mut type_name.kind {
                 for argument in arguments {
-                    shift_type(argument, offset);
+                    visit_type(argument, visit);
                 }
             } else if let TypeNameKind::Tuple(elements) = &mut type_name.kind {
                 for element in elements {
-                    shift_type(element, offset);
+                    visit_type(element, visit);
                 }
             }
         }
 
-        fn shift_pattern(pattern: &mut BindingPattern, offset: usize) {
+        fn visit_pattern<F: FnMut(&mut Span)>(pattern: &mut BindingPattern, visit: &mut F) {
             match pattern {
                 BindingPattern::Name { span, .. } | BindingPattern::Discard { span } => {
-                    shift(span, offset);
+                    visit(span);
                 }
                 BindingPattern::Tuple { elements, span } => {
-                    shift(span, offset);
+                    visit(span);
                     for element in elements {
-                        shift_pattern(element, offset);
+                        visit_pattern(element, visit);
                     }
                 }
             }
         }
 
-        fn shift_expression(expression: &mut Expression, offset: usize) {
-            shift(&mut expression.span, offset);
+        fn visit_expression<F: FnMut(&mut Span)>(expression: &mut Expression, visit: &mut F) {
+            visit(&mut expression.span);
             match &mut expression.kind {
                 ExpressionKind::NilCoalescing { optional, fallback }
                 | ExpressionKind::Binary {
@@ -66,46 +71,46 @@ impl Program {
                     right: fallback,
                     ..
                 } => {
-                    shift_expression(optional, offset);
-                    shift_expression(fallback, offset);
+                    visit_expression(optional, visit);
+                    visit_expression(fallback, visit);
                 }
                 ExpressionKind::Await(inner)
                 | ExpressionKind::Try(inner)
-                | ExpressionKind::Unary { operand: inner, .. } => shift_expression(inner, offset),
-                ExpressionKind::UnsafeBlock(block) => shift_block(block, offset),
+                | ExpressionKind::Unary { operand: inner, .. } => visit_expression(inner, visit),
+                ExpressionKind::UnsafeBlock(block) => visit_block(block, visit),
                 ExpressionKind::StructLiteral { fields, .. } => {
                     for field in fields {
-                        shift(&mut field.span, offset);
-                        shift_expression(&mut field.value, offset);
+                        visit(&mut field.span);
+                        visit_expression(&mut field.value, visit);
                     }
                 }
                 ExpressionKind::Call { callee, arguments } => {
-                    shift_expression(callee, offset);
+                    visit_expression(callee, visit);
                     for argument in arguments {
-                        shift_expression(argument, offset);
+                        visit_expression(argument, visit);
                     }
                 }
                 ExpressionKind::LabeledCall { callee, arguments } => {
-                    shift_expression(callee, offset);
+                    visit_expression(callee, visit);
                     for argument in arguments {
-                        shift(&mut argument.span, offset);
-                        shift_expression(&mut argument.value, offset);
+                        visit(&mut argument.span);
+                        visit_expression(&mut argument.value, visit);
                     }
                 }
                 ExpressionKind::ArrayLiteral(elements) | ExpressionKind::TupleLiteral(elements) => {
                     for element in elements {
-                        shift_expression(element, offset);
+                        visit_expression(element, visit);
                     }
                 }
                 ExpressionKind::Subscript { target, index } => {
-                    shift_expression(target, offset);
-                    shift_expression(index, offset);
+                    visit_expression(target, visit);
+                    visit_expression(index, visit);
                 }
-                ExpressionKind::MemberAccess { target, .. } => shift_expression(target, offset),
+                ExpressionKind::MemberAccess { target, .. } => visit_expression(target, visit),
                 ExpressionKind::StringInterpolation(parts) => {
                     for part in parts {
                         if let StringPart::Interpolation(expression) = part {
-                            shift_expression(expression, offset);
+                            visit_expression(expression, visit);
                         }
                     }
                 }
@@ -119,37 +124,40 @@ impl Program {
             }
         }
 
-        fn shift_block(block: &mut Block, offset: usize) {
-            shift(&mut block.span, offset);
+        fn visit_block<F: FnMut(&mut Span)>(block: &mut Block, visit: &mut F) {
+            visit(&mut block.span);
             for statement in &mut block.statements {
-                shift_statement(statement, offset);
+                visit_statement(statement, visit);
             }
         }
 
-        fn shift_statement(statement: &mut Statement, offset: usize) {
+        fn visit_statement<F: FnMut(&mut Span)>(statement: &mut Statement, visit: &mut F) {
             match statement {
                 Statement::Binding(binding) => {
-                    shift(&mut binding.span, offset);
-                    shift_pattern(&mut binding.pattern, offset);
-                    if let Some(type_name) = &mut binding.type_annotation {
-                        shift_type(type_name, offset);
+                    visit(&mut binding.span);
+                    if let Some(span) = &mut binding.async_span {
+                        visit(span);
                     }
-                    shift_expression(&mut binding.initializer, offset);
+                    visit_pattern(&mut binding.pattern, visit);
+                    if let Some(type_name) = &mut binding.type_annotation {
+                        visit_type(type_name, visit);
+                    }
+                    visit_expression(&mut binding.initializer, visit);
                 }
                 Statement::Assignment(assignment) => {
-                    shift(&mut assignment.span, offset);
-                    shift_expression(&mut assignment.target, offset);
-                    shift_expression(&mut assignment.value, offset);
+                    visit(&mut assignment.span);
+                    visit_expression(&mut assignment.target, visit);
+                    visit_expression(&mut assignment.value, visit);
                 }
                 Statement::Return { value, span } => {
-                    shift(span, offset);
+                    visit(span);
                     if let Some(value) = value {
-                        shift_expression(value, offset);
+                        visit_expression(value, visit);
                     }
                 }
                 Statement::Throw { value, span } => {
-                    shift(span, offset);
-                    shift_expression(value, offset);
+                    visit(span);
+                    visit_expression(value, visit);
                 }
                 Statement::If {
                     condition,
@@ -157,11 +165,11 @@ impl Program {
                     else_block,
                     span,
                 } => {
-                    shift(span, offset);
-                    shift_expression(condition, offset);
-                    shift_block(then_block, offset);
+                    visit(span);
+                    visit_expression(condition, visit);
+                    visit_block(then_block, visit);
                     if let Some(block) = else_block {
-                        shift_block(block, offset);
+                        visit_block(block, visit);
                     }
                 }
                 Statement::IfLet {
@@ -172,12 +180,12 @@ impl Program {
                     span,
                     ..
                 } => {
-                    shift(span, offset);
-                    shift(target_span, offset);
-                    shift_expression(value, offset);
-                    shift_block(then_block, offset);
+                    visit(span);
+                    visit(target_span);
+                    visit_expression(value, visit);
+                    visit_block(then_block, visit);
                     if let Some(block) = else_block {
-                        shift_block(block, offset);
+                        visit_block(block, visit);
                     }
                 }
                 Statement::While {
@@ -185,18 +193,18 @@ impl Program {
                     body,
                     span,
                 } => {
-                    shift(span, offset);
-                    shift_expression(condition, offset);
-                    shift_block(body, offset);
+                    visit(span);
+                    visit_expression(condition, visit);
+                    visit_block(body, visit);
                 }
                 Statement::DoWhile {
                     body,
                     condition,
                     span,
                 } => {
-                    shift(span, offset);
-                    shift_block(body, offset);
-                    shift_expression(condition, offset);
+                    visit(span);
+                    visit_block(body, visit);
+                    visit_expression(condition, visit);
                 }
                 Statement::ForInRange {
                     start,
@@ -205,10 +213,10 @@ impl Program {
                     span,
                     ..
                 } => {
-                    shift(span, offset);
-                    shift_expression(start, offset);
-                    shift_expression(end, offset);
-                    shift_block(body, offset);
+                    visit(span);
+                    visit_expression(start, visit);
+                    visit_expression(end, visit);
+                    visit_block(body, visit);
                 }
                 Statement::ForInCollection {
                     collection,
@@ -216,115 +224,115 @@ impl Program {
                     span,
                     ..
                 } => {
-                    shift(span, offset);
-                    shift_expression(collection, offset);
-                    shift_block(body, offset);
+                    visit(span);
+                    visit_expression(collection, visit);
+                    visit_block(body, visit);
                 }
-                Statement::Break { span } | Statement::Continue { span } => shift(span, offset),
+                Statement::Break { span } | Statement::Continue { span } => visit(span),
                 Statement::DoCatch {
                     body,
                     catch_body,
                     span,
                     ..
                 } => {
-                    shift(span, offset);
-                    shift_block(body, offset);
-                    shift_block(catch_body, offset);
+                    visit(span);
+                    visit_block(body, visit);
+                    visit_block(catch_body, visit);
                 }
                 Statement::TaskGroup { body, span } | Statement::Task { body, span } => {
-                    shift(span, offset);
-                    shift_block(body, offset);
+                    visit(span);
+                    visit_block(body, visit);
                 }
                 Statement::Switch { value, cases, span } => {
-                    shift(span, offset);
-                    shift_expression(value, offset);
+                    visit(span);
+                    visit_expression(value, visit);
                     for case in cases {
-                        shift(&mut case.span, offset);
+                        visit(&mut case.span);
                         for pattern in &mut case.payload_bindings {
-                            shift_pattern(pattern, offset);
+                            visit_pattern(pattern, visit);
                         }
-                        shift_block(&mut case.body, offset);
+                        visit_block(&mut case.body, visit);
                     }
                 }
-                Statement::Expression(expression) => shift_expression(expression, offset),
+                Statement::Expression(expression) => visit_expression(expression, visit),
             }
         }
 
-        shift(&mut self.span, offset);
+        visit(&mut self.span);
         for import in &mut self.imports {
-            shift(&mut import.span, offset);
+            visit(&mut import.span);
         }
         for block in &mut self.foreign_blocks {
-            shift(&mut block.span, offset);
+            visit(&mut block.span);
             for function in &mut block.functions {
-                shift(&mut function.span, offset);
+                visit(&mut function.span);
                 if let Some(span) = &mut function.async_span {
-                    shift(span, offset);
+                    visit(span);
                 }
                 for parameter in &mut function.parameters {
-                    shift(&mut parameter.span, offset);
-                    shift_type(&mut parameter.type_name, offset);
+                    visit(&mut parameter.span);
+                    visit_type(&mut parameter.type_name, visit);
                 }
                 for parameter in &mut function.type_parameters {
-                    shift(&mut parameter.span, offset);
+                    visit(&mut parameter.span);
                 }
                 if let Some(type_name) = &mut function.return_type {
-                    shift_type(type_name, offset);
+                    visit_type(type_name, visit);
                 }
                 if let Some(type_name) = &mut function.throws_type {
-                    shift_type(type_name, offset);
+                    visit_type(type_name, visit);
                 }
             }
         }
         for alias in &mut self.type_aliases {
-            shift(&mut alias.span, offset);
-            shift_type(&mut alias.type_name, offset);
+            visit(&mut alias.span);
+            visit_type(&mut alias.type_name, visit);
         }
         for protocol in &mut self.protocols {
-            shift(&mut protocol.span, offset);
+            visit(&mut protocol.span);
             for property in &mut protocol.properties {
-                shift(&mut property.span, offset);
-                shift_type(&mut property.type_name, offset);
+                visit(&mut property.span);
+                visit_type(&mut property.type_name, visit);
             }
         }
         for declaration in &mut self.enums {
-            shift(&mut declaration.span, offset);
+            visit(&mut declaration.span);
             for case in &mut declaration.cases {
-                shift(&mut case.span, offset);
+                visit(&mut case.span);
                 for type_name in &mut case.payload_types {
-                    shift_type(type_name, offset);
+                    visit_type(type_name, visit);
                 }
             }
         }
         for declaration in &mut self.structs {
-            shift(&mut declaration.span, offset);
+            visit(&mut declaration.span);
             for field in &mut declaration.fields {
-                shift(&mut field.span, offset);
-                shift_type(&mut field.type_name, offset);
+                visit(&mut field.span);
+                visit_type(&mut field.type_name, visit);
             }
         }
         for function in &mut self.functions {
-            shift(&mut function.span, offset);
+            visit(&mut function.span);
             if let Some(span) = &mut function.async_span {
-                shift(span, offset);
+                visit(span);
             }
             for parameter in &mut function.parameters {
-                shift(&mut parameter.span, offset);
-                shift_type(&mut parameter.type_name, offset);
+                visit(&mut parameter.span);
+                visit_type(&mut parameter.type_name, visit);
             }
             for parameter in &mut function.type_parameters {
-                shift(&mut parameter.span, offset);
+                visit(&mut parameter.span);
             }
             if let Some(type_name) = &mut function.return_type {
-                shift_type(type_name, offset);
+                visit_type(type_name, visit);
             }
             if let Some(type_name) = &mut function.throws_type {
-                shift_type(type_name, offset);
+                visit_type(type_name, visit);
             }
             if let Some(export) = &mut function.export {
-                shift(&mut export.span, offset);
+                visit(&mut export.span);
             }
-            shift_block(&mut function.body, offset);
+            visit_block(&mut function.body, visit);
         }
     }
 }
