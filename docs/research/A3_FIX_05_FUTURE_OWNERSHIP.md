@@ -97,9 +97,10 @@ Three independent states per child, extending the
 | The group keeps a moved child | `the_join_polls_a_moved_child_after_an_external_wake` |
 | Exits release it once | `leaving_a_group_with_a_moved_child`, `returning_from_the_group_cancels_a_suspended_moved_child`, `a_failing_sibling_cancels_a_suspended_moved_child` |
 | Frame cancellation and destruction release it once | `stopping_a_frame_releases_a_moved_child_once` (IR rewritten) |
+| A child's own error reaches the parent once | `a_moved_child_reports_its_own_error_once` |
 | A double release is visible | `a_second_destruction_of_a_moved_frame_is_detected` |
 
-All are in `crates/ashe-cli/tests/future_ownership.rs`. On `29c5d760`, 14 of its 18 tests fail.
+All are in `crates/ashe-cli/tests/future_ownership.rs`. On `29c5d760`, 15 of its 19 tests fail.
 
 ## 6. Ten languages: moving a handle
 

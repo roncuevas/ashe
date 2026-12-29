@@ -346,3 +346,20 @@ fn a_second_destruction_of_a_moved_frame_is_detected() {
     let ir = ir.replacen(call, &format!("{call}{call}"), 1);
     assert_sanitized_execution(&ir, "7\n");
 }
+
+/// The join finds a moved child's own error through its new owner.
+#[test]
+fn a_moved_child_reports_its_own_error_once() {
+    for body in [
+        "async const c = failing()\n const d = c",
+        "async const c = failing()\n const d = c\n const v = try await d",
+        "async const c = failing()\n const d = c\n do { const v = try await d } catch error {}\n throw Failure.failed()",
+    ] {
+        runs(
+            &format!(
+                "async fn work() throws Failure -> Int {{\n taskgroup {{\n {body}\n }}\n return 0\n}}\nasync fn run() -> Int {{\n const held = [70]\n do {{\n taskgroup {{\n async const w = work()\n const v = try await w\n }}\n }} catch error {{\n print(\"failed\")\n }}\n return held[0]\n}}"
+            ),
+            &["failed", "drop 70", "70"],
+        );
+    }
+}
