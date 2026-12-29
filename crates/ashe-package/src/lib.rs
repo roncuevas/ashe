@@ -1,5 +1,6 @@
 //! Declarative local package manifests and deterministic lockfiles.
 
+pub mod access_policy;
 mod graph;
 mod manifest;
 
