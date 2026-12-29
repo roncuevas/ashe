@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use ashe_loader::{LoadError, LockPolicy, decode_source};
 use ashe_modules::{ModuleId, ModuleSource, ResolvedModules};
+use ashe_package::AccessPolicy;
 use ashe_parser::parse;
 
 use crate::{bridge_generator, package_cli, rust_api_bindings};
@@ -21,10 +22,12 @@ pub(super) fn load_for_source(
     json_diagnostics: bool,
     locked: bool,
 ) -> Result<Option<ResolvedModules>, ()> {
-    ashe_loader::load_for_source(
+    let policy = AccessPolicy::permissive();
+    ashe_loader::load_for_source_with_policy(
         path,
         lock_policy(command, locked),
-        &discover_generated_modules,
+        &discover_generated_modules_with_policy,
+        &policy,
     )
     .map_err(|error| report_load_error(error, command, json_diagnostics))
 }
@@ -69,6 +72,19 @@ pub(crate) fn discover_generated_modules(
         )?);
     }
     Ok(modules)
+}
+
+/// The current built-in generators have not yet been instrumented for
+/// per-operation policy checks, so restricted requests fail before discovery.
+pub(crate) fn discover_generated_modules_with_policy(
+    root: &Path,
+    root_name: &str,
+    policy: &AccessPolicy,
+) -> Result<Vec<ModuleSource>, LoadError> {
+    if !policy.is_permissive() {
+        return Err(LoadError::AccessDenied);
+    }
+    discover_generated_modules(root, root_name)
 }
 
 /// Parses the verified `bytes` of `source_path`; the file is not read again.
@@ -130,6 +146,13 @@ fn external_error(root: &Path, message: String) -> LoadError {
 
 pub(crate) fn report_load_error(error: LoadError, command: &str, json_diagnostics: bool) {
     match error {
+        LoadError::AccessDenied => crate::report_external_error(
+            Path::new(""),
+            command,
+            json_diagnostics,
+            "access.denied",
+            "filesystem access denied by request policy".into(),
+        ),
         LoadError::Package { root, error } => {
             package_cli::report_error(&root, &error, command, json_diagnostics);
         }
@@ -249,5 +272,16 @@ mod tests {
         .unwrap_or_else(|_| panic!("verified bytes parse"));
         assert_eq!(module.display_path, "Generated/JSON.ashe");
         assert_eq!(module.program.functions[0].name, "verified");
+    }
+
+    #[test]
+    fn restricted_generated_module_discovery_fails_before_provider_reads() {
+        use ashe_package::AccessPolicy;
+
+        let policy = AccessPolicy::restrictive([], []).expect("empty policy is valid");
+        assert!(matches!(
+            discover_generated_modules_with_policy(Path::new("/outside"), "Demo", &policy),
+            Err(LoadError::AccessDenied)
+        ));
     }
 }
