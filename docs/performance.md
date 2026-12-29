@@ -317,3 +317,18 @@ This experiment predates #81's synchronization to `main` at `42d11ee`, which alr
 ## Async cleanup with DWARF — incremental #81 structural validation (2026-12-27)
 
 After #74, #86, and #83 were integrated, a deterministic structural comparison isolated #81's incremental effect: `main@bf8cbdf` versus #81 reviewed head `42d11ee` (same tree as merge `84c733e`) on the canonical 64-child fallible fixture (`benchmarks/fixtures/async-throws-cleanup-64.ashe`, SHA-256 `2092768dac999df1f1f3ef2edb6769cccddf9d97fe54bd5b10a4647f32625862`). DWARF LLVM changed from 7,721,984 to 513,304 B (-93.35%), basic blocks from 34,410 to 2,094 (-93.91%), and instructions from 146,276 to 8,885 (-93.93%); shared `await.cleanup` labels went from 64 to 1, implicit cleanup `DILocation` nodes from 0 to 2, and `!dbg` references from 145,304 to 7,910. The nodebug modules are byte-identical at 425,666 B / 2,094 blocks / 8,885 instructions (SHA-256 `6221481fb447a3759ed3261fe4f5967f213a6fce9ea5bdacc57bbbb57ad1e9e1`). All four modules passed `opt -passes=verify` with exit 0 and empty stderr. Raw counts, hashes, host/toolchain, and method limits are in [`async-cleanup-dwarf-incremental-structure-2026-12-27.json`](../benchmarks/results/async-cleanup-dwarf-incremental-structure-2026-12-27.json). This is a structural module measurement, not a build-time or runtime benchmark; timing samples taken under unrelated heavy host load were excluded. See the [research report](ASYNC_CLEANUP_DWARF_RESEARCH.md) for hosted merged-PR evidence, Fedora 44 ARM64 Docker LLDB validation, and limits. No release tag or global v0.9 GO follows.
+
+## Parser cost in files with structs (issue #171): budgets
+
+Fixed on 2026-12-29, before the fix was written, and not changed afterwards. Baseline `main` at `acd6fc5`; release builds, toolchain 1.100.1. Harness: [`parser_cost.py`](../benchmarks/ai-native/parser_cost.py) with the `parse_cost` example of `ashe-parser`.
+
+Inputs have `n` declarations of each kind named, for `n` = 1,000 (1×), 10,000 (10×) and 100,000 (100×): `structs-interp` (structs and interpolations), `structs-calls` (structs and calls), `mixed` (all three) and `control` (calls and interpolations, no struct). The baseline is not run where it would take hours (100× with structs and interpolations).
+
+| # | Subject | Budget |
+|---|---|---|
+| Q1 | Parse time, after | ten times the input takes at most 12 times the time, 1×→10× and 10×→100×, on all four inputs |
+| Q2 | Allocations, after | ten times the input makes at most 11 times the allocations and allocated bytes; never more than `main` on the same input |
+| Q3 | Peak memory | at most `main` + 0.25 MiB on the same input, and `ashe check` on small, medium, large and large ×10 likewise |
+| Q4 | Nothing else slows | parse time on `control`, and `ashe check` on small, medium, large and large ×10, at most +2 % of `main` |
+
+A latency budget is judged only if the A/A 95 % interval is narrower than the budget, and a memory budget only if the A/A difference is within it; otherwise it is inconclusive, neither met nor evidence of no regression.
