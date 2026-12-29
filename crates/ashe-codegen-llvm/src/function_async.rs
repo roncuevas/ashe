@@ -477,7 +477,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         };
         self.emit_async_final_suspend_block(&final_label, &cleanup_label, &end_label);
         self.start_block(&cleanup_label);
-        self.emit_async_owned_cleanup();
+        self.emit_frame_obligations();
         self.emit_async_promise_cleanup(&coroutine_handle);
 
         let frame_memory = self.temp();
@@ -496,6 +496,30 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         self.terminated = true;
     }
 
+    /// Destroy path of the frame: releases, newest first, whatever any scope of
+    /// the function registered and has not already released or transferred.
+    fn emit_frame_obligations(&mut self) {
+        for obligation in std::mem::take(&mut self.frame_obligations)
+            .into_iter()
+            .rev()
+        {
+            let key = (obligation.name.clone(), obligation.span);
+            let type_ = obligation.local.type_.clone();
+            self.binding_locals.insert(key.clone(), obligation.local);
+            self.owned_flags.insert(key.clone(), obligation.flag);
+            if obligation.async_child {
+                self.async_group_children.insert(key);
+            }
+            self.emit_drop_binding(&DropBinding {
+                name: obligation.name,
+                type_,
+                span: obligation.span,
+                path: Vec::new(),
+            });
+        }
+    }
+
+    /// Releases the owners in scope at a suspension or taskgroup cancellation.
     pub(super) fn emit_async_owned_cleanup(&mut self) {
         for (name, span) in self.owned_binding_order.clone().into_iter().rev() {
             let Some(local) = self.binding_locals.get(&(name.clone(), span)).cloned() else {
