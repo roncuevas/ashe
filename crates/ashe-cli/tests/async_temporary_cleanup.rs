@@ -749,3 +749,22 @@ fn a_child_future_declared_inside_unsafe_is_released_with_the_frame() {
         &["complete 0", "destroying", "drop 1", "drop 70"],
     );
 }
+
+#[test]
+fn a_failing_sibling_cancels_a_loop_that_left_groups() {
+    cancelled_by_a_failing_sibling(
+        "async fn work() -> Int {
+    var index = 0
+    while index < 2 {
+        index = index + 1
+        taskgroup {
+            async const c = ready()
+            if true {
+                continue
+            }
+        }
+    }
+    return one([1], await external(2))
+}",
+    );
+}

@@ -226,8 +226,8 @@ pub(super) fn statement_span(statement: &Statement) -> Span {
         | Statement::DoWhile { span, .. }
         | Statement::ForInRange { span, .. }
         | Statement::ForInCollection { span, .. }
-        | Statement::Break { span }
-        | Statement::Continue { span }
+        | Statement::Break { span, .. }
+        | Statement::Continue { span, .. }
         | Statement::Drop { span, .. }
         | Statement::DoCatch { span, .. }
         | Statement::TaskGroup { span, .. }
