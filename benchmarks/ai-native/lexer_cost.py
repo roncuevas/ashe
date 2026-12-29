@@ -6,10 +6,21 @@ The bin directory holds `lex-base` and `lex-new` (the `lex_cost` example of
 `lossless` (the `lossless_cost` example). macOS: peak RSS comes from wait4 in
 bytes. The inputs are generated and deterministic.
 
+Usage:
+
+    lexer_cost.py BIN OUTPUT --baseline-revision REV --candidate-revision REV \
+        --toolchain 1.100.1
+
+The probes of both revisions are built with
+`CARGO_INCREMENTAL=0 cargo +TOOLCHAIN build --release --locked -p ashe-lexer`
+and `--example lex_cost` (`--examples` for the candidate, whose `lex_cost.rs`
+is also copied into the baseline checkout). The report records the revisions,
+the compiler, and the hashes of the probe sources, binaries and inputs.
+
 A sample is kept only if the probe succeeds, writes nothing to stderr and
 prints the token or piece count expected for that input.
 """
-import hashlib, json, os, platform, random, statistics, subprocess, sys, tempfile
+import argparse, hashlib, json, os, platform, random, statistics, subprocess, sys, tempfile
 
 SIZES = (("20k", 20_000), ("200k", 200_000), ("2m", 2_000_000))
 NAMES = ["lex-base", "lex-base-copy", "lex-new", "lossless"]
@@ -57,11 +68,55 @@ def run(binary, path, repeats, expected):
     return int(fields[0]), expected, usage.ru_maxrss / 1048576
 
 
+def sha256(path):
+    with open(path, "rb") as file:
+        return hashlib.sha256(file.read()).hexdigest()
+
+
+def provenance(baseline, candidate, toolchain, inputs):
+    """What was measured and how it was built; revisions must exist here."""
+    root = os.path.dirname(os.path.abspath(__file__))
+
+    def output(*command):
+        return subprocess.run(
+            command, cwd=root, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    def revision(name):
+        return output("git", "rev-parse", "--verify", f"{name}^{{commit}}")
+
+    examples = os.path.join(root, "../../crates/ashe-lexer/examples")
+    return {
+        "revisions": {"baseline": revision(baseline), "candidate": revision(candidate)},
+        "rustc": output("rustc", f"+{toolchain}", "-vV"),
+        "cargo": output("cargo", f"+{toolchain}", "-V"),
+        "profile": "release, CARGO_INCREMENTAL=0, --locked",
+        "probe_sources": {
+            name: sha256(os.path.join(examples, name))
+            for name in ("lex_cost.rs", "lossless_cost.rs")
+        },
+        "inputs": {name: sha256(f"{inputs}/{name}.ashe") for name, _ in SIZES},
+    }
+
+
 def main():
-    B, out = sys.argv[1], sys.argv[2]
+    parser = argparse.ArgumentParser()
+    parser.add_argument("bin")
+    parser.add_argument("output")
+    parser.add_argument("--baseline-revision", required=True)
+    parser.add_argument("--candidate-revision", required=True)
+    parser.add_argument("--toolchain", required=True)
+    arguments = parser.parse_args()
+    B, out = arguments.bin, arguments.output
     inputs = tempfile.mkdtemp()
     write_inputs(inputs)
-    report = {"host": platform.platform(), "binaries": {n: hashlib.sha256(open(f"{B}/{n}", "rb").read()).hexdigest() for n in NAMES},
+    built = provenance(
+        arguments.baseline_revision,
+        arguments.candidate_revision,
+        arguments.toolchain,
+        inputs,
+    )
+    report = {"host": platform.platform(), **built, "binaries": {n: hashlib.sha256(open(f"{B}/{n}", "rb").read()).hexdigest() for n in NAMES},
               "rounds": 60, "sizes": {}}
     for size in ("20k", "200k", "2m"):
         path = f"{inputs}/{size}.ashe"

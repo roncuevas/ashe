@@ -1,4 +1,5 @@
 import os
+import subprocess
 import tempfile
 import unittest
 
@@ -26,6 +27,19 @@ class RunTest(unittest.TestCase):
         ):
             with self.subTest(body=body), self.assertRaises(RuntimeError):
                 self.probe(body)
+
+
+class ProvenanceTest(unittest.TestCase):
+    def test_records_revisions_compiler_and_hashes(self):
+        with tempfile.TemporaryDirectory() as inputs:
+            lexer_cost.write_inputs(inputs)
+            built = lexer_cost.provenance("HEAD", "HEAD", "stable", inputs)
+            self.assertEqual(len(built["revisions"]["baseline"]), 40)
+            self.assertIn("release:", built["rustc"])
+            self.assertEqual(sorted(built["inputs"]), ["200k", "20k", "2m"])
+            self.assertEqual(len(built["probe_sources"]), 2)
+            with self.assertRaises(subprocess.CalledProcessError):
+                lexer_cost.provenance("no-such-revision", "HEAD", "stable", inputs)
 
 
 if __name__ == "__main__":
