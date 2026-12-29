@@ -21,6 +21,15 @@ pub(super) struct TrackedTemporary {
     suspension_owner: Option<(String, Span)>,
 }
 
+/// Which temporaries exist at a point of the emission. Entries are only added
+/// to the innermost scope, so the later ones are those in deeper scopes and
+/// those appended to what was innermost. The default marks nothing as existing.
+#[derive(Clone, Copy, Default)]
+pub(super) struct TemporaryMark {
+    scopes: usize,
+    innermost_entries: usize,
+}
+
 #[derive(Default)]
 pub(super) struct TemporaryCleanupScope {
     pub(super) entries: Vec<TrackedTemporary>,
@@ -166,6 +175,38 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         for flag in flags {
             let _ = writeln!(self.output, "  store i1 false, ptr {flag}");
         }
+    }
+
+    pub(super) fn temporary_mark(&self) -> TemporaryMark {
+        TemporaryMark {
+            scopes: self.temporary_cleanup_scopes.len(),
+            innermost_entries: self
+                .temporary_cleanup_scopes
+                .last()
+                .map_or(0, |scope| scope.entries.len()),
+        }
+    }
+
+    /// The values still pending that were created after `mark`, newest first.
+    pub(super) fn pending_temporaries_since(&self, mark: TemporaryMark) -> Vec<Value> {
+        let innermost_at_mark = mark.scopes.checked_sub(1);
+        self.temporary_cleanup_scopes
+            .iter()
+            .enumerate()
+            .rev()
+            .flat_map(|(index, scope)| {
+                let first = if index >= mark.scopes {
+                    0
+                } else if Some(index) == innermost_at_mark {
+                    mark.innermost_entries
+                } else {
+                    scope.entries.len()
+                };
+                scope.entries.iter().skip(first).rev()
+            })
+            .filter(|temporary| temporary.disposition == TemporaryDisposition::Pending)
+            .map(|temporary| temporary.value.clone())
+            .collect()
     }
 
     pub(super) fn finish_temporary_cleanup_scope(&mut self) {
