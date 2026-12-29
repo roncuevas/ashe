@@ -6,6 +6,11 @@
 //! The encoding is exact, so two different argument lists never share a key.
 //! A digest collision between different keys is reported as an internal error
 //! (see `Analyzer::register_generic_instance`), never resolved silently.
+//!
+//! Known gap: overload signatures are not yet part of the declaration key.
+//! The generic function's canonical name is used because overload resolution
+//! is not implemented. When it is, the key must select the declaration by its
+//! full overload signature (`docs/CORE_3_GENERICS_DESIGN.md` §7.2).
 
 use sha2::{Digest, Sha256};
 
@@ -211,6 +216,63 @@ mod tests {
             canonical_key(&by_zero, &other)
         );
         assert_ne!(canonical_key(&by_zero, &first), key(&by_zero));
+    }
+
+    #[test]
+    fn nested_synthetic_results_are_identified_by_components_at_every_level() {
+        // Outer result of (inner result, Bool); inner result of (Int, Bool).
+        // Two numberings of the same structure must give one key.
+        let numbering = |outer: &'static str, inner: &'static str| {
+            move |name: &str| {
+                if name == outer {
+                    Some((Type::Enum(inner.into()), Type::Bool))
+                } else if name == inner {
+                    Some((int(), Type::Bool))
+                } else {
+                    None
+                }
+            }
+        };
+        let first = numbering("__AsheResult1", "__AsheResult0");
+        let second = numbering("__AsheResult9", "__AsheResult4");
+        let outer_first = [Type::Enum("__AsheResult1".into())];
+        let outer_second = [Type::Enum("__AsheResult9".into())];
+        assert_eq!(
+            canonical_key(&outer_first, &first),
+            canonical_key(&outer_second, &second)
+        );
+        // Changing only the inner component changes the key.
+        let inner_changed = |name: &str| match name {
+            "__AsheResult1" => Some((Type::Enum("__AsheResult0".into()), Type::Bool)),
+            "__AsheResult0" => Some((Type::Bool, Type::Bool)),
+            _ => None,
+        };
+        assert_ne!(
+            canonical_key(&outer_first, &first),
+            canonical_key(&outer_first, &inner_changed)
+        );
+    }
+
+    #[test]
+    fn composite_shapes_do_not_collide_with_each_other() {
+        let shapes = [
+            Type::Array(Box::new(int())),
+            Type::Optional(Box::new(int())),
+            Type::Future(Box::new(int()), None),
+            Type::Future(Box::new(int()), Some(Box::new(Type::Bool))),
+            Type::Tuple(vec![int(), Type::Bool]),
+            Type::Tuple(vec![Type::Bool, int()]),
+            Type::Array(Box::new(Type::Array(Box::new(int())))),
+        ];
+        for (left_index, left) in shapes.iter().enumerate() {
+            for right in shapes.iter().skip(left_index + 1) {
+                assert_ne!(
+                    key(std::slice::from_ref(left)),
+                    key(std::slice::from_ref(right)),
+                    "{left:?} and {right:?} must not share a key"
+                );
+            }
+        }
     }
 
     #[test]

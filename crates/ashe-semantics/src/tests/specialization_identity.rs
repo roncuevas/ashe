@@ -106,3 +106,53 @@ fn synthetic_result_specializations_do_not_depend_on_creation_order() {
         "creation order of synthetic Result enums must not change specialization names"
     );
 }
+
+#[test]
+fn nested_composite_arguments_are_distinct_and_reused() {
+    let body = "fn identity<T>(value: T) -> T { return value }";
+    let distinct = format!(
+        "{body} fn main() {{ \
+         const a: Array<Int> = [1] const b: Array<Bool> = [true] \
+         const c = identity(a) const d = identity(b) \
+         const e = identity(a) const nested: Array<Array<Int>> = [a] const f = identity(nested) \
+         }}"
+    );
+    let names = specializations(&distinct);
+    let unique: std::collections::BTreeSet<_> = names.iter().map(|(_, name)| name).collect();
+    assert_eq!(
+        unique.len(),
+        names.len(),
+        "each distinct argument list has its own name"
+    );
+    assert_eq!(
+        names.len(),
+        3,
+        "Array<Int>, Array<Bool>, Array<Array<Int>>: {names:?}"
+    );
+}
+
+#[test]
+fn integer_kinds_with_equal_values_get_distinct_specializations() {
+    let source = format!(
+        "{IDENTITY} fn main() {{ const a: Int = 1 const b: Int8 = 1 print(identity(a)) print(identity(b)) }}"
+    );
+    assert_eq!(specializations(&source).len(), 2);
+}
+
+#[test]
+fn aliases_nested_in_composite_arguments_normalize_recursively() {
+    let source = format!(
+        "typealias Key = Int \
+         typealias Pair = (Key, Array<Key>) \
+         {IDENTITY} \
+         fn through_alias(value: Pair) -> Pair {{ return identity(value) }} \
+         fn through_structure(value: (Int, Array<Int>)) -> (Int, Array<Int>) {{ return identity(value) }} \
+         fn main() {{ }}"
+    );
+    let names = specializations(&source);
+    assert_eq!(
+        names.len(),
+        1,
+        "an alias inside a tuple must equal its structure: {names:?}"
+    );
+}
