@@ -3,10 +3,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ashe_modules::{ModuleId, ModuleSource, ResolvedModules, resolve};
+use ashe_package::{AccessPolicy, FileClass, FileOperation};
 use ashe_parser::parse;
 
+use crate::access::{AccessDenied, authorize};
 use crate::error::LoadError;
-use crate::project::{GeneratedModules, LockPolicy, load_project, project_root};
+use crate::project::{
+    GeneratedModules, LockPolicy, PolicyGeneratedModules, project_root_with_policy,
+};
 use crate::read::read_source;
 
 pub(crate) const LAYOUT_MESSAGE: &str = "source file name must be valid UTF-8 and end in `.ashe`";
@@ -18,12 +22,38 @@ pub fn load_for_source(
     lock: LockPolicy,
     generated: GeneratedModules<'_>,
 ) -> Result<Option<ResolvedModules>, LoadError> {
-    if let Some(root) = project_root(path) {
-        return load_project(&root, lock, generated).map(Some);
+    let policy = AccessPolicy::permissive();
+    let provider = |root: &Path, name: &str, _policy: &AccessPolicy| generated(root, name);
+    load_for_source_with_policy(path, lock, &provider, &policy)
+}
+
+/// Loads a source or package using one immutable authorization snapshot.
+pub fn load_for_source_with_policy(
+    path: &Path,
+    lock: LockPolicy,
+    generated: PolicyGeneratedModules<'_>,
+    policy: &AccessPolicy,
+) -> Result<Option<ResolvedModules>, LoadError> {
+    if let Some(root) = project_root_with_policy(path, policy)? {
+        return crate::project::load_project_with_policy(&root, lock, generated, policy).map(Some);
     }
     let Some((source_root, package_root)) = source_root(path) else {
         return Ok(None);
     };
+    authorize(
+        policy,
+        FileClass::Source,
+        FileOperation::ResolveSymlink,
+        &source_root,
+    )
+    .map_err(|AccessDenied| LoadError::AccessDenied)?;
+    authorize(
+        policy,
+        FileClass::Source,
+        FileOperation::QueryMetadata,
+        &source_root,
+    )
+    .map_err(|AccessDenied| LoadError::AccessDenied)?;
     validate_source_root(&package_root, &source_root).map_err(|error| {
         LoadError::InvalidSourceRoot {
             path: source_root.clone(),
@@ -31,15 +61,25 @@ pub fn load_for_source(
         }
     })?;
     let mut paths = Vec::new();
-    collect_sources(&source_root, &mut paths).map_err(|error| LoadError::ModuleIo {
-        path: source_root.clone(),
-        error,
+    collect_sources_with_policy(&source_root, &mut paths, policy).map_err(|error| match error {
+        super::project::SourceCollectError::Denied => LoadError::AccessDenied,
+        super::project::SourceCollectError::Io(error) => LoadError::ModuleIo {
+            path: source_root.clone(),
+            error,
+        },
     })?;
     paths.sort();
 
     let package = package_identity(&package_root);
     let mut modules = Vec::with_capacity(paths.len());
     for source_path in paths {
+        authorize(
+            policy,
+            FileClass::Source,
+            FileOperation::ReadContent,
+            &source_path,
+        )
+        .map_err(|AccessDenied| LoadError::AccessDenied)?;
         let source = read_source(&source_path).map_err(|error| LoadError::Source {
             path: source_path.clone(),
             error,
@@ -112,26 +152,12 @@ fn source_root(path: &Path) -> Option<(PathBuf, PathBuf)> {
     }
 }
 
-pub(crate) fn collect_sources(directory: &Path, files: &mut Vec<PathBuf>) -> std::io::Result<()> {
-    let mut entries = fs::read_dir(directory)?.collect::<Result<Vec<_>, _>>()?;
-    entries.sort_by_key(|entry| entry.file_name());
-    for entry in entries {
-        let file_type = entry.file_type()?;
-        if file_type.is_symlink() {
-            continue;
-        }
-        let path = entry.path();
-        if file_type.is_dir() {
-            collect_sources(&path, files)?;
-        } else if file_type.is_file()
-            && path
-                .extension()
-                .is_some_and(|extension| extension == "ashe")
-        {
-            files.push(path);
-        }
-    }
-    Ok(())
+fn collect_sources_with_policy(
+    directory: &Path,
+    files: &mut Vec<PathBuf>,
+    policy: &AccessPolicy,
+) -> Result<(), super::project::SourceCollectError> {
+    super::project::collect_sources_with_policy(directory, files, policy)
 }
 
 pub(crate) fn module_path(source_root: &Path, path: &Path) -> Option<Vec<String>> {
