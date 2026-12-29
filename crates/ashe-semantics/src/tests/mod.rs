@@ -419,6 +419,7 @@ mod expressions_and_control_flow;
 mod ffi;
 #[path = "functions_and_errors.rs"]
 mod functions_and_errors;
+mod generic_declarations;
 #[path = "generics_protocols.rs"]
 mod generics_protocols;
 mod integer_kinds;

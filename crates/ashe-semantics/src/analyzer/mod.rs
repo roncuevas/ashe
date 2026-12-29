@@ -284,6 +284,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 
     pub(super) fn run_recording(mut self) -> Result<(Analysis, Recorded), Vec<SemanticError>> {
+        if self.reject_generic_declarations() {
+            return Err(self.errors);
+        }
         self.collect_protocols();
         self.collect_enums();
         self.collect_struct_names();

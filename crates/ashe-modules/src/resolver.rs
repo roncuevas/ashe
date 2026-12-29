@@ -339,11 +339,16 @@ fn validate_public_interfaces(
         .iter()
         .filter(|declaration| declaration.visibility == Visibility::Public)
     {
+        let generic_names = declaration
+            .type_parameters
+            .iter()
+            .map(|parameter| parameter.name.clone())
+            .collect::<BTreeSet<_>>();
         for field in &declaration.fields {
             validate_public_type(
                 &field.type_name,
                 &declaration.name,
-                &BTreeSet::new(),
+                &generic_names,
                 source,
                 scope,
                 errors,
@@ -356,6 +361,11 @@ fn validate_public_interfaces(
         .iter()
         .filter(|declaration| declaration.visibility == Visibility::Public)
     {
+        let generic_names = declaration
+            .type_parameters
+            .iter()
+            .map(|parameter| parameter.name.clone())
+            .collect::<BTreeSet<_>>();
         for payload in declaration
             .cases
             .iter()
@@ -364,7 +374,7 @@ fn validate_public_interfaces(
             validate_public_type(
                 payload,
                 &declaration.name,
-                &BTreeSet::new(),
+                &generic_names,
                 source,
                 scope,
                 errors,
