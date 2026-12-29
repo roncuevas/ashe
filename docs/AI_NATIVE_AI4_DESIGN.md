@@ -1,6 +1,6 @@
 # AI-4 design: lossless syntax, formatter and source maps
 
-**Status:** approved by the user on 2026-12-28 with decisions F1-F7 (section 9). Only **AI-4A**, the lossless lexical layer, is authorized; it is implemented (section 11), with L1 inconclusive and L2 not met on the largest input. 4B and 4C are not started. It adds no dependency and changes no grammar. It follows [ADR-004](AI_NATIVE_ROADMAP.md) (re-evaluate a concrete tree at AI-4) and the AI-4 gate of the roadmap.
+**Status:** approved by the user on 2026-12-28 with decisions F1-F7 (section 9). Only **AI-4A**, the lossless lexical layer, is authorized; it is implemented (section 11), with L1 inconclusive and L2 not resolved on the largest input. 4B and 4C are not started. It adds no dependency and changes no grammar. It follows [ADR-004](AI_NATIVE_ROADMAP.md) (re-evaluate a concrete tree at AI-4) and the AI-4 gate of the roadmap.
 
 ## 1. What AI-4 has to give
 
@@ -147,15 +147,17 @@ Determinism and exact reconstruction are tests, not budgets.
 
 ## 11. AI-4A: results
 
-`main` at `9b9d6d1` against the branch, macOS ARM64, 2026-12-28, shared host with load averages between 22 and 78. Raw results are `benchmarks/ai-native/results/ai4a-*`. The bytes measured are those of commit `28b0e7e`; later commits change no library or command source (only the formatting of the probe examples).
+macOS ARM64, 2026-12-28, shared host. Two sessions, all runs kept in `benchmarks/ai-native/results/ai4a-*`:
+
+- **First:** `main` at `9b9d6d1` against `28b0e7e`, load averages 22-78.
+- **Final** (files with `-final`): `main` at `f02fa0d` against `0a07a17`, the branch with that `main` merged, after `main` changed the LLVM backend. Load averages 19-137 in the first tanda; the repeat of L3-L5 (`final-run2`) was started once the load dropped, between 19 and 44.
 
 | # | Verdict | Result |
 |---|---|---|
-| L1 | **Inconclusive** on all four sizes | The A/A intervals are wider than 2 % of the median (large ×10: [-6.6, +20.0] ms against 4.2 ms). The A/B medians were -0.06, +0.11, -0.63 and -2.68 ms, which is no evidence either way |
-| L2 | Met on small, medium and large (+0.00, +0.00, +0.09 MiB). **Not met on large ×10** | +0.56 MiB and +0.56 MiB in two runs, limit 0.25, on 112 MiB (0.5 %). The A/A control gave +0.16 and -0.06 MiB |
-| L3 | Met | Time +0.00 to +0.24 % (limit 3 %); peak RSS +0.00 MiB |
-| L4 | Met | Lossless takes 1.38-1.39 times `lex` (limit 2); it adds 0.52, 2.06 and 19.9 MiB against limits of 1.42, 5.08 and 40.8 |
-| L5 | Met | Ten times the input: time ×9.67 and ×10.84 (limit 12), pieces ×9.7 |
+| L1 | **Inconclusive** on all four sizes, both sessions | The A/A intervals are wider than 2 % of the median. The A/B medians have both signs, which is no evidence either way |
+| L2 | Met on small, medium and large in both sessions. **Large ×10: not resolved** | First session: +0.56 MiB twice (A/A +0.16, -0.06), over the 0.25 limit. Final: -0.34 MiB, with an A/A of **+0.60**, itself over the limit. The measure cannot tell 0.25 MiB apart at 113 MiB, so the later figure does not cancel the earlier ones |
+| L3 | Met in both sessions | Final repeat: time -0.08 to +0.23 % (limit 3 %), peak RSS +0.00 MiB. The final first tanda was too noisy at 2 MB (A/A ±19 %) |
+| L4 | Met | Time 1.39-1.41 times `lex` when the A/A was narrow (limit 2; 1.54-1.58 in the loaded tanda); added memory 0.5-0.8, 2.1 and 19.9 MiB against 1.42, 5.08 and 40.8 |
+| L5 | Met in three of four tandas, **over the limit in the loaded one** | Time ×10.84, ×10.92 and ×11.15 for ten times the input (limit 12); ×16.54 at load up to 137. Pieces ×9.7 always |
 
-**What the L2 excess is not.** A temporary counting allocator built into `ashe check` of both revisions gave the same number of allocations (1,810,377) and the same peak of live heap bytes (64,962,816) on large ×10; the total of bytes requested differs by 3 in 206 million. The program does not ask for more memory. The extra resident pages are therefore attributed to the layout of the binary and the allocator, which is a reading of the evidence and not a measured cause. The budget stays recorded as not met.
-
+**What the first L2 excess is not.** A temporary counting allocator built into `ashe check` of both revisions of the first session gave the same number of allocations (1,810,377) and the same peak of live heap bytes (64,962,816) on large ×10; the total of bytes requested differs by 3 in 206 million. The program does not ask for more memory. Attributing resident pages to binary layout and the allocator is a reading of the evidence, not a measured cause.
