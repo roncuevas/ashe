@@ -1,8 +1,6 @@
 //! Parser for the provisional v0.1 syntax slice.
 
-use std::collections::HashSet;
 use std::fmt;
-use std::rc::Rc;
 use std::time::Instant;
 
 mod declarations;
@@ -24,7 +22,8 @@ pub fn parse(source: &str) -> Result<Program, FrontendError> {
     let tokens = tokens.map_err(FrontendError::Lexical)?;
 
     let parse_started = profile.then(Instant::now);
-    let program = Parser::new(source, &tokens).program();
+    let names = struct_names(source, &tokens);
+    let program = Parser::new(source, &tokens, &names).program();
     if let Some(started) = parse_started {
         eprintln!(
             "ASHE_PROFILE_STAGE\tparse\t{}",
@@ -143,11 +142,21 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
+fn struct_names<'source>(source: &'source str, tokens: &[Token]) -> Vec<&'source str> {
+    let mut names: Vec<&str> = tokens
+        .windows(2)
+        .filter(|pair| pair[0].kind == TokenKind::Struct && pair[1].kind == TokenKind::Identifier)
+        .map(|pair| &source[pair[1].span.start..pair[1].span.end])
+        .collect();
+    names.sort_unstable();
+    names
+}
+
 struct Parser<'source, 'tokens> {
     source: &'source str,
     tokens: &'tokens [Token],
-    /// Every struct the file declares, shared with interpolation parsers.
-    known_struct_names: Rc<HashSet<&'source str>>,
+    /// Every struct the file declares, sorted; interpolation parsers borrow it.
+    known_struct_names: &'tokens [&'source str],
     current: usize,
     /// The second `>` of a `>>` token that a nested generic list has partly
     /// consumed. It stands in for the token at `current` until it is advanced past.
@@ -156,15 +165,11 @@ struct Parser<'source, 'tokens> {
 }
 
 impl<'source, 'tokens> Parser<'source, 'tokens> {
-    fn new(source: &'source str, tokens: &'tokens [Token]) -> Self {
-        let known_struct_names = tokens
-            .windows(2)
-            .filter(|pair| {
-                pair[0].kind == TokenKind::Struct && pair[1].kind == TokenKind::Identifier
-            })
-            .map(|pair| &source[pair[1].span.start..pair[1].span.end])
-            .collect();
-        let known_struct_names = Rc::new(known_struct_names);
+    fn new(
+        source: &'source str,
+        tokens: &'tokens [Token],
+        known_struct_names: &'tokens [&'source str],
+    ) -> Self {
         Self {
             source,
             tokens,
