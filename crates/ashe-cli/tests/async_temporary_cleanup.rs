@@ -1,6 +1,7 @@
 //! Owned temporaries that are pending while a coroutine is suspended must be
 //! destroyed exactly once, whether the frame completes, is cancelled or is
-//! destroyed while suspended (issue #147).
+//! destroyed while suspended (issue #147), including owners registered inside `unsafe` blocks (#160) and
+//! early returns out of them (#161).
 //!
 //! Most tests drive `work` directly from rewritten LLVM IR, with no provider or
 //! threads: a child future only advances while the driver's budget lasts, so
@@ -202,6 +203,13 @@ fn completes(work: &str, drops: &[&str]) {
     let mut trace = drops.to_vec();
     trace.extend(["complete 1", "destroying"]);
     check(work, End::Complete, &trace);
+}
+
+/// Like [`completes`], for bodies whose completion order is not the point.
+fn completes_unordered(work: &str, drops: &[&str]) {
+    let mut ordered = drops.to_vec();
+    ordered.sort_unstable_by(|left, right| right.cmp(left));
+    completes(work, &ordered);
 }
 
 /// Cancels and, separately, destroys the frame at suspension number
@@ -569,5 +577,397 @@ fn cancellation_during_a_taskgroup_join_destroys_a_pending_argument() {
         2
     })
 }",
+    );
+}
+
+// Issue #160: owners registered inside an `unsafe` block must stay obligations
+// of the destroy path after the emitter has left the block.
+
+#[test]
+fn owners_inside_unsafe_are_released_with_the_frame() {
+    // (body of `work`, pending at the first suspension)
+    let cases: [(&str, &[&str]); 7] = [
+        (
+            "return unsafe {
+        const values = [1]
+        const x = await ready()
+        values[0] + x
+    }",
+            &["drop 1"],
+        ),
+        ("return one([1], unsafe { await ready() })", &["drop 1"]),
+        (
+            "return unsafe {
+        const outer = [1]
+        unsafe {
+            const inner = [2]
+            const x = await ready()
+            outer[0] + inner[0] + x
+        }
+    }",
+            &["drop 2", "drop 1"],
+        ),
+        (
+            "const outer = [1]
+    return two([2], [3], unsafe {
+        const inner = [4]
+        await ready() + inner[0] + outer[0]
+    })",
+            // Temporaries are registered at the suspension, after `inner`.
+            &["drop 3", "drop 2", "drop 4", "drop 1"],
+        ),
+        (
+            "const kept = unsafe {
+        const values = [1]
+        const x = await ready()
+        values
+    }
+    return kept[0]",
+            &["drop 1"],
+        ),
+        (
+            "unsafe {
+        for value in [1] {
+            const x = await ready()
+        }
+    }
+    return 0",
+            &["drop 1"],
+        ),
+        (
+            "if true {
+        unsafe {
+            const values = [1]
+            const x = await ready()
+        }
+    }
+    return 0",
+            &["drop 1"],
+        ),
+    ];
+    for (body, pending) in cases {
+        let work = format!("async fn work() -> Int {{\n    {body}\n}}");
+        let mut all = pending.to_vec();
+        // Completion releases each owner once, in the order the scopes end.
+        all.sort_unstable();
+        completes_unordered(&work, &all);
+        stops(&work, 0, &[], pending);
+    }
+}
+
+#[test]
+fn owners_of_a_left_unsafe_block_are_not_released_twice() {
+    let later = "async fn work() -> Int {
+    const first = unsafe {
+        const values = [1]
+        values[0] + await ready()
+    }
+    const kept = [2]
+    return first + await ready() + kept[0]
+}";
+    completes(later, &["drop 1", "drop 2"]);
+    stops(later, 1, &["drop 1"], &["drop 2"]);
+
+    // The argument is held inside the block and again after it.
+    let held_twice = "async fn work() -> Int {
+    return interleaved([1], unsafe { await ready() }, [2], await ready())
+}";
+    completes(held_twice, &["drop 2", "drop 1"]);
+    stops(held_twice, 0, &[], &["drop 1"]);
+    stops(held_twice, 1, &[], &["drop 2", "drop 1"]);
+
+    let looped = "async fn work() -> Int {
+    var index = 0
+    while index < 2 {
+        unsafe {
+            const values = [1]
+            const x = await ready()
+        }
+        index = index + 1
+    }
+    return 0
+}";
+    completes(looped, &["drop 1", "drop 1"]);
+    stops(looped, 1, &["drop 1"], &["drop 1"]);
+
+    let caught = "async fn work() -> Int {
+    do {
+        unsafe {
+            const values = [1]
+            const x = try await failing()
+        }
+    } catch error {
+    }
+    return await ready()
+}";
+    completes(caught, &["drop 1"]);
+    stops(caught, 1, &["drop 1"], &[]);
+}
+
+#[test]
+fn provider_cancellation_releases_a_binding_inside_unsafe() {
+    cancelled_by_a_failing_sibling(
+        "async fn work() -> Int {
+    return unsafe {
+        const values = [1]
+        const x = await external(4)
+        values[0] + x
+    }
+}",
+    );
+}
+
+// Issue #161: a `return` inside an `unsafe` expression releases the
+// temporaries still pending in the enclosing expressions, then the bindings,
+// which is the order error propagation already uses.
+
+/// Runs the synchronous `functions` and prints `run()`, under ASan and UBSan.
+fn returns(functions: &str, trace: &[&str]) {
+    let source = format!("{PRELUDE}\n{functions}\nfn main() {{\n    print(run())\n}}\n");
+    let ast = ashe_parser::parse(&source).expect("source parses");
+    let analysis = ashe_semantics::analyze(&source, &ast).expect("source checks");
+    let program = ashe_ir::lower(&ast, &analysis).expect("source lowers");
+    let ir = ashe_codegen_llvm::emit_with_allocation_tracking(&program).expect("source emits");
+    let mut expected = trace.join("\n");
+    expected.push('\n');
+    assert_sanitized_execution(&trace_releases(&ir), &expected);
+}
+
+const EARLY: &str = "unsafe {
+        if true {
+            return 5
+        }
+        2
+    }";
+
+#[test]
+fn return_inside_an_argument_releases_pending_temporaries() {
+    // (expression around the returning block, released in order)
+    let cases: [(&str, &[&str]); 7] = [
+        ("one([1], EARLY)", &["drop 1"]),
+        ("two([1], [2], EARLY)", &["drop 2", "drop 1"]),
+        ("one([1], one([2], EARLY))", &["drop 2", "drop 1"]),
+        ("one([1], unsafe { EARLY })", &["drop 1"]),
+        (r#"text("s\(1)", EARLY)"#, &["drop '1'", "drop 's1'"]),
+        ("boxed(Box(values: [1]), EARLY)", &["drop 1"]),
+        ("[1][EARLY]", &["drop 1"]),
+    ];
+    for (expression, drops) in cases {
+        let expression = expression.replace("EARLY", EARLY);
+        let mut trace = drops.to_vec();
+        trace.push("5");
+        returns(
+            &format!("fn run() -> Int {{\n    return {expression}\n}}"),
+            &trace,
+        );
+    }
+}
+
+#[test]
+fn return_inside_a_partly_built_value_releases_it() {
+    returns(
+        "fn run() -> Int {
+    const nested = [[1], unsafe {
+        if true {
+            return 5
+        }
+        [2]
+    }]
+    return 0
+}",
+        &["drop 1", "5"],
+    );
+    returns(
+        r#"fn run() -> Int {
+    const shown = "\(prefix(1)) \(unsafe {
+        if true {
+            return 5
+        }
+        2
+    })"
+    return 0
+}"#,
+        &["drop '1'", "drop 'p1'", "5"],
+    );
+}
+
+#[test]
+fn return_releases_temporaries_before_bindings_and_keeps_the_result() {
+    returns(
+        "fn run() -> Int {
+    const kept = [1]
+    return one([2], unsafe {
+        const inner = [3]
+        if inner[0] > 0 {
+            return inner[0] + kept[0]
+        }
+        2
+    })
+}",
+        &["drop 2", "drop 3", "drop 1", "4"],
+    );
+    // The returned array is transferred to the caller.
+    returns(
+        "fn make() -> Array<Int> {
+    const unused = one([1], unsafe {
+        const result = [9]
+        if true {
+            return result
+        }
+        2
+    })
+    return [0]
+}
+fn run() -> Int {
+    return make()[0]
+}",
+        &["drop 1", "drop 9", "9"],
+    );
+    // The branch is not taken: each value is still released once.
+    returns(
+        "fn run() -> Int {
+    return one([1], unsafe {
+        if false {
+            return 5
+        }
+        2
+    })
+}",
+        &["drop 1", "3"],
+    );
+    returns(
+        "fn run() -> Int {
+    for value in [3] {
+        const unused = one([1], unsafe {
+            if true {
+                return value
+            }
+            2
+        })
+    }
+    return 0
+}",
+        &["drop 1", "drop 3", "3"],
+    );
+}
+
+#[test]
+fn return_after_a_suspension_releases_pending_temporaries() {
+    let work = "async fn work() -> Int {
+    return one([1], unsafe {
+        const x = await ready()
+        if x > 0 {
+            return x
+        }
+        2
+    })
+}";
+    completes(work, &["drop 1"]);
+    stops(work, 0, &[], &["drop 1"]);
+
+    let later = "async fn work() -> Int {
+    return one([1], unsafe {
+        if true {
+            return await ready()
+        }
+        2
+    })
+}";
+    completes(later, &["drop 1"]);
+    stops(later, 0, &[], &["drop 1"]);
+}
+
+#[test]
+fn leaving_from_other_value_positions_releases_everything() {
+    let leave = "unsafe {
+        if true {
+            return 5
+        }
+        2
+    }";
+    // (statement, released in order before the result is printed)
+    let cases: [(&str, &[&str]); 5] = [
+        ("const pair = ([1], EARLY)", &["drop 1"]),
+        ("const n = held(Holder.full([1]), EARLY)", &["drop 1"]),
+        ("const n = maybe([1], EARLY)", &["drop 1"]),
+        (
+            "var xs = [[0]]\n    xs.append(unsafe {
+        if true {
+            return 5
+        }
+        [2]
+    })",
+            &["drop array", "drop 0"],
+        ),
+        (
+            "var xs = [[0]]\n    xs[0] = [[1], unsafe {
+        if true {
+            return 5
+        }
+        [2]
+    }][0]",
+            &["drop 1", "drop array", "drop 0"],
+        ),
+    ];
+    for (statement, drops) in cases {
+        let statement = statement.replace("EARLY", leave);
+        let mut trace = drops.to_vec();
+        trace.push("5");
+        returns(
+            &format!("fn run() -> Int {{\n    {statement}\n    return 0\n}}"),
+            &trace,
+        );
+    }
+    // A `throw` out of the same position, caught by the caller.
+    returns(
+        "fn inner() throws Failure -> Int {
+    return one([1], unsafe {
+        if true {
+            throw Failure.failed()
+        }
+        2
+    })
+}
+fn run() -> Int {
+    do {
+        return try inner()
+    } catch error {
+    }
+    return 5
+}",
+        &["drop 1", "5"],
+    );
+}
+
+#[test]
+fn a_child_future_declared_inside_unsafe_is_released_with_the_frame() {
+    let work = "async fn work() -> Int {
+    return unsafe {
+        taskgroup {
+            async const child = numbers()
+            const values = [1]
+            const x = await ready()
+        }
+        2
+    }
+}";
+    completes(work, &["drop 1", "drop 70"]);
+    // Cancellation releases the group's children before the other owners; the
+    // destroy path releases newest first.
+    check(
+        work,
+        End::Cancel { resumes: 0 },
+        &[
+            "complete 0",
+            "drop 70",
+            "drop 1",
+            "cancelled 1",
+            "destroying",
+        ],
+    );
+    check(
+        work,
+        End::Destroy { resumes: 0 },
+        &["complete 0", "destroying", "drop 1", "drop 70"],
     );
 }
