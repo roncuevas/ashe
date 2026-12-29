@@ -1,6 +1,6 @@
 # AI-3: Ashe Context (design)
 
-**Status:** approved by the user on 2026-12-28 with decisions I1-I6 (section 9). Only delivery 3a (the snapshot, section 7) is authorized; 3b waits until 3a is integrated. **Nothing of 3b is implemented.** It follows the [AI-2 review](AI_NATIVE_AI2_REVIEW.md) and section 12 of the [slice 2 design](AI_NATIVE_AI2_SLICE2_DESIGN.md). MCP, LSP and agent campaigns are not part of it.
+**Status:** approved by the user on 2026-12-28 with decisions I1-I6 (section 9). 3a (the snapshot) is closed through PR #150 (`b69abf5`, section 10). 3b was authorized after it and is delivered for review: budgets in section 11, results in section 12. It follows the [AI-2 review](AI_NATIVE_AI2_REVIEW.md) and section 12 of the [slice 2 design](AI_NATIVE_AI2_SLICE2_DESIGN.md). MCP, LSP and agent campaigns are not part of it.
 
 ## 1. Purpose
 
@@ -35,9 +35,9 @@ Whole declarations only, in this order; inside a tier by `(package, module, file
 | 2 | Functions the target calls or names | Signature |
 | 3 | Root-package declarations that use the target | Functions: signature; others, which have no signature: source. With the places of use |
 
-Only direct edges: nothing is followed transitively. Edges come from the resolver's records, never from text. A declaration appears once, at its lowest tier, and carries its places of use whatever the tier; the target never repeats. Generated functions are signatures only, as their bodies are placeholders. Dependency and `Std` declarations appear in tiers 1 and 2.
+Only direct edges: nothing is followed transitively. Edges come from the resolver's records, never from text, so they share its limits: a type written on a local binding is not recorded, and packages reject imported types there (#116). This stays an open accuracy debt of the context. A declaration appears once, at its lowest tier, and carries its places of use whatever the tier; the target never repeats. Generated functions are signatures only, as their bodies are placeholders. Dependency and `Std` declarations appear in tiers 1 and 2.
 
-A **source** text is exactly the declaration's range in the analyzed file, so comments inside it stay and comments before it are not included (I5). Reliable association of documentation with declarations is AI-4; adding it later is not excluded. A **signature** text is the one `ashe symbols` renders from the syntax tree, not a slice of the file.
+A **source** text is exactly the declaration's range in the analyzed file, so comments inside it stay and comments before it are not included (I5). The range starts at the declaring keyword (`fn`, `async`, `struct`, …): `public`, `package` and `@export` come before it, so each item carries `visibility` and the export annotation is not reported. A fragment therefore does not necessarily contain the declaration's original modifiers, and it is **not guaranteed to compile on its own**: it is reading material, not a program. Reliable association of documentation with declarations is AI-4; adding it later is not excluded. A **signature** text is the one `ashe symbols` renders from the syntax tree, not a slice of the file.
 
 ## 5. Budget
 
@@ -59,7 +59,7 @@ The order of section 4 is total, and the answer is a prefix of it: items are tak
   "target": id,
   "truncated": bool,
   "items": [ {"id", "tier", "form": "source"|"signature", "text",
-              "file", "range", "origin", "uses": [range…]} ],
+              "file", "range", "origin", "visibility", "uses": [range…]} ],
   "omitted": [ {"id", "tier", "bytes"} ],
   "files": [ {"file", "sha256"} ] }
 ```
@@ -83,7 +83,7 @@ The existing commands move onto it with byte-for-byte identical output.
 As delivered in 3a (`ashe_query::Snapshot`):
 
 - `Snapshot::load(root, generated, Facts)`; `Facts` says whether to record types, references and bindings (parameters, locals, members).
-- It answers `symbols`, `references`, `types`, `text(file, range)` and `digest(file)`. Asking for something not recorded panics instead of returning an incomplete answer.
+- It answers `symbols`, `references`, `types`, `text(file, range)` and `digest(file)`. Asking for something not recorded is `QueryError::NotRecorded`, never an incomplete answer.
 - `package_references` and `package_types` are one load and one question. `package_symbols` shares the load and the semantic gate but builds no snapshot, as a listing retains nothing; going through one raised its peak memory.
 - The uses *inside* a declaration, which only `ashe-context` needs, are left to 3b with their consumer.
 - Each `references` call rebuilds its index, so its cost grows with the package: see section 10.
@@ -156,3 +156,51 @@ Base `6e2816c` (`main` when delivered) against the delivered binary, macOS ARM64
 | 9,601 | 22 ms | 110-118 ms | 0.14 ms |
 
 `references` on a snapshot still grows with the package, because each call rebuilds its index. 3b should ask few questions, or add a reusable index with its measurement.
+
+#150 merged as `b69abf5`; CI on `main` then passed at the first attempt (Ubuntu, Fedora 44 and the three fuzzers), which closes 3a.
+
+## 11. Delivery 3b: performance budgets
+
+Fixed before implementation. They are not changed after seeing results; a result outside them is fixed or reported as failed.
+
+Release builds, the same host for both sides, interleaved runs, paired median with its 95 % interval (`benchmarks/ai-native/ab_check_latency.py`). "`references`" means `ashe references --symbol` for the same declaration on the same package.
+
+| # | Workload | Budget |
+|---|---|---|
+| B1 | `context` against `references`; small, medium and large fixtures | latency ≤ +2 ms; peak RSS ≤ +2 MiB (the figures of section 8) |
+| B2 | `check`, `build`, `run`, `symbols`, `references`, `types` against `main`; standard fixtures | peak RSS ≤ +0.5 MiB |
+| B3 | `context` against `references`; large fixture with ten times the modules | latency ≤ 1.25 times; peak RSS ≤ 1.10 times |
+| B4 | `context` growth from the large fixture to the one ten times larger | latency ≤ 12 times |
+| B5 | A declaration used by 1,000 others, with a budget that includes them all, against `references` of it | latency ≤ +5 ms; peak RSS ≤ +4 MiB (the figures approved for `types` over 1,000 expressions) |
+
+- Latency is judged only when the A/A control on the same host, at the same time, shows an interval narrower than the budget. Otherwise it is **inconclusive**: reported with its samples, and not counted as passing. The 0.25 ms gate of existing commands stays suspended (#133).
+- A reusable reference index is added only if B1, B3 or B4 fails and the index rebuild is shown to be the cause.
+
+## 12. Delivery 3b: results
+
+macOS ARM64, Release, a shared host under heavy load from other work. Base `b69abf5`. Raw data of every run, failed, passing and inconclusive: `benchmarks/ai-native/results/ai3b-run*.json`.
+
+**Behaviour.** `symbols`, `references`, `types` and `check` against base over the repository's inputs, 2,020 comparisons including stderr and exit status: no difference. Hand-written expectations cover each tier, every budget step, the omissions, targets and refusals, a dependency, `Std` and generated code (`crates/ashe-cli/tests/symbols/context.rs`).
+
+Three runs, all kept. Run 1 measured a first version; runs 2 and 3 measured the same binary (identical SHA-256), before and after merging documentation from `main`.
+
+| Budget | Run 1 (first version) | Run 2 | Run 3 (merged HEAD) |
+|---|---|---|---|
+| B1 latency, large | not judged here | **inconclusive** (+0.29 ms, A/A interval 3.8 ms) | within (-0.03 ms, A/A 0.6 ms) |
+| B1 memory | | +0.16 MiB at most | +0.17 MiB at most |
+| B2 memory | **over**: `symbols` +0.59 MiB | +0.25 MiB at most | +0.33 MiB at most |
+| B3 latency, memory | | 0.99, 1.01 times | 1.00, 1.00 times |
+| B4 | | 5.9 times | 5.3 times |
+| B5 | **over**: +9.8 ms, +5.2 MiB | +3.1 ms, +1.05 MiB | +4.1 ms, +0.77 MiB |
+
+B1 latency on small and medium fixtures was within budget in runs 2 and 3. On 2026-12-28 the owner accepted a performance exception for experimental noise: an inconclusive result is neither a budget met nor evidence that there is no regression, and a result within budget on this host does not show that either.
+
+No reference index was added: B1, B3 and B4 do not call for it.
+
+**A first version failed two budgets** (run 1). It built the whole response as one JSON tree: B5 was +9.8 ms and +5.2 MiB. Printing one element at a time, with identical output, brought it within budget. The same run had `symbols` on the large fixture at +0.59 MiB, over B2.
+
+**B2 is narrower than the noise of the macOS allocator.** Copies of one build that differ only in `LC_UUID` differ by up to 0.7 MiB in peak memory on the large fixture, more than the 0.5 MiB budget; the difference is in freed heap pages. A single pair of binaries therefore passes or fails partly by chance, and a B2 result within budget is not by itself evidence that the fix removed the earlier excess. Measuring eight copies of each build (`uuid_memory.py`), `check`, `symbols`, `references` and `types` differ from base by -0.02 to +0.05 MiB pooled in run 2 and -0.09 to +0.09 MiB in run 3. The method is proposed for later gates in #133. The samples of runs 2 and 3 were taken without checking each process's output, which the benchmark policy requires; with the output verified (run 4, same binaries) the pooled difference is -0.13 to +0.05 MiB.
+
+**Run 5, the definitive HEAD.** `main` then added the request access-policy module (#156, the first slice of #102), which changed the binary, so the whole matrix ran again against that `main`. All within budget: B1 +0.06 ms and +0.13 MiB at most; B2 +0.08 MiB at most; B3 1.01 and 1.00 times; B4 7.3 times; B5 +4.3 ms and +0.98 MiB; over UUIDs -0.05 to +0.12 MiB. The same reading applies as for the runs above. This control was added after seeing the failure; the budget itself was not changed. Later memory budgets on macOS should be stated over several identities.
+
+**Not covered.** A type written on a local binding is not an edge (section 4). Linux memory and latency were not measured. Whether the context is sufficient for a task, or saves tokens, was not measured and is not claimed.

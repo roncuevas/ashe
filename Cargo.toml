@@ -3,6 +3,7 @@ members = [
     "crates/ashe-ast",
     "crates/ashe-cli",
     "crates/ashe-codegen-llvm",
+    "crates/ashe-context",
     "crates/ashe-ir",
     "crates/ashe-lexer",
     "crates/ashe-loader",

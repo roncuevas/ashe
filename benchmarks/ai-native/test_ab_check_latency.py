@@ -40,6 +40,18 @@ class QueryCommandTests(unittest.TestCase):
             self.assertEqual(ab.query_command("ashe", "references", Path(d), symbol)[-1], symbol["id"])
 
 
+class ContextTests(unittest.TestCase):
+    def test_context_asks_about_the_same_declaration_with_a_budget(self):
+        symbol = {"id": "Hub.main#function:hub"}
+        command = ab.query_command("ashe", "context", Path("p"), symbol)
+        self.assertEqual(command[-4:], ["--symbol", symbol["id"], "--budget", str(ab.CONTEXT_BUDGET)])
+
+    def test_the_hub_is_declared_first_and_used_by_the_others(self):
+        source = ab.hub_project(3)["Sources/main.ashe"]
+        self.assertTrue(source.startswith("fn hub("))
+        self.assertEqual(source.count("return hub("), 3)
+
+
 class SameBinaryTests(unittest.TestCase):
     def _binaries(self, directory: str, first: str, second: str) -> dict:
         paths = {"baseline": Path(directory) / "a", "candidate": Path(directory) / "b"}

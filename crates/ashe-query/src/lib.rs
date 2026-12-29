@@ -7,6 +7,7 @@
 mod collect;
 mod locals;
 mod members;
+mod neighborhood;
 mod positions;
 mod references;
 mod signature;
@@ -21,6 +22,7 @@ use ashe_loader::{GeneratedModules, LoadError};
 use ashe_modules::SourceFile;
 use ashe_semantics::SemanticError;
 
+pub use neighborhood::{DeclarationQuery, Declared, Neighborhood, User};
 pub use references::{
     Origin, Place, ReferenceQuery, References, Related, Target, package_references,
 };
@@ -57,6 +59,10 @@ pub enum QueryError {
     /// A [`Snapshot`] was asked for something it did not record; it needs
     /// these facts. The `package_*` queries always record what they ask.
     NotRecorded(Facts),
+    /// The id names a member, parameter or local where a declaration is needed.
+    NotTopLevel(String),
+    /// The file is fine, but no declaration holds this byte.
+    NoDeclarationAtPosition { file: String, offset: usize },
 }
 
 /// Lists the top-level declarations of the package rooted at `root`, sorted by

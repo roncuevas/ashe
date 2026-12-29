@@ -71,7 +71,9 @@ fn report(root: &std::path::Path, error: QueryError) {
         }
         QueryError::UnknownFile(_)
         | QueryError::NoTypeAtPosition { .. }
-        | QueryError::NotRecorded(_) => {
+        | QueryError::NotRecorded(_)
+        | QueryError::NotTopLevel(_)
+        | QueryError::NoDeclarationAtPosition { .. } => {
             unreachable!("`references` asks for no types, and records what it asks")
         }
     }

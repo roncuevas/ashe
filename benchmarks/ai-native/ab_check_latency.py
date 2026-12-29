@@ -7,14 +7,20 @@ peak RSS, and a 95% bootstrap interval for the median paired difference
 (candidate minus baseline). Each report records the SHA-256 of both binaries,
 the repository revision and the host, so a result can be tied to its inputs.
 
-For `run`, `references`, `references-position` and `types` the expected output
-is the baseline's, and both binaries must print it byte for byte. The queries
-ask about the first declaration `symbols` lists. `--large-modules` grows the
-large class to see how costs scale.
+For `run`, `references`, `references-position`, `types` and `context` the
+expected output is the baseline's, and both binaries must print it byte for
+byte. The queries ask about the first declaration `symbols` lists.
+`--large-modules` grows the large class to see how costs scale, and
+`--hub-users N` measures one package whose first declaration N others use.
+
+`--baseline-command` runs the baseline side with another query, to compare two
+commands of one build (`context` against `references`); each side must then
+repeat its own first output.
 
 Usage:
   ab_check_latency.py --baseline BIN --candidate BIN --output OUT.json
-                      [--command NAME] [--large-modules N] [--same-binary]
+                      [--command NAME] [--baseline-command NAME]
+                      [--large-modules N] [--hub-users N] [--same-binary]
                       [--warmup 5] [--repeats 60]
 """
 
@@ -59,12 +65,17 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-QUERIES = ("references", "references-position", "types")
+QUERIES = ("references", "references-position", "types", "context")
+# Larger than any fixture's context, so `context` returns everything.
+CONTEXT_BUDGET = 100_000_000
 COMMANDS = ("check", "build", "run", "symbols", *QUERIES)
 
 
 def query_command(binary: str, command: str, target: Path, symbol: dict) -> list[str]:
     """The query `command` about one record of the `symbols` document."""
+    if command == "context":
+        return [binary, "context", "--format", "json", str(target),
+                "--symbol", symbol["id"], "--budget", str(CONTEXT_BUDGET)]
     if command == "types":
         return [binary, "types", "--format", "json", str(target), "--file", symbol["file"]]
     argv = [binary, "references", "--format", "json", str(target)]
@@ -74,6 +85,17 @@ def query_command(binary: str, command: str, target: Path, symbol: dict) -> list
     source = (target / symbol["file"]).read_bytes()
     offset = source.index(symbol["name"].encode(), symbol["range"]["start"])
     return [*argv, "--file", symbol["file"], "--offset", str(offset)]
+
+
+def hub_project(users: int) -> dict[str, str]:
+    """A package whose first declaration `users` functions call."""
+    lines = ["fn hub(_ n: copy Int) -> Int { return n }"]
+    lines += [f"fn user{i}() -> Int {{ return hub({i}) }}" for i in range(users)]
+    lines.append("fn main() { print(user0()) }")
+    return {
+        "Package.ashe": 'package "Hub" {\n    version "0.1.0"\n}\n',
+        "Sources/main.ashe": "\n".join(lines) + "\n",
+    }
 
 
 def stdout_of(command: list[str]) -> str:
@@ -103,7 +125,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--baseline", type=Path, required=True)
     p.add_argument("--candidate", type=Path, required=True)
     p.add_argument("--command", choices=COMMANDS, default="check")
+    p.add_argument("--baseline-command", choices=QUERIES)
     p.add_argument("--large-modules", type=int, default=mcl.LARGE_MODULES)
+    p.add_argument("--hub-users", type=int, default=0)
     p.add_argument("--warmup", type=int, default=5)
     p.add_argument("--repeats", type=int, default=60)
     p.add_argument("--output", type=Path, required=True)
@@ -112,6 +136,11 @@ def main(argv: list[str] | None = None) -> int:
     a = p.parse_args(argv)
     if a.repeats < 1 or a.warmup < 0:
         p.error("--repeats must be at least 1 and --warmup at least 0")
+    if a.baseline_command and a.command not in QUERIES:
+        p.error("--baseline-command compares two queries")
+    if a.hub_users and a.command not in QUERIES:
+        p.error("--hub-users is for queries")
+    commands = {"baseline": a.baseline_command or a.command, "candidate": a.command}
     for flag, path in (("--baseline", a.baseline), ("--candidate", a.candidate)):
         if not path.is_file():
             p.error(f"{flag} is not a file: {path}")
@@ -130,6 +159,8 @@ def main(argv: list[str] | None = None) -> int:
         medium = work / "medium"
         shutil.copytree(mcl.MEDIUM, medium, ignore=shutil.ignore_patterns(".ashe"))
         classes = {"small": small, "medium": medium, "large": large}
+        if a.hub_users:
+            classes = {"hub": mcl.write_files(work / "hub", hub_project(a.hub_users))}
         expected: dict[str, bytes] = {}
         if a.command == "symbols":
             # `symbols` reads packages only; the expected documents do not come
@@ -149,14 +180,14 @@ def main(argv: list[str] | None = None) -> int:
             for name, target in classes.items():
                 for binary in binaries.values():
                     measure_symbols.verify(binary, target, expected[name])
-        elif a.command in QUERIES:
+        elif a.command in QUERIES and not a.hub_users:
             package = work / "small-package"
             mcl.write_files(package, {
                 "Package.ashe": 'package "SmallQueries" {\n    version "0.1.0"\n}\n',
                 "Sources/main.ashe": mcl.SMALL.read_text(),
             })
             classes["small"] = package
-        elif a.command == "run":
+        elif a.command == "run" or a.command in QUERIES:
             pass  # The expected output is the baseline's, taken below.
         else:
             for target in classes.values():
@@ -172,9 +203,10 @@ def main(argv: list[str] | None = None) -> int:
         def invocation(label: str, name: str, target: Path) -> tuple[list[str], str]:
             binary = str(binaries[label])
             if a.command in QUERIES:
-                return query_command(binary, a.command, target, asked[name]), expected[name]
+                return (query_command(binary, commands[label], target, asked[name]),
+                        expected[label, name])
             if a.command == "run":
-                return [binary, "run", str(target)], expected[name]
+                return [binary, "run", str(target)], expected[label, name]
             if a.command == "symbols":
                 return measure_symbols.symbols_command(binaries[label], target), expected[name].decode()
             if a.command == "build":
@@ -184,8 +216,15 @@ def main(argv: list[str] | None = None) -> int:
 
         if a.command == "run" or a.command in QUERIES:
             for name, target in classes.items():
-                expected[name] = ""
-                expected[name] = stdout_of(invocation("baseline", name, target)[0])
+                # Two commands each repeat their own output; otherwise the
+                # candidate must print the baseline's.
+                own = {}
+                for label in binaries:
+                    expected[label, name] = ""
+                    own[label] = stdout_of(invocation(label, name, target)[0])
+                for label in binaries:
+                    same_command = commands["baseline"] == commands["candidate"]
+                    expected[label, name] = own["baseline" if same_command else label]
 
         pairs: dict[str, list[float]] = {name: [] for name in classes}
         rss_pairs: dict[str, list[float]] = {name: [] for name in classes}
@@ -215,6 +254,8 @@ def main(argv: list[str] | None = None) -> int:
 
         report: dict = {
             "command": a.command,
+            "baseline_command": commands["baseline"],
+            "hub_users": a.hub_users,
             "large_modules": a.large_modules,
             "same_binary": a.same_binary,
             "loadavg_before_run": load_before,

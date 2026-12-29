@@ -68,11 +68,15 @@ LAYERS: dict[str, frozenset[str]] = {
             "ashe-semantics",
         }
     ),
+    # Budgeted source context (AI-3). Optional: it consumes the query layer, and
+    # nothing below the CLI may use it.
+    "ashe-context": frozenset({"ashe-ast", "ashe-query"}),
     # The top layer: may use anything in the workspace, and nothing may use it.
     "ashe-cli": frozenset(
         {
             "ashe-ast",
             "ashe-codegen-llvm",
+            "ashe-context",
             "ashe-ir",
             "ashe-lexer",
             "ashe-loader",
