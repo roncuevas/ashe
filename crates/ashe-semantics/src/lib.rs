@@ -10,7 +10,7 @@ mod recording;
 
 use analyzer::Analyzer;
 pub use analyzer::is_valid_portable_c_identifier;
-pub use diagnostics::{SemanticError, SemanticErrorKind};
+pub use diagnostics::{InstantiationLimit, SemanticError, SemanticErrorKind};
 use generic_inference::*;
 use recording::{DefinitionId, Recorder};
 pub use recording::{
@@ -130,11 +130,24 @@ pub enum Type {
     TypeParameter(String),
     Enum(String),
     Struct(String),
+    /// An application `Name<Arguments>` of a generic struct (CORE-3c). Its payload
+    /// is boxed so that `Type` keeps its size; see [`GenericStructApplication`].
+    GenericStruct(Box<GenericStructApplication>),
     Optional(Box<Type>),
     /// An inferred, single-owner handle returned by calling an `async fn`.
     /// Source code cannot name this type directly.
     Future(Box<Type>, Option<Box<Type>>),
     Unit,
+}
+
+/// The payload of [`Type::GenericStruct`]. `declaration` is the canonical name of
+/// the generic declaration, which is the nominal identity: homonymous declarations
+/// from different modules or packages are different types. Equality is structural
+/// over the declaration and the arguments; no layout is part of it.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct GenericStructApplication {
+    pub declaration: String,
+    pub arguments: Vec<Type>,
 }
 
 /// Results needed by later compiler stages.

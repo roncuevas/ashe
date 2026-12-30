@@ -129,14 +129,29 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
     pub(super) fn collect_struct_names(&mut self) {
         for declaration in &self.program.structs {
-            if is_builtin_type_name(&declaration.name)
+            let taken = is_builtin_type_name(&declaration.name)
                 || self.enum_cases.contains_key(&declaration.name)
-                || !self.struct_names.insert(declaration.name.clone())
-            {
+                || self.generic_structs.is_declared(&declaration.name);
+            if declaration.type_parameters.is_empty() {
+                if taken || !self.struct_names.insert(declaration.name.clone()) {
+                    self.error(
+                        SemanticErrorKind::DuplicateStruct(declaration.name.clone()),
+                        declaration.span,
+                    );
+                }
+            } else if taken || self.struct_names.contains(&declaration.name) {
                 self.error(
                     SemanticErrorKind::DuplicateStruct(declaration.name.clone()),
                     declaration.span,
                 );
+            } else {
+                let parameters = declaration
+                    .type_parameters
+                    .iter()
+                    .map(|parameter| parameter.name.clone())
+                    .collect();
+                self.generic_structs
+                    .register(&declaration.name, parameters, declaration.span);
             }
         }
     }
@@ -147,6 +162,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             if is_builtin_type_name(name)
                 || self.enum_cases.contains_key(name)
                 || self.struct_names.contains(name)
+                || self.generic_structs.is_declared(name)
                 || self.protocol_names.contains(name)
                 || self.type_alias_declarations.contains_key(name)
             {
@@ -215,10 +231,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 
     pub(super) fn collect_type_conformances(&mut self) {
+        // Generic declarations are checked by `validate_generic_struct_declarations`
+        // (structs) or are outside the scope of CORE-3c (enums).
         for (name, conformances, span, type_) in self
             .program
             .structs
             .iter()
+            .filter(|declaration| declaration.type_parameters.is_empty())
             .map(|declaration| {
                 (
                     declaration.name.as_str(),
@@ -227,14 +246,20 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     Type::Struct(declaration.name.clone()),
                 )
             })
-            .chain(self.program.enums.iter().map(|declaration| {
-                (
-                    declaration.name.as_str(),
-                    &declaration.conformances,
-                    declaration.span,
-                    Type::Enum(declaration.name.clone()),
-                )
-            }))
+            .chain(
+                self.program
+                    .enums
+                    .iter()
+                    .filter(|declaration| declaration.type_parameters.is_empty())
+                    .map(|declaration| {
+                        (
+                            declaration.name.as_str(),
+                            &declaration.conformances,
+                            declaration.span,
+                            Type::Enum(declaration.name.clone()),
+                        )
+                    }),
+            )
         {
             let mut seen = HashSet::new();
             for protocol in conformances {
@@ -321,7 +346,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 
     pub(super) fn collect_enum_payloads(&mut self) {
-        for declaration in &self.program.enums {
+        // Generic enums have no concrete payloads until CORE-3d.
+        for declaration in self
+            .program
+            .enums
+            .iter()
+            .filter(|declaration| declaration.type_parameters.is_empty())
+        {
             for case in &declaration.cases {
                 let payload_types = case
                     .payload_types
