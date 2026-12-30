@@ -7,7 +7,7 @@ const GENERIC_INSTANCE_INDEX_THRESHOLD: usize = 64;
 impl<'source, 'program> Analyzer<'source, 'program> {
     /// Canonical key of a specialization's argument list. Synthetic `Result`
     /// enums are encoded by their components, never by their discovery-order name.
-    fn instance_key(&self, type_arguments: &[Type]) -> Vec<u8> {
+    pub(super) fn instance_key(&self, type_arguments: &[Type]) -> Vec<u8> {
         canonical_key(type_arguments, &|name| {
             self.synthetic_result_components(name)
         })

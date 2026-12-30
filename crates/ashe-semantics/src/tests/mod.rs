@@ -420,6 +420,7 @@ mod ffi;
 #[path = "functions_and_errors.rs"]
 mod functions_and_errors;
 mod generic_declarations;
+mod generic_expansion;
 #[path = "generics_protocols.rs"]
 mod generics_protocols;
 mod integer_kinds;

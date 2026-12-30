@@ -45,6 +45,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 self.is_copyable_type_with_seen(inner, seen)
             }
             Type::Future(..) => false,
+            // Per-instance Copyable is derived from substituted fields in CORE-3c-4
+            // (design D3). Until then an instance is conservatively not Copyable.
+            Type::GenericStruct(_) => false,
             Type::Tuple(elements) => elements
                 .iter()
                 .all(|element| self.is_copyable_type_with_seen(element, seen)),

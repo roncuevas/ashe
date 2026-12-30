@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use ashe_ast::{Expression, ExpressionKind};
 
-use super::{Type, is_assignable};
+use super::{GenericStructApplication, Type, is_assignable};
 
 pub(super) fn infer_type_arguments(
     expected: &Type,
@@ -33,6 +33,16 @@ pub(super) fn infer_type_arguments(
             output_matches && error_matches
         }
         (Type::Optional(expected), actual) => infer_type_arguments(expected, actual, substitutions),
+        (Type::GenericStruct(expected), Type::GenericStruct(actual))
+            if expected.declaration == actual.declaration
+                && expected.arguments.len() == actual.arguments.len() =>
+        {
+            expected
+                .arguments
+                .iter()
+                .zip(&actual.arguments)
+                .all(|(expected, actual)| infer_type_arguments(expected, actual, substitutions))
+        }
         (Type::Tuple(expected), Type::Tuple(actual)) if expected.len() == actual.len() => expected
             .iter()
             .zip(actual)
@@ -41,28 +51,138 @@ pub(super) fn infer_type_arguments(
     }
 }
 
+/// Substitutes type parameters with no budget. Use [`substitute_type_within`]
+/// for input whose size is not bounded by the program's own declarations.
 pub(super) fn substitute_type(type_: &Type, substitutions: &HashMap<String, Type>) -> Type {
-    match type_ {
-        Type::TypeParameter(name) => substitutions
-            .get(name)
-            .cloned()
-            .unwrap_or_else(|| type_.clone()),
-        Type::Array(inner) => Type::Array(Box::new(substitute_type(inner, substitutions))),
-        Type::Optional(inner) => Type::Optional(Box::new(substitute_type(inner, substitutions))),
-        Type::Future(output, error) => Type::Future(
-            Box::new(substitute_type(output, substitutions)),
-            error
-                .as_ref()
-                .map(|error| Box::new(substitute_type(error, substitutions))),
-        ),
-        Type::Tuple(elements) => Type::Tuple(
-            elements
+    let mut unlimited = usize::MAX;
+    substitute_type_within(type_, substitutions, &mut unlimited)
+        .expect("an unlimited budget cannot be exhausted")
+}
+
+/// Substitutes type parameters while charging `budget` one unit per node built.
+/// A replacement is charged for every node it clones, before the clone. Returns
+/// `None` when the budget runs out, so the work stops before it allocates more
+/// than the budget (CORE-3c-2, `semantic.instantiation_limit_exceeded`).
+pub(super) fn substitute_type_within(
+    type_: &Type,
+    substitutions: &HashMap<String, Type>,
+    budget: &mut usize,
+) -> Option<Type> {
+    Some(match type_ {
+        Type::TypeParameter(name) => match substitutions.get(name) {
+            Some(replacement) => {
+                charge_type_nodes(replacement, budget)?;
+                replacement.clone()
+            }
+            None => {
+                charge(budget, 1)?;
+                type_.clone()
+            }
+        },
+        Type::Array(inner) => {
+            charge(budget, 1)?;
+            Type::Array(Box::new(substitute_type_within(
+                inner,
+                substitutions,
+                budget,
+            )?))
+        }
+        Type::Optional(inner) => {
+            charge(budget, 1)?;
+            Type::Optional(Box::new(substitute_type_within(
+                inner,
+                substitutions,
+                budget,
+            )?))
+        }
+        Type::Future(output, error) => {
+            charge(budget, 1)?;
+            let output = substitute_type_within(output, substitutions, budget)?;
+            let error = match error {
+                Some(error) => Some(Box::new(substitute_type_within(
+                    error,
+                    substitutions,
+                    budget,
+                )?)),
+                None => None,
+            };
+            Type::Future(Box::new(output), error)
+        }
+        Type::Tuple(elements) => {
+            charge(budget, 1)?;
+            Type::Tuple(
+                elements
+                    .iter()
+                    .map(|element| substitute_type_within(element, substitutions, budget))
+                    .collect::<Option<Vec<_>>>()?,
+            )
+        }
+        Type::GenericStruct(application) => {
+            charge(budget, 1)?;
+            let arguments = application
+                .arguments
                 .iter()
-                .map(|element| substitute_type(element, substitutions))
-                .collect(),
-        ),
-        _ => type_.clone(),
+                .map(|argument| substitute_type_within(argument, substitutions, budget))
+                .collect::<Option<Vec<_>>>()?;
+            Type::GenericStruct(Box::new(GenericStructApplication {
+                declaration: application.declaration.clone(),
+                arguments,
+            }))
+        }
+        _ => {
+            charge(budget, 1)?;
+            type_.clone()
+        }
+    })
+}
+
+fn charge(budget: &mut usize, cost: usize) -> Option<()> {
+    *budget = budget.checked_sub(cost)?;
+    Some(())
+}
+
+/// Charges every node of `type_` against `budget`. Stops as soon as the budget is
+/// spent, so counting a large type costs at most the budget.
+pub(super) fn charge_type_nodes(type_: &Type, budget: &mut usize) -> Option<()> {
+    charge(budget, 1)?;
+    match type_ {
+        Type::Array(inner) | Type::Optional(inner) => charge_type_nodes(inner, budget),
+        Type::Future(output, error) => {
+            charge_type_nodes(output, budget)?;
+            match error {
+                Some(error) => charge_type_nodes(error, budget),
+                None => Some(()),
+            }
+        }
+        Type::Tuple(elements) => elements
+            .iter()
+            .try_for_each(|element| charge_type_nodes(element, budget)),
+        Type::GenericStruct(application) => application
+            .arguments
+            .iter()
+            .try_for_each(|argument| charge_type_nodes(argument, budget)),
+        _ => Some(()),
     }
+}
+
+/// Whether the nesting of `type_` is at most `levels`. Its recursion is bounded
+/// by `levels`, not by the size of the type.
+pub(super) fn nesting_within(type_: &Type, levels: usize) -> bool {
+    let children: Vec<&Type> = match type_ {
+        Type::Array(inner) | Type::Optional(inner) => vec![inner],
+        Type::Future(output, error) => std::iter::once(output.as_ref())
+            .chain(error.as_deref())
+            .collect(),
+        Type::Tuple(elements) => elements.iter().collect(),
+        Type::GenericStruct(application) => application.arguments.iter().collect(),
+        _ => return true,
+    };
+    if levels == 0 {
+        return false;
+    }
+    children
+        .into_iter()
+        .all(|child| nesting_within(child, levels - 1))
 }
 
 pub(super) fn contains_type_parameter(type_: &Type) -> bool {
@@ -73,6 +193,9 @@ pub(super) fn contains_type_parameter(type_: &Type) -> bool {
             contains_type_parameter(output) || error.as_deref().is_some_and(contains_type_parameter)
         }
         Type::Tuple(elements) => elements.iter().any(contains_type_parameter),
+        Type::GenericStruct(application) => {
+            application.arguments.iter().any(contains_type_parameter)
+        }
         _ => false,
     }
 }
@@ -84,6 +207,10 @@ pub(super) fn first_type_parameter_name(type_: &Type) -> Option<String> {
         Type::Future(output, error) => first_type_parameter_name(output)
             .or_else(|| error.as_deref().and_then(first_type_parameter_name)),
         Type::Tuple(elements) => elements.iter().find_map(first_type_parameter_name),
+        Type::GenericStruct(application) => application
+            .arguments
+            .iter()
+            .find_map(first_type_parameter_name),
         _ => None,
     }
 }
@@ -104,6 +231,10 @@ pub(super) fn homeomorphically_embeds(older: &Type, newer: &Type) -> bool {
         Type::Tuple(elements) => elements
             .iter()
             .any(|element| homeomorphically_embeds(older, element)),
+        Type::GenericStruct(application) => application
+            .arguments
+            .iter()
+            .any(|argument| homeomorphically_embeds(older, argument)),
         _ => false,
     };
     if embeds_child {
@@ -126,6 +257,14 @@ pub(super) fn homeomorphically_embeds(older: &Type, newer: &Type) -> bool {
             .iter()
             .zip(new)
             .all(|(old, new)| homeomorphically_embeds(old, new)),
+        (Type::GenericStruct(old), Type::GenericStruct(new))
+            if old.declaration == new.declaration && old.arguments.len() == new.arguments.len() =>
+        {
+            old.arguments
+                .iter()
+                .zip(&new.arguments)
+                .all(|(old, new)| homeomorphically_embeds(old, new))
+        }
         _ => false,
     }
 }
@@ -186,6 +325,10 @@ pub(super) fn contains_named_type_parameter(type_: &Type, names: &HashSet<String
         Type::Tuple(elements) => elements
             .iter()
             .any(|element| contains_named_type_parameter(element, names)),
+        Type::GenericStruct(application) => application
+            .arguments
+            .iter()
+            .any(|argument| contains_named_type_parameter(argument, names)),
         _ => false,
     }
 }

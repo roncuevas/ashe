@@ -249,6 +249,11 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                 }
                 SemanticErrorKind::MissingStructFields(_) => "semantic.missing_struct_fields",
                 SemanticErrorKind::RecursiveStruct(_) => "semantic.recursive_struct",
+                // Wrong number of type arguments is an argument-count error, as for functions.
+                SemanticErrorKind::GenericArgumentCount { .. } => "semantic.argument_count",
+                SemanticErrorKind::InstantiationLimitExceeded { .. } => {
+                    "semantic.instantiation_limit_exceeded"
+                }
                 SemanticErrorKind::DuplicateTypeParameter(_) => "semantic.duplicate_type_parameter",
                 SemanticErrorKind::UnsupportedGenericDeclaration { .. } => {
                     "semantic.generic_declaration_unsupported"

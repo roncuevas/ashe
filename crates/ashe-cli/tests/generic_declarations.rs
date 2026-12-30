@@ -159,3 +159,35 @@ fn package_mode_semantic_queries_fail_with_the_same_boundary_code() {
     assert!(combined(&types).contains(CODE), "{}", combined(&types));
     fs::remove_dir_all(&root).ok();
 }
+
+#[test]
+fn instantiation_budget_and_generic_arity_report_their_codes() {
+    let root = std::env::temp_dir().join(format!("ashe-generic-budget-{}", std::process::id()));
+    let grow = write(
+        &root.join("grow"),
+        "struct Wrap<T> { value: T }\nstruct Grow<T> { next: Grow<Wrap<T>> }\nfn main() {\n    print(1)\n}\n",
+    );
+    let check = ashe(&["check", grow.to_str().unwrap(), "--diagnostics", "json"]);
+    assert!(
+        !check.status.success(),
+        "unbounded nesting must be rejected"
+    );
+    assert!(
+        combined(&check).contains("semantic.instantiation_limit_exceeded"),
+        "{}",
+        combined(&check)
+    );
+
+    let arity = write(
+        &root.join("arity"),
+        "struct Pair<A, B> { first: A, second: B }\nstruct Wrap<T> { pair: Pair<T> }\nfn main() {\n    print(1)\n}\n",
+    );
+    let check = ashe(&["check", arity.to_str().unwrap(), "--diagnostics", "json"]);
+    assert!(!check.status.success(), "a wrong arity must be rejected");
+    assert!(
+        combined(&check).contains("semantic.argument_count"),
+        "{}",
+        combined(&check)
+    );
+    let _ = fs::remove_dir_all(&root);
+}
