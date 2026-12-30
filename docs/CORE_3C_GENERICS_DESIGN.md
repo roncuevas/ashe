@@ -1,6 +1,6 @@
 # CORE-3c: generic `struct` instantiation design
 
-Status: design approved for CORE-3c-1 and CORE-3c-2 only. CORE-3c-3, CORE-3c-4 and CORE-3c-5 are not authorized. CORE-3d to CORE-3g are not authorized. The temporary rejection of generic `struct` declarations stays in place until CORE-3c-4 and its gates pass.
+Status: CORE-3c-1 and CORE-3c-2 are integrated (PR #177, merge `97fc48f`). CORE-3c-3 is authorized in a separate PR after that integration. CORE-3c-4, CORE-3c-5 and CORE-3d to CORE-3g are not authorized. The temporary rejection of generic `struct` declarations stays in place until CORE-3c-4 and its gates pass.
 
 Evidence: [`docs/research/core-3/CORE_3C_INVESTIGATION.md`](research/core-3/CORE_3C_INVESTIGATION.md). Parent plan: [`CORE_3_GENERICS_DESIGN.md`](CORE_3_GENERICS_DESIGN.md) §11.
 
