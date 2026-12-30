@@ -120,13 +120,7 @@ impl AccessPolicy {
         roots: impl IntoIterator<Item = PathBuf>,
         grants: impl IntoIterator<Item = AccessGrant>,
     ) -> Result<Self, InvalidPolicyRoot> {
-        let mut canonical_roots = BTreeSet::new();
-        for root in roots {
-            if !is_normalized_absolute(&root) {
-                return Err(InvalidPolicyRoot);
-            }
-            canonical_roots.insert(root);
-        }
+        let canonical_roots = checked_roots(roots)?;
 
         Ok(Self {
             roots: Some(canonical_roots),
@@ -143,6 +137,24 @@ impl AccessPolicy {
             roots: intersect_roots(self.roots.as_ref(), restriction.roots.as_ref()),
             grants: intersect_grants(self.grants.as_ref(), restriction.grants.as_ref()),
         }
+    }
+
+    /// Narrows this policy to canonical roots without changing its grants.
+    ///
+    /// This lets a request-specific scope restrict server authority without
+    /// copying or reconstructing the server's file-class and operation grants.
+    /// Roots must already be canonical and absolute; this method validates
+    /// their lexical form only.
+    pub fn restricted_to_roots(
+        &self,
+        roots: impl IntoIterator<Item = PathBuf>,
+    ) -> Result<Self, InvalidPolicyRoot> {
+        let restriction = checked_roots(roots)?;
+
+        Ok(Self {
+            roots: intersect_roots(self.roots.as_ref(), Some(&restriction)),
+            grants: self.grants.clone(),
+        })
     }
 
     /// Decides access to an already resolved effective path.
@@ -184,6 +196,19 @@ fn is_normalized_absolute(path: &Path) -> bool {
         && !path
             .components()
             .any(|component| matches!(component, Component::CurDir | Component::ParentDir))
+}
+
+fn checked_roots(
+    roots: impl IntoIterator<Item = PathBuf>,
+) -> Result<BTreeSet<PathBuf>, InvalidPolicyRoot> {
+    let mut checked = BTreeSet::new();
+    for root in roots {
+        if !is_normalized_absolute(&root) {
+            return Err(InvalidPolicyRoot);
+        }
+        checked.insert(root);
+    }
+    Ok(checked)
 }
 
 fn intersect_roots(
@@ -398,6 +423,94 @@ mod tests {
                 &private.join("main.ashe")
             ),
             Decision::Allowed
+        );
+    }
+
+    #[test]
+    fn root_scope_narrows_server_roots_without_changing_grants() {
+        let workspace = root("workspace");
+        let app = workspace.join("app");
+        let outside = root("outside");
+        let server = restrictive(
+            std::slice::from_ref(&workspace),
+            &[
+                grant(Class::Manifest, Operation::ReadContent),
+                grant(Class::Source, Operation::ReadContent),
+            ],
+        );
+        let scoped = server
+            .restricted_to_roots([app.clone(), outside.clone()])
+            .expect("absolute request roots");
+
+        assert_eq!(
+            scoped.decide(
+                Class::Source,
+                Operation::ReadContent,
+                &app.join("main.ashe")
+            ),
+            Decision::Allowed
+        );
+        assert_eq!(
+            scoped.decide(
+                Class::Manifest,
+                Operation::ReadContent,
+                &app.join("Package.ashe")
+            ),
+            Decision::Allowed
+        );
+        assert_eq!(
+            scoped.decide(
+                Class::GeneratedModule,
+                Operation::ReadContent,
+                &app.join("generated.ashe")
+            ),
+            Decision::Denied
+        );
+        assert_eq!(
+            scoped.decide(
+                Class::Source,
+                Operation::ReadContent,
+                &outside.join("secret.ashe")
+            ),
+            Decision::Denied
+        );
+        assert_eq!(
+            server.decide(
+                Class::Source,
+                Operation::ReadContent,
+                &outside.join("secret.ashe")
+            ),
+            Decision::Denied
+        );
+    }
+
+    #[test]
+    fn empty_or_invalid_request_roots_do_not_grant_access_or_echo_paths() {
+        let server = restrictive(
+            &[root("workspace")],
+            &[grant(Class::Source, Operation::ReadContent)],
+        );
+        let empty = server
+            .restricted_to_roots(std::iter::empty())
+            .expect("empty request scope is valid and denies access");
+        assert_eq!(
+            empty.decide(
+                Class::Source,
+                Operation::ReadContent,
+                &root("workspace").join("main.ashe")
+            ),
+            Decision::Denied
+        );
+
+        let invalid_root = PathBuf::from("relative/private");
+        let error = server
+            .restricted_to_roots([invalid_root.clone()])
+            .expect_err("relative request root must be rejected");
+        assert_eq!(error.to_string(), "invalid authorization root");
+        assert!(
+            !error
+                .to_string()
+                .contains(&invalid_root.display().to_string())
         );
     }
 

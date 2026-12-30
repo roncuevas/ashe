@@ -1,0 +1,75 @@
+U6 consecutive policy-aware query measurements
+==============================================
+
+Repository base: c24c1231de868762d4feff00ac9b30ddd33f0ab9
+Host: macOS 27.3.1, arm64, same local Mac as U5
+Rust: 1.100.1 (20ddd0171 2026-11-25)
+Cargo: 1.100.1 (3acc79c0c 2026-11-05)
+Clang: Homebrew 22.1.8
+Build: release, CARGO_INCREMENTAL=0
+Fixture: three-package root -> dependency -> transitive dependency graph;
+         100, 1,000, and 10,000 source files; 3 roots in server policy
+Warmups: 3 per size and measurement path
+Samples: 10 per size; 3 consecutive policy-aware request loads per fresh sample
+Compared paths:
+  fresh_policy_requests: for each of 3 requests, construct the root-restricted
+    effective policy and load/analyze the project with Facts::ALL;
+  one_policy_snapshot_questions: construct one effective policy, load/analyze
+    once with Facts::ALL, then answer 3 symbol questions inside that request.
+Correctness: every fresh request's symbol IDs and logical paths equal those
+  returned by the one-snapshot path. The harness asserts equality in every round.
+Scope: whole query load, dependency resolution, semantic analysis, policy
+  composition, and symbol extraction. No filesystem-operation phase counters.
+Memory: not collected; local RSS sampling remains unavailable in this environment.
+
+Hashes:
+benchmark source sha256 9b9c5584643559989f500c02770979d050ed88e0b2a449ab002d978dad91be52
+benchmark lock sha256   152a07f371080df5b10af3b540a16c7036f2040fe2c4447aa192b43cb1365670
+benchmark binary sha256 2259070b028923bbbb051051df1c2fb0553decaa764be9d350153c7e7fee438e
+
+100 files, 10 samples
+request-scope composition p50=0.005 ms p95=0.009 ms
+fresh policy requests (3) p50=29.780 ms p95=44.427 ms
+one policy snapshot, 3 questions p50=9.950 ms p95=25.360 ms
+paired samples (fresh requests ms, one snapshot ms):
+[(31.949417, 9.953084), (29.780083, 9.629875), (28.962833, 10.091208),
+ (33.089709, 9.745125), (28.906083, 9.695833), (31.087542, 9.950042),
+ (28.448083, 25.360375), (44.427167, 10.008542), (29.405916, 9.747667),
+ (29.538792, 9.704250)]
+
+1,000 files, 10 samples
+request-scope composition p50=0.008 ms p95=0.010 ms
+fresh policy requests (3) p50=292.606 ms p95=327.901 ms
+one policy snapshot, 3 questions p50=96.673 ms p95=112.099 ms
+paired samples (fresh requests ms, one snapshot ms):
+[(289.345834, 91.239459), (272.467292, 93.014542),
+ (312.351292, 104.884042), (286.446250, 112.099375),
+ (327.900625, 97.488166), (292.605542, 105.438833),
+ (297.359459, 96.673458), (289.754541, 91.931125),
+ (272.544458, 91.107375), (292.713167, 90.585541)]
+
+10,000 files, 10 samples
+request-scope composition p50=0.014 ms p95=0.018 ms
+fresh policy requests (3) p50=3,303.289 ms p95=5,981.132 ms
+one policy snapshot, 3 questions p50=1,142.880 ms p95=2,801.700 ms
+paired samples (fresh requests ms, one snapshot ms):
+[(3148.294833, 1063.697250), (3403.605000, 1099.832958),
+ (3145.584792, 1076.382000), (3156.255833, 2801.699708),
+ (3963.949667, 1142.880416), (3777.107542, 1679.103834),
+ (5981.132000, 1171.081084), (3303.289333, 1089.982541),
+ (3191.502291, 1082.428500), (3292.831209, 1216.155125)]
+
+Interpretation and limits:
+- The 3-request path repeats resolution, loading, and analysis. This observation
+  is consistent with the current request-local snapshot design; it does not
+  show that cross-request reuse is safe.
+- A snapshot answering several questions is within its original immutable
+  request. It is not an authorization-preserving cache for later requests.
+- Root-scope composition is small relative to whole-request latency in these
+  samples. No general performance budget follows from one host.
+- The 10-sample p95 is the maximum observation under this harness's rank rule;
+  the sample count and large tails limit conclusions. An earlier discarded
+  run varied materially, so treat this final run only as local evidence.
+- No exact count of canonicalizations, metadata operations, or enumerations is
+  claimed. The loader exposes no public counters and no production counters
+  were added for this experiment.
