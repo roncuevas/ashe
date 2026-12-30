@@ -355,6 +355,10 @@ fn the_output_limit_is_exact_and_refuses_before_writing() {
     let source = "fn main() {\nif true {\nif true {\nprint( 1 )\n}\n}\n}\n";
     let formatted = format(source).expect("formats");
     let bytes = formatted.len();
+    assert_eq!(
+        crate::format_within(source, bytes + 1),
+        Ok(formatted.clone())
+    );
     assert_eq!(crate::format_within(source, bytes), Ok(formatted));
     assert_eq!(
         crate::format_within(source, bytes - 1),

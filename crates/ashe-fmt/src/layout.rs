@@ -254,3 +254,17 @@ impl<'source, S: Sink> Writer<'_, 'source, S> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Length, Sink};
+
+    #[test]
+    fn a_length_stays_at_the_maximum_instead_of_wrapping() {
+        let mut length = Length(1);
+        length.indent(usize::MAX);
+        assert_eq!(length.0, usize::MAX);
+        length.text("more");
+        assert_eq!(length.0, usize::MAX);
+    }
+}

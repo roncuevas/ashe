@@ -227,8 +227,10 @@ fn text_over_the_output_limit_is_refused_with_and_without_check() {
     );
     let scratch = Scratch::new();
     let path = scratch.write("deep.ashe", &source);
+    // It sorts first and could be formatted; the refusal leaves it alone too.
+    let other = scratch.write("a.ashe", UGLY);
     for arguments in [&["--check"][..], &[]] {
-        let (status, stdout, stderr) = ashe(arguments, &path);
+        let (status, stdout, stderr) = ashe(arguments, &scratch.0);
         assert_eq!(status, 1, "{stderr}");
         assert_eq!(stdout, "");
         assert!(
@@ -236,5 +238,17 @@ fn text_over_the_output_limit_is_refused_with_and_without_check() {
             "{stderr}"
         );
         assert_eq!(read(&path), source);
+        assert_eq!(read(&other), UGLY);
     }
+    // The limit is the formatter's only.
+    let checked = Command::new(env!("CARGO_BIN_EXE_ashe"))
+        .arg("check")
+        .arg(&path)
+        .output()
+        .expect("run ashe");
+    assert!(
+        checked.status.success(),
+        "{}",
+        String::from_utf8_lossy(&checked.stderr)
+    );
 }

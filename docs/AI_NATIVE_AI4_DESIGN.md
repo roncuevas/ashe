@@ -216,7 +216,7 @@ Results, `main` at `1450eb8` against `b05be43`, macOS ARM64, 2026-12-29, load av
 | P3 | Met | 2 MB: 3.67 times parsing, 3.10 times its peak RSS. The ratio is higher than before because parsing is 78 times faster; formatting went from 7,292 to 168 ms |
 | P4 | **Not met** | 20 kB to 200 kB: ×9.92; 200 kB to 2 MB: **×12.24** (limit 12; ×87 before #171). Line length: ×9.77 and ×11.51. Nesting at equal size: ×6.86 |
 
-Comparing the two sessions (not paired), formatting long lines and struct-free inputs takes about 4 to 7 % more, consistent in direction with the added sizing pass; this was not isolated.
+Comparing the two sessions (not paired), formatting long lines and struct-free inputs takes about 4 to 7 % more. The cause was not isolated experimentally and is not attributed.
 
 #### The 60 kB file nested 500 deep
 
@@ -238,6 +238,6 @@ Peak live heap by phase, from a temporary counting allocator around each step (b
 - **Inherent:** the text itself grows with the square of the depth, and 92 % of the time is the check lexing and parsing it. The check stays.
 - **Limit:** because the text is inherent to the style, `format` refuses over 64 MiB, before allocating it, with or without `--check`. It is a limit of the formatter only.
 
-Nesting is also bounded by the parser and later stages on their own: `check` and `fmt` abort with a stack overflow at about 3,640 nested blocks, the same in `main`. That is not a recoverable diagnostic and is not addressed here.
+Nesting is also bounded by the parser and later stages on their own: `check` and `fmt` abort with a stack overflow at about 3,640 nested blocks, the same in `main`. That is not a recoverable diagnostic and is not addressed here: it is [#139](https://github.com/roncuevas/ashe/issues/139), which blocks exposing the parser to untrusted input without other protection.
 
 The RSS of the other scaling inputs comes from processes with 20 repetitions and is not the cost of one run; P3 uses one.
