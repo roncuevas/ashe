@@ -241,3 +241,9 @@ Peak live heap by phase, from a temporary counting allocator around each step (b
 Nesting is also bounded by the parser and later stages on their own: `check` and `fmt` abort with a stack overflow at about 3,640 nested blocks, the same in `main`. That is not a recoverable diagnostic and is not addressed here: it is [#139](https://github.com/roncuevas/ashe/issues/139), which blocks exposing the parser to untrusted input without other protection.
 
 The RSS of the other scaling inputs comes from processes with 20 repetitions and is not the cost of one run; P3 uses one.
+
+### Definitive head (`3feaece`, `main` at `b3ca727`)
+
+Same corpus and budgets; raw files `ai4b-*-final-*`. **P4 is not met by more than before:** 200 kB to 2 MB **×14.62** (×13.22 by minimum), line length 20k to 200k **×12.26**, struct-free 200 kB to 2 MB ×12.03 (limit 12). 20 kB to 200 kB ×10.34 and line 2k to 20k ×9.96 are within it. The load average rose from 6 to 29 during the run, and the 2 MB inputs vary widely (A/A -9 to +9 % on `size-2m`). The lexer, parser, AST and formatter sources are unchanged since the previous session apart from tests; that the load explains the difference is not demonstrated.
+
+P1 latency is **inconclusive** on all sizes. P1 memory: +0.02, -0.02, -0.03, -0.70 MiB; large ×10 is **inconclusive** (A/A -0.60). P2 is met (0.57 times, 0.20 times the peak RSS) and P3 is met (3.71 times, 3.11 times the peak RSS).
