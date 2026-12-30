@@ -144,7 +144,8 @@ impl AccessPolicy {
     /// This lets a request-specific scope restrict server authority without
     /// copying or reconstructing the server's file-class and operation grants.
     /// Roots must already be canonical and absolute; this method validates
-    /// their lexical form only.
+    /// their lexical form only. Unrestricted grants remain unrestricted inside
+    /// the resulting roots, so server adapters must supply explicit grants.
     pub fn restricted_to_roots(
         &self,
         roots: impl IntoIterator<Item = PathBuf>,
@@ -181,7 +182,7 @@ impl AccessPolicy {
         let operation_is_allowed = self
             .grants
             .as_ref()
-            .is_some_and(|grants| grants.contains(&AccessGrant::new(class, operation)));
+            .is_none_or(|grants| grants.contains(&AccessGrant::new(class, operation)));
 
         if path_is_allowed && operation_is_allowed {
             AccessDecision::Allowed
@@ -511,6 +512,44 @@ mod tests {
             !error
                 .to_string()
                 .contains(&invalid_root.display().to_string())
+        );
+    }
+
+    #[test]
+    fn root_scope_preserves_unrestricted_grants_inside_the_roots() {
+        let workspace = root("unrestricted-workspace");
+        let scoped = Policy::permissive()
+            .restricted_to_roots([workspace.clone()])
+            .expect("absolute request root");
+
+        for class in [
+            Class::Manifest,
+            Class::Source,
+            Class::Metadata,
+            Class::GeneratedModule,
+            Class::ExternalInput,
+        ] {
+            for operation in [
+                Operation::ReadContent,
+                Operation::EnumerateDirectory,
+                Operation::QueryMetadata,
+                Operation::ResolveSymlink,
+                Operation::CheckExistence,
+                Operation::DiscoverEntry,
+            ] {
+                assert_eq!(
+                    scoped.decide(class, operation, &workspace.join("input")),
+                    Decision::Allowed
+                );
+            }
+        }
+        assert_eq!(
+            scoped.decide(
+                Class::Source,
+                Operation::ReadContent,
+                &root("outside").join("input")
+            ),
+            Decision::Denied
         );
     }
 

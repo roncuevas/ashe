@@ -30,7 +30,7 @@ TOCTOU.
 
 | Component | Implemented behavior | U6 boundary |
 |---|---|---|
-| `ashe-package::AccessPolicy` | Immutable root and `(FileClass, FileOperation)` grant sets; `permissive`, `restrictive`, `constrained_by`, and decisions over caller-supplied effective paths. | Remains the only authorization decision authority. It does not canonicalize paths or access the filesystem. |
+| `ashe-package::AccessPolicy` | Immutable root and `(FileClass, FileOperation)` grant sets; `permissive`, `restrictive`, `constrained_by`, `restricted_to_roots`, and decisions over caller-supplied effective paths. A root-only restriction preserves unrestricted grants inside those roots. | Remains the only authorization decision authority. It does not canonicalize paths or access the filesystem. |
 | `ashe-package` resolver | Owns manifest resolution and package identity; policy-aware resolution authorizes manifests before content reads. | Unchanged. A manifest cannot alter the request policy. |
 | `ashe-loader` | Authorizes discovery, metadata, source and generated-module inputs before operations; returns path-free access denial. | Unchanged. Resolver and loader keep the same request policy. |
 | `ashe-query` | Policy-aware `Snapshot::load_with_policy` and symbol/reference/type query entrypoints load anew and fail without a partial snapshot/result. | U6 composes request roots before calling these entrypoints. |
@@ -227,13 +227,15 @@ counts and RSS remain unavailable under the local environment's restrictions.
 
 | Files | Root composition p50 / p95 | 3 fresh requests p50 / p95 | 1 snapshot, 3 questions p50 / p95 |
 |---:|---:|---:|---:|
-| 100 | 0.006 / 0.006 ms | 29.854 / 33.612 ms | 10.468 / 12.049 ms |
-| 1,000 | 0.007 / 0.010 ms | 290.340 / 307.673 ms | 95.832 / 109.816 ms |
-| 10,000 | 0.011 / 0.015 ms | 3,123.621 / 4,002.420 ms | 1,052.879 / 1,133.451 ms |
+| 100 | 0.005 / 0.005 ms | 26.646 / 27.411 ms | 8.873 / 9.050 ms |
+| 1,000 | 0.008 / 0.009 ms | 292.229 / 330.953 ms | 94.645 / 112.982 ms |
+| 10,000 | 0.017 / 0.022 ms | 2,771.201 / 3,184.854 ms | 893.141 / 1,772.708 ms |
 
 These 10-sample p95 values are the maximum observation under the harness's
-rank rule. An earlier rerun varied materially, so these are local observations
-only. The paired output and environment hashes are in the raw artifact.
+rank rule. This rerun supersedes the earlier U6 artifact because the benchmark
+binary was rebuilt with the AccessPolicy correction. An earlier run varied
+materially, so these remain local observations only. The paired output and
+environment hashes are in the raw artifact.
 The cost difference is consistent with full resolution/loading/analysis on
 each new request. Policy composition is small relative to those full loads in
 this run. This does not justify sharing results across requests or authorities.
