@@ -106,6 +106,7 @@ dependencies = [
  "ashe-lexer",
  "ashe-loader",
  "ashe-modules",
+ "ashe-package",
  "ashe-parser",
  "ashe-semantics",
  "sha2",

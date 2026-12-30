@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use ashe_ast::{
-    Assignment, BindingPattern, Block, Expression, ExpressionKind, FunctionDecl,
+    Assignment, BindingDecl, BindingPattern, Block, Expression, ExpressionKind, FunctionDecl,
     ParameterOwnership, Program, Span, Statement, StringPart,
 };
 
@@ -19,6 +19,22 @@ struct Local {
     mutable: bool,
     can_move: bool,
     availability: Availability,
+    /// Block depth of the taskgroup body whose child this handle owns.
+    task_block: Option<usize>,
+    /// Where a future handle was last moved from this binding.
+    handle_moved_at: Option<Span>,
+}
+
+impl Local {
+    fn new(mutable: bool, can_move: bool) -> Self {
+        Self {
+            mutable,
+            can_move,
+            availability: Availability::Available,
+            task_block: None,
+            handle_moved_at: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -37,6 +53,9 @@ struct MoveAnalyzer<'source> {
     source: &'source str,
     signatures: HashMap<String, Vec<ParameterOwnership>>,
     single_use_futures: HashSet<Span>,
+    /// Expressions whose type holds a `Future`, so they cannot be copied.
+    future_values: HashSet<Span>,
+    block_depth: usize,
     task_captures: HashMap<Span, Vec<super::TaskCapture>>,
     ownership_transfers: HashSet<Span>,
     error_states: Vec<Vec<HashMap<String, Local>>>,
@@ -49,6 +68,7 @@ pub(super) fn analyze(
     source: &str,
     program: &Program,
     single_use_futures: HashSet<Span>,
+    future_values: HashSet<Span>,
     task_captures: &HashMap<Span, Vec<super::TaskCapture>>,
 ) -> (HashSet<Span>, Vec<SemanticError>) {
     let mut analyzer = MoveAnalyzer {
@@ -68,6 +88,8 @@ pub(super) fn analyze(
             })
             .collect(),
         single_use_futures,
+        future_values,
+        block_depth: 0,
         task_captures: task_captures.clone(),
         ownership_transfers: HashSet::new(),
         error_states: Vec::new(),
@@ -87,17 +109,16 @@ impl MoveAnalyzer<'_> {
         for parameter in &function.parameters {
             locals.insert(
                 parameter.name.clone(),
-                Local {
-                    mutable: matches!(
+                Local::new(
+                    matches!(
                         parameter.ownership,
                         ParameterOwnership::BorrowMutable | ParameterOwnership::Copy
                     ),
-                    can_move: matches!(
+                    matches!(
                         parameter.ownership,
                         ParameterOwnership::Own | ParameterOwnership::Copy
                     ),
-                    availability: Availability::Available,
-                },
+                ),
             );
         }
         let _ = self.block(&function.body, &mut locals);
@@ -107,12 +128,14 @@ impl MoveAnalyzer<'_> {
     fn block(&mut self, block: &Block, locals: &mut HashMap<String, Local>) -> bool {
         let outer_names = locals.keys().cloned().collect::<HashSet<_>>();
         let mut falls_through = true;
+        self.block_depth += 1;
         for statement in &block.statements {
             if !falls_through {
                 break;
             }
             falls_through = self.statement(statement, locals);
         }
+        self.block_depth -= 1;
         locals.retain(|name, _| outer_names.contains(name));
         falls_through
     }
@@ -120,10 +143,7 @@ impl MoveAnalyzer<'_> {
     /// Returns true when execution reaches the next statement.
     fn statement(&mut self, statement: &Statement, locals: &mut HashMap<String, Local>) -> bool {
         match statement {
-            Statement::Binding(binding) => {
-                self.expression(&binding.initializer, locals);
-                self.bind_pattern(&binding.pattern, binding.mutable, true, locals);
-            }
+            Statement::Binding(binding) => self.binding(binding, locals),
             Statement::Assignment(assignment) => self.assignment(assignment, locals),
             Statement::Return { value, .. } => {
                 if let Some(value) = value {
@@ -177,14 +197,7 @@ impl MoveAnalyzer<'_> {
                 self.expression(value, locals);
                 let before = locals.clone();
                 let mut then_locals = before.clone();
-                then_locals.insert(
-                    name.clone(),
-                    Local {
-                        mutable: false,
-                        can_move: true,
-                        availability: Availability::Available,
-                    },
-                );
+                then_locals.insert(name.clone(), Local::new(false, true));
                 let then_continues = self
                     .without_shadowed_borrow(name, |this| this.block(then_block, &mut then_locals));
                 then_locals.retain(|local, _| before.contains_key(local));
@@ -287,14 +300,7 @@ impl MoveAnalyzer<'_> {
                 self.expression(end, locals);
                 let before = locals.clone();
                 let mut loop_header = before.clone();
-                loop_header.insert(
-                    name.clone(),
-                    Local {
-                        mutable: false,
-                        can_move: false,
-                        availability: Availability::Available,
-                    },
-                );
+                loop_header.insert(name.clone(), Local::new(false, false));
                 let mut exits = vec![before.clone()];
                 let mut header = loop_header.clone();
                 for _ in 0..=before.len() * 2 + 1 {
@@ -332,17 +338,14 @@ impl MoveAnalyzer<'_> {
                 body,
                 ..
             } => {
+                // Iterating would copy each element out of the array.
+                if self.future_values.contains(&collection.span) {
+                    self.error(SemanticErrorKind::PartialMoveUnsupported, collection.span);
+                }
                 self.expression(collection, locals);
                 let before = locals.clone();
                 let mut loop_header = before.clone();
-                loop_header.insert(
-                    name.clone(),
-                    Local {
-                        mutable: false,
-                        can_move: false,
-                        availability: Availability::Available,
-                    },
-                );
+                loop_header.insert(name.clone(), Local::new(false, false));
                 let mut exits = vec![before.clone()];
                 let mut header = loop_header.clone();
                 for _ in 0..=before.len() * 2 + 1 {
@@ -395,14 +398,7 @@ impl MoveAnalyzer<'_> {
                     }
                 } else {
                     let mut catch_locals = Self::join(&before, &error_states);
-                    catch_locals.insert(
-                        error_name.clone(),
-                        Local {
-                            mutable: false,
-                            can_move: true,
-                            availability: Availability::Available,
-                        },
-                    );
+                    catch_locals.insert(error_name.clone(), Local::new(false, true));
                     let catch_continues = self.without_shadowed_borrow(error_name, |this| {
                         this.block(catch_body, &mut catch_locals)
                     });
@@ -457,27 +453,19 @@ impl MoveAnalyzer<'_> {
                     if capture.copyable {
                         self.read(&capture.name, capture.span, locals);
                     } else {
-                        self.move_argument(
+                        self.transfer(
                             &Expression {
                                 kind: ExpressionKind::Identifier(capture.name.clone()),
                                 span: capture.span,
                             },
+                            "capture it in a `task` block",
                             locals,
                         );
                     }
                 }
                 let mut task_locals = captures
                     .iter()
-                    .map(|capture| {
-                        (
-                            capture.name.clone(),
-                            Local {
-                                mutable: false,
-                                can_move: true,
-                                availability: Availability::Available,
-                            },
-                        )
-                    })
+                    .map(|capture| (capture.name.clone(), Local::new(false, true)))
                     .collect();
                 let enclosing_borrows = std::mem::take(&mut self.active_borrows);
                 self.block(body, &mut task_locals);
@@ -525,8 +513,30 @@ impl MoveAnalyzer<'_> {
 
     fn assignment(&mut self, assignment: &Assignment, locals: &mut HashMap<String, Local>) {
         self.check_mutation(&assignment.target);
-        self.expression(&assignment.value, locals);
+        if self.future_values.contains(&assignment.value.span) {
+            self.transfer(
+                &assignment.value,
+                "assign it to an existing binding",
+                locals,
+            );
+        } else {
+            self.expression(&assignment.value, locals);
+        }
         if let ExpressionKind::Identifier(name) = &assignment.target.kind {
+            // Overwriting a child's handle would free the frame its group joins.
+            // A moved owner stays rejected too: the backend still treats it as one.
+            if locals
+                .get(name)
+                .is_some_and(|local| local.task_block.is_some())
+            {
+                self.error(
+                    SemanticErrorKind::TaskHandleEscape {
+                        name: name.clone(),
+                        operation: "overwrite it",
+                    },
+                    assignment.target.span,
+                );
+            }
             if let Some(local) = locals.get_mut(name)
                 && local.mutable
             {
@@ -535,6 +545,69 @@ impl MoveAnalyzer<'_> {
         } else {
             self.expression(&assignment.target, locals);
         }
+    }
+
+    fn binding(&mut self, binding: &BindingDecl, locals: &mut HashMap<String, Local>) {
+        let initializer = &binding.initializer;
+        if !self.future_values.contains(&initializer.span) || binding.async_span.is_some() {
+            self.expression(initializer, locals);
+            self.bind_pattern(&binding.pattern, binding.mutable, true, locals);
+            if binding.async_span.is_some()
+                && let BindingPattern::Name { name, .. } = &binding.pattern
+                && let Some(local) = locals.get_mut(name)
+            {
+                local.task_block = Some(self.block_depth);
+            }
+            return;
+        }
+        // A future has one owner, so initializing from a binding moves it.
+        let task_block = match &initializer.kind {
+            ExpressionKind::Identifier(name) => locals.get(name).and_then(|local| local.task_block),
+            _ => None,
+        };
+        let stays_in_group = task_block == Some(self.block_depth)
+            && matches!(binding.pattern, BindingPattern::Name { .. });
+        if task_block.is_some() && !stays_in_group {
+            let operation = if task_block == Some(self.block_depth) {
+                "destructure or discard it"
+            } else {
+                "move it out of its block"
+            };
+            self.transfer(initializer, operation, locals);
+        } else {
+            self.move_argument(initializer, locals);
+        }
+        self.bind_pattern(&binding.pattern, binding.mutable, true, locals);
+        if stays_in_group
+            && let BindingPattern::Name { name, .. } = &binding.pattern
+            && let Some(local) = locals.get_mut(name)
+        {
+            local.task_block = task_block;
+        }
+    }
+
+    /// Moves a value somewhere a child's handle may not go yet.
+    fn transfer(
+        &mut self,
+        value: &Expression,
+        operation: &'static str,
+        locals: &mut HashMap<String, Local>,
+    ) {
+        if let ExpressionKind::Identifier(name) = &value.kind
+            && locals.get(name).is_some_and(|local| {
+                local.task_block.is_some() && local.availability == Availability::Available
+            })
+        {
+            self.error(
+                SemanticErrorKind::TaskHandleEscape {
+                    name: name.clone(),
+                    operation,
+                },
+                value.span,
+            );
+            return;
+        }
+        self.move_argument(value, locals);
     }
 
     fn bind_pattern(
@@ -546,14 +619,7 @@ impl MoveAnalyzer<'_> {
     ) {
         match pattern {
             BindingPattern::Name { name, .. } => {
-                locals.insert(
-                    name.clone(),
-                    Local {
-                        mutable,
-                        can_move,
-                        availability: Availability::Available,
-                    },
-                );
+                locals.insert(name.clone(), Local::new(mutable, can_move));
             }
             BindingPattern::Tuple { elements, .. } => {
                 for element in elements {
@@ -620,6 +686,12 @@ impl MoveAnalyzer<'_> {
             ExpressionKind::Await(value) => {
                 if self.single_use_futures.contains(&value.span) {
                     self.move_argument(value, locals);
+                    // `await` consumes the result; the handle was not moved.
+                    if let ExpressionKind::Identifier(name) = &value.kind
+                        && let Some(local) = locals.get_mut(name)
+                    {
+                        local.handle_moved_at = None;
+                    }
                 } else {
                     self.expression(value, locals);
                 }
@@ -632,7 +704,11 @@ impl MoveAnalyzer<'_> {
             }
             ExpressionKind::ArrayLiteral(values) | ExpressionKind::TupleLiteral(values) => {
                 for value in values {
-                    self.expression(value, locals);
+                    if self.future_values.contains(&value.span) {
+                        self.transfer(value, "store it in a tuple or array", locals);
+                    } else {
+                        self.expression(value, locals);
+                    }
                 }
             }
             ExpressionKind::Subscript { target, index } => {
@@ -642,12 +718,16 @@ impl MoveAnalyzer<'_> {
             ExpressionKind::MemberAccess { target, .. } => self.expression(target, locals),
             ExpressionKind::UnsafeBlock(block) => {
                 let mut scoped = locals.clone();
+                // A nested block for child handles too: its bindings die with it.
+                self.block_depth += 1;
                 for statement in &block.statements {
                     self.statement(statement, &mut scoped);
                 }
+                self.block_depth -= 1;
                 for (name, local) in locals.iter_mut() {
                     if let Some(scoped_local) = scoped.get(name) {
                         local.availability = scoped_local.availability;
+                        local.handle_moved_at = scoped_local.handle_moved_at;
                     }
                 }
             }
@@ -676,7 +756,9 @@ impl MoveAnalyzer<'_> {
         let inherited_borrows = self.active_borrows.len();
         for (index, argument) in arguments.enumerate() {
             match modes.get(index) {
-                Some(ParameterOwnership::Own) => self.move_argument(argument, locals),
+                Some(ParameterOwnership::Own) => {
+                    self.transfer(argument, "pass it to an `own` parameter", locals)
+                }
                 Some(ParameterOwnership::Borrow | ParameterOwnership::BorrowMutable) => {
                     let mutable = modes.get(index) == Some(&ParameterOwnership::BorrowMutable);
                     self.expression(argument, locals);
@@ -742,6 +824,10 @@ impl MoveAnalyzer<'_> {
         let Some(local) = locals.get(name) else {
             return;
         };
+        if local.task_block.is_some() {
+            self.transfer(value, "return it", locals);
+            return;
+        }
         if !local.can_move {
             self.read(name, value.span, locals);
             return;
@@ -762,6 +848,9 @@ impl MoveAnalyzer<'_> {
             && local.availability == Availability::Available
         {
             local.availability = Availability::Moved;
+            if self.future_values.contains(&value.span) {
+                local.handle_moved_at = Some(value.span);
+            }
             self.ownership_transfers.insert(value.span);
         }
     }
@@ -792,6 +881,9 @@ impl MoveAnalyzer<'_> {
                     && matches!(local.availability, Availability::Available)
                 {
                     local.availability = Availability::Moved;
+                    if self.future_values.contains(&argument.span) {
+                        local.handle_moved_at = Some(argument.span);
+                    }
                     self.ownership_transfers.insert(argument.span);
                 }
             }
@@ -809,7 +901,14 @@ impl MoveAnalyzer<'_> {
     fn read_available_for_move(&mut self, name: &str, span: Span, locals: &HashMap<String, Local>) {
         match locals.get(name).map(|local| local.availability) {
             Some(Availability::Moved) => {
-                self.error(SemanticErrorKind::UseAfterMove(name.to_owned()), span)
+                let kind = match locals.get(name).and_then(|local| local.handle_moved_at) {
+                    Some(moved_at) => SemanticErrorKind::FutureHandleMoved {
+                        name: name.to_owned(),
+                        line: self.source[..moved_at.start].matches('\n').count() + 1,
+                    },
+                    None => SemanticErrorKind::UseAfterMove(name.to_owned()),
+                };
+                self.error(kind, span)
             }
             Some(Availability::MaybeMoved) => {
                 self.error(SemanticErrorKind::MaybeMoved(name.to_owned()), span)

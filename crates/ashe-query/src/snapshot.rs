@@ -10,8 +10,12 @@
 use std::path::Path;
 
 use ashe_ast::Span;
-use ashe_loader::{GeneratedModules, LoadedProject, LockPolicy, load_project_sources};
+use ashe_loader::{
+    GeneratedModules, LoadedProject, LockPolicy, PolicyGeneratedModules, load_project_sources,
+    load_project_sources_with_policy,
+};
 use ashe_modules::{ModuleSource, Reference, ResolvedModules, SourceFile};
+use ashe_package::AccessPolicy;
 use ashe_semantics::{Analysis, Recorded, analyze, analyze_library, analyze_recording};
 
 use crate::collect::package_declarations;
@@ -75,6 +79,24 @@ impl Snapshot {
         facts: Facts,
     ) -> Result<Self, QueryError> {
         Self::analyze(read(root, generated)?, facts)
+    }
+
+    /// Loads and analyzes one request under an immutable access policy.
+    ///
+    /// The loader applies this same policy before resolving manifests, reading
+    /// sources, and calling the generated-module provider. A denial returns no
+    /// snapshot or partial semantic result. A new request must call this method
+    /// again with its current policy; this snapshot remains the result of the
+    /// request that created it.
+    pub fn load_with_policy(
+        root: &Path,
+        generated: PolicyGeneratedModules<'_>,
+        facts: Facts,
+        policy: &AccessPolicy,
+    ) -> Result<Self, QueryError> {
+        let project = load_project_sources_with_policy(root, LockPolicy::Ignore, generated, policy)
+            .map_err(QueryError::Load)?;
+        Self::analyze(project, facts)
     }
 
     /// Resolves and analyzes sources already read.

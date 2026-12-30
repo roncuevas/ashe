@@ -29,14 +29,17 @@ within each group. The audit is finite: it covers these paths, not every composi
 | `throw`, `try`, caught errors | `catch_destination_cleanup.rs` and both cleanup files | Errors out of nested taskgroups, which the backend rejects |
 | Cancellation at `await` and join | `async_temporary_cleanup.rs`, injected and real-runtime cases | Loop exit while a sibling fails inside the same group |
 | Destroy of a suspended frame | Both files, by rewriting the emitted IR | A public trigger |
-| Taskgroups | `taskgroup_exit_cleanup.rs` | Nested groups (rejected by the backend); a child moved to another binding (#174) |
+| Taskgroups | `taskgroup_exit_cleanup.rs`, `future_ownership.rs` for moved children | Nested groups (rejected by the backend) |
 
 ## Order of loop exits
 
 `break` and `continue` carry the bindings they release, as `return` does, so all three exits
 tear down taskgroups, then release pending temporaries, then bindings.
 
-## Open defect
+## Moved child handles
 
-#174: moving an `async const` child to another binding uses its frame after freeing it, with or
-without an early exit.
+#174 is fixed. A child moved to another binding is released once on normal exit, `break`,
+`continue`, `return`, a thrown error, a failing sibling, and cancellation or destruction of the
+suspended frame (`future_ownership.rs`; the last two rewrite the emitted IR).
+
+Open: #181, a child whose single-use result was awaited is read from its cleared slot at the join.
