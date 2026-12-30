@@ -65,7 +65,7 @@ pub fn resolve_graph(root: &Path) -> Result<PackageGraph, PackageError> {
     resolve_graph_with_policy(root, &AccessPolicy::permissive())
 }
 
-pub(crate) fn resolve_graph_with_policy(
+pub fn resolve_graph_with_policy(
     root: &Path,
     policy: &AccessPolicy,
 ) -> Result<PackageGraph, PackageError> {

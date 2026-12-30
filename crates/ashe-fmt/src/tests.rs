@@ -341,3 +341,11 @@ fn a_number_a_dot_and_a_number_written_apart_stay_apart() {
     body("x = 3. 5", "    x = 3. 5");
     body("x = 3 .5", "    x = 3. 5");
 }
+
+#[test]
+fn generic_struct_and_enum_declarations_keep_tight_angles() {
+    formats(
+        "struct Pair < A , B : Equatable > {\n    first : A,\n    second : B\n}\nenum Maybe < T > {\n    case some ( T )\n}\n",
+        "struct Pair<A, B: Equatable> {\n    first: A,\n    second: B,\n}\nenum Maybe<T> {\n    case some(T)\n}\n",
+    );
+}

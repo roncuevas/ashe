@@ -244,19 +244,16 @@ fn main() {
         (loops[0], "beforeBreak", "break"),
         (loops[1], "beforeContinue", "continue"),
     ] {
-        let drop_index = body.iter().position(
-            |statement| matches!(statement, Statement::Drop { name, .. } if name == owner),
-        );
-        let control_index = body.iter().position(|statement| {
-            matches!(
-                (control, statement),
-                ("break", Statement::Break { .. }) | ("continue", Statement::Continue { .. })
-            )
-        });
-        assert!(drop_index.is_some(), "missing drop for {owner}");
+        let drops = body
+            .iter()
+            .find_map(|statement| match (control, statement) {
+                ("break", Statement::Break { drops, .. })
+                | ("continue", Statement::Continue { drops, .. }) => Some(drops),
+                _ => None,
+            });
         assert!(
-            drop_index < control_index,
-            "drop for {owner} must precede {control}"
+            drops.is_some_and(|drops| drops.iter().any(|drop| drop.name == owner)),
+            "{control} must carry the drop for {owner}"
         );
     }
 }

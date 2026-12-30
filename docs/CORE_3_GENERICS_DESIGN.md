@@ -316,13 +316,13 @@ Rules:
 | D-G3 | Contextual inference sources, rules, diagnostics | **Approved** (§4) |
 | D-G4 | Withdraw public limits; internal evidence-based guards | **Approved** (§5). Thresholds pending measurement in CORE-3g |
 | D-G5 | `extension Box: Equatable where T: Equatable` with the rules of §8 | **Approved** (§8) |
-| Identity and mangling | Canonical semantic identity, deterministic mangling, collision handling | **Approved** (§7.2). Implemented in CORE-3a |
+| Identity and mangling | Canonical semantic identity, deterministic mangling, collision handling | **Approved** (§7.2). **Integrated** in CORE-3a (PR #157, merge `e3ac036`) |
 | Codegen | Monomorphization | **Approved** (§7.3) |
 | Security | #139 and #152 independent | **Approved** (§9) |
 
 ## 11. CORE-3 plan (revised)
 
-Each stage is a separate PR, validated on `main` before the next starts. Only CORE-3a is authorized for implementation.
+Each stage is a separate PR, validated on `main` before the next starts. CORE-3a is integrated. CORE-3b is integrated (PR #170, merge `acd6fc5`, §11.4). CORE-3c and later stages are not authorized.
 
 ### 11.1 Order change and reason
 
@@ -332,13 +332,27 @@ The approved first stage, canonical identity and deterministic mangling, was not
 
 | Stage | Scope | Dependencies | Acceptance criteria | Tests |
 | --- | --- | --- | --- | --- |
-| **CORE-3a** | Canonical identity of specializations (§7.2): semantic key, alias normalization, nominal identity by package and module, deterministic digest mangling, collision handling, registry keyed by full key. No language change | Approved §7.2; `reuse-decisions.md` entry for SHA-256 if a new dependency is needed | Properties 1–9 of §7.2 hold. Corpus and existing generic tests produce identical output. No public syntax, AST, ABI or diagnostic text change except the internal names | Unit tests for key normalization and collisions; cross-module and reordering tests; reproducibility test across two builds in different directories; existing `cargo test --workspace` |
-| CORE-3b | Parser: type parameters on `struct` and `enum`; `Name<Args>` in type positions. No expression change | 3a | Existing programs parse identically; no expression parse change | Parser unit tests; lexer and parser fuzzing; corpus probe |
+| **CORE-3a** (Integrated: PR #157, merge `e3ac036`) | Canonical identity of specializations (§7.2): semantic key, alias normalization, nominal identity by package and module, deterministic digest mangling, collision handling, registry keyed by full key. No language change | Approved §7.2; `reuse-decisions.md` entry for SHA-256 if a new dependency is needed | Properties 1–9 of §7.2 hold. Corpus and existing generic tests produce identical output. No public syntax, AST, ABI or diagnostic text change except the internal names | Unit tests for key normalization and collisions; cross-module and reordering tests; reproducibility test across two builds in different directories; existing `cargo test --workspace` |
+| CORE-3b (Integrated: PR #170, merge `acd6fc5`, §11.4) | Parser: type parameters on `struct` and `enum`; `Name<Args>` in type positions. No expression change | 3a | Existing programs parse identically; no expression parse change | Parser unit tests; lexer and parser fuzzing; corpus probe |
 | CORE-3c | Generic `struct`: inferred and annotated construction, field access, per-instance layout and drop | 3a, 3b, §4 | Runs in Debug and Release; layout probe matches Clang per instance | Language tests; ASan and UBSan on heap fields; negative tests of §4.3 |
 | CORE-3d | Generic `enum` with payload bindings in `switch`; `nil` and `Optional` inference; `Result` constructors `.success`/`.failure` (D-G2) | 3c, §4 | Exhaustiveness per instance; `pick(nil)` infers; no expected type is an error; diagnostics print `Result<T, E>` | Per-instance tests; negative ambiguity tests; size measured |
 | CORE-3e | Conditional conformance and synthesized `Equatable`/`Copyable` for instances (§8) | 3c, 3d | `Box<Int>: Equatable` holds; `Box<Own>` without `Equatable` fails with a located error; overlapping and orphan conformances rejected | Conformance tests; `symbols` fixtures |
 | CORE-3f | Query and AI-native output for generic declarations and instances | 3c–3e; §9 blocker assessment for query exposure | Instances listed on demand; no duplication of declarations | `ashe-query` fixtures |
 | CORE-3g | Measurements (§6): compile time per phase, IR size, executable size, compiler memory, cross-module and recursive cases, guard thresholds | 3c–3e | All samples, p50/p95, host and toolchain recorded; guard thresholds set from data | `docs/performance.md` method; exact-output checks |
+
+### 11.4 CORE-3b status
+
+Scope: syntax, public AST, resolver scope and a temporary semantic boundary. No semantic instantiation, layout, IR or backend change.
+
+- **Integration (Integrated):** PR #170 merged into `main` as `acd6fc535451bc41e891c61475a835e4608cb268`, pinned with `--match-head-commit f8b00c81160b68af34658e60e6ca57a11df30d00` (reviewed head; `main` had no commits beyond it, so no sync). Gates on that head: merge state CLEAN, zero unresolved threads, the GitHub Codex bot review on `f8b00c8116` with no findings, Ubuntu 24.04 and GitGuardian green, and the `lexer`, `parser` and `package_manifest` fuzzers green. Post-merge on `acd6fc5`: `Frontend fuzzing` run `52593404086` (all three fuzzers success) and `CI` run `52593404311` (Ubuntu 24.04 and Fedora 44 success).
+
+- **Integration of CORE-3a:** PR #157 merged at `e3ac036448e6ec5e3c701f4ed2550bbc1564f472`. Independent review by Codex CLI (`gpt-6-luna`, read-only) on the exact HEAD `21ccbf2` found no pending findings and confirmed the P2 thread fixed; the GitHub bot review did not respond to `cfa4f25` and was replaced by this exceptional review, as authorized for #157 only. Post-merge: Ubuntu 24.04, Fedora 44 and the `lexer`, `parser` and `package_manifest` fuzzers green on `e3ac036`.
+- **Public AST change:** `StructDecl` and `EnumDecl` gain `type_parameters: Vec<TypeParameter>`, reusing the function representation. Non-generic declarations use an empty list. Span shifting covers the new spans. Consumers audited: the parser, the resolver (`ashe-modules`), the analyzer, and `ashe-query` (which reads names only and reaches declarations only through the analyzer, so it fails with the boundary diagnostic like the other semantic commands).
+- **Recognized syntax:** `struct Box<T> { value: T }`, `struct Pair<T, U> { first: T, second: U }`, `enum Maybe<T> { case some(T) case none }`, constraints (`struct Container<T: Copyable & Equatable>`), and conformances after the parameter list (`struct Box<T>: Equatable`). The parameter list is shared with functions (`generic_type_parameters` in the parser). Struct fields keep their existing comma separator rule: `struct Pair<T, U> { first: T second: U }` is not accepted and the tests use commas.
+- **Resolver:** parameters of a struct or enum are in scope for its fields, payloads, and constraints. They shadow module symbols inside that declaration only, and public interface validation accepts them.
+- **Temporary boundary:** `semantic.generic_declaration_unsupported` (message: `generic struct|enum \`Name\` is not supported yet`). Analysis stops before any type is resolved, so no specialized layout, IR or backend code sees a generic declaration. `check`, `build`, `run`, `symbols`, `types` and `references` fail with the same code. Duplicate parameters are reported as `semantic.duplicate_type_parameter` by the analyzer, the same code as for functions. Removed in CORE-3c/3d when instantiation lands.
+- **Limitations:** the analyzer reports only the generic-declaration diagnostics while any generic declaration exists; other errors in the same file appear after it is removed. Explicit generic arguments in expressions remain rejected (§2.2). Overload signatures are not part of the identity (§7.2).
+- **Stack surface (#139, #152):** the new grammar adds a flat parameter list and reuses the existing type-argument parser. It does not add a new recursive production; nesting depth is the same as existing generic type arguments. Those issues are not fixed here.
 
 Deferred, not a stage: explicit generic arguments in calls (§2.2). Reopened only by a real use case that §2.3 cannot express.
 

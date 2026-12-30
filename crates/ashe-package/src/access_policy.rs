@@ -106,7 +106,8 @@ impl AccessPolicy {
         }
     }
 
-    pub(crate) fn is_permissive(&self) -> bool {
+    /// Whether this snapshot allows all paths, classes, and operations.
+    pub fn is_permissive(&self) -> bool {
         self.roots.is_none() && self.grants.is_none()
     }
 

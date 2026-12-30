@@ -222,30 +222,20 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 body,
                 span,
             } => self.emit_for_in_collection(name, collection, snapshot_binding, body, *span),
-            Statement::Break { span } => {
-                if let Some(target) = self.loop_targets.last().cloned() {
-                    self.emit_taskgroup_exit_cleanup(target.taskgroup_depth);
-                    let _ = writeln!(self.output, "  br label %{}", target.break_label);
-                    self.terminated = true;
-                } else {
-                    self.report(
-                        CodegenErrorKind::UnsupportedStatement("`break` is outside a loop"),
-                        *span,
-                    );
-                }
-            }
-            Statement::Continue { span } => {
-                if let Some(target) = self.loop_targets.last().cloned() {
-                    self.emit_taskgroup_exit_cleanup(target.taskgroup_depth);
-                    let _ = writeln!(self.output, "  br label %{}", target.continue_label);
-                    self.terminated = true;
-                } else {
-                    self.report(
-                        CodegenErrorKind::UnsupportedStatement("`continue` is outside a loop"),
-                        *span,
-                    );
-                }
-            }
+            Statement::Break { drops, span } => match self.loop_targets.last().cloned() {
+                Some(target) => self.emit_loop_exit(&target, &target.break_label, drops),
+                None => self.report(
+                    CodegenErrorKind::UnsupportedStatement("`break` is outside a loop"),
+                    *span,
+                ),
+            },
+            Statement::Continue { drops, span } => match self.loop_targets.last().cloned() {
+                Some(target) => self.emit_loop_exit(&target, &target.continue_label, drops),
+                None => self.report(
+                    CodegenErrorKind::UnsupportedStatement("`continue` is outside a loop"),
+                    *span,
+                ),
+            },
             Statement::DoCatch {
                 body,
                 error_name,
@@ -264,9 +254,21 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     /// taskgroup children, pending temporaries, then bindings.
     fn emit_return_cleanup(&mut self, drops: &[DropBinding]) {
         self.emit_taskgroup_exit_cleanup(0);
-        self.emit_pending_temporary_drops();
+        self.emit_pending_temporary_drops(TemporaryMark::default());
         for drop in drops {
             self.emit_drop_binding(drop);
         }
+    }
+
+    /// `break` and `continue`, in the order of `return`: taskgroup children,
+    /// pending temporaries, then bindings.
+    fn emit_loop_exit(&mut self, target: &LoopTarget, label: &str, drops: &[DropBinding]) {
+        self.emit_taskgroup_exit_cleanup(target.taskgroup_depth);
+        self.emit_pending_temporary_drops(target.temporaries);
+        for drop in drops {
+            self.emit_drop_binding(drop);
+        }
+        let _ = writeln!(self.output, "  br label %{label}");
+        self.terminated = true;
     }
 }

@@ -196,7 +196,7 @@ impl Parser<'_, '_> {
         let mut parser = Parser {
             source: self.source,
             tokens: &tokens,
-            known_struct_names: self.known_struct_names.clone(),
+            known_struct_names: self.known_struct_names,
             current: 0,
             split_closer: None,
             interpolation_depth: self.interpolation_depth + 1,

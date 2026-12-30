@@ -48,7 +48,7 @@ mod runtime;
 
 use debug::{DebugMetadata, statement_span};
 use function_ffi::ForeignFunctionSignature;
-use function_temporaries::{TemporaryCleanupScope, TemporaryDisposition, TemporaryId};
+use function_temporaries::{TemporaryCleanupScope, TemporaryId, TemporaryMark};
 use runtime::*;
 
 const COROUTINE_INTRINSICS: &str = r#"declare token @llvm.coro.id(i32, ptr, ptr, ptr)
@@ -739,6 +739,8 @@ struct StringValue {
 
 #[derive(Clone)]
 struct CatchTarget {
+    /// Temporaries that exist here belong to expressions around the `do`.
+    temporaries: TemporaryMark,
     label: String,
     error_slot: String,
     taskgroup_depth: usize,
@@ -754,6 +756,8 @@ struct FrameObligation {
 
 #[derive(Clone)]
 struct LoopTarget {
+    /// Temporaries that exist here belong to expressions around the loop.
+    temporaries: TemporaryMark,
     break_label: String,
     continue_label: String,
     taskgroup_depth: usize,

@@ -1,0 +1,27 @@
+Why `ashe check` peak memory rose on the merged head, and why it is not attributed to the fix.
+macOS ARM64, shared host. main = fb7b17b, fix = b04118e. Values in MiB, change over main.
+The probes below were temporary and are not part of the product.
+
+1. Requested allocations (a counting global allocator patched into ashe-cli's main for both
+   revisions, built from one path, run under one file name): number, order-independent
+   fingerprint of sizes, and peak live bytes.
+   input    main                          fix
+   small    684, peak 41436               683, peak 41436
+   large    180627, peak 6361298          identical (same fingerprint 9eaf777fb31116a4)
+   large10  1810374, peak 64962918        identical (same fingerprint d8bd457f3678a1dc)
+
+2. `/usr/bin/time -l`, 40 interleaved rounds, medians of peak memory footprint, both binaries
+   named `x` in directories of equal name length:
+   large +0.289, large10 +1.742 (small -0.016; small max RSS +0.094).
+   Control, one binary under two names, large10: +0.461.
+
+3. Placebos: main plus inert code in `parse` (1, 4 and 16 branches on unset environment
+   variables), against main, same method.
+              large     large10
+   placebo 1  +0.281    +2.406
+   placebo 2  +0.219    +1.156
+   placebo 3  +0.305    +3.047
+
+The fix changes footprint no more than inert code does, so a difference of this size on these
+inputs is not evidence about the fix. It also means a 0.25 MiB budget cannot resolve it. The
+mechanism behind the variation was not investigated.

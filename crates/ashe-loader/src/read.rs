@@ -2,6 +2,14 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+#[cfg(test)]
+use std::cell::RefCell;
+
+#[cfg(test)]
+thread_local! {
+    static SOURCE_READS: RefCell<Vec<std::path::PathBuf>> = const { RefCell::new(Vec::new()) };
+}
+
 /// Failure to read a source file as UTF-8 text.
 pub enum SourceReadError {
     Io(io::Error),
@@ -14,7 +22,14 @@ pub enum SourceReadError {
 
 /// Reads a source file and validates it as UTF-8.
 pub fn read_source(path: &Path) -> Result<String, SourceReadError> {
+    #[cfg(test)]
+    SOURCE_READS.with(|reads| reads.borrow_mut().push(path.to_path_buf()));
     decode_source(fs::read(path).map_err(SourceReadError::Io)?)
+}
+
+#[cfg(test)]
+pub(crate) fn take_source_reads() -> Vec<std::path::PathBuf> {
+    SOURCE_READS.with(|reads| std::mem::take(&mut *reads.borrow_mut()))
 }
 
 /// Decodes source bytes a caller has already read, such as verified generated
