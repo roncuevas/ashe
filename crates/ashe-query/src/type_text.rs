@@ -83,6 +83,14 @@ impl<'a> TypeNames<'a> {
             Type::Unit => "Unit",
             Type::TypeParameter(name) => name,
             Type::Struct(name) | Type::Enum(name) => return self.named(name, text, ids),
+            Type::GenericStruct(application) => {
+                let declared = self
+                    .declared
+                    .get(application.declaration.as_str())
+                    .expect("a generic application names a declared struct");
+                ids.insert(declared.id.clone());
+                return self.generic(declared.name, &application.arguments, text, ids);
+            }
             Type::Array(element) => return self.generic("Array", [&**element], text, ids),
             Type::Future(value, error) => {
                 let arguments = std::iter::once(&**value).chain(error.as_deref());

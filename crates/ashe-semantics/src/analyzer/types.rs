@@ -104,7 +104,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         result
     }
 
-    fn resolve_type_inner(&mut self, type_name: &TypeName) -> Option<Type> {
+    pub(super) fn resolve_type_inner(&mut self, type_name: &TypeName) -> Option<Type> {
         let type_ = match &type_name.kind {
             TypeNameKind::Tuple(elements) => elements
                 .iter()
@@ -140,6 +140,19 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     "Array" if arguments.len() == 1 => self
                         .resolve_type_inner(&arguments[0])
                         .map(|inner| Type::Array(Box::new(inner))),
+                    _ if !arguments.is_empty() && self.generic_structs.is_declared(name) => {
+                        // A failed application has already reported its own diagnostic
+                        // (arity, unknown argument, or a limit), so no unknown type follows.
+                        return self
+                            .resolve_generic_application(name, arguments, type_name.span)
+                            .map(|type_| {
+                                if type_name.optional {
+                                    Type::Optional(Box::new(type_))
+                                } else {
+                                    type_
+                                }
+                            });
+                    }
                     _ if arguments.is_empty() && self.enum_cases.contains_key(name) => {
                         Some(Type::Enum(name.clone()))
                     }
