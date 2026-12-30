@@ -11,8 +11,9 @@ use std::path::Path;
 
 use ashe_ast::Span;
 use ashe_lexer::{Token, lex};
-use ashe_loader::GeneratedModules;
+use ashe_loader::{GeneratedModules, PolicyGeneratedModules};
 use ashe_modules::{DeclarationKind, ModuleId, ModuleSource};
+use ashe_package::AccessPolicy;
 use sha2::{Digest, Sha256};
 
 use crate::collect::push_module;
@@ -128,6 +129,16 @@ pub fn package_references(
     query: &ReferenceQuery,
 ) -> Result<References, QueryError> {
     Snapshot::load(root, generated, query.facts())?.references(query)
+}
+
+/// Finds references under one immutable request policy.
+pub fn package_references_with_policy(
+    root: &Path,
+    generated: PolicyGeneratedModules<'_>,
+    query: &ReferenceQuery,
+    policy: &AccessPolicy,
+) -> Result<References, QueryError> {
+    Snapshot::load_with_policy(root, generated, query.facts(), policy)?.references(query)
 }
 
 impl Snapshot {
