@@ -1,0 +1,536 @@
+# CORE-3c-3 design: construction, inference, field access and validation of generic structs
+
+Status: **design for review. No compiler code is changed by this document.** It was written on `main` at `87e100e`, after PR #177 (CORE-3c-1 and CORE-3c-2, merge `97fc48f`) was integrated. Implementation waits for approval, as requested. Nothing here authorizes CORE-3c-4, CORE-3c-5 or CORE-3d.
+
+Decisions D-G1 to D-G5 of [`CORE_3_GENERICS_DESIGN.md`](CORE_3_GENERICS_DESIGN.md) and the CORE-3c decisions of [`CORE_3C_GENERICS_DESIGN.md`](CORE_3C_GENERICS_DESIGN.md) are inputs, not reopened. The comparative sources of §5 are the verified ones of `CORE_3_GENERICS_DESIGN.md` §14 and [`research/core-3/CORE_3C_INVESTIGATION.md`](research/core-3/CORE_3C_INVESTIGATION.md); only the questions that were not answered there are researched again.
+
+---
+
+## 1. Current state of the compiler
+
+Measured on `main` `87e100e` with the release CLI (macOS ARM64). Each row is a probe, not an inference.
+
+| Area | Observed behaviour | Where it lives |
+| --- | --- | --- |
+| Generic `struct` declaration | Parsed, collected, validated for arity, constraints and field resolution, then stopped by one `semantic.generic_declaration_unsupported`. Bodies are not reported. | `analyzer/declarations.rs` (`reject_generic_declarations`), `analyzer/generic_structs.rs` |
+| `Box(value: 42)`, `Box<Int8>` annotation, `Pair(first:, second:)`, nested `Box(value: Box(value: 42))` | All five forms of the request produce the same single boundary diagnostic. Bodies are not analyzed. | probe `ex_a.ash`, `ex_fn.ash` |
+| Labeled constructor of a **non-generic** struct, same file | Accepted and runs (`Point(x: 42)` prints `42`). | `ashe-parser/src/expressions.rs` (`call`, struct branch) |
+| Labeled constructor of a **non-generic** struct, imported | Accepted and runs (cross-module probe prints `42`). The parser does not know the name; the resolver rewrites it. | `ashe-modules/src/resolver/rewrite.rs:344` |
+| Literal contextualization, non-generic | `const v: Int8 = 42` and `struct P { x: Int8 }` with `P(x: 42)` both run. | `analyzer/expressions.rs`, `expression_type_expected` |
+| Literal contextualization, **generic function** | `fn identity<T>(v: T) -> T` with `const v: Int8 = identity(1)` is **rejected** (`semantic.type_mismatch`, `expected type Int8, found Int`). This contradicts the approved D-G3 rule of CORE-3 §4.1. | `analyzer/generic_calls.rs`, `generic_inference.rs` (`requires_generic_type_context` handles only `nil` and `[]`) |
+| Argument inference | First binding wins, compared with `==` (`previous == actual`). No expected-type source. | `generic_inference.rs` (`infer_type_arguments`) |
+| Nested generic calls | `identity(identity(...))` at depths 8 to 400 checks in at most 0.01 s. No re-typing blow-up was measured for functions. | probe `nest_*.ash` |
+| Generic function bodies | Analyzed once with opaque `TypeParameter`s. Each call site is recorded as a template (`generic_call_templates`) and substituted when an instance is expanded (`expand_generic_instances`). | `analyzer/generics.rs` |
+| IR type of a struct | `ashe-ir::Type::Struct(String)` holds only a name. `substitute_ir_type` substitutes `TypeParameter`, `Array`, `Optional`, `Future` and `Tuple` and returns every other type unchanged. | `ashe-ir/src/lib.rs`, `ashe-ir/src/lower.rs:680` |
+| Lowering of a generic struct | `SemanticType::GenericStruct(_)` is `unreachable!("generic struct instances are not lowered before CORE-3c-4")`. | `ashe-ir/src/lower.rs:674` |
+| Member access | `expressions.rs` resolves `.field` for `Type::Struct`, `Tuple` and `TypeParameter`. `Type::GenericStruct` has no arm and takes the error path. | `analyzer/expressions.rs` (member access) |
+| Copyability | `GenericStruct` is not `Copyable` (D3 of CORE-3c). | `analyzer/protocols.rs` |
+| Builtin `Result` | Synthetic enum `__AsheResultN`, chosen by searching payload types in `ashe-ir/src/lower/declarations.rs`. This is name matching, not a parameterized type. | `analyzer/types.rs` (`result_enum_type`), `lower/declarations.rs:118` |
+
+Two consequences shape the whole design:
+
+1. **Construction syntax already exists.** `Name(label: value, ...)` is the struct initializer; there is no new grammar to add for CORE-3c-3. The parser recognizes it only when the name is declared in the same file (`lib.rs:25` builds the list from that file's tokens). Imported names are reinterpreted by the module resolver. Both paths must keep working for generic structs.
+2. **The IR cannot yet express an instance.** A `Box<T>` inside a generic body has no IR form that substitution can rewrite. This is the reason the design keeps code generation out of CORE-3c-3 (§8).
+
+---
+
+## 2. Proposed architecture
+
+### 2.1 Principle
+
+A constructor is a **named-field initializer whose declaration has type parameters**. It is not a generic function and it is not an enum case. It reuses three existing mechanisms:
+
+- the **nominal instance registry** of CORE-3c-2 (`GenericStructs.instances`, keyed by the canonical bytes of §7.2 of CORE-3);
+- the **argument unification** of generic calls (`infer_type_arguments`, `substitute_type`);
+- the **template and expansion** path of generic bodies (`generic_call_templates`, `expand_generic_instances`).
+
+No global constraint solver is introduced (§9).
+
+### 2.2 Components
+
+| Component | Responsibility | Status after 3c-3 |
+| --- | --- | --- |
+| Constructor resolution | A `StructLiteral` whose name is a generic declaration becomes an inference problem over that declaration's type parameters. | new, in `analyzer/expressions.rs` StructLiteral arm |
+| Inference context | Collects evidence for each parameter from: the field values, the expected type, and the literal defaults, in that order (§4). | extends `generic_calls.rs` logic |
+| Instance registration | Turns a complete substitution into a canonical instance; returns the existing one if its key is known. | reuses `generic_structs.rs` (`instances`, `InstanceState`) |
+| Field typing | Gives the type of `instance.field` as the declared field type with the instance arguments substituted. | new, §6 |
+| Template recording | Records a construction inside a generic body with `TypeParameter` arguments, to be substituted on expansion. | extends `generics.rs` |
+| Boundary | Decides which valid programs still end with `semantic.generic_declaration_unsupported` (§8). | narrowed |
+
+### 2.3 Identity
+
+- A struct instance is identified by **declaring package and module, declaration name, and the canonical key of its argument list** (CORE-3a, §7.2). Two declarations named `Box` in different modules produce different keys. The current key function already encodes tag 20 for `GenericStruct`.
+- Instances are **deduplicated** by that key. Constructing `Box(value: 1)` twice creates one instance. The instance registry of CORE-3c-2 already guarantees this; 3c-3 must not create a second registry.
+- The mangled name of a future instance (CORE-3a digest) is computed only when lowering needs it (CORE-3c-4). Semantics uses the key.
+
+### 2.4 Resolution order of a constructor call
+
+1. Resolve the callee name through the module resolver (for imported names, the rewrite of `rewrite.rs:344` already produces a `StructLiteral`; no parser change). Unknown name: `semantic.unknown_struct`.
+2. Check that every field is given exactly once: existing diagnostics `semantic.duplicate_struct_initializer_field`, `semantic.missing_struct_fields`, `semantic.unknown_struct_field`.
+3. Build the **evidence** for each type parameter (§4).
+4. Substitute. If a parameter has no evidence: `semantic.cannot_infer_type_parameter` (§3.4).
+5. Check constraints (`T: Equatable`, `T: Copyable`) on the complete substitution (already implemented for declarations in 3c-2; reuse `check_generic_arguments`).
+6. Register or reuse the instance (§2.3). The expression type is `Type::GenericStruct { declaration, arguments }`.
+
+---
+
+## 3. Construction of generic structs
+
+### 3.1 Examples in Ashe
+
+```ash
+struct Box<T> {
+    value: T
+}
+
+struct Pair<T, U> {
+    first: T,
+    second: U
+}
+
+const a = Box(value: 42)                  // Box<Int>
+const b: Box<Int8> = Box(value: 42)       // Box<Int8>: the literal takes Int8 from the expected type
+const c: Box<String> = Box(value: "Ashe") // Box<String>
+const pair = Pair(first: 42, second: "Ashe")       // Pair<Int, String>
+const nested = Box(value: Box(value: 42))          // Box<Box<Int>>
+```
+
+Keep the `value:` labels: they are the only spelling of a struct initializer. Field order may differ from declaration order, as the current `SYNTAX.md` allows.
+
+Negative examples (expected diagnostics in §7):
+
+```ash
+const d: Box<Int8> = Box(value: x)     // x: Int -> conflict between the annotation and the argument
+const e = Box(value: nil)              // nil needs an Optional type; T cannot be inferred
+const f = Box(value: [])               // empty array has no element type; T cannot be inferred
+const g: Box<Int> = Box(value: "Ashe") // argument String conflicts with annotation Int
+const h = Box(value: 300)              // literal 300 is out of range for the type chosen by an annotation Int8
+```
+
+### 3.2 Constructor identification
+
+- **Spelling:** `Name(label: value, ...)`, the same spelling as today. No type arguments appear in the call. Explicit `Box<Int8>(value: 42)` is **not** added: D-G1 defers explicit generic arguments in calls, and D-G1d forbids a `type_arguments` field.
+- **Name lookup:** a `StructLiteral` names a struct declaration by the same rule as non-generic structs (same file through the parser, imports through the resolver). Generic and non-generic declarations share one namespace rule; a name cannot be both a struct and a function (existing `semantic.duplicate_name`).
+- **Struct vs enum:** struct construction is `StructLiteral`. Enum case construction (`Maybe.some(42)`) is a different node and is **not** part of 3c-3 (§8.4).
+
+### 3.3 Binding arguments to parameters
+
+- Each `label` must name one declared field, exactly once. A label is not a function parameter label; it is the field name (`semantic.unknown_struct_field`).
+- The parameter type of a field is the declared field type with the declaration's type parameters as the parameters of the inference problem. Field types are already available as `Rc<Vec<(String, Type)>>` in `generic_structs.rs` (CORE-3c-2).
+- A parameter that appears in several fields (for example `struct Same<T> { a: T, b: T }`) produces **several pieces of evidence**. They must agree (§4.2).
+
+### 3.4 Parameters that cannot be inferred
+
+A type parameter with no evidence is an error, never a default. Examples:
+
+| Program | Result |
+| --- | --- |
+| `struct Phantom<T> { n: Int }` and `Phantom(n: 1)` | `semantic.cannot_infer_type_parameter` names `T`; the annotation `const p: Phantom<Int> = Phantom(n: 1)` is accepted |
+| `Box(value: nil)` | `semantic.cannot_infer_type_parameter` names `T`, and the `nil` rule of D-G3 is cited |
+| `Box(value: [])` | same as above, with the array rule |
+
+Ashe does not invent a default for an uninferred parameter, because a default would make `Phantom(n: 1)` silently pick a type.
+
+### 3.5 Reuse of instances
+
+- Equal keys give one instance: `Box(value: 1)` and `const b: Box<Int> = Box(value: 2)` share the instance `Box<Int>`.
+- Two different modules declaring `Box` never share an instance (§2.3).
+- Reuse is an internal property; no instance name is exposed by diagnostics, which print the source spelling `Box<Int>` (CORE-3c-1 display rule).
+
+### 3.6 Module and package constructors
+
+| Case | Rule | Evidence |
+| --- | --- | --- |
+| Local struct, same file | Parser recognizes the constructor (`lib.rs:25`) | probe: non-generic `Point(x: 42)` runs |
+| Imported struct, same package | Resolver rewrite (`rewrite.rs:344`) reinterprets `LabeledCall` to `StructLiteral` | probe: cross-module `Point(x: 42)` runs |
+| Imported struct from another package | Same rewrite, through the dependency's visible symbols | **assumption:** the rewrite uses package-visible symbols; to verify in a dependency fixture before 3c-3.2 |
+| Inaccessible struct | `scope.inaccessible` also matches the rewrite, so a clear visibility diagnostic is expected rather than a silent call | **assumption:** verify the diagnostic text |
+| Alias of an instance (`typealias IntBox = Box<Int>`) | Usable in **type** positions. Constructing through the alias is rejected, because aliases carry no constructor (`SYNTAX.md`: "use the original type name to construct"). | diagnostic to define in 3c-3.2 |
+
+### 3.7 Reference rules
+
+The reference model is unchanged: a struct instance is a **value** with nominal identity. Nothing in 3c-3 changes ownership: an instance is not `Copyable` (D3 of CORE-3c), so passing or returning one follows the existing rules for non-`Copyable` values, which 3c-3 may only check, not lower (§8).
+
+---
+
+## 4. Contextual inference
+
+### 4.1 Evidence sources and precedence
+
+For each type parameter `P` of a constructor, evidence comes from three sources. The order below is the order in which they are **consulted**, and it is fixed; it never depends on argument order.
+
+1. **Non-literal argument types.** An argument whose type does not depend on context (a variable, a call with a concrete result, an arithmetic expression with concrete operands) gives exact evidence. Its type is computed once.
+2. **Expected type.** The binding annotation, the parameter type of an enclosing call, or the declared return type. It gives evidence only through the constructor's result type `Box<P>` matched against the expected `Box<X>`, which yields `P = X`.
+3. **Literal defaults.** An integer or float literal with no other evidence takes its default (`Int`, `Float64`), exactly as today.
+
+Literal arguments are **not** evidence in step 1. They are contextualized in step 2 once the expected type has fixed the parameter they feed (§4.2).
+
+### 4.2 Rules
+
+- **R1 — determinism.** The result is a function of the source, not of the order of the fields. Evidence is merged in declaration order of the type parameters, and conflicts are reported in that order.
+- **R2 — agreement.** All evidence for one parameter must be identical under the existing `==` on `Type`. Disagreement is an error that names both sources (§7).
+- **R3 — literal contextualization** (approved in D-G3, currently unimplemented for generic calls): a literal takes the concrete type of the parameter it feeds, if that type is established by step 1 or 2. The literal is then checked against that type's range. It never widens across a concrete type.
+- **R4 — no implicit conversion.** `Int8` evidence with an `Int` value is an error, never a conversion. A literal is not a value of an established type, so R3 is the only mechanism that adapts it.
+- **R5 — propagation into arguments.** When the expected type fixes a parameter `P = X`, the argument for that field is checked with expected type `X`. This is the only way `Box(value: Box(value: 42))` with `const n: Box<Box<Int8>> = ...` can give the inner literal an `Int8`. Propagation is top-down and happens once per argument.
+- **R6 — no arbitrary defaults.** A parameter with no evidence is an error (§3.4).
+
+### 4.3 Algorithm (no global solver)
+
+```
+infer_constructor(declaration, fields, expected):
+    # 1. type each non-literal argument exactly once, without expected type
+    evidence = {}
+    for field in fields in source order:
+        if not is_context_dependent(field.value):          # literal, nil, [], nested constructor
+            t = type_expression(field.value)               # computed once and cached by span
+            unify(field.declared_type, t, evidence, source = argument(field))
+    # 2. expected type fixes what it determines
+    if expected is GenericStruct(declaration, args):
+        for (param, x) in zip(declaration.parameters, args):
+            unify_parameter(param, x, evidence, source = expected)
+    # 3. contextualize the remaining arguments with substituted field types
+    for field in fields in source order where is_context_dependent(field.value):
+        expected_field = substitute(field.declared_type, evidence)   # may still hold unresolved parameters
+        t = type_expression(field.value, expected = expected_field if concrete else none)
+        unify(field.declared_type, t, evidence, source = argument(field))
+    # 4. defaults and completion
+    for param in declaration.parameters in declaration order:
+        if param not in evidence: error CannotInferTypeParameter(param)
+    return substitute(declaration, evidence)
+```
+
+Points that make this deterministic and cheap:
+
+- Each argument is typed **once**. Step 3 types context-dependent arguments with a concrete expected type; it never types a non-literal argument a second time. The existing `generic_call_type` already follows this for `nil` and `[]`; the design extends the same rule to nested constructors.
+- Evidence is a map from parameter to type; unification is structural over `Type` and is linear in the size of the types, which are bounded by the argument-depth budget.
+- Only one pass over the fields per phase. There is no backtracking and no fixpoint.
+
+### 4.4 Incompatible sources
+
+| Situation | Outcome |
+| --- | --- |
+| Expected `Box<Int8>`, argument `x: Int` | error naming the expected `Int8` (source: annotation) and the argument `Int` (source: argument). No partial result. |
+| Expected `Box<Int8>`, literal `300` | error: the literal is out of range for `Int8` (existing `integer_literal_out_of_range`) |
+| `Same<T>` with `a: T, b: T` and `Same(a: 1, b: x)` where `x: Int8` | Step 1 gives `T = Int8` from `x`; step 3 contextualizes `1` to `Int8`. Accepted. |
+| `Same(a: x, b: y)` with `x: Int`, `y: Int8` | error: two argument sources disagree; names both and the parameter `T`. |
+| Expected `Box<Int>`, value `Box(value: x)` where `x: Int8` | error on the inner argument; the outer expected type does not override an established argument type. |
+
+Rule for all rows: **an established type is never overridden by a weaker source.** The precedence is argument (exact) > expected > literal default. Contradictions are errors. Ashe does not adopt the implicit numeric widening that C allows.
+
+### 4.5 Literals versus implicit conversion
+
+- **Contextualization (adopted):** an integer or float literal is a value whose type is not yet fixed. Choosing its type from an expected type is part of typing the literal, not a conversion between two established types.
+- **Conversion (not adopted):** a value of established type `Int8` used where `Int` is expected. Always an error (R4).
+
+The current compiler implements the first for bindings and fields and rejects it for generic calls (§1). Fixing that gap restores D-G3; it does not add a conversion.
+
+### 4.6 Generic constraints
+
+Constraints are checked **after** the substitution is complete (step 4), against the complete argument list:
+
+- `T: Equatable` on a declaration: conformance of the argument type. Diagnostic `semantic.type_does_not_conform` (existing).
+- `T: Copyable`: `GenericStruct` instances are not `Copyable` until 3c-4 (D3 of CORE-3c). A constructor used with `T: Copyable` and an instance argument is rejected with `semantic.type_does_not_conform`, which is correct until 3c-4.
+
+### 4.7 Return context and function parameters
+
+- `return Box(value: 42)` in a function declared `-> Box<Int8>`: the declared return type is the expected type (source 2). The literal becomes `Int8`.
+- A constructor as an argument of a **generic function** call: `identity(Box(value: 42))`. The argument is typed without expected type (its parameter is still a type parameter), so `T = Box<Int>`. The function's own parameter becomes evidence only in the function's inference, as today.
+- A constructor as argument of a **non-generic** function with an instance parameter: the parameter type is the expected type (step 2). This is the case that requires §8's signature rules.
+
+---
+
+## 5. Comparative study (focused)
+
+Sources and their verification status are inherited from CORE-3 §14. Only questions this design needs are added; no language is adopted on the basis of existence alone.
+
+| Question | Rust | Swift | Zig | Blood | Rattle | Nim | Mojo | Goose | Ruby | Go | C |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Constructor type inference from fields | Yes, local (`Box::new(42)` infers `T`) | Yes, from arguments and context | Via `comptime` parameters | Token lookahead for generic syntax; inference not verified here | Compile-time specialization; inference not verified | Not verified | Parameters inferred from arguments | Not verified | Dynamic, no type inference | Yes, for functions and literals | No generics |
+| Literal takes type from context | Yes (`let x: u8 = 42`), not through generic `T` in all cases | Yes (`let x: Int8 = 42`), through generic arguments in most cases | Comptime-typed literals | not verified | not verified | Yes | Yes | not verified | No | Untyped constants | Context-typed |
+| Implicit numeric conversion | No | No | No | No | not verified | No | No | not verified | n/a | No | Yes |
+| Explicit type arguments required in ambiguous cases | Sometimes (`Vec::<i32>::new()`) | Sometimes; `generic<Int>(0)` is a warning in Swift 5 and an error in Swift 6 (verified, CORE-3 §14) | Always (value parameters) | not verified | not verified | Sometimes | Sometimes (`[ ]` on calls) | not verified | n/a | Sometimes | n/a |
+| Diagnostic for uninferable parameter | "type annotations needed" with a suggestion | "generic parameter could not be inferred" | comptime error | not verified | not verified | not verified | not verified | not verified | n/a | "cannot infer T" | n/a |
+| Cost model of inference | Unification with trait solving | Constraint solver with solver-time limits | Evaluation at compile time | not verified | fuel-bounded specialization | not verified | not verified | not verified | n/a | Dictionary per shape (gcshapes), instance cache | n/a |
+
+The table is built from the verified sources of CORE-3 §14 and from the reference documentation named there. Cells marked "not verified" were not checked in this stage and must not be cited as evidence. Cost-model statements about Swift's solver are background knowledge, not measurements.
+
+Findings relevant to CORE-3c-3:
+
+- **Local inference wins over global solving for constructors.** Rust and Swift infer a constructor's parameter from its arguments and the surrounding annotation, not from a global constraint system, and both have documented solver-time problems for large expressions. The design in §4.3 uses only local unification with one pass per phase.
+- **Literals are contextualized in both Rust and Swift**, which supports R3. The difference is that Ashe forbids the widening that C allows; R4 keeps that.
+- **Ambiguity needs explicit annotations, and the diagnostic should say so.** §3.4 follows that. Ashe has no explicit argument syntax in calls (D-G1), so the remedy is always a typed binding (CORE-3 §2.3).
+- **Go's parseability argument** (`w < x, y > (z)`, verified in CORE-3 §14) supports keeping the call spelling `Name(label: value)` without any type-argument syntax at constructor sites.
+- **Swift's generic metadata cost** (verified in CORE-3 §14) is the reason Ashe keeps no runtime metadata; instances are monomorphized and their layout is per instance (CORE-3c-4).
+- **Rattle's "compile once" model** informs the template approach of §8.2, but Rattle's runtime tables are rejected for Ashe's memory model (CORE-3 §14.1).
+
+Adopt, adapt, avoid, defer:
+
+| Item | Decision |
+| --- | --- |
+| Local unification with source precedence (§4.3) | **Adopt** |
+| Literal contextualization from a concrete expected type (R3) | **Adopt** (already approved in D-G3) |
+| Implicit numeric conversion | **Avoid** (approved rule) |
+| Explicit type arguments at constructor sites (`Box<Int8>(value: 42)`) | **Defer**, reopening criteria of CORE-3 §2.2 |
+| Global constraint solver | **Avoid** for CORE-3c-3 (§9) |
+| Default type for uninferable parameters | **Avoid** (R6) |
+| Dictionary-passing or shared generic code | **Defer** to CORE-3c-4 or later; not needed for construction |
+
+---
+
+## 6. Field access
+
+### 6.1 Field type after substitution
+
+For `e.f` with `e: Box<X>`:
+
+1. The instance `Box<X>` is found in the registry (or registered, if it came from a template).
+2. The field list is the declaration's field list with its parameters substituted by `X` (the same substitution used for CORE-3c-2 expansion, `substitute_type_within`, budgeted).
+3. The result type is the substituted type of `f`. If `f` is not a field of `Box`: `semantic.unknown_struct_field`, the same diagnostic as concrete structs.
+
+### 6.2 Cases
+
+| Case | Rule in 3c-3 |
+| --- | --- |
+| Read of a scalar field (`Int`, `Int8`, `Float64`, `Bool`, `Char`) of a concrete instance | **Enabled.** The read is a copy of a `Copyable` scalar; no ownership work. |
+| Read of a managed field (`String`, `Array`, `Optional` of a managed type, `Future`, an instance) | **Blocked.** A by-value read retains or moves managed storage, and the instance's drop and retain are CORE-3c-4 work. Diagnostic: `semantic.generic_field_unsupported` (new), naming the field and the type. |
+| Nested instance field (`outer.inner.value`) | **Blocked** for the same reason as managed reads, because `inner` is an instance. The read of `outer.inner` alone is blocked; the design of §8 keeps the whole path in the boundary. |
+| Field whose type is a type parameter in a generic body (`b.value` with `b: Box<T>`) | **Blocked** until 3c-4. The opaque `T` has no layout and no ownership, and `T: Copyable` does not decide copy semantics for a field. |
+| Move of a field (`const x = b.value` with a managed field, or `own` of a field) | **Blocked.** Partial moves are already unsupported (`semantic.partial_move_unsupported`), and the same diagnostic applies to instances. |
+| Mutation of a field (`var b = Box(value: 1); b.value = 2`) | **Blocked** in 3c-3. Mutation needs the physical place and its drop semantics. It is enabled in 3c-4 with the layout. |
+| Borrow of a field as an argument (`borrow` of `b.value`) | **Blocked.** AGENTS: field borrow places remain rejected. |
+| Field read through an alias (`IntBox` for `Box<Int>`) | **Allowed** when the alias denotes the same instance (the alias is normalized, §6.4). |
+| Field of a non-instance type (`Point` concrete) | Unchanged. |
+
+### 6.3 Visibility across modules
+
+- A field is visible when its struct declaration is visible, following the rule that already governs concrete structs in the resolver. The design does not add a field-level visibility modifier.
+- **Assumption, to verify before 3c-3.3:** field access on an imported concrete struct is permitted today under the same rule. A fixture with an imported `public struct` and field read will confirm it; the instance case then follows.
+
+### 6.4 Aliases and nominal identity
+
+- Identity of `e`'s type is the canonical key (§2.3). An alias normalizes to the same key (CORE-3a alias normalization). Two spellings of one instance therefore give the same field types.
+- Aliases cannot carry type parameters (`SYNTAX.md`). `typealias IntBox = Box<Int>` is legal; `typealias Alias<T> = Box<T>` is out of scope and remains a diagnostic.
+
+### 6.5 Layout, offset and lowering
+
+- The **semantic** field resolution of this section is independent of the **physical** offset, which belongs to the layout of CORE-3c-4. Semantics never computes an offset and never names a struct type in LLVM.
+- The IR for a field read on an instance does not exist until CORE-3c-4 (§8.2). In 3c-3, the read is type-checked only.
+
+---
+
+## 7. Functions, signatures and bodies
+
+### 7.1 Matrix of positions
+
+| Position | Example | 3c-3 | Reason |
+| --- | --- | --- | --- |
+| Constructor in a concrete function body | `const a = Box(value: 42)` | **Semantic only** | construction is type-checked; no layout |
+| Annotation in a concrete binding | `const b: Box<Int8> = ...` | **Semantic only** | same as above |
+| Parameter of a concrete function | `fn show(b: Box<Int>)` | **Semantic only**, parameter ownership `own` or `borrow`. The call site must pass an instance. | parameter passing requires a frame layout to lower (3c-4) |
+| Return type | `fn make() -> Box<Int>` | **Semantic only** | the return value needs an ABI (3c-4) |
+| Local variable | `var b = Box(value: 1)` | **Semantic only**, no mutation (§6.2) | mutation blocked |
+| Expression statement / discarded value | `Box(value: 1)` alone | **Blocked**: a `Box<Int>` value would be dropped with no drop glue | drop glue for instances is 3c-4 |
+| Field of a struct declared concretely | `struct Holder { b: Box<Int> }` | **Already validated** in 3c-2 (concrete fields). Reads blocked (§6.2). | layout needed for `Holder` |
+| Generic body construction | `fn wrap<T>(v: T) -> Box<T> { return Box(value: v) }` | **Semantic only**, recorded as a template | §8.2 |
+| Generic body field read | `fn get<T>(b: Box<T>) -> T { return b.value }` | **Blocked** (§6.2) | T-typed field needs 3c-4 |
+| Imported generic function using a struct instance | `import Geometry.Point`, calling `identity(Box(value: 1))` | **Semantic only** | same as the concrete case |
+| `async fn` with an instance parameter, local or return | `async fn f(b: own Box<Int>)` | **Blocked** | async frames have no instance layout; AGENTS forbids specialized async frames in 3c-3 |
+| `taskgroup`/`task` body constructing an instance | `task { Box(value: 1) }` | **Blocked** | captured instances need frame layout (3c-4) |
+| Function declared `extern`/FFI | `foreign fn` with instance parameter | **Blocked** | ABI (no ABI change, CORE-3 §3) |
+
+### 7.2 Template behaviour in generic bodies
+
+- The body is checked once with opaque `TypeParameter`s, as today.
+- A construction in that body yields `GenericStruct(Box, [TypeParameter T])`. Its validation (arity, constraints on `T`, field types) runs once, with `T` opaque. Constraints on `T` are checked against the declaration of the **callee**, using the caller's bounds (`T: Equatable` in the caller allows `Box<T>` if `Box` requires `Equatable`).
+- On expansion of `wrap<Int>`, the recorded construction is substituted with `T = Int` and registered as `Box<Int>` through the same registry (§2.3), with the same budgets as CORE-3c-2.
+- The expansion in 3c-3 **only validates** the substituted instance (constraints and arity are already checked; this repeats them with concrete arguments). It produces no IR.
+
+### 7.3 Imported functions
+
+Generic functions from other modules are expanded in the importing package through the existing mechanism (specialization identity, CORE-3a). Instances created by their bodies carry the **declaring** module's identity. Test: an imported `fn wrap<T>` whose body builds `Box<T>`, used with `Int` in `main`.
+
+### 7.4 Diagnostics for positions
+
+Each blocked position reports `semantic.generic_declaration_unsupported` (§8.3) at the position's span, once per use. A blocked use does not cascade: after the first diagnostic for a binding, later uses of that binding are not reported (existing rule for failed types, CORE-3c-2 `types.rs`).
+
+---
+
+## 8. Safety of the temporary boundary
+
+This section is mandatory. It defines what the compiler may accept, and where `semantic.generic_declaration_unsupported` stays.
+
+### 8.1 Capability matrix
+
+Legend: **Yes** (implemented and tested), **Planned** (3c-3), **No** (3c-4 or later), **n/a**.
+
+| Feature | Syntactically accepted | Semantically valid | Layout available | Ownership available | Lowering available | Executable |
+| --- | --- | --- | --- | --- | --- | --- |
+| Declaration of a generic `struct` | Yes | Yes (3c-2: arity, constraints, field resolution) | No | No | No | No |
+| Application in concrete struct fields and enum payloads | Yes | Yes (3c-2) | No | No | No | No |
+| Application in array or future positions | Yes | Yes (3c-2: arity and constraints only) | No | No | No | No |
+| Constructor with concrete arguments (`Box(value: 42)`) | Yes | **Planned** (3c-3.2) | No | No | No | No |
+| Literal contextualization in generic calls (`const v: Int8 = identity(1)`) | Yes | **Planned** (3c-3.1, restores D-G3) | n/a | n/a | n/a | Yes (for functions) once fixed |
+| Constructor in a generic body (template) | Yes | **Planned** (3c-3.4) | No | No | No | No |
+| Scalar field read on a concrete instance | Yes | **Planned** (3c-3.3) | No | n/a (scalar) | No | No |
+| Managed field read, nested field, field move, field mutation, field borrow | Yes | No, **blocked** with diagnostic (§6.2) | No | No | No | No |
+| Instance parameter, return, local in concrete function | Yes | **Planned** (3c-3.4) | No | Partial: non-`Copyable` rules only | No | No |
+| Expression statement with an instance value | Yes | **Blocked** (§7.1) | No | No | No | No |
+| `async` function, task body or FFI with instances | Yes | **Blocked** (§7.1) | No | No | No | No |
+| Instance-typed value in IR or backend | n/a | n/a | No | No | **Unreachable** (`lower.rs:674`) | No |
+
+### 8.2 Where the boundary stays
+
+Three possible places exist for `semantic.generic_declaration_unsupported`. The design uses them as follows:
+
+1. **Analysis (current location).** It remains the **only** place that blocks programs, and it blocks only programs that contain a **valid instance use that is not yet executable**. Programs whose generic code has errors report those errors. Programs whose generic code is valid but uses a blocked feature report the boundary at the blocked use. Programs with no generic use are unaffected.
+2. **Lowering (defense in depth).** `lower.rs:674` keeps its `unreachable!` until the analysis boundary provably covers every instance. Only then is it converted into a `LoweringError` with the same code. It is never removed without that conversion (§8.3, step 4).
+3. **Backend.** No instance type reaches LLVM emission in 3c-3. The backend is not changed.
+
+Why not move the boundary to lowering in 3c-3 (so that `ashe check` accepts valid programs and `build` refuses them): `check` would then report success for programs that cannot produce an executable. That is a public claim (AGENTS: "Do not claim a feature works until a test demonstrates it"). This is recorded as a decision for approval (§14, C3-2).
+
+### 8.3 Removal sequence
+
+The boundary is removed only when each condition holds for the feature being enabled:
+
+1. Layout: the instance has a per-instance struct declaration whose LLVM layout matches Clang's measurement (CORE-3c-4 gate).
+2. Ownership: drop glue, retain and cleanup for managed fields exist, and the semantic ownership checks cover instance values.
+3. Lowering: the IR form of instance types (§8.4) exists and substitution descends into it.
+4. Tests: negative and positive tests for the feature exist in Debug and Release, and sanitizers have run on managed fields.
+
+Only after 1–4 is a feature moved from "blocked" to "executable". The boundary's **code** is removed when no blocked feature remains; that is in CORE-3c-4 or later, not in 3c-3.
+
+### 8.4 IR representation (decision required, not in 3c-3)
+
+- Today `ashe-ir::Type::Struct(String)` names a struct. A generic body cannot express `Box<T>` in IR, so substitution cannot produce `Box<Int>`.
+- Option A: a new IR variant `Type::GenericStruct { declaration, arguments: Vec<Type> }`, descended by `substitute_ir_type`, plus per-instance struct emission at the end of lowering.
+- Option B: keep `Type::Struct(String)` and make the semantic template produce a concrete instance name for each expansion, rewriting the IR after expansion.
+- Option A is recommended, because it keeps one substitution path and does not depend on names. It changes IR, not semantic `Type`. Approval is required because it touches the IR contract (CORE-3c-4 scope).
+- **3c-3 does not need either option**, because nothing in 3c-3 reaches IR (§8.2).
+
+### 8.5 Result precedent
+
+The builtin `Result` identifies its instance by payload search (`lower/declarations.rs:118`). This works for `Result` only because its payloads are concrete at the point of lookup. The design does not reuse this mechanism for struct instances, and it records the hazard: a generic body that builds `Result<T, E>` would hit the same search with `TypeParameter` payloads. That is outside 3c-3 and is noted for CORE-3d.
+
+---
+
+## 9. Scalability
+
+Guarantees of PR #177 that 3c-3 must preserve:
+
+| Guarantee | How 3c-3 keeps it |
+| --- | --- |
+| Iterative expansion (no recursion on instances) | Template expansion keeps the explicit stack of `generic_expansion.rs`. Constructor inference adds one phase per argument list, not a recursive walk over instances. |
+| Canonical identity and deduplication | One registry (`GenericStructs.instances`). Constructors and templates call the same `register` path. |
+| Early accounting of work | Every substitution in §4.3 and §6.1 is charged to the existing substitution budget before it runs. Field typing charges per field. |
+| Sticky exhaustion | Unchanged. After exhaustion, later constructions in the declaration context report nothing new. |
+| Deterministic diagnostics | Evidence merges in declaration order; errors are emitted in source order; the once-per-context rule of CORE-3c-2 applies to new diagnostics. |
+| Adversarial inputs | Nested constructors are bounded by the argument-depth budget (64 levels, provisional). |
+
+### 9.1 Cost of reusing existing inference versus a new mechanism
+
+| Option | Cost | Assessment |
+| --- | --- | --- |
+| Reuse `generic_call_type`'s unification, extended to constructors (recommended) | One function per phase; reuses `infer_type_arguments` and `substitute_type` | Small change; the scaling of nested generic calls is already measured (≤ 0.01 s at depth 400) |
+| New constraint solver over all expressions | A graph of type variables and a solving loop; new failure modes (cycles, order) | Not justified. R1 needs order independence, which a solver must enforce with extra machinery. Rejected. |
+| Re-typing arguments per phase | Exponential risk for nested constructors: a depth-`d` nest typed twice per level costs `2^d` | **Forbidden** by §4.3 (each argument typed once). Must be guarded by a regression test (§10, nested depth 30 with a time bound). |
+
+### 9.2 Budgets
+
+- The provisional budgets (depth 64, 1024 instances per declaration context, 250 000 substitution nodes) are **not modified** by this design. No evidence in 3c-3 justifies a change. The CORE-3c measurement record stays the basis.
+- Constructors add one charge per field evaluation and one per instance registration. Their cost is measured in 3c-3.2 before any budget is proposed for change, as §9 of the approval requires.
+
+---
+
+## 10. Implementation stages (proposal)
+
+Each stage is a separate PR, validated on `main` before the next starts, with the same gate set as #177.
+
+| Stage | Scope | Files (to modify later) | Exit criteria |
+| --- | --- | --- | --- |
+| **3c-3.1** | Restore D-G3 literal contextualization for generic **function** calls (`const v: Int8 = identity(1)`). Prerequisite. | `analyzer/generic_calls.rs`, `generic_inference.rs` | `identity(1)` into `Int8` accepted; `identity(300)` into `Int8` reports range error; existing generic tests unchanged |
+| **3c-3.2** | Constructor inference and instance registration for `StructLiteral` with generic declarations (§4.3, §2.4). Analysis only. Boundary still reports at the end. | `analyzer/expressions.rs` (StructLiteral arm), `generic_structs.rs`, `diagnostics.rs` (new evidence-conflict diagnostic), `analyzer/types.rs` | Positive and negative tests of §3.1 and §3.4; no IR change |
+| **3c-3.3** | Scalar field reads on concrete instances; blocked diagnostics of §6.2 | `analyzer/expressions.rs` (member access), `diagnostics.rs` (`semantic.generic_field_unsupported`), `move_analysis.rs` | Tests of §6.2 rows; Copyable and move rules unchanged |
+| **3c-3.4** | Templates for constructions in generic bodies and validation of instance parameters/returns/locals in concrete functions (§7.1) | `analyzer/generics.rs`, `signatures.rs`, `statement_bindings.rs` | Tests of §7.1 rows; expansion validates without IR |
+| **3c-3.5** | Narrow the boundary to blocked uses only (§8.2); harden `lower.rs:674` into a `LoweringError` | `analyzer/declarations.rs`, `ashe-ir/src/lower.rs`, `ashe-cli/src/diagnostics.rs` (if a new code) | Valid programs with no blocked use still report the boundary; lowering error reachable only by test injection |
+
+CORE-3c-4 (layout, ownership, lowering, IR representation of §8.4) and CORE-3c-5 (query output) are **not** part of 3c-3.
+
+---
+
+## 11. Test matrix
+
+| Area | Positive | Negative | Scale / adversarial | Platform |
+| --- | --- | --- | --- | --- |
+| Literal contextualization in generic calls (3c-3.1) | `const v: Int8 = identity(1)`; `Int16` and `Float32` cases | range error; `Int` argument into `Int8` (no conversion) | `identity` nested 100 deep with an `Int8` binding | Debug, Release |
+| Constructor basics (3c-3.2) | `Box(value: 42)`, `Pair(first: 42, second: "Ashe")`, labels in any order | unknown field; missing field; duplicate field; wrong arity | 1100 distinct `Box<S_i>` in one declaration context: one limit report | Debug, Release |
+| Annotated construction | `const b: Box<Int8> = Box(value: 42)`, `const c: Box<String> = Box(value: "Ashe")` | `Box<Int8> = Box(value: x)` with `x: Int` (conflict); `Box<Int> = Box(value: "Ashe")` | literal out of range for an annotation | Debug, Release |
+| Uninferable | `Phantom<Int>` annotated | `Box(value: nil)`, `Box(value: [])`, `Phantom(n: 1)` unannotated | — | Debug, Release |
+| Nested | `Box(value: Box(value: 42))`; `const n: Box<Box<Int8>> = Box(value: Box(value: 42))` | `Box<Box<Int8>> = Box(value: Box(value: x))` with `x: Int` | depth 30 with a time bound (no `2^d` growth, §9.1) and depth 64 (budget boundary) | Debug, Release |
+| Repeated instances | `Box(value: 1)` in 2000 statements: one instance | — | 2000 constructions, measured instance count | Debug, Release |
+| Determinism | same program with fields permuted: same instance and same diagnostics | — | 100 runs of a conflicting program, byte-identical diagnostics | Debug, Release |
+| Modules | imported struct constructor from a dependency package; generic function importing a struct | inaccessible struct; same name in two modules gives two instances | — | Linux, macOS |
+| Field reads (3c-3.3) | `b.value` with `Int` field | managed field read, nested read, move, mutation, borrow of field: each reports the blocked diagnostic | — | Debug, Release |
+| Positions (3c-3.4) | instance parameter and return in concrete functions | `async` with instance parameter; task body; `foreign fn`; expression statement | — | Debug, Release |
+| Boundary (3c-3.5) | program with no generic use: no boundary | valid instance use: boundary at the use; invalid generic code: its own errors | — | Debug, Release |
+| Reduced thread stack | nested constructor at depth 64 on a 256 KiB thread | — | — | Thread control |
+| Safety of the boundary | `ashe build` of any program with an instance use: refused with the boundary and no output file | — | — | Debug, Release |
+
+Sanitizers are not part of 3c-3, because no generated code exists for instances.
+
+---
+
+## 12. Risks and costs
+
+| Risk | Likelihood | Impact | Mitigation |
+| --- | --- | --- | --- |
+| A new accepted form reaches IR before layout | Medium | High (unreachable abort or miscompile) | §8.2: boundary at analysis; `lower.rs:674` unchanged until 3c-3.5 |
+| Literal contextualization changes existing diagnostics | Low | Medium | 3c-3.1 updates only the cases that currently fail; existing tests are the oracle |
+| Re-typing of nested arguments | Medium | High (exponential time) | §4.3 rule; regression test at depth 30 |
+| Inference order dependence | Low | High (non-deterministic diagnostics) | Declaration-order merge; determinism tests |
+| Visibility of fields across packages is wrong | Medium | Medium | §6.3 assumption, verified before 3c-3.3 |
+| `check` behaviour changes for generic programs | High (by design) | Medium | Only programs with errors change; valid uses keep the boundary (§8.2) |
+| Instance IR representation chosen badly | Medium | High (rework) | §8.4 decision before CORE-3c-4 |
+| Budget changes are proposed without evidence | Low | Medium | §9.2: budgets fixed in 3c-3 |
+
+Costs: 3c-3 adds one inference path and roughly the field-typing path; no runtime cost and no change to compiled output for non-generic programs (the non-generic control stays the same as in the CORE-3c measurement record).
+
+---
+
+## 13. Files and layers to modify (not modified now)
+
+| Layer | Files | Change in 3c-3 |
+| --- | --- | --- |
+| Syntax | `crates/ashe-parser/src/expressions.rs`, `crates/ashe-parser/src/lib.rs` | none (verified: generic struct names already reach `struct_names`) |
+| Modules | `crates/ashe-modules/src/resolver/rewrite.rs` | none expected; verify the imported generic path in a fixture |
+| Semantics | `crates/ashe-semantics/src/analyzer/expressions.rs`, `generic_calls.rs`, `generic_inference.rs`, `generic_structs.rs`, `generics.rs`, `types.rs`, `signatures.rs`, `statement_bindings.rs`, `declarations.rs`, `move_analysis.rs`, `diagnostics.rs` | constructor inference, field typing, templates, boundary narrowing |
+| IR | `crates/ashe-ir/src/lower.rs` (line 674), `crates/ashe-ir/src/lower/declarations.rs` | 3c-3.5 only: `unreachable!` becomes `LoweringError` |
+| CLI | `crates/ashe-cli/src/diagnostics.rs` | map new codes |
+| Query | `crates/ashe-query/src/type_text.rs` | none (D7: query output is CORE-3c-5) |
+| Codegen | `crates/ashe-codegen-llvm` | none |
+| Docs | `docs/DIAGNOSTICS.md`, `docs/SEMANTICS.md`, `docs/CORE_3C_GENERICS_DESIGN.md`, `docs/CORE_3_GENERICS_DESIGN.md` §11 | update per stage |
+
+---
+
+## 14. Decisions that require your approval
+
+| ID | Decision | Recommendation |
+| --- | --- | --- |
+| C3-1 | Fix the D-G3 literal gap for generic calls (`const v: Int8 = identity(1)`) as stage 3c-3.1, before constructors | **Approve.** It is a defect in an approved rule, not a new rule. |
+| C3-2 | Boundary location: keep `ashe check` rejecting programs that use blocked features (§8.2), **or** let `check` accept them and refuse only `build`/`run` | **Keep it at analysis.** A `check` that succeeds on a program that cannot run is a claim the compiler cannot back yet. |
+| C3-3 | New diagnostics: `semantic.generic_field_unsupported` and an evidence-conflict diagnostic naming both sources | **Approve.** Both are needed for §4.4 and §6.2. |
+| C3-4 | Explicit constructor type arguments (`Box<Int8>(value: 42)`) | **Defer** (D-G1 reopening criteria). Not in 3c-3. |
+| C3-5 | Field reads of scalar fields in 3c-3, blocking managed reads, moves, mutation and borrows | **Approve**, as in §6.2. |
+| C3-6 | Constructors in generic bodies validated as templates in 3c-3.4, with no IR | **Approve.** |
+| C3-7 | IR representation of instances (§8.4, Option A recommended) | **Decide before CORE-3c-4**, not now. |
+| C3-8 | Budgets unchanged in 3c-3 (§9.2) | **Approve** (no evidence for change). |
+| C3-9 | Rebuild order: 3c-3.1 through 3c-3.5 as separate PRs, each gated like #177 | **Approve**, with separate merge authorization per PR. |
+
+---
+
+## 15. Open assumptions (to verify before the stage that depends on them)
+
+1. Imported constructor across **packages** (not only modules): the resolver rewrite uses the dependency's visible symbols. Verify with a two-package fixture before 3c-3.2.
+2. Field visibility of imported concrete structs under the same rule as §6.3. Verify before 3c-3.3.
+3. Alias construction is rejected with a located diagnostic. The diagnostic code is to be chosen in 3c-3.2.
+4. The async and task restrictions of §7.1 are exactly the current conservative rules of the v0.4 approval; verify against `docs/CONCURRENCY.md` before 3c-3.4.
+5. Nested-constructor scaling (§9.1) is measured for functions only. It must be measured for constructors in 3c-3.2 before the regression threshold is fixed.
