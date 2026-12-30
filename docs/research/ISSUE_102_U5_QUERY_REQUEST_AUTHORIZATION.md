@@ -1,7 +1,11 @@
 # #102 U5 — Policy-bound semantic query requests
 
-**Base:** `25f082f7fda50e246c9401ebd5776a29cfa21649` (U4 integrated)
+**U4 integration base:** `25f082f7fda50e246c9401ebd5776a29cfa21649`
+**Final PR base:** `878c50d35b90f2d1ba8b6b29d477149a006aa8a0` (includes #176)
+**U5 functional implementation HEAD:** `120f8a3a566494fa1b274c83978f856f5f47f358`
 **Scope:** protocol-neutral query entrypoints, request lifecycle tests, and measured evidence. No LSP server, MCP adapter, persistent cache, or AI-3 redesign.
+
+The final PR branch incorporates `origin/main` through a normal merge. The only incoming change after U4 was #176, a parser performance correction and its benchmarks. It did not overlap U5's query, package-policy, loader, AI-Native, or issue #102 research contracts. The functional U5 diff remains the 12 files listed in the pull request diff against the updated main base.
 
 ## Executive summary
 
@@ -123,11 +127,11 @@ macOS ARM64, Rust/Cargo 1.100.1, Clang 22.1.8, 20 paired samples over a transiti
 
 | Source files | Permissive p50 / p95 | Restrictive p50 / p95 |
 |---:|---:|---:|
-| 100 | 2.595 / 3.207 ms | 9.813 / 10.450 ms |
-| 1,000 | 23.478 / 24.380 ms | 92.845 / 93.876 ms |
-| 10,000 | 410.605 / 1,033.095 ms | 1,194.195 / 2,451.024 ms |
+| 100 | 3.414 / 13.372 ms | 12.182 / 149.534 ms |
+| 1,000 | 53.868 / 169.893 ms | 263.754 / 659.159 ms |
+| 10,000 | 687.837 / 1,574.166 ms | 1,984.031 / 3,979.396 ms |
 
-These figures include package loading, path checks, resolution and semantic analysis. They are one macOS host observation and do not establish a general budget or cross-platform performance claim. Restrictive authorization adds repeated canonicalization and filesystem checks; it must not be optimized by removing checks. Future phase-level counts should use test/benchmark-local instrumentation or platform tracing with documented permissions, not permanent global metrics.
+These figures include package loading, path checks, resolution and semantic analysis. The long tails, especially at 100 files, show substantial host noise; the run is retained as raw evidence but does not support a stable latency estimate. It is one macOS host observation and does not establish a general budget or cross-platform performance claim. Restrictive authorization adds repeated canonicalization and filesystem checks; it must not be optimized by removing checks. Future phase-level counts should use test/benchmark-local instrumentation or platform tracing with documented permissions, not permanent global metrics.
 
 ## Guarantees and limits
 
