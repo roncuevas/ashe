@@ -669,6 +669,11 @@ fn from_semantic_type(type_: SemanticType) -> Type {
             error.map(|error| Box::new(from_semantic_type(*error))),
         ),
         SemanticType::Unit => Type::Unit,
+        // Analysis stops at the CORE-3b boundary before any generic instance exists,
+        // so no instance can reach lowering (design: docs/CORE_3C_GENERICS_DESIGN.md §3).
+        SemanticType::GenericStruct(_) => {
+            unreachable!("generic struct instances are not lowered before CORE-3c-4")
+        }
     }
 }
 

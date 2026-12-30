@@ -4,6 +4,19 @@ mod specialization_identity;
 
 use specialization_identity::{canonical_key, mangled_name};
 
+/// Test hook: analyzes with a smaller limit on the instances of one generic
+/// declaration, to exercise `semantic.instantiation_limit_exceeded`.
+#[cfg(test)]
+pub(crate) fn analyze_with_unique_instance_limit(
+    source: &str,
+    program: &Program,
+    limit: usize,
+) -> Result<Analysis, Vec<SemanticError>> {
+    let mut analyzer = Analyzer::new(source, program, true);
+    analyzer.generic_structs.unique_instance_limit = limit;
+    analyzer.run()
+}
+
 /// Test hook: analyzes with a replacement specialization digest, to force
 /// name collisions. Production code never calls it.
 #[cfg(test)]
@@ -63,6 +76,7 @@ pub(super) struct Analyzer<'source, 'program> {
     current_type_parameters: HashSet<String>,
     current_equatable_parameters: HashSet<String>,
     current_protocol_constraints: BTreeMap<String, Vec<String>>,
+    generic_structs: generic_structs::GenericStructs,
     generic_instances: Vec<GenericInstance>,
     generic_instance_indices: Option<HashMap<(String, Vec<u8>), usize>>,
     /// Canonical key of every registered specialization name. Detects a name
@@ -109,6 +123,8 @@ mod declarations;
 mod expressions;
 mod ffi;
 mod generic_calls;
+mod generic_expansion;
+mod generic_structs;
 mod generics;
 mod protocols;
 mod signatures;
@@ -265,6 +281,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             current_type_parameters: HashSet::new(),
             current_equatable_parameters: HashSet::new(),
             current_protocol_constraints: BTreeMap::new(),
+            generic_structs: generic_structs::GenericStructs::default(),
             generic_instances: Vec::new(),
             generic_instance_indices: None,
             specialized_name_keys: HashMap::new(),
@@ -286,9 +303,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 
     pub(super) fn run_recording(mut self) -> Result<(Analysis, Recorded), Vec<SemanticError>> {
-        if self.reject_generic_declarations() {
-            return Err(self.errors);
-        }
         self.collect_protocols();
         self.collect_enums();
         self.collect_struct_names();
@@ -297,6 +311,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         self.collect_enum_payloads();
         self.collect_protocol_properties();
         self.collect_type_conformances();
+        // Generic structs are validated after the concrete types they may constrain are
+        // collected, so constraint checks see their conformances and fields (CORE-3c-2).
+        self.resolve_generic_struct_fields();
+        self.validate_generic_struct_declarations();
+        self.check_concrete_applications();
+        // Temporary CORE-3b boundary: no instance below this line reaches lowering.
+        if self.reject_generic_declarations() {
+            return Err(self.errors);
+        }
         self.validate_value_type_layouts();
         self.collect_signatures();
         self.collect_foreign_signatures();

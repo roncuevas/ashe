@@ -18,17 +18,20 @@ mod types;
 
 use std::path::Path;
 
+use ashe_loader::PolicyGeneratedModules;
 use ashe_loader::{GeneratedModules, LoadError};
 use ashe_modules::SourceFile;
+use ashe_package::AccessPolicy;
 use ashe_semantics::SemanticError;
 
 pub use neighborhood::{DeclarationQuery, Declared, Neighborhood, User};
 pub use references::{
     Origin, Place, ReferenceQuery, References, Related, Target, package_references,
+    package_references_with_policy,
 };
 pub use snapshot::{Facts, Snapshot};
 pub use symbol::{Kind, Location, Namespace, SymbolId, SymbolRecord, visibility_text};
-pub use types::{TypeSelection, TypedExpression, Types, package_types};
+pub use types::{TypeSelection, TypedExpression, Types, package_types, package_types_with_policy};
 
 /// Why a query could not answer. Errors carry the data the CLI needs to
 /// print the existing diagnostics.
@@ -83,4 +86,16 @@ pub fn package_symbols(
     // A listing releases the program before the analysis.
     drop(resolved);
     Ok(records)
+}
+
+/// Lists package declarations after loading the request under `policy`.
+///
+/// The same policy is passed to the generated-module provider. Any denied
+/// input fails the request without returning a partial listing.
+pub fn package_symbols_with_policy(
+    root: &Path,
+    generated: PolicyGeneratedModules<'_>,
+    policy: &AccessPolicy,
+) -> Result<Vec<SymbolRecord>, QueryError> {
+    Ok(Snapshot::load_with_policy(root, generated, Facts::default(), policy)?.symbols())
 }

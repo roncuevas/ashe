@@ -1,0 +1,68 @@
+U5 policy-aware query benchmark raw evidence
+===========================================
+
+Repository base: 120f8a3a566494fa1b274c83978f856f5f47f358
+Host: macOS 27.3.0, arm64, Apple M-series T6000
+Rust: 1.100.1 (20ddd0171 2026-11-25)
+Cargo: 1.100.1 (3acc79c0c 2026-11-05)
+Clang: Homebrew 22.1.8
+Build: release, CARGO_INCREMENTAL=0
+Fixture: three-package root -> dependency -> transitive dependency graph;
+         100, 1,000, 10,000 source files total; 3 explicitly authorized roots
+Warmups: 3 per size
+Samples: 20 paired request loads per size; fixture writing excluded
+Measured paths: Snapshot::load (permissive) and Snapshot::load_with_policy (restrictive allow)
+Correctness check: symbol canonical IDs and logical file paths equal for every pair
+Scope: whole load + dependency resolution + semantic analysis. No phase-specific metric.
+Memory: not collected. /usr/bin/time -l sysctl read and ps RSS sampling were
+        denied in this environment (Operation not permitted); no RSS claim is made.
+
+Hashes:
+benchmark source sha256 57f06157d6ba7b36ad3a1480b47a37008b2c5706f1ab9998980774028a9d095e
+benchmark lock sha256   152a07f371080df5b10af3b540a16c7036f2040fe2c4447aa192b43cb1365670
+benchmark binary sha256 dd6b427d00c049ff9d44893824dc117f599d30eae2f08963080415b55bcc6595
+
+100 files
+permissive p50=3.414 ms p95=13.372 ms
+restrictive p50=12.182 ms p95=149.534 ms
+paired samples (permissive_ms, restrictive_ms):
+[(2.700875, 10.217417), (4.583500, 10.633250), (2.470959, 24.292417),
+ (3.616667, 12.181959), (4.818125, 19.922875), (3.340708, 10.240250),
+ (3.054417, 11.614584), (2.912583, 10.546791), (7.319041, 10.854125),
+ (3.825083, 135.608333), (4.000542, 10.233333), (13.371625, 11.181000),
+ (3.038750, 11.216834), (2.799250, 16.493541), (3.414125, 31.762250),
+ (2.800583, 11.995459), (2.668500, 149.534208), (2.837583, 18.154750),
+ (7.012000, 17.678333), (3.735833, 42.535708)]
+
+1,000 files
+permissive p50=53.868 ms p95=169.893 ms
+restrictive p50=263.754 ms p95=659.159 ms
+paired samples (permissive_ms, restrictive_ms):
+[(51.145125, 186.881625), (35.748917, 162.765875), (33.815042, 158.409584),
+ (67.366875, 228.078667), (80.068666, 169.244167), (38.938542, 142.784916),
+ (43.429208, 418.303042), (69.159333, 336.347875), (79.643125, 244.990625),
+ (82.519083, 263.753916), (48.394042, 345.777250), (76.484250, 411.030833),
+ (47.319458, 366.556916), (66.008042, 659.158500), (54.935708, 187.216167),
+ (53.867958, 262.539500), (169.893208, 327.848916), (35.804667, 209.732333),
+ (42.033791, 488.463292), (52.134709, 294.758208)]
+
+10,000 files
+permissive p50=687.837 ms p95=1,574.166 ms
+restrictive p50=1,984.031 ms p95=3,979.396 ms
+paired samples (permissive_ms, restrictive_ms):
+[(372.697500, 1198.146417), (426.933541, 1202.315542), (384.907166, 1318.388708),
+ (381.291834, 1099.597709), (566.789875, 1593.353375), (429.944334, 1984.031125),
+ (598.508833, 1269.115000), (371.123584, 1084.418334), (369.093416, 1534.129042),
+ (707.725166, 2594.213333), (750.322666, 3179.261041), (846.677125, 3064.073542),
+ (687.837167, 1420.517417), (394.496208, 1210.512875), (687.875916, 2225.535791),
+ (1574.166458, 3979.396458), (1029.570917, 3387.440125), (1211.781041, 3000.744416),
+ (870.145667, 2797.694417), (1305.773584, 3680.856500)]
+
+Notes:
+- The restrictive run authorizes the same logical source graph with three roots.
+- The large tails indicate host noise; this is one run and should not be read as a stable latency budget.
+- RSS tools were blocked, so memory is not measured.
+- No authorization counters were added. Exact canonicalization/metadata/
+  enumeration counts are unavailable through current non-test loader APIs.
+- The whole-request numbers are not comparable to U4's loader-only benchmark.
+- One macOS host does not establish cross-platform performance.

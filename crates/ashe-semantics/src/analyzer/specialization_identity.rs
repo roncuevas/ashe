@@ -126,6 +126,14 @@ impl Encoder<'_> {
                 self.out.push(14);
                 write_str(&mut self.out, name);
             }
+            Type::GenericStruct(application) => {
+                self.out.push(20);
+                write_str(&mut self.out, &application.declaration);
+                write_len(&mut self.out, application.arguments.len());
+                for argument in &application.arguments {
+                    self.encode(argument);
+                }
+            }
             Type::Optional(inner) => {
                 self.out.push(15);
                 self.encode(inner);
@@ -345,6 +353,82 @@ mod tests {
         };
         let top = [Type::Enum("__AsheResult1".into())];
         assert_ne!(canonical_key(&top, &shared), canonical_key(&top, &distinct));
+    }
+
+    fn generic(declaration: &str, arguments: Vec<Type>) -> Type {
+        Type::GenericStruct(Box::new(crate::GenericStructApplication {
+            declaration: declaration.into(),
+            arguments,
+        }))
+    }
+
+    #[test]
+    fn generic_applications_are_identified_by_declaration_and_arguments() {
+        let box_int = generic("__ashe.app.main.struct.Box", vec![int()]);
+        let box_bool = generic("__ashe.app.main.struct.Box", vec![Type::Bool]);
+        let pair_int = generic("__ashe.app.main.struct.Pair", vec![int(), int()]);
+        assert_ne!(
+            key(std::slice::from_ref(&box_int)),
+            key(std::slice::from_ref(&box_bool))
+        );
+        assert_ne!(
+            key(std::slice::from_ref(&box_int)),
+            key(std::slice::from_ref(&pair_int))
+        );
+        assert_eq!(
+            key(std::slice::from_ref(&box_int)),
+            key(std::slice::from_ref(&generic(
+                "__ashe.app.main.struct.Box",
+                vec![int()]
+            )))
+        );
+    }
+
+    #[test]
+    fn homonymous_generic_declarations_from_different_modules_are_distinct() {
+        // Same source name `Box`, different canonical declarations.
+        let first = generic("__ashe.a.main.struct.Box", vec![int()]);
+        let second = generic("__ashe.b.main.struct.Box", vec![int()]);
+        assert_ne!(
+            key(std::slice::from_ref(&first)),
+            key(std::slice::from_ref(&second))
+        );
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn generic_applications_do_not_collide_with_plain_structs_or_other_shapes() {
+        let declaration = "__ashe.app.main.struct.Box";
+        let plain = Type::Struct(declaration.into());
+        let applied = generic(declaration, Vec::new());
+        assert_ne!(
+            key(std::slice::from_ref(&plain)),
+            key(std::slice::from_ref(&applied))
+        );
+        let nested = generic(declaration, vec![generic(declaration, vec![int()])]);
+        let flat = generic(declaration, vec![int()]);
+        assert_ne!(
+            key(std::slice::from_ref(&nested)),
+            key(std::slice::from_ref(&flat))
+        );
+    }
+
+    #[test]
+    fn generic_arguments_are_encoded_with_synthetic_result_components() {
+        let by_zero = generic(
+            "__ashe.app.main.struct.Box",
+            vec![Type::Enum("__AsheResult0".into())],
+        );
+        let by_seven = generic(
+            "__ashe.app.main.struct.Box",
+            vec![Type::Enum("__AsheResult7".into())],
+        );
+        let lookup = |name: &str| (name == "__AsheResult0").then(|| (int(), Type::Bool));
+        let renumbered = |name: &str| (name == "__AsheResult7").then(|| (int(), Type::Bool));
+        assert_eq!(
+            canonical_key(std::slice::from_ref(&by_zero), &lookup),
+            canonical_key(std::slice::from_ref(&by_seven), &renumbered)
+        );
     }
 
     #[test]
