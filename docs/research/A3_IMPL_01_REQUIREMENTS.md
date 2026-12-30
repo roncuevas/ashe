@@ -89,8 +89,14 @@ as the discriminant of alternative B. Ashe differs in one respect: the value in 
 handle whose destructor travels with it, closer to dropping a `Box<dyn Future>` through its
 vtable.
 
-## Related open defects
+## Related defects
 
-#166 and #167 are fixed. C7 cannot be claimed for programs that move an `async const` child to
-another binding while #174 is open. It is independent of the shared slot. Variant D remains
-blocked until the owner authorizes it.
+#166, #167 and #174 are fixed. #174 does not change variant D's argument: bound futures and
+children keep their own slots. It adds two requirements:
+
+- A child is identified by its place in the group, not by the name that declared it. The
+  "never hold a child" check must use the current owner.
+- A moved source has a cleared flag and must never be registered in the shared slot.
+
+See [`A3_FIX_05_FUTURE_OWNERSHIP.md`](A3_FIX_05_FUTURE_OWNERSHIP.md). Variant D remains blocked
+until the owner authorizes it.

@@ -106,6 +106,32 @@ fn expression_contains_taskgroup(expression: &Expression) -> bool {
 }
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
+    /// A moved child handle keeps the task in the group: the new binding
+    /// takes over its slot, so the join and every exit reach it there.
+    pub(super) fn inherit_task_child(&mut self, value: &Expression, name: &str, span: Span) {
+        let ExpressionKind::Move(source) = &value.kind else {
+            return;
+        };
+        let ExpressionKind::Identifier(source) = &source.kind else {
+            return;
+        };
+        let Some(source) = self.locals.get(source) else {
+            return;
+        };
+        let Some(group) = self.active_taskgroups.last_mut() else {
+            return;
+        };
+        let Some(child) = group.children.iter_mut().find(|child| {
+            self.binding_locals
+                .get(*child)
+                .is_some_and(|local| local.pointer == source.pointer)
+        }) else {
+            return;
+        };
+        *child = (name.to_owned(), span);
+        self.async_group_children.insert(child.clone());
+    }
+
     pub(super) fn emit_taskgroup(&mut self, body: &[Statement]) {
         let children = body
             .iter()
@@ -150,17 +176,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             children: children.clone(),
             queue: queue.clone(),
         });
-        let child_names = children
-            .iter()
-            .map(|(name, _)| name.as_str())
-            .collect::<std::collections::HashSet<_>>();
-
         for statement in body {
-            if matches!(statement, Statement::Drop { name, .. } if child_names.contains(name.as_str()))
-            {
-                continue;
+            if !self.drops_task_child(statement) {
+                self.statement(statement);
             }
-            self.statement(statement);
         }
 
         if self.terminated {
@@ -175,14 +194,19 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         } else {
             Vec::new()
         };
+        // Moves in the body may have changed which binding owns each child.
+        let children = self
+            .active_taskgroups
+            .last()
+            .map(|group| group.children.clone())
+            .unwrap_or_default();
         let primary_error = self.emit_taskgroup_join(&children, queue.as_deref());
         self.release_held_temporaries(&held_temporaries);
         self.await_cleanup = None;
         self.active_taskgroups.pop();
 
         for statement in body {
-            if matches!(statement, Statement::Drop { name, .. } if child_names.contains(name.as_str()))
-            {
+            if self.drops_task_child(statement) {
                 self.statement(statement);
             }
         }
@@ -230,6 +254,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             }
             self.start_block(&continue_label);
         }
+    }
+
+    fn drops_task_child(&self, statement: &Statement) -> bool {
+        matches!(statement, Statement::Drop { name, span, .. }
+            if self.async_group_children.contains(&(name.clone(), *span)))
     }
 
     fn emit_taskgroup_join(

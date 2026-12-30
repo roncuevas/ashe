@@ -1,6 +1,19 @@
 use super::builtins::BuiltinProtocol;
 use super::*;
 
+impl Type {
+    /// Struct and enum declarations cannot spell a `Future`, so only the
+    /// structural types can hold one.
+    pub(super) fn holds_future(&self) -> bool {
+        match self {
+            Type::Future(..) => true,
+            Type::Optional(inner) | Type::Array(inner) => inner.holds_future(),
+            Type::Tuple(elements) => elements.iter().any(Type::holds_future),
+            _ => false,
+        }
+    }
+}
+
 impl<'source, 'program> Analyzer<'source, 'program> {
     pub(super) fn is_copyable_type(&self, type_: &Type) -> bool {
         self.is_copyable_type_with_seen(type_, &mut HashSet::new())
