@@ -247,3 +247,16 @@ The RSS of the other scaling inputs comes from processes with 20 repetitions and
 Same corpus and budgets; raw files `ai4b-*-final-*`. **P4 is not met by more than before:** 200 kB to 2 MB **×14.62** (×13.22 by minimum), line length 20k to 200k **×12.26**, struct-free 200 kB to 2 MB ×12.03 (limit 12). 20 kB to 200 kB ×10.34 and line 2k to 20k ×9.96 are within it. The load average rose from 6 to 29 during the run, and the 2 MB inputs vary widely (A/A -9 to +9 % on `size-2m`). The lexer, parser, AST and formatter sources are unchanged since the previous session apart from tests; that the load explains the difference is not demonstrated.
 
 P1 latency is **inconclusive** on all sizes. P1 memory: +0.02, -0.02, -0.03, -0.70 MiB; large ×10 is **inconclusive** (A/A -0.60). P2 is met (0.57 times, 0.20 times the peak RSS) and P3 is met (3.71 times, 3.11 times the peak RSS).
+
+### P2 to P4 remeasurement: protocol fixed before measuring
+
+Fixed on 2026-12-30, before the runs it judges. The corpus, repeats, samples per input, metrics and budgets of section 12 are unchanged; the metric stays the ratio of median `format` times, not of minima.
+
+- **Schedule.** Every round runs all inputs in a shuffled order. The 2 MB input keeps its eight samples, spread over the twenty rounds. A second `format` variant is added as the A/A control of the judged value.
+- **Start.** AC power, low power mode off, 1-minute load under 4.
+- **A session is valid** when power stays so; the load sampled before each round has a median of at most 5 and a maximum of at most 8 (eight cores); every A/A ratio of medians is within 5 %; and the interquartile range of each `format` series is at most 20 % of its median. No condition looks at a ratio between sizes.
+- **Attempts.** At most two valid sessions and at most four attempts. All are kept. The two sessions use the same binaries.
+- **Verdict.** P4 is met only if both valid sessions meet it: at most ×12.24 from 200 kB to 2 MB (the exception approved earlier, not a change of the budget) and at most ×12 elsewhere; P2 and P3 must also hold in both. Contradicting sessions count as not met. With fewer than two valid sessions the limitation is reported.
+
+The probe binary of the sessions that gave ×12.24 and ×14.62 is byte for byte the same (`16c3f99015d3…`), so the code does not explain that difference. Both ran without recording the power state.
+
