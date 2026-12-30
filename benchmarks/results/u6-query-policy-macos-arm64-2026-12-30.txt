@@ -1,7 +1,7 @@
 U6 consecutive policy-aware query measurements
 ==============================================
 
-Repository base: c24c1231de868762d4feff00ac9b30ddd33f0ab9
+Repository base: 97fc48fd7750e82c7e38f990b3daedfd60c7b460
 Host: macOS 27.3.1, arm64, same local Mac as U5
 Rust: 1.100.1 (20ddd0171 2026-11-25)
 Cargo: 1.100.1 (3acc79c0c 2026-11-05)
@@ -25,39 +25,39 @@ Memory: not collected; local RSS sampling remains unavailable in this environmen
 Hashes:
 benchmark source sha256 9b9c5584643559989f500c02770979d050ed88e0b2a449ab002d978dad91be52
 benchmark lock sha256   152a07f371080df5b10af3b540a16c7036f2040fe2c4447aa192b43cb1365670
-benchmark binary sha256 2259070b028923bbbb051051df1c2fb0553decaa764be9d350153c7e7fee438e
+benchmark binary sha256 42237fdd4f635e12c70b4b1b85bd5c2c46a2ff37ba278078287cb7220754dc97
 
 100 files, 10 samples
-request-scope composition p50=0.005 ms p95=0.009 ms
-fresh policy requests (3) p50=29.780 ms p95=44.427 ms
-one policy snapshot, 3 questions p50=9.950 ms p95=25.360 ms
+request-scope composition p50=0.006 ms p95=0.006 ms
+fresh policy requests (3) p50=29.854 ms p95=33.612 ms
+one policy snapshot, 3 questions p50=10.468 ms p95=12.049 ms
 paired samples (fresh requests ms, one snapshot ms):
-[(31.949417, 9.953084), (29.780083, 9.629875), (28.962833, 10.091208),
- (33.089709, 9.745125), (28.906083, 9.695833), (31.087542, 9.950042),
- (28.448083, 25.360375), (44.427167, 10.008542), (29.405916, 9.747667),
- (29.538792, 9.704250)]
+[(29.853500, 10.484625), (29.116583, 10.539750), (29.270834, 11.520875),
+ (28.917334, 9.723917), (30.906958, 9.522500), (28.734667, 10.139125),
+ (29.335875, 10.346417), (30.037958, 12.048542), (32.903542, 10.467875),
+ (33.612417, 9.851750)]
 
 1,000 files, 10 samples
-request-scope composition p50=0.008 ms p95=0.010 ms
-fresh policy requests (3) p50=292.606 ms p95=327.901 ms
-one policy snapshot, 3 questions p50=96.673 ms p95=112.099 ms
+request-scope composition p50=0.007 ms p95=0.010 ms
+fresh policy requests (3) p50=290.340 ms p95=307.673 ms
+one policy snapshot, 3 questions p50=95.832 ms p95=109.816 ms
 paired samples (fresh requests ms, one snapshot ms):
-[(289.345834, 91.239459), (272.467292, 93.014542),
- (312.351292, 104.884042), (286.446250, 112.099375),
- (327.900625, 97.488166), (292.605542, 105.438833),
- (297.359459, 96.673458), (289.754541, 91.931125),
- (272.544458, 91.107375), (292.713167, 90.585541)]
+[(283.402334, 92.531125), (297.239500, 109.816292),
+ (307.632333, 98.280833), (307.673084, 92.400709),
+ (283.462792, 99.807833), (289.944083, 105.438833),
+ (281.605625, 91.983416), (301.092125, 95.832292),
+ (272.327625, 91.102375), (290.340333, 98.602250)]
 
 10,000 files, 10 samples
-request-scope composition p50=0.014 ms p95=0.018 ms
-fresh policy requests (3) p50=3,303.289 ms p95=5,981.132 ms
-one policy snapshot, 3 questions p50=1,142.880 ms p95=2,801.700 ms
+request-scope composition p50=0.011 ms p95=0.015 ms
+fresh policy requests (3) p50=3,123.621 ms p95=4,002.420 ms
+one policy snapshot, 3 questions p50=1,052.879 ms p95=1,133.451 ms
 paired samples (fresh requests ms, one snapshot ms):
-[(3148.294833, 1063.697250), (3403.605000, 1099.832958),
- (3145.584792, 1076.382000), (3156.255833, 2801.699708),
- (3963.949667, 1142.880416), (3777.107542, 1679.103834),
- (5981.132000, 1171.081084), (3303.289333, 1089.982541),
- (3191.502291, 1082.428500), (3292.831209, 1216.155125)]
+[(3312.037334, 1133.451250), (4002.419917, 1105.371958),
+ (3266.684125, 1084.146000), (3148.758417, 1054.952250),
+ (3123.620541, 1036.371875), (2871.881542, 957.041583),
+ (2909.380834, 1025.739209), (2839.739125, 952.630334),
+ (2877.498708, 1052.878792), (3029.434208, 948.254375)]
 
 Interpretation and limits:
 - The 3-request path repeats resolution, loading, and analysis. This observation

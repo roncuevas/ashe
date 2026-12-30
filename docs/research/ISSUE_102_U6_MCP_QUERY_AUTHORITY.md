@@ -1,6 +1,6 @@
 # #102 U6 — MCP query authority and request lifecycle
 
-**Base:** `c24c1231de868762d4feff00ac9b30ddd33f0ab9` (U5 integrated)
+**Base:** `97fc48fd7750e82c7e38f990b3daedfd60c7b460` (main after the U6 sync)
 **Scope:** request-scoped authority composition and policy-aware semantic queries.
 **Protocol status:** no MCP server, MCP crate, or LSP implementation exists in this base.
 
@@ -43,6 +43,15 @@ TOCTOU.
 `AccessPolicy` checks lexical component containment against paths that callers
 already resolved. It does not prove the identity of the filesystem object
 eventually opened. Canonicalization and policy checks still have TOCTOU limits.
+
+The branch started at U5 merge `c24c1231de868762d4feff00ac9b30ddd33f0ab9`
+and was synchronized with a normal merge of `origin/main` at
+`97fc48fd7750e82c7e38f990b3daedfd60c7b460`. The incoming CORE-3C commits add
+generic-struct semantic analysis and type rendering. They do not modify
+`AccessPolicy`, package resolution, loader authorization, snapshot policy
+propagation, or U6 tests; the merge had no conflicts. Against the updated main
+base, the functional U6 diff remains the policy root restriction, its tests,
+and benchmark/report evidence.
 
 The broader Cargo, rust-analyzer, SwiftPM, SourceKit-LSP, gopls, Zig, Nim,
 Mojo, Goose, Blood, and Rattle comparison remains in the
@@ -218,9 +227,9 @@ counts and RSS remain unavailable under the local environment's restrictions.
 
 | Files | Root composition p50 / p95 | 3 fresh requests p50 / p95 | 1 snapshot, 3 questions p50 / p95 |
 |---:|---:|---:|---:|
-| 100 | 0.005 / 0.009 ms | 29.780 / 44.427 ms | 9.950 / 25.360 ms |
-| 1,000 | 0.008 / 0.010 ms | 292.606 / 327.901 ms | 96.673 / 112.099 ms |
-| 10,000 | 0.014 / 0.018 ms | 3,303.289 / 5,981.132 ms | 1,142.880 / 2,801.700 ms |
+| 100 | 0.006 / 0.006 ms | 29.854 / 33.612 ms | 10.468 / 12.049 ms |
+| 1,000 | 0.007 / 0.010 ms | 290.340 / 307.673 ms | 95.832 / 109.816 ms |
+| 10,000 | 0.011 / 0.015 ms | 3,123.621 / 4,002.420 ms | 1,052.879 / 1,133.451 ms |
 
 These 10-sample p95 values are the maximum observation under the harness's
 rank rule. An earlier rerun varied materially, so these are local observations
