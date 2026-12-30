@@ -121,6 +121,48 @@ fn copied_arrays_stay_independent() {
 }
 
 #[test]
+#[should_panic(expected = "SIGTRAP")]
+fn an_out_of_range_write_traps() {
+    clean("var a = [zero()]\n a[1] = zero()\n return 0", "0\n");
+}
+
+/// `T` is unknown while a generic body is checked: moving a whole array is
+/// fine, and storing a future into one is stopped by the backend.
+#[test]
+fn a_generic_function_cannot_duplicate_an_element() {
+    let program = |body: &str| {
+        let source = format!(
+            "{PRELUDE}\nfn size<T>(_ a: own Array<T>) -> Int {{ return a.count }}\nfn store<T>(_ a: borrow mutable Array<T>, _ v: own T) {{ a.append(v) }}\n{}\nfn main() {{}}\n",
+            plain(body)
+        );
+        let ast = ashe_parser::parse(&source).expect("source parses");
+        let analysis = ashe_semantics::analyze(&source, &ast).expect("source checks");
+        ashe_codegen_llvm::emit(&ashe_ir::lower(&ast, &analysis).expect("source lowers"))
+    };
+    program("var a = [zero()]\n return size(a)").expect("a whole array moves");
+    let errors = program("var a = [zero()]\n store(a, zero())\n return 0")
+        .expect_err("a second owner is refused");
+    assert!(
+        format!("{errors:?}").contains("cannot be retained"),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn an_element_cannot_leave_its_array_or_be_duplicated() {
+    for body in [
+        "var a = [zero()]\n a[0] = a[0]\n return 0",
+        "var a = [zero()]\n a.append(a[0])\n return 0",
+        "var a = [zero()]\n const b = [a[0]]\n return 0",
+        "var a = [(zero(), 1)]\n const (f, n) = a[0]\n return n",
+        "var a = [zero()]\n for f in a { }\n return 0",
+    ] {
+        let errors = rejected(body);
+        assert!(errors[0].contains("indexed element"), "{body}: {errors:?}");
+    }
+}
+
+#[test]
 fn a_handle_given_to_an_array_cannot_be_used_again() {
     for body in [
         "var a = [zero()]\n const f = zero()\n a.append(f)\n return await f",
