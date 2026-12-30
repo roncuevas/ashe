@@ -73,17 +73,32 @@ Full monomorphization is the initial strategy. These are not discarded permanent
   - each declaration is then instantiated once with its own parameters as opaque arguments. The instance registry is per declaration, so cached states never mix constraints of different owners;
   - an instance has the states in progress, complete and failed. Re-entering an instance in progress is an inline cycle;
   - substitution uses the budget of D4;
-  - applications in array or future positions check arity and constraints but do not expand fields.
+  - applications in array or future positions check arity and constraints but do not expand fields;
+  - expansion is iterative (see *Expansion* below): instances, fields and tuples are walked with an explicit stack, not by recursion.
 - **Pipeline:** the concrete collections (names, aliases, fields, enum payloads, conformances) run first, so constraint checks see the conformances and fields of concrete types. Then generic declarations are validated, then the temporary boundary returns the same `semantic.generic_declaration_unsupported` diagnostic. Generic enums have no payloads collected until CORE-3d, and generic declarations are skipped by the concrete conformance check.
 - **Known consequence:** a concrete declaration whose conformance depends on a generic instance (for example `struct P: Copyable { b: Box<Int> }`) can receive a `semantic.type_does_not_conform` diagnostic, because generic instances are conservatively not Copyable (D3). Such a program is already rejected at the boundary. The diagnostic disappears with per-instance Copyable in CORE-3c-4.
 
-Provisional values, to be replaced by measured values (§5):
+### Expansion (iterative, CORE-3c-2 correction)
 
-| Limit | Value | Basis |
+The first implementation expanded instances recursively. Long chains of declarations overflowed the native stack: 300 declarations in a debug build, and between 600 and 800 in release. Expansion now uses an explicit stack (`analyzer/generic_expansion.rs`):
+
+- Work items are checks of a type, constraints after arguments, instantiation, field substitution, and instance completion. They are popped in the order of the recursive walk, so diagnostics keep their order.
+- Every item that can start an instance or substitute a field is charged to the substitution budget when it is pushed. The stack therefore cannot grow past the work already accounted for. Its measured peak equals the number of declarations in the chain (801 items for 800 declarations), with about 107 000 nodes charged.
+- The nesting and the nodes of an application's arguments are charged before they are cloned, keyed or walked. Before this change, the canonical key was built first, so its recursion depended on the argument depth.
+- A failure is counted, not propagated. An instance is complete when no failure and no error occurred in its window. This is the conjunction the recursive walk computed.
+- Exhausted budgets stop the walk for the rest of the declaration context, and each limit is reported once per context.
+
+Remaining recursion, all bounded: type operations (key, charge, clone, drop, substitution, nesting) follow one type, which is at most 64 argument levels below an application plus the source nesting. The source nesting is bounded by the parser, which is outside CORE-3c (recorded in `docs/research/core-3/CORE_3C_MEASUREMENTS.md`).
+
+### Budgets (provisional, not public guarantees)
+
+| Limit | Value | What it protects |
 |---|---|---|
-| Argument nesting depth | 64 | Rattle uses 128 by default, Blood uses a 32-level lookahead stack; a smaller value is chosen to bound recursion. |
-| Unique instances per declaration | 1024 | Compile-time cost bound; no measurement yet. |
-| Substitution work | 250 000 nodes | Bounds allocation before it happens; no measurement yet. |
+| Argument nesting depth | 64 levels below an application | Recursion of type operations over arguments. The expansion stack no longer depends on it. The observed boundary is 65 applications allowed, 66 rejected, because the count starts below the outermost application. |
+| Unique instances per declaration context | 1024 | Registry size and pending contexts. Its replacement by a cost that measures key bytes is open (not implemented). |
+| Substitution work | 250 000 nodes | Every node created by substitution, every pending item, and the stack memory they occupy. Reached by `shared_16` and `dbl_5` in the measurements. |
+
+These values are not gates and are not public. They change only with measured evidence (see the measurement record).
 
 Limitations of this PR:
 

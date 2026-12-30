@@ -18,19 +18,21 @@ use ashe_ast::TypeParameter;
 
 use super::builtins::BuiltinProtocol;
 use super::*;
+use std::rc::Rc;
+
 use crate::GenericStructApplication;
 
 /// Provisional instantiation budget (CORE-3c-2). These are initial values, not
 /// gates, until a reproducible measurement replaces them (design §3 and §5).
-const MAX_ARGUMENT_DEPTH: usize = 64;
-const MAX_UNIQUE_INSTANCES: usize = 1024;
-const MAX_SUBSTITUTION_WORK: usize = 250_000;
+pub(super) const MAX_ARGUMENT_DEPTH: usize = 64;
+pub(super) const MAX_UNIQUE_INSTANCES: usize = 1024;
+pub(super) const MAX_SUBSTITUTION_WORK: usize = 250_000;
 
 #[derive(Clone)]
-struct GenericStructDeclaration {
-    parameters: Vec<String>,
+pub(super) struct GenericStructDeclaration {
+    pub(super) parameters: Vec<String>,
     span: Span,
-    constraints: BTreeMap<String, Vec<String>>,
+    pub(super) constraints: BTreeMap<String, Vec<String>>,
 }
 
 /// Iterative twin of `nesting_within` for source type names. Walks the tree with an
@@ -60,7 +62,7 @@ fn source_nesting_within(arguments: &[TypeName], levels: usize) -> bool {
 /// Registry state of one instance. Instances are registered as soon as they
 /// are entered (depth first), so a re-entry while in progress is an inline cycle.
 #[derive(Clone, Copy, Eq, PartialEq)]
-enum InstanceState {
+pub(super) enum InstanceState {
     InProgress,
     Complete,
     Failed,
@@ -71,14 +73,18 @@ enum InstanceState {
 /// states of one declaration never depend on the constraints of another.
 #[derive(Clone)]
 pub(super) struct GenericStructs {
-    declarations: HashMap<String, GenericStructDeclaration>,
-    fields: HashMap<String, Vec<(String, Type)>>,
-    instances: HashMap<Vec<u8>, InstanceState>,
-    substitution_budget: usize,
+    pub(super) declarations: HashMap<String, GenericStructDeclaration>,
+    /// Shared with the expansion stack, so an instance does not copy its fields.
+    pub(super) fields: HashMap<String, Rc<Vec<(String, Type)>>>,
+    pub(super) instances: HashMap<Vec<u8>, InstanceState>,
+    pub(super) substitution_budget: usize,
     /// Set by the first exceeded budget of the declaration being checked. Later
     /// work is skipped, so one exceeded limit produces one diagnostic and no
     /// further walks, clones or keys of the same type.
-    exhausted: bool,
+    pub(super) exhausted: bool,
+    /// Counts every check that reported `false`. An instance is settled by comparing
+    /// this count before and after its fields, instead of propagating each result.
+    pub(super) failures: usize,
     /// Test hook: production uses [`MAX_UNIQUE_INSTANCES`].
     pub(super) unique_instance_limit: usize,
 }
@@ -91,6 +97,7 @@ impl Default for GenericStructs {
             instances: HashMap::new(),
             substitution_budget: MAX_SUBSTITUTION_WORK,
             exhausted: false,
+            failures: 0,
             unique_instance_limit: MAX_UNIQUE_INSTANCES,
         }
     }
@@ -135,7 +142,7 @@ impl GenericStructs {
 }
 
 /// The source name of a canonical declaration name: identifiers contain no dots.
-fn source_name(declaration: &str) -> String {
+pub(super) fn source_name(declaration: &str) -> String {
     declaration
         .rsplit('.')
         .next()
@@ -185,7 +192,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             self.leave_generic_declaration();
             self.generic_structs
                 .fields
-                .insert(declaration.name.clone(), fields);
+                .insert(declaration.name.clone(), Rc::new(fields));
 
             for protocol in &declaration.conformances {
                 if BuiltinProtocol::from_name(protocol).is_none()
@@ -225,7 +232,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
             self.enter_generic_declaration(&declaration.type_parameters, &constraints);
             self.generic_structs.begin_declaration();
-            self.instantiate_generic_struct(&declaration.name, &arguments, declaration.span);
+            self.check_applications(
+                Type::GenericStruct(Box::new(GenericStructApplication {
+                    declaration: declaration.name.clone(),
+                    arguments,
+                })),
+                declaration.span,
+                true,
+            );
             self.leave_generic_declaration();
         }
     }
@@ -254,7 +268,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     .iter()
                     .find(|field| &field.name == name)
                     .map_or(declaration.span, |field| field.span);
-                self.check_applications(type_, span, true);
+                self.check_applications(type_.clone(), span, true);
             }
         }
         for declaration in &program.enums {
@@ -268,7 +282,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 };
                 self.generic_structs.begin_declaration();
                 for payload in &payloads {
-                    self.check_applications(payload, case.span, true);
+                    self.check_applications(payload.clone(), case.span, true);
                 }
             }
         }
@@ -337,106 +351,29 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         self.current_protocol_constraints.clear();
     }
 
-    /// Registers and expands one instance, once. Returns whether it is well formed.
-    fn instantiate_generic_struct(
+    /// Charges the nodes of `arguments` before any walk, clone or key of them. The
+    /// nesting is checked first, so every such operation is bounded by
+    /// `MAX_ARGUMENT_DEPTH`. Returns `false` and counts a failure when the arguments
+    /// are too deep, the budget is spent, or the context is already exhausted.
+    pub(super) fn charge_arguments(
         &mut self,
         declaration: &str,
         arguments: &[Type],
         span: Span,
     ) -> bool {
-        // Charged before the clone and the key below, which both walk the arguments.
-        if !self.charge_arguments(declaration, arguments, span) {
+        if self.generic_structs.exhausted {
+            self.generic_structs.failures += 1;
             return false;
         }
-        let instance = Type::GenericStruct(Box::new(GenericStructApplication {
-            declaration: declaration.to_owned(),
-            arguments: arguments.to_vec(),
-        }));
-        let key = self.instance_key(std::slice::from_ref(&instance));
-        match self.generic_structs.instances.get(&key) {
-            Some(InstanceState::InProgress) => {
-                self.error(
-                    SemanticErrorKind::RecursiveStruct(source_name(declaration)),
-                    span,
-                );
-                return false;
-            }
-            Some(InstanceState::Complete) => return true,
-            Some(InstanceState::Failed) => return false,
-            None => {}
-        }
-        if !self.check_generic_arguments(declaration, arguments, span) {
-            return false;
-        }
-        if self.generic_structs.instances.len() >= self.generic_structs.unique_instance_limit {
-            let limit = self.generic_structs.unique_instance_limit;
+        if !arguments
+            .iter()
+            .all(|argument| nesting_within(argument, MAX_ARGUMENT_DEPTH))
+        {
             self.report_limit(
                 declaration,
                 span,
-                InstantiationLimit::UniqueInstances(limit),
+                InstantiationLimit::ArgumentDepth(MAX_ARGUMENT_DEPTH),
             );
-            return false;
-        }
-
-        let errors_before = self.errors.len();
-        self.generic_structs
-            .instances
-            .insert(key.clone(), InstanceState::InProgress);
-        let ok = self.expand_generic_fields(declaration, arguments, span);
-        let state = if ok && self.errors.len() == errors_before {
-            InstanceState::Complete
-        } else {
-            InstanceState::Failed
-        };
-        self.generic_structs.instances.insert(key, state);
-        ok
-    }
-
-    /// Substitutes the resolved fields of `declaration` and checks each result,
-    /// expanding the applications reached inline.
-    fn expand_generic_fields(&mut self, declaration: &str, arguments: &[Type], span: Span) -> bool {
-        let Some(declared) = self.generic_structs.declarations.get(declaration) else {
-            return true;
-        };
-        let substitutions: HashMap<String, Type> = declared
-            .parameters
-            .iter()
-            .cloned()
-            .zip(arguments.iter().cloned())
-            .collect();
-        let fields = self
-            .generic_structs
-            .fields
-            .get(declaration)
-            .cloned()
-            .unwrap_or_default();
-        let mut ok = true;
-        for (_, field_type) in &fields {
-            if self.generic_structs.exhausted {
-                return false;
-            }
-            let substituted = substitute_type_within(
-                field_type,
-                &substitutions,
-                &mut self.generic_structs.substitution_budget,
-            );
-            let Some(substituted) = substituted else {
-                self.report_limit(
-                    declaration,
-                    span,
-                    InstantiationLimit::SubstitutionWork(MAX_SUBSTITUTION_WORK),
-                );
-                return false;
-            };
-            ok &= self.check_applications(&substituted, span, true);
-        }
-        ok
-    }
-
-    /// Charges the nodes of `arguments` before any walk, clone or key of them. The
-    /// first exceeded budget is reported and makes every later check return early.
-    fn charge_arguments(&mut self, declaration: &str, arguments: &[Type], span: Span) -> bool {
-        if self.generic_structs.exhausted {
             return false;
         }
         for argument in arguments {
@@ -454,10 +391,16 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         true
     }
 
-    /// Reports an exceeded budget once for the declaration being checked.
-    fn report_limit(&mut self, declaration: &str, span: Span, limit: InstantiationLimit) {
-        // `exhausted` is set only here, together with the diagnostic, so an exhausted
-        // context has already reported its limit.
+    /// Reports an exceeded budget once for the declaration being checked, and counts
+    /// the failure. `exhausted` is set only here, together with the diagnostic, so an
+    /// exhausted context has always reported its limit.
+    pub(super) fn report_limit(
+        &mut self,
+        declaration: &str,
+        span: Span,
+        limit: InstantiationLimit,
+    ) {
+        self.generic_structs.failures += 1;
         if self.generic_structs.exhausted {
             return;
         }
@@ -471,37 +414,19 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         );
     }
 
-    /// Checks the arguments of one application: nesting depth, the work to walk
-    /// them, and the constraints of the declaration's parameters. The depth is
-    /// checked before the walk, so the walk recursion is bounded by the depth.
-    fn check_generic_arguments(
+    /// Checks the constraints of the declaration's parameters against `arguments`.
+    /// The nesting and the work are checked by `charge_arguments` before this runs.
+    pub(super) fn check_generic_arguments(
         &mut self,
         declaration: &str,
         arguments: &[Type],
         span: Span,
     ) -> bool {
-        // A descendant may have spent the budget while this application's arguments
-        // were walked; the exceeded budget was already reported, so stop here.
-        if self.generic_structs.exhausted {
-            return false;
-        }
         let Some(declared) = self.generic_structs.declarations.get(declaration) else {
             return true;
         };
         let parameters = declared.parameters.clone();
         let constraints = declared.constraints.clone();
-
-        if !arguments
-            .iter()
-            .all(|argument| nesting_within(argument, MAX_ARGUMENT_DEPTH))
-        {
-            self.report_limit(
-                declaration,
-                span,
-                InstantiationLimit::ArgumentDepth(MAX_ARGUMENT_DEPTH),
-            );
-            return false;
-        }
 
         let mut ok = true;
         for (parameter, argument) in parameters.iter().zip(arguments) {
@@ -514,54 +439,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         },
                         span,
                     );
+                    self.generic_structs.failures += 1;
                     ok = false;
                 }
             }
         }
         ok
-    }
-
-    /// Checks every application in `type_`. Applications reached `inline` are
-    /// instantiated; the others (under `Array` or `Future`) only check their
-    /// arguments and constraints.
-    fn check_applications(&mut self, type_: &Type, span: Span, inline: bool) -> bool {
-        match type_ {
-            Type::GenericStruct(application) => {
-                if self.generic_structs.exhausted {
-                    return false;
-                }
-                let (declaration, arguments) = (&application.declaration, &application.arguments);
-                if !inline && !self.charge_arguments(declaration, arguments, span) {
-                    return false;
-                }
-                let mut ok = true;
-                for argument in arguments {
-                    ok &= self.check_applications(argument, span, false);
-                }
-                let applied = if inline {
-                    self.instantiate_generic_struct(declaration, arguments, span)
-                } else {
-                    self.check_generic_arguments(declaration, arguments, span)
-                };
-                ok && applied
-            }
-            Type::Optional(inner) => self.check_applications(inner, span, inline),
-            Type::Tuple(elements) => {
-                let mut ok = true;
-                for element in elements {
-                    ok &= self.check_applications(element, span, inline);
-                }
-                ok
-            }
-            Type::Array(inner) => self.check_applications(inner, span, false),
-            Type::Future(output, error) => {
-                let mut ok = self.check_applications(output, span, false);
-                if let Some(error) = error {
-                    ok &= self.check_applications(error, span, false);
-                }
-                ok
-            }
-            _ => true,
-        }
     }
 }

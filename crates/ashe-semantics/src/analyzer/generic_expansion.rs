@@ -1,0 +1,397 @@
+//! Iterative expansion of generic struct applications (CORE-3c-2). Design:
+//! `docs/CORE_3C_GENERICS_DESIGN.md`; budgets and the registry live in
+//! `generic_structs.rs`.
+//!
+//! The walk keeps its own stack of pending work. It never recurses through
+//! instances or through the tuples of a field, so the native stack does not grow
+//! with the length of a chain of declarations. The only recursion left is over a
+//! single type, bounded by the argument depth and by the source nesting.
+//!
+//! Accounting happens before work, not after:
+//! - the nesting and the nodes of an application's arguments are charged before
+//!   they are cloned, keyed or walked (`charge_arguments`);
+//! - every pending item that can lead to another instance is charged when it is
+//!   pushed, so the stack is bounded by the substitution budget.
+//!
+//! Failures are counted, not propagated. Every path that reports `false` increments
+//! `failures`. An instance is `Complete` only when no failure and no error occurred
+//! while its fields were checked. This is the conjunction the recursive walk
+//! computed, and the diagnostics come out in the same order.
+
+use std::rc::Rc;
+
+use super::generic_structs::{InstanceState, MAX_SUBSTITUTION_WORK, source_name};
+use super::*;
+use crate::GenericStructApplication;
+
+/// One pending step of the expansion. Items are popped last-in, first-out, so
+/// children are pushed in reverse to be visited in source order.
+enum Work {
+    /// Checks the applications of one type. `inline` applications are instantiated.
+    Check { type_: Type, inline: bool },
+    /// Checks the constraints of a non-inline application, after its arguments.
+    Constraints {
+        declaration: String,
+        arguments: Vec<Type>,
+    },
+    /// Registers and expands an inline application, after its arguments.
+    Instantiate {
+        declaration: String,
+        arguments: Vec<Type>,
+    },
+    /// Substitutes and checks field `index` of an instance being expanded.
+    Field {
+        declaration: Rc<str>,
+        substitutions: Rc<HashMap<String, Type>>,
+        fields: Rc<Vec<(String, Type)>>,
+        index: usize,
+    },
+    /// Settles an instance once its fields have been checked.
+    Finish {
+        key: Vec<u8>,
+        errors_before: usize,
+        failures_before: usize,
+    },
+}
+
+impl Work {
+    /// The declaration that charges this item against the budget, if any. Items that
+    /// can start an instance or walk substituted fields are charged; plain children
+    /// of a type are not, because they are already part of a charged type.
+    fn charged_declaration(&self) -> Option<&str> {
+        match self {
+            Work::Check {
+                type_: Type::GenericStruct(application),
+                ..
+            } => Some(application.declaration.as_str()),
+            Work::Instantiate { declaration, .. } => Some(declaration.as_str()),
+            Work::Field { declaration, .. } => Some(declaration),
+            _ => None,
+        }
+    }
+}
+
+impl<'source, 'program> Analyzer<'source, 'program> {
+    /// Checks every application in `type_`, expanding the ones reached `inline`.
+    /// Returns whether no failure was reported while checking it.
+    pub(super) fn check_applications(&mut self, type_: Type, span: Span, inline: bool) -> bool {
+        let failures_before = self.generic_structs.failures;
+        let mut pending = Vec::new();
+        self.schedule(&mut pending, Work::Check { type_, inline }, span);
+        while let Some(work) = pending.pop() {
+            match work {
+                Work::Check { type_, inline } => {
+                    self.visit(type_, inline, span, &mut pending);
+                }
+                Work::Constraints {
+                    declaration,
+                    arguments,
+                } => {
+                    self.check_generic_arguments(&declaration, &arguments, span);
+                }
+                Work::Instantiate {
+                    declaration,
+                    arguments,
+                } => {
+                    self.instantiate(declaration, arguments, span, &mut pending);
+                }
+                Work::Field {
+                    declaration,
+                    substitutions,
+                    fields,
+                    index,
+                } => {
+                    self.expand_field(
+                        declaration,
+                        substitutions,
+                        fields,
+                        index,
+                        span,
+                        &mut pending,
+                    );
+                }
+                Work::Finish {
+                    key,
+                    errors_before,
+                    failures_before,
+                } => {
+                    let complete = self.generic_structs.failures == failures_before
+                        && self.errors.len() == errors_before;
+                    let state = if complete {
+                        InstanceState::Complete
+                    } else {
+                        InstanceState::Failed
+                    };
+                    self.generic_structs.instances.insert(key, state);
+                }
+            }
+        }
+        self.generic_structs.failures == failures_before
+    }
+
+    /// Pushes `work`, charging one unit of the substitution budget when it can start
+    /// an instance. A refused item is counted as a failure and is not run.
+    fn schedule(&mut self, pending: &mut Vec<Work>, work: Work, span: Span) {
+        if let Some(declaration) = work.charged_declaration() {
+            let budget = &mut self.generic_structs.substitution_budget;
+            match budget.checked_sub(1) {
+                Some(rest) => *budget = rest,
+                None => {
+                    let declaration = declaration.to_owned();
+                    self.report_limit(
+                        &declaration,
+                        span,
+                        InstantiationLimit::SubstitutionWork(MAX_SUBSTITUTION_WORK),
+                    );
+                    return;
+                }
+            }
+        }
+        pending.push(work);
+    }
+
+    /// Visits one type: the applications under it are scheduled, the others are
+    /// skipped. Arguments of an application are charged before anything else.
+    fn visit(&mut self, type_: Type, inline: bool, span: Span, pending: &mut Vec<Work>) {
+        match type_ {
+            Type::GenericStruct(application) => {
+                let GenericStructApplication {
+                    declaration,
+                    arguments,
+                } = *application;
+                if self.generic_structs.exhausted {
+                    self.generic_structs.failures += 1;
+                    return;
+                }
+                if !self.charge_arguments(&declaration, &arguments, span) {
+                    return;
+                }
+                // Pushed bottom to top: the step after the arguments, then the arguments.
+                let after = if inline {
+                    Work::Instantiate {
+                        declaration: declaration.clone(),
+                        arguments: arguments.clone(),
+                    }
+                } else {
+                    Work::Constraints {
+                        declaration,
+                        arguments: arguments.clone(),
+                    }
+                };
+                self.schedule(pending, after, span);
+                for argument in arguments.into_iter().rev() {
+                    self.schedule(
+                        pending,
+                        Work::Check {
+                            type_: argument,
+                            inline: false,
+                        },
+                        span,
+                    );
+                }
+            }
+            Type::Optional(inner) => {
+                self.schedule(
+                    pending,
+                    Work::Check {
+                        type_: *inner,
+                        inline,
+                    },
+                    span,
+                );
+            }
+            Type::Tuple(elements) => {
+                for element in elements.into_iter().rev() {
+                    self.schedule(
+                        pending,
+                        Work::Check {
+                            type_: element,
+                            inline,
+                        },
+                        span,
+                    );
+                }
+            }
+            Type::Array(inner) => {
+                self.schedule(
+                    pending,
+                    Work::Check {
+                        type_: *inner,
+                        inline: false,
+                    },
+                    span,
+                );
+            }
+            Type::Future(output, error) => {
+                if let Some(error) = error {
+                    self.schedule(
+                        pending,
+                        Work::Check {
+                            type_: *error,
+                            inline: false,
+                        },
+                        span,
+                    );
+                }
+                self.schedule(
+                    pending,
+                    Work::Check {
+                        type_: *output,
+                        inline: false,
+                    },
+                    span,
+                );
+            }
+            _ => {}
+        }
+    }
+
+    /// Registers one instance, once, and schedules its expansion. The arguments were
+    /// charged when the application was visited.
+    fn instantiate(
+        &mut self,
+        declaration: String,
+        arguments: Vec<Type>,
+        span: Span,
+        pending: &mut Vec<Work>,
+    ) {
+        let instance = Type::GenericStruct(Box::new(GenericStructApplication {
+            declaration,
+            arguments,
+        }));
+        let key = self.instance_key(std::slice::from_ref(&instance));
+        let (declaration, arguments) = match instance {
+            Type::GenericStruct(application) => {
+                let GenericStructApplication {
+                    declaration,
+                    arguments,
+                } = *application;
+                (declaration, arguments)
+            }
+            _ => return,
+        };
+        match self.generic_structs.instances.get(&key) {
+            Some(InstanceState::InProgress) => {
+                self.error(
+                    SemanticErrorKind::RecursiveStruct(source_name(&declaration)),
+                    span,
+                );
+                self.generic_structs.failures += 1;
+                return;
+            }
+            Some(InstanceState::Complete) => return,
+            Some(InstanceState::Failed) => {
+                self.generic_structs.failures += 1;
+                return;
+            }
+            None => {}
+        }
+        if !self.check_generic_arguments(&declaration, &arguments, span) {
+            return;
+        }
+        if self.generic_structs.instances.len() >= self.generic_structs.unique_instance_limit {
+            let limit = self.generic_structs.unique_instance_limit;
+            self.report_limit(
+                &declaration,
+                span,
+                InstantiationLimit::UniqueInstances(limit),
+            );
+            return;
+        }
+
+        let errors_before = self.errors.len();
+        let failures_before = self.generic_structs.failures;
+        self.generic_structs
+            .instances
+            .insert(key.clone(), InstanceState::InProgress);
+        self.schedule(
+            pending,
+            Work::Finish {
+                key,
+                errors_before,
+                failures_before,
+            },
+            span,
+        );
+
+        let Some(parameters) = self
+            .generic_structs
+            .declarations
+            .get(&declaration)
+            .map(|declared| declared.parameters.clone())
+        else {
+            return;
+        };
+        let fields = self
+            .generic_structs
+            .fields
+            .get(&declaration)
+            .cloned()
+            .unwrap_or_default();
+        let substitutions: HashMap<String, Type> = parameters.into_iter().zip(arguments).collect();
+        let declaration: Rc<str> = Rc::from(declaration.as_str());
+        self.schedule(
+            pending,
+            Work::Field {
+                declaration,
+                substitutions: Rc::new(substitutions),
+                fields,
+                index: 0,
+            },
+            span,
+        );
+    }
+
+    /// Substitutes field `index` and schedules its check, then the next field. A
+    /// field that cannot be substituted stops the instance, as in the recursive walk.
+    fn expand_field(
+        &mut self,
+        declaration: Rc<str>,
+        substitutions: Rc<HashMap<String, Type>>,
+        fields: Rc<Vec<(String, Type)>>,
+        index: usize,
+        span: Span,
+        pending: &mut Vec<Work>,
+    ) {
+        let Some((_, field_type)) = fields.get(index) else {
+            return;
+        };
+        if self.generic_structs.exhausted {
+            self.generic_structs.failures += 1;
+            return;
+        }
+        let substituted = substitute_type_within(
+            field_type,
+            &substitutions,
+            &mut self.generic_structs.substitution_budget,
+        );
+        let Some(substituted) = substituted else {
+            self.report_limit(
+                &declaration,
+                span,
+                InstantiationLimit::SubstitutionWork(MAX_SUBSTITUTION_WORK),
+            );
+            return;
+        };
+        if index + 1 < fields.len() {
+            self.schedule(
+                pending,
+                Work::Field {
+                    declaration: declaration.clone(),
+                    substitutions,
+                    fields,
+                    index: index + 1,
+                },
+                span,
+            );
+        }
+        self.schedule(
+            pending,
+            Work::Check {
+                type_: substituted,
+                inline: true,
+            },
+            span,
+        );
+    }
+}
