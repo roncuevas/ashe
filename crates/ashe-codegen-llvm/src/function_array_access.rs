@@ -343,7 +343,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.output,
             "  store {element_llvm} {copied_value}, ptr {destination_slot}"
         );
-        if let Some(retain) = self.module.retain_glue_for(&element_type) {
+        if let Some(retain) = self.module.copied_element_retain(&element_type) {
             let _ = writeln!(self.output, "  call void {retain}(ptr {destination_slot})");
         }
         let _ = writeln!(self.output, "  {next} = add i64 {copied}, 1");

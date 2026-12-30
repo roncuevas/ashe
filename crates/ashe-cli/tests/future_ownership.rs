@@ -143,6 +143,11 @@ async fn external(_ values: own Array<Int>) -> Int {{
     return values[0] + seven
 }}
 async fn fail() throws Failure -> Int {{ throw Failure.failed() }}
+async fn elements() -> Int {{
+    var a = [external([1])]
+    a[0] = external([70])
+    return await a[0]
+}}
 async fn holder() -> Int {{
     const f = external([70])
     const h = f
@@ -208,6 +213,14 @@ fn cancellation_releases_a_suspended_moved_future_once() {
     with_external_wake(
         "async const c = holder()\n async const broken = fail()",
         "drop 70\ncancelled\n1\n",
+    );
+}
+
+#[test]
+fn cancellation_releases_a_suspended_element_written_into_an_array() {
+    with_external_wake(
+        "async const c = elements()\n async const broken = fail()",
+        "drop 1\ndrop 70\ndrop array\ncancelled\n1\n",
     );
 }
 

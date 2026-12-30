@@ -1,4 +1,5 @@
 use super::*;
+use crate::function_core::holds_future;
 
 impl ModuleEmitter {
     pub(super) fn function_symbol(&self, name: &str) -> String {
@@ -298,6 +299,15 @@ impl ModuleEmitter {
         }
         output.push('\n');
         output
+    }
+
+    /// Retain for an element copied into a new buffer. A `Future` has one owner, so its
+    /// array is never shared and the copy only relocates it.
+    pub(super) fn copied_element_retain(&mut self, type_: &Type) -> Option<String> {
+        if holds_future(type_) {
+            return None;
+        }
+        self.retain_glue_for(type_)
     }
 
     pub(super) fn retain_glue_for(&mut self, type_: &Type) -> Option<String> {

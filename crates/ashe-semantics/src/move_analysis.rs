@@ -746,10 +746,12 @@ impl MoveAnalyzer<'_> {
         arguments: impl Iterator<Item = &'expression Expression>,
         locals: &mut HashMap<String, Local>,
     ) {
+        let mut appends = false;
         if let ExpressionKind::MemberAccess { target, member } = &callee.kind
             && member == "append"
         {
             self.check_mutation(target);
+            appends = true;
         }
         self.call_receiver(callee, locals);
         let modes = self.call_modes(callee);
@@ -771,6 +773,10 @@ impl MoveAnalyzer<'_> {
                             mutable,
                         });
                     }
+                }
+                // `append` stores its argument, so a handle moves into the array.
+                _ if appends && self.future_values.contains(&argument.span) => {
+                    self.transfer(argument, "append it to an array", locals)
                 }
                 _ => self.expression(argument, locals),
             }
