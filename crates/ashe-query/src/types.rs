@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use ashe_ast::Span;
-use ashe_loader::GeneratedModules;
+use ashe_loader::{GeneratedModules, PolicyGeneratedModules};
+use ashe_package::AccessPolicy;
 
 use crate::positions::Positions;
 use crate::references::{file_digest, is_generated};
@@ -63,6 +64,21 @@ pub fn package_types(
         ..Facts::default()
     };
     Snapshot::load(root, generated, facts)?.types(file, selection)
+}
+
+/// Reports expression types after loading under one immutable request policy.
+pub fn package_types_with_policy(
+    root: &Path,
+    generated: PolicyGeneratedModules<'_>,
+    file: &str,
+    selection: TypeSelection,
+    policy: &AccessPolicy,
+) -> Result<Types, QueryError> {
+    let facts = Facts {
+        types: true,
+        ..Facts::default()
+    };
+    Snapshot::load_with_policy(root, generated, facts, policy)?.types(file, selection)
 }
 
 impl Snapshot {
