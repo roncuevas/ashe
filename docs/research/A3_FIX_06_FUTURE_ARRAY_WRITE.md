@@ -85,7 +85,7 @@ rest is from source or documentation.
 | Rust `543beefe` | run; `build_drop_and_replace` | replace drops, then moves in; `push` moves | relocates, no drop | adopted |
 | Swift `6228f666` | run | replace destroys the old element, under exclusive access | fixed size | adopted |
 | C++ (libc++ `d7cb7b5d`) | run | `unique_ptr` move assignment; source left empty | moves the elements | using the source is rejected, which is stricter |
-| Nim `ec37ba09` | `doc/destructors.md` | `=sink` destroys the destination, then takes the source | not checked | same order |
+| Nim `ec37ba09` | `doc/destructors.md`, `lib/system.nim` | `=sink` destroys the destination, then takes the source; `add(y: sink T)` | not checked | same order |
 | Mojo `30aec897` | `list.mojo` | `append(var value)`; writes through a `ref` | `unsafe_init_move_from`, no copy | same ownership; refs need borrows |
 | Zig `f914f9f6` | `array_list.zig` | elements destroyed by hand | `remap` or `@memcpy` | relocation yes, manual destruction no |
 | Goose `55c1b442` | `docs/reference.md` | `push` moves in, `pop` out; `copy` and reassignment rejected | not checked | stricter |
