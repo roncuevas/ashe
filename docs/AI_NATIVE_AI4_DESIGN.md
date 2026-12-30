@@ -201,5 +201,43 @@ Results, `main` at `1450eb8` against `b05be43`, macOS ARM64, 2026-12-29, load av
 
 **Why P4 fails.** Parsing is quadratic in structs times interpolations (#171, present in `main`), and formatting parses twice. Without `struct` declarations the same inputs grow ×11.11 from 200 kB to 2 MB; that series is a diagnosis added with the harness, not the budget, and it does not cover 20 kB to 200 kB.
 
-**A limit of the style.** The output grows with the square of the nesting depth, because every level adds four spaces to every line inside. A 60 kB file nested 500 deep takes 88 times its parse time and 213 MiB.
+**A limit of the style.** The output grows with the square of the nesting depth, because every level adds four spaces to every line inside. A 60 kB file nested 500 deep takes 88 times its parse time and 213 MiB. The 213 MiB was not the cost of one run; see below. These results are kept as measured before #171.
 
+
+### After #171 and the sizing of the output
+
+`main` at `878c50d` against `8da36b9`, the same corpus (same input hashes) and the same budgets, unchanged; raw files `ai4b-*-post171-*`.
+
+| # | Verdict | Result |
+|---|---|---|
+| P1 latency | **Inconclusive** on all four sizes | A/A wider than 2 % |
+| P1 memory | Met on small, medium, large; **large ×10 inconclusive** | -0.02, -0.02, -0.02, -1.14 MiB; A/A large +0.15, large ×10 **+1.38** |
+| P2 | Met | 0.60 times `check`'s time, 0.19 times its peak RSS |
+| P3 | Met | 2 MB: 3.67 times parsing, 3.10 times its peak RSS. The ratio is higher than before because parsing is 78 times faster; formatting went from 7,292 to 168 ms |
+| P4 | **Not met** | 20 kB to 200 kB: ×9.92; 200 kB to 2 MB: **×12.24** (limit 12; ×87 before #171). Line length: ×9.77 and ×11.51. Nesting at equal size: ×6.86 |
+
+Comparing the two sessions (not paired), formatting long lines and struct-free inputs takes about 4 to 7 % more, consistent in direction with the added sizing pass; this was not isolated.
+
+#### The 60 kB file nested 500 deep
+
+Peak live heap by phase, from a temporary counting allocator around each step (before the change; output 10,080,014 bytes):
+
+| Phase | Peak added | Kept | Time |
+|---|---|---|---|
+| Lexing alone | 1.1 MiB | 0.8 MiB | 0.3 ms |
+| Parsing (tokens, AST, roles) | 5.2 MiB | 4.4 MiB | 1.0 ms |
+| Lossless view | 1.7 MiB | 0.9 MiB | 0.4 ms |
+| Writing the text | **25.7 MiB** | 16.5 MiB (10 used) | 3.9 ms |
+| Check: lexing the output | 3.5 MiB | 0 | 46 ms |
+| Check: parsing the output | 5.2 MiB | 0 | 32 ms |
+| All of `format` | 31.1 MiB | 0 | 84 ms |
+
+- **The 213 MiB** was the peak of a probe process that formats 20 times. One run peaked at 26.5 MiB and `ashe fmt` on the file at 27.5 MiB. The process grew about 10 MiB per repetition while live Rust bytes returned to zero.
+- **Avoidable:** the output buffer grew by doubling. It is now sized by a first pass that only counts, and 20 repetitions peak at 30.5 MiB.
+- **Avoidable:** `--check` kept the original and formatted text of every file that would change. It now keeps the path; on ten such files it peaks at 30.7 MiB against 116.7 MiB for `ashe fmt`.
+- **Inherent:** the text itself grows with the square of the depth, and 92 % of the time is the check lexing and parsing it. The check stays.
+- **Limit:** because the text is inherent to the style, `format` refuses over 64 MiB, before allocating it, with or without `--check`. It is a limit of the formatter only.
+
+Nesting is also bounded by the parser and later stages on their own: `check` and `fmt` abort with a stack overflow at about 3,640 nested blocks, the same in `main`. That is not a recoverable diagnostic and is not addressed here.
+
+The RSS of the other scaling inputs comes from processes with 20 repetitions and is not the cost of one run; P3 uses one.

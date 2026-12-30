@@ -1,0 +1,61 @@
+base=878c50d35b90f2d1ba8b6b29d477149a006aa8a0 head=8da36b95e1f68a4e98790229b27edf324256bba2
+19:19  up 6 days,  8:02, 9 users, load averages: 6.79 16.40 30.41
+== P1 A/A
+small   base p50=5.32 rss=3.53 | cand p50=5.35 rss=3.53 | paired median delta=-0.012 ms CI95=[-0.099,+0.107] | paired RSS delta=+0.000 MiB CI95=[+0.000,+0.016]
+medium  base p50=5.82 rss=4.02 | cand p50=5.84 rss=4.02 | paired median delta=-0.021 ms CI95=[-0.147,+0.140] | paired RSS delta=+0.000 MiB CI95=[-0.008,+0.000]
+large   base p50=22.21 rss=16.03 | cand p50=22.09 rss=16.02 | paired median delta=-0.329 ms CI95=[-1.102,+0.147] | paired RSS delta=-0.031 MiB CI95=[-0.094,+0.023]
+== P1
+small   base p50=5.23 rss=3.53 | cand p50=5.15 rss=3.52 | paired median delta=-0.075 ms CI95=[-0.156,+0.039] | paired RSS delta=-0.016 MiB CI95=[-0.016,-0.016]
+medium  base p50=5.69 rss=4.02 | cand p50=5.67 rss=3.98 | paired median delta=+0.023 ms CI95=[-0.075,+0.130] | paired RSS delta=-0.031 MiB CI95=[-0.047,-0.031]
+large   base p50=21.35 rss=15.95 | cand p50=21.32 rss=15.69 | paired median delta=+0.081 ms CI95=[-0.086,+0.306] | paired RSS delta=-0.234 MiB CI95=[-0.391,-0.156]
+== P1 A/A x10
+small   base p50=5.38 rss=3.53 | cand p50=5.29 rss=3.53 | paired median delta=+0.011 ms CI95=[-0.200,+0.137] | paired RSS delta=+0.000 MiB CI95=[-0.016,+0.000]
+medium  base p50=5.74 rss=4.02 | cand p50=5.78 rss=4.02 | paired median delta=+0.075 ms CI95=[-0.094,+0.175] | paired RSS delta=+0.008 MiB CI95=[-0.016,+0.016]
+large   base p50=187.80 rss=113.11 | cand p50=188.12 rss=113.59 | paired median delta=-0.756 ms CI95=[-4.891,+1.962] | paired RSS delta=+0.625 MiB CI95=[-0.477,+1.438]
+== P1 x10
+small   base p50=5.18 rss=3.53 | cand p50=5.15 rss=3.52 | paired median delta=+0.012 ms CI95=[-0.060,+0.081] | paired RSS delta=-0.008 MiB CI95=[-0.016,+0.000]
+medium  base p50=5.61 rss=4.02 | cand p50=5.63 rss=4.00 | paired median delta=+0.088 ms CI95=[-0.018,+0.135] | paired RSS delta=-0.039 MiB CI95=[-0.062,-0.016]
+large   base p50=178.97 rss=112.12 | cand p50=176.66 rss=108.89 | paired median delta=-0.990 ms CI95=[-3.197,+0.925] | paired RSS delta=-2.930 MiB CI95=[-3.656,-2.297]
+== P1 memory over UUIDs
+small
+check        base 3.531 [3.531,3.547] cand 3.516 [3.516,3.531] delta -0.016 MiB
+medium
+check        base 4.000 [3.969,4.031] cand 3.984 [3.953,4.016] delta -0.016 MiB
+large
+check        base 15.914 [15.750,16.047] cand 15.898 [15.750,16.062] delta -0.016 MiB
+large10
+check        base 111.672 [108.578,112.672] cand 110.531 [109.219,111.453] delta -1.141 MiB
+A/A large
+check        base 15.859 [15.672,16.109] cand 16.008 [15.781,16.266] delta +0.148 MiB
+A/A large10
+check        base 110.195 [108.672,112.469] cand 111.578 [109.625,112.875] delta +1.383 MiB
+== P2-P4
+A/A check                    time ratio  1.001 delta    -0.23% CI[-2.09,+1.72] rss 15.73->15.74 MiB (x1.00)
+P2 fmt --check / check       time ratio  0.601 delta   -40.18% CI[-41.16,-39.84] rss 15.73->3.06 MiB (x0.19)
+size-20k A/A                 time ratio  1.001 delta    +0.05% CI[-0.10,+0.39] rss 2.92->2.91 MiB (x0.99)
+size-20k format/parse        time ratio  3.665 delta  +266.44% CI[+264.90,+267.88] rss 2.92->4.43 MiB (x1.52)
+size-200k A/A                time ratio  0.997 delta    -0.29% CI[-0.65,+0.08] rss 9.14->9.15 MiB (x1.00)
+size-200k format/parse       time ratio  3.700 delta  +270.29% CI[+269.39,+271.41] rss 9.14->23.38 MiB (x2.56)
+size-2m A/A                  time ratio  1.003 delta    -0.41% CI[-3.80,+1.10] rss 66.52->66.52 MiB (x1.00)
+size-2m format/parse         time ratio  3.669 delta  +265.35% CI[+261.04,+270.73] rss 66.52->205.90 MiB (x3.10)
+diag-200k A/A                time ratio  0.999 delta    -0.09% CI[-0.63,+0.39] rss 7.61->7.59 MiB (x1.00)
+diag-200k format/parse       time ratio  3.716 delta  +270.97% CI[+269.58,+273.15] rss 7.61->18.77 MiB (x2.47)
+diag-2m A/A                  time ratio  0.998 delta    +0.19% CI[-0.59,+0.95] rss 185.98->185.25 MiB (x1.00)
+diag-2m format/parse         time ratio  3.925 delta  +293.68% CI[+290.61,+295.45] rss 185.98->727.16 MiB (x3.91)
+nest-50 A/A                  time ratio  1.000 delta    -0.02% CI[-0.09,+0.12] rss 7.42->7.42 MiB (x1.00)
+nest-50 format/parse         time ratio 13.921 delta +1291.83% CI[+1290.99,+1295.49] rss 7.42->16.80 MiB (x2.26)
+nest-500 A/A                 time ratio  1.000 delta    -0.09% CI[-0.25,+0.04] rss 8.42->8.42 MiB (x1.00)
+nest-500 format/parse        time ratio 86.656 delta +8564.21% CI[+8539.75,+8569.56] rss 8.42->25.72 MiB (x3.05)
+line-2k A/A                  time ratio  1.000 delta    -0.06% CI[-0.38,+0.22] rss 2.31->2.31 MiB (x1.00)
+line-2k format/parse         time ratio  4.281 delta  +327.21% CI[+326.37,+328.99] rss 2.31->2.92 MiB (x1.26)
+line-20k A/A                 time ratio  1.000 delta    -0.02% CI[-0.11,+0.08] rss 4.58->4.58 MiB (x1.00)
+line-20k format/parse        time ratio  4.359 delta  +336.10% CI[+335.53,+336.43] rss 4.58->10.56 MiB (x2.31)
+line-200k A/A                time ratio  1.003 delta    +0.18% CI[-0.03,+0.45] rss 437.66->437.41 MiB (x1.00)
+line-200k format/parse       time ratio  4.371 delta  +337.22% CI[+334.58,+339.71] rss 437.66->739.55 MiB (x1.69)
+P4 size-20k->size-200k: input x9.98 time x9.92
+P4 size-200k->size-2m: input x10.00 time x12.24
+P4 line-2k->line-20k: input x9.93 time x9.77
+P4 line-20k->line-200k: input x9.99 time x11.51
+P4 nest-50->nest-500: input x1.00 time x6.86
+P4 diag-200k->diag-2m: input x9.97 time x11.03
+19:31  up 6 days,  8:14, 9 users, load averages: 3.13 6.59 19.58
