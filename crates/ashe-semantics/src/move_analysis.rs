@@ -718,12 +718,16 @@ impl MoveAnalyzer<'_> {
             ExpressionKind::MemberAccess { target, .. } => self.expression(target, locals),
             ExpressionKind::UnsafeBlock(block) => {
                 let mut scoped = locals.clone();
+                // A nested block for child handles too: its bindings die with it.
+                self.block_depth += 1;
                 for statement in &block.statements {
                     self.statement(statement, &mut scoped);
                 }
+                self.block_depth -= 1;
                 for (name, local) in locals.iter_mut() {
                     if let Some(scoped_local) = scoped.get(name) {
                         local.availability = scoped_local.availability;
+                        local.handle_moved_at = scoped_local.handle_moved_at;
                     }
                 }
             }

@@ -241,6 +241,10 @@ fn the_previous_owner_cannot_be_used() {
 fn a_child_handle_stays_in_its_group_block() {
     for (body, operation) in [
         (
+            "async const c = zero()\n const x = unsafe { const d = c\n 1 }",
+            "move it out of its block",
+        ),
+        (
             "async const c = zero()\n var d = c\n const e = d\n d = zero()",
             "overwrite it",
         ),
@@ -360,6 +364,28 @@ fn a_moved_child_reports_its_own_error_once() {
                 "async fn work() throws Failure -> Int {{\n taskgroup {{\n {body}\n }}\n return 0\n}}\nasync fn run() -> Int {{\n const held = [70]\n do {{\n taskgroup {{\n async const w = work()\n const v = try await w\n }}\n }} catch error {{\n print(\"failed\")\n }}\n return held[0]\n}}"
             ),
             &["failed", "drop 70", "70"],
+        );
+    }
+}
+
+/// The stop before the move releases the child through `c`, the one after it
+/// through `d`: moving does not rewrite the paths already emitted.
+#[test]
+fn a_move_between_two_suspensions_keeps_both_stops() {
+    let work = "async fn work() -> Int {\n taskgroup {\n async const c = numbers()\n const s = await ready()\n const d = c\n const t = await ready()\n const v = await d\n print(v[0])\n }\n return 0\n}";
+    completes(work, &["70", "drop 70"]);
+    stops(work, 0, &[], &["drop 70"]);
+    stops(work, 1, &[], &["drop 70"]);
+}
+
+#[test]
+fn a_conditional_move_releases_on_both_paths() {
+    for condition in ["1 > 0", "1 < 0"] {
+        runs(
+            &grouped(&format!(
+                "const f = sink([70])\n if {condition} {{ const g = f }}"
+            )),
+            &["drop 70", "5"],
         );
     }
 }
