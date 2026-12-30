@@ -9,8 +9,10 @@
 the 80-module fixture, formatted first; P3 and P4 run the probe on generated
 files. A sample is kept only with the expected exit status, output and count.
 
-Inputs whose parse takes seconds run fewer rounds (the report records them).
-The `diag-` inputs are the size series without `struct` declarations; they are
+The 2 MB inputs run fewer rounds, spread over the session. Every round runs all
+inputs in a shuffled order, so a change of load reaches all sizes alike. The
+report says why a session is not valid, if it is not (`invalid_reasons`); that
+does not depend on any ratio between sizes. The `diag-` inputs are the size series without `struct` declarations; they are
 a diagnosis of the parser's cost, not part of any budget.
 """
 import argparse, json, os, pathlib, platform, random, re, shutil, statistics, subprocess, sys, tempfile, time
@@ -21,7 +23,14 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import measure_check_latency  # noqa: E402
 
 ROUNDS = 40
+FILE_ROUNDS = 20
+SLOW_ROUNDS = 8
 WARMUP = 3
+# Validity of a session, fixed before measuring.
+MEDIAN_LOAD_LIMIT = 5.0
+MAX_LOAD_LIMIT = 8.0
+AA_LIMIT = 0.05
+SPREAD_LIMIT = 0.20
 
 
 def sample(command, stdout_is):
@@ -43,19 +52,77 @@ def sample(command, stdout_is):
     return elapsed, usage.ru_maxrss / 1048576, stdout
 
 
-def interleaved(variants, rounds=ROUNDS):
-    """`variants` maps a name to a function returning (value, rss)."""
+def interleaved(variants, rounds=ROUNDS, on_round=lambda: None):
+    """`variants` maps a name to a function returning (value, rss). `rounds`
+    is one count for all, or one per name; a name with fewer rounds runs in
+    rounds spread evenly over the session. Every name is warmed up."""
+    counts = rounds if isinstance(rounds, dict) else dict.fromkeys(variants, rounds)
+    total = max(counts.values())
+    chosen = {
+        name: {index * total // counts[name] for index in range(counts[name])}
+        for name in variants
+    }
     samples = {name: [] for name in variants}
-    for round_index in range(rounds + WARMUP):
-        order = list(variants)
+    for round_index in range(total + WARMUP):
+        measured = round_index - WARMUP
+        order = [name for name in variants if measured < 0 or measured in chosen[name]]
         random.Random(round_index).shuffle(order)
+        on_round()
         for name in order:
             result = variants[name]()
-            if round_index >= WARMUP:
+            if measured >= 0:
                 samples[name].append(result)
     return {
         name: {"ms": [v[0] for v in values], "rss_mib": [round(v[1], 3) for v in values]}
         for name, values in samples.items()
+    }
+
+
+def summary(values):
+    """Median, nearest-rank 95th percentile and relative interquartile range."""
+    low, middle, high = statistics.quantiles(values, n=4, method="inclusive")
+    ranked = sorted(values)
+    return {
+        "p50": middle,
+        "p95": ranked[(95 * len(ranked) + 99) // 100 - 1],
+        "relative_iqr": (high - low) / middle,
+    }
+
+
+def invalid_reasons(report):
+    """Why the session cannot judge a budget; empty if it can."""
+    reasons = [
+        "power: battery or low power mode"
+        for state in report["power"]
+        if not state["ac"] or state["low_power"]
+    ][:1]
+    loads = report["loads"]
+    if statistics.median(loads) > MEDIAN_LOAD_LIMIT or max(loads) > MAX_LOAD_LIMIT:
+        reasons.append(f"load: median {statistics.median(loads):.1f}, max {max(loads):.1f}")
+    pairs = [("fixture check", report["fixture"], "check", "check-copy")]
+    for name, row in report["files"].items():
+        pairs.append((f"{name} parse", row, "parse", "parse-again"))
+        pairs.append((f"{name} format", row, "format", "format-again"))
+        spread = summary(row["format"]["ms"])["relative_iqr"]
+        if spread > SPREAD_LIMIT:
+            reasons.append(f"spread: {name} format {spread:.0%}")
+    for label, row, first, second in pairs:
+        off = statistics.median(row[second]["ms"]) / statistics.median(row[first]["ms"]) - 1
+        if abs(off) > AA_LIMIT:
+            reasons.append(f"A/A: {label} {off:+.1%}")
+    return reasons
+
+
+def power():
+    """macOS power state: AC, and low power mode off."""
+    def pmset(*arguments):
+        return subprocess.run(
+            ["pmset", *arguments], check=True, capture_output=True, text=True
+        ).stdout
+
+    return {
+        "ac": "'AC Power'" in pmset("-g", "batt"),
+        "low_power": re.search(r"lowpowermode\s+1", pmset("-g")) is not None,
     }
 
 
@@ -169,28 +236,38 @@ def main():
             "inputs": {name: lexer_cost.sha256(path) for name, path in paths.items()},
             "loadavg": [os.getloadavg()],
             "rounds": ROUNDS,
+            "tree_clean": output("git", "status", "--porcelain", "--untracked-files=no") == "",
+            "power": [power()],
+            "loads": [],
         }
+
+        def sample_load():
+            report["loads"].append(os.getloadavg()[0])
+
         report["fixture"] = check_and_fmt(str(ashe), work)
         compare(report["fixture"], "check", "check-copy", "A/A check")
         compare(report["fixture"], "check", "fmt-check", "P2 fmt --check / check")
-        report["files"] = {}
+        variants, rounds, report["files"] = {}, {}, {}
         for name, path in paths.items():
             slow = name == "size-2m"
-            repeats, rounds = (1, 8) if slow else (20, 20)
-            parsed = probe(probe_binary, path, "parse", repeats, expected_count(probe_binary, path, "parse"))
-            variants = {
-                "parse": parsed,
-                "parse-again": parsed,
-                "format": probe(probe_binary, path, "format", repeats, expected_count(probe_binary, path, "format")),
-            }
-            row = report["files"][name] = {
-                "bytes": path.stat().st_size,
-                "repeats": repeats,
-                **interleaved(variants, rounds),
-            }
-            compare(row, "parse", "parse-again", f"{name} A/A")
+            repeats = 1 if slow else 20
+            report["files"][name] = {"bytes": path.stat().st_size, "repeats": repeats}
+            for mode in ("parse", "format"):
+                run = probe(probe_binary, path, mode, repeats, expected_count(probe_binary, path, mode))
+                for variant in (mode, f"{mode}-again"):
+                    variants[name, variant] = run
+                    rounds[name, variant] = SLOW_ROUNDS if slow else FILE_ROUNDS
+        for (name, variant), samples in interleaved(variants, rounds, sample_load).items():
+            report["files"][name][variant] = samples
+            report["files"][name].setdefault("summary", {})[variant] = summary(samples["ms"])
+        for name, row in report["files"].items():
+            compare(row, "parse", "parse-again", f"{name} A/A parse")
+            compare(row, "format", "format-again", f"{name} A/A format")
             compare(row, "parse", "format", f"{name} format/parse")
         report["loadavg"].append(os.getloadavg())
+        report["power"].append(power())
+    report["invalid_reasons"] = invalid_reasons(report)
+    print("session", "INVALID: " + "; ".join(report["invalid_reasons"]) if report["invalid_reasons"] else "valid")
     times = {name: statistics.median(row["format"]["ms"]) for name, row in report["files"].items()}
     for low, high in (
         ("size-20k", "size-200k"), ("size-200k", "size-2m"),
