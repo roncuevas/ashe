@@ -366,7 +366,7 @@ impl Parser<'_, '_> {
     }
 
     fn is_declared_struct(&self, name: &str) -> bool {
-        self.known_struct_names.iter().any(|known| known == name)
+        self.known_struct_names.binary_search(&name).is_ok()
     }
 
     fn array_literal(&mut self) -> Result<Expression, ParseError> {

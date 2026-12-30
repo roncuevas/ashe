@@ -1,0 +1,95 @@
+16:45  up 6 days,  5:29, 9 users, load averages: 7.72 15.61 19.47
+== probes
+measured structs-interp-1000
+measured structs-interp-10000
+measured structs-interp-100000
+measured structs-calls-1000
+measured structs-calls-10000
+measured structs-calls-100000
+measured mixed-1000
+measured mixed-10000
+measured mixed-100000
+measured control-1000
+measured control-10000
+measured control-100000
+structs-interp-1000      A/A      time    +0.09% CI[-0.28,+0.57] rss +0.125 MiB
+structs-interp-1000      new/base time   -96.60% CI[-96.61,-96.56] rss -0.555 MiB
+structs-interp-1000      new           0.782 ms allocations 13051 bytes 3164200 (base 1015051, 31074442)
+structs-interp-10000     A/A      time    -0.08% CI[-0.48,+0.33] rss +0.008 MiB
+structs-interp-10000     new/base time   -99.61% CI[-99.61,-99.60] rss -0.883 MiB
+structs-interp-10000     new           9.553 ms allocations 130066 bytes 34608184 (base 100150066, 2923819186)
+structs-interp-100000    new          96.483 ms allocations 1300079 bytes 360000392 (base not run)
+structs-calls-1000       A/A      time    -0.04% CI[-0.16,+0.12] rss +0.000 MiB
+structs-calls-1000       new/base time   -31.19% CI[-31.33,-31.02] rss -0.047 MiB
+structs-calls-1000       new           0.674 ms allocations 11051 bytes 2748090 (base 12051, 2768332)
+structs-calls-10000      A/A      time    -0.19% CI[-0.53,+0.05] rss +0.000 MiB
+structs-calls-10000      new/base time   -82.01% CI[-82.08,-81.84] rss -0.218 MiB
+structs-calls-10000      new           8.511 ms allocations 110067 bytes 36748530 (base 120067, 37059532)
+structs-calls-100000     A/A      time    +0.49% CI[+0.11,+0.74] rss +0.000 MiB
+structs-calls-100000     new/base time   -97.74% CI[-97.76,-97.68] rss -2.352 MiB
+structs-calls-100000     new          87.838 ms allocations 1100079 bytes 318589282 (base 1200079, 321275292)
+mixed-1000               A/A      time    -0.01% CI[-0.31,+0.31] rss +0.570 MiB
+mixed-1000               new/base time   -95.09% CI[-95.11,-95.06] rss -0.094 MiB
+mixed-1000               new           1.147 ms allocations 20053 bytes 5172438 (base 1022053, 33082680)
+mixed-10000              A/A      time    +0.09% CI[-1.81,+0.97] rss +0.000 MiB
+mixed-10000              new/base time   -99.43% CI[-99.46,-99.42] rss -0.664 MiB
+mixed-10000              new          14.685 ms allocations 200068 bytes 55998486 (base 100220068, 2945209488)
+mixed-100000             new         288.418 ms allocations 2000080 bytes 496084470 (base not run)
+control-1000             A/A      time    -0.47% CI[-2.23,+0.76] rss +0.016 MiB
+control-1000             new/base time    -2.99% CI[-5.10,-1.42] rss +0.016 MiB
+control-1000             new           0.807 ms allocations 16034 bytes 3648132 (base 16034, 3648132)
+control-10000            A/A      time    -0.13% CI[-27.46,+18.83] rss +0.062 MiB
+control-10000            new/base time    +7.15% CI[-13.68,+33.60] rss +0.062 MiB
+control-10000            new          12.809 ms allocations 160041 bytes 40642236 (base 160041, 40642236)
+control-100000           A/A      time   -17.08% CI[-32.78,+8.35] rss +0.024 MiB
+control-100000           new/base time   +16.10% CI[-5.00,+28.12] rss -0.672 MiB
+control-100000           new         160.475 ms allocations 1600048 bytes 414244540 (base 1600048, 414244540)
+structs-interp 1000->10000: time x12.21 allocations x9.97 bytes x10.94
+structs-interp 10000->100000: time x10.10 allocations x10.00 bytes x10.40
+structs-calls 1000->10000: time x12.63 allocations x9.96 bytes x13.37
+structs-calls 10000->100000: time x10.32 allocations x9.99 bytes x8.67
+mixed 1000->10000: time x12.80 allocations x9.98 bytes x10.83
+mixed 10000->100000: time x19.64 allocations x10.00 bytes x8.86
+control 1000->10000: time x15.87 allocations x9.98 bytes x11.14
+control 10000->100000: time x12.53 allocations x10.00 bytes x10.19
+== check A/A
+small   base p50=7.01 rss=3.48 | cand p50=8.14 rss=3.48 | paired median delta=+0.402 ms CI95=[-0.212,+1.110] | paired RSS delta=+0.000 MiB CI95=[+0.000,+0.000]
+medium  base p50=8.30 rss=4.02 | cand p50=8.90 rss=4.03 | paired median delta=+0.036 ms CI95=[-0.357,+1.048] | paired RSS delta=+0.000 MiB CI95=[+0.000,+0.016]
+large   base p50=25.31 rss=15.84 | cand p50=25.27 rss=15.82 | paired median delta=-0.523 ms CI95=[-3.151,+0.518] | paired RSS delta=-0.008 MiB CI95=[-0.109,+0.172]
+== check
+small   base p50=8.92 rss=3.48 | cand p50=9.14 rss=3.59 | paired median delta=+0.466 ms CI95=[-0.113,+2.129] | paired RSS delta=+0.102 MiB CI95=[+0.094,+0.109]
+medium  base p50=10.15 rss=4.03 | cand p50=8.87 rss=4.09 | paired median delta=-0.361 ms CI95=[-3.107,+0.687] | paired RSS delta=+0.062 MiB CI95=[+0.047,+0.078]
+large   base p50=29.59 rss=15.84 | cand p50=26.26 rss=16.16 | paired median delta=-0.527 ms CI95=[-4.125,+0.549] | paired RSS delta=+0.273 MiB CI95=[+0.125,+0.438]
+== check A/A x10
+small   base p50=9.10 rss=3.48 | cand p50=8.63 rss=3.48 | paired median delta=-0.226 ms CI95=[-1.277,+1.888] | paired RSS delta=+0.000 MiB CI95=[-0.008,+0.000]
+medium  base p50=8.51 rss=4.03 | cand p50=8.84 rss=4.05 | paired median delta=+0.347 ms CI95=[-0.575,+2.486] | paired RSS delta=+0.016 MiB CI95=[-0.016,+0.031]
+large   base p50=257.63 rss=112.23 | cand p50=270.38 rss=111.97 | paired median delta=+1.488 ms CI95=[-47.498,+22.900] | paired RSS delta=+0.078 MiB CI95=[-1.227,+2.070]
+== check x10
+small   base p50=12.72 rss=3.48 | cand p50=11.53 rss=3.59 | paired median delta=-2.338 ms CI95=[-3.609,+2.098] | paired RSS delta=+0.109 MiB CI95=[+0.109,+0.109]
+medium  base p50=11.11 rss=4.02 | cand p50=11.97 rss=4.08 | paired median delta=+2.225 ms CI95=[-1.473,+5.529] | paired RSS delta=+0.062 MiB CI95=[+0.039,+0.070]
+large   base p50=379.07 rss=111.77 | cand p50=368.88 rss=114.40 | paired median delta=+30.995 ms CI95=[-71.858,+63.263] | paired RSS delta=+1.438 MiB CI95=[+0.938,+3.414]
+== check memory over UUIDs
+small
+check        base 3.484 [3.484,3.500] cand 3.609 [3.594,3.609] delta +0.125 MiB
+medium
+check        base 4.000 [4.000,4.016] cand 4.062 [4.047,4.094] delta +0.062 MiB
+large
+check        base 16.000 [15.750,16.250] cand 16.148 [16.078,16.391] delta +0.148 MiB
+large10
+check        base 113.672 [110.734,115.781] cand 114.477 [112.828,115.703] delta +0.805 MiB
+A/A large
+check        base 15.969 [15.734,16.188] cand 15.969 [15.766,16.172] delta +0.000 MiB
+A/A large10
+check        base 113.219 [111.078,116.141] cand 112.727 [110.109,114.688] delta -0.492 MiB
+== check on the reproducer
+structs-only     n=  1000      13.2 ms rc=0 b''
+calls-only       n=  1000       7.0 ms rc=0 b''
+interp-only      n=  1000       6.5 ms rc=0 b''
+structs+calls    n=  1000       8.4 ms rc=0 b''
+structs+interp   n=  1000       7.9 ms rc=0 b''
+structs-only     n= 10000      20.0 ms rc=0 b''
+calls-only       n= 10000      37.6 ms rc=0 b''
+interp-only      n= 10000      34.4 ms rc=0 b''
+structs+calls    n= 10000      56.7 ms rc=0 b''
+structs+interp   n= 10000      50.5 ms rc=0 b''
+16:57  up 6 days,  5:40, 9 users, load averages: 45.89 31.30 23.67
