@@ -195,27 +195,93 @@ fn a_transitive_manifest_denial_returns_no_query_result() {
     )
     .expect("root dependency edge");
 
-    let result = Snapshot::load_with_policy(
-        &package.0,
-        &no_generated,
-        Facts::ALL,
-        &policy(&package.0, true),
-    );
+    let server_narrow = policy(&package.0, true);
+    let client_roots = [package.0.clone(), dependency.canonicalize().unwrap()];
+    let effective_narrow = server_narrow
+        .restricted_to_roots(client_roots.clone())
+        .expect("canonical request roots");
+    let result =
+        Snapshot::load_with_policy(&package.0, &no_generated, Facts::ALL, &effective_narrow);
     assert!(matches!(
         result,
         Err(QueryError::Load(LoadError::AccessDenied))
     ));
-    let allowed = policy_roots([package.0.as_path(), dependency.as_path()], true);
-    assert!(Snapshot::load_with_policy(&package.0, &no_generated, Facts::ALL, &allowed,).is_ok());
+    let server = policy_roots([package.0.as_path(), dependency.as_path()], true);
+    let broad_client = server
+        .restricted_to_roots(client_roots)
+        .expect("canonical request roots");
+    let snapshot = must(Snapshot::load_with_policy(
+        &package.0,
+        &no_generated,
+        Facts::ALL,
+        &broad_client,
+    ));
+    assert!(!snapshot.symbols().is_empty());
+
+    let reduced_client = server
+        .restricted_to_roots([package.0.clone()])
+        .expect("canonical reduced request roots");
+    assert!(matches!(
+        Snapshot::load_with_policy(&package.0, &no_generated, Facts::ALL, &reduced_client),
+        Err(QueryError::Load(LoadError::AccessDenied))
+    ));
+    assert!(
+        !snapshot.symbols().is_empty(),
+        "active request stays stable"
+    );
     let _ = fs::remove_dir_all(dependency);
 }
 
 #[test]
-fn concurrent_requests_keep_their_policies_independent() {
+fn client_roots_cannot_expand_server_authority() {
+    let package = Package::new("client-expansion");
+    let parent = package.0.parent().expect("package parent").to_path_buf();
+    let server = policy(&package.0, true);
+    let client_scope = server
+        .restricted_to_roots([parent.clone(), package.0.clone()])
+        .expect("canonical client roots");
+
+    let result = must(Snapshot::load_with_policy(
+        &package.0,
+        &no_generated,
+        Facts::ALL,
+        &client_scope,
+    ));
+    assert!(
+        result
+            .symbols()
+            .iter()
+            .any(|symbol| symbol.id.name == "Shape")
+    );
+    assert_eq!(
+        client_scope.decide(
+            FileClass::Source,
+            FileOperation::ReadContent,
+            &parent.join("private").join("secret.ashe")
+        ),
+        ashe_package::AccessDecision::Denied
+    );
+    assert_eq!(
+        client_scope.decide(
+            FileClass::GeneratedModule,
+            FileOperation::ReadContent,
+            &package.0.join("generated.ashe")
+        ),
+        ashe_package::AccessDecision::Denied
+    );
+}
+
+#[test]
+fn concurrent_client_requests_keep_root_scopes_independent() {
     let package = Package::new("parallel");
     let root = package.0.clone();
-    let permitted = policy(&root, true);
-    let denied = policy(&root, false);
+    let server = policy(&root, true);
+    let permitted = server
+        .restricted_to_roots([root.clone()])
+        .expect("canonical permitted scope");
+    let denied = server
+        .restricted_to_roots(std::iter::empty())
+        .expect("empty scope denies access");
     let permitted_root = root.clone();
     let allowed = std::thread::spawn(move || {
         Snapshot::load_with_policy(&permitted_root, &no_generated, Facts::default(), &permitted)
