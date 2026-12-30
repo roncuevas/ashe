@@ -111,3 +111,6 @@ rest is from source or documentation.
 - A4: take `Copyable`, move-only, needs-drop and retainable from one source, so that semantics
   can reject every operation the backend now refuses, including values that reach a generic
   body or an `unsafe` block.
+- A4, before generic structs compile: both `holds_future` functions stop at structs and enums.
+  A `Box<Future<Int>>` would be copied and retained as ordinary storage. Today it cannot be
+  built (`generic struct ... is not supported yet`, checked with #177 merged).
