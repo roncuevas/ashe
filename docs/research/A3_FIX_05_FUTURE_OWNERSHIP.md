@@ -192,6 +192,6 @@ The 76 repository fixtures that emit IR emit the same bytes as before; they move
   which needs the group to own the frame or to delay its release until after the join.
 - Semantic rejection, instead of a backend error, for generic bodies that duplicate a future.
 - Let generic code move values of an unconstrained `T`.
-- #179: the compiler panics on an element write to an array of futures (present before).
+- #179: the element write and `append` panic, fixed by [A3-FIX-06](A3_FIX_06_FUTURE_ARRAY_WRITE.md).
 - Not verified: Linux locally (CI covers it), nested taskgroups and `async const` inside
   loops or conditionals in a group (the backend rejects both).
