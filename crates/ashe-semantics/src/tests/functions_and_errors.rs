@@ -264,7 +264,7 @@ fn task_body_has_an_async_void_context_and_checks_capture_safety() {
         analyze_source(source).expect_err("a moved Future cannot be used after task creation");
     assert!(errors.iter().any(|error| matches!(
         &error.kind,
-        SemanticErrorKind::UseAfterMove(name) if name == "pending"
+        SemanticErrorKind::FutureHandleMoved { name, .. } if name == "pending"
     )));
 
     let source = "async fn work() {} fn main() { const pending = work() taskgroup { if true { task { await pending } } const result = await pending } }";

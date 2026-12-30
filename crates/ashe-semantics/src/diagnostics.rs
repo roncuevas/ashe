@@ -49,6 +49,14 @@ pub enum SemanticErrorKind {
     MoveWhileBorrowed(String),
     MutationWhileBorrowed(String),
     UseAfterMove(String),
+    FutureHandleMoved {
+        name: String,
+        line: usize,
+    },
+    TaskHandleEscape {
+        name: String,
+        operation: &'static str,
+    },
     MaybeMoved(String),
     PartialMoveUnsupported,
     CannotMoveBorrowed(String),
@@ -263,6 +271,12 @@ impl SemanticError {
             SemanticErrorKind::UseAfterMove(name) => {
                 format!("cannot use `{name}` after its value was moved")
             }
+            SemanticErrorKind::FutureHandleMoved { name, line } => format!(
+                "cannot use `{name}` after its future handle was moved on line {line}; a `Future` has one owner"
+            ),
+            SemanticErrorKind::TaskHandleEscape { name, operation } => format!(
+                "cannot {operation}: `{name}` owns a task of this `taskgroup`, and for now its handle can only move to a new `const` or `var` in the same block"
+            ),
             SemanticErrorKind::MaybeMoved(name) => {
                 format!("cannot use `{name}` because it may have been moved on another path")
             }

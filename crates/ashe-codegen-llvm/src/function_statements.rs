@@ -25,6 +25,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     self.report(CodegenErrorKind::UnsupportedType(type_.clone()), *span);
                     return;
                 };
+                self.inherit_task_child(value, name, *span);
                 let value = self.expression(value);
                 let slot = self.stack_slot(&ty);
                 let _ = writeln!(self.output, "  store {ty} {}, ptr {slot}", value.operand);
