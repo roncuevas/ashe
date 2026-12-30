@@ -121,9 +121,18 @@ fn copied_arrays_stay_independent() {
 }
 
 #[test]
-#[should_panic(expected = "SIGTRAP")]
 fn an_out_of_range_write_traps() {
-    clean("var a = [zero()]\n a[1] = zero()\n return 0", "0\n");
+    let failure =
+        std::panic::catch_unwind(|| clean("var a = [zero()]\n a[1] = zero()\n return 0", "0\n"))
+            .expect_err("the write traps");
+    let message = failure
+        .downcast_ref::<String>()
+        .expect("the harness reports a message");
+    // `llvm.trap` is SIGILL on x86_64 and SIGTRAP on ARM64.
+    assert!(
+        message.contains("SIGILL") || message.contains("SIGTRAP"),
+        "{message}"
+    );
 }
 
 /// `T` is unknown while a generic body is checked: moving a whole array is
