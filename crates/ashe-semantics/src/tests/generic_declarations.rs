@@ -310,3 +310,46 @@ fn argument_depth_overflow_is_reported_once() {
         .count();
     assert_eq!(limits, 1, "depth overflow is reported once: {kinds:?}");
 }
+
+#[test]
+fn very_deep_source_applications_report_the_limit_without_recursing() {
+    // The depth is checked on the source tree before the resolver descends. The parser
+    // recurses on nesting and overflows a 2 MB test thread near 2000 levels (a
+    // pre-existing parser limit), so this uses 1000 levels, which parse and exceed the
+    // argument depth.
+    let mut inner = "Int".to_owned();
+    for _ in 0..1000 {
+        inner = format!("Box<{inner}>");
+    }
+    let source =
+        format!("struct Box<T> {{ value: T }} struct Outer {{ f: {inner} }} fn main() {{}}");
+    let kinds = error_kinds(&source);
+    assert_eq!(
+        kinds
+            .iter()
+            .filter(|kind| matches!(kind, SemanticErrorKind::InstantiationLimitExceeded { .. }))
+            .count(),
+        1,
+        "{kinds:?}"
+    );
+    assert!(
+        !kinds
+            .iter()
+            .any(|kind| matches!(kind, SemanticErrorKind::UnknownType(_))),
+        "a limit must not cascade into unknown types: {kinds:?}"
+    );
+}
+
+#[test]
+fn exhausted_budget_stops_later_fields_of_the_same_declaration() {
+    // Codex's example: the recursive field exhausts the budget, and the sibling field
+    // must not substitute against the empty budget and report again.
+    let kinds = error_kinds(
+        "struct Pair<A, B> { first: A, second: B } struct Double<T> { next: Double<Pair<T, T>>, other: T } fn main() {}",
+    );
+    let limits = kinds
+        .iter()
+        .filter(|kind| matches!(kind, SemanticErrorKind::InstantiationLimitExceeded { .. }))
+        .count();
+    assert!(limits <= 2, "one report per declaration context: {kinds:?}");
+}

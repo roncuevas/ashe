@@ -33,6 +33,30 @@ struct GenericStructDeclaration {
     constraints: BTreeMap<String, Vec<String>>,
 }
 
+/// Iterative twin of `nesting_within` for source type names. Walks the tree with an
+/// explicit stack, so the depth is checked without recursion. Leaves are never
+/// counted, and a node with children counts as one level, as in `nesting_within`.
+fn source_nesting_within(arguments: &[TypeName], levels: usize) -> bool {
+    let mut pending: Vec<(&TypeName, usize)> = arguments
+        .iter()
+        .map(|argument| (argument, levels))
+        .collect();
+    while let Some((type_name, remaining)) = pending.pop() {
+        let children: &[TypeName] = match &type_name.kind {
+            TypeNameKind::Named { arguments, .. } => arguments,
+            TypeNameKind::Tuple(elements) => elements,
+        };
+        if children.is_empty() {
+            continue;
+        }
+        if remaining == 0 {
+            return false;
+        }
+        pending.extend(children.iter().map(|child| (child, remaining - 1)));
+    }
+    true
+}
+
 /// Registry state of one instance. Instances are registered as soon as they
 /// are entered (depth first), so a re-entry while in progress is an inline cycle.
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -258,6 +282,16 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         span: Span,
     ) -> Option<Type> {
         let expected = self.generic_structs.arity(name)?;
+        // Checked on the source tree before the resolver recurses into the arguments,
+        // so a deep source application cannot exhaust the stack first.
+        if !source_nesting_within(arguments, MAX_ARGUMENT_DEPTH) {
+            self.report_limit(
+                name,
+                span,
+                InstantiationLimit::ArgumentDepth(MAX_ARGUMENT_DEPTH),
+            );
+            return None;
+        }
         if arguments.len() != expected {
             self.error(
                 SemanticErrorKind::GenericArgumentCount {
@@ -378,6 +412,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             .unwrap_or_default();
         let mut ok = true;
         for (_, field_type) in &fields {
+            if self.generic_structs.exhausted {
+                return false;
+            }
             let substituted = substitute_type_within(
                 field_type,
                 &substitutions,
@@ -419,6 +456,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
     /// Reports an exceeded budget once for the declaration being checked.
     fn report_limit(&mut self, declaration: &str, span: Span, limit: InstantiationLimit) {
+        // `exhausted` is set only here, together with the diagnostic, so an exhausted
+        // context has already reported its limit.
+        if self.generic_structs.exhausted {
+            return;
+        }
         self.generic_structs.exhausted = true;
         self.error(
             SemanticErrorKind::InstantiationLimitExceeded {

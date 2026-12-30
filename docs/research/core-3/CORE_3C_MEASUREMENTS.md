@@ -78,7 +78,7 @@ run on the final binary. `RSS` is the process maximum resident set size from
 | `nested_64` | argument depth 64 | accepted up to the boundary | none | 3.8 MB |
 | `nest_66` | 66 nested applications | rejected | `instantiation_limit_exceeded` ×1 (depth) | 3.0 MB |
 | `nested_100`, `nested_200` | 100 / 200 nested | rejected | depth ×1 each | 3.0 / 3.2 MB |
-| `nest_5000` | 5000 nested | rejected | depth ×1; no stack overflow | 11.2 MB |
+| `nest_5000` | 5000 nested | rejected | depth ×1; no stack overflow in release or debug | 11.2 MB |
 | `grow` | `Grow<T>` → `Grow<Box<T>>` (infinite) | rejected | depth ×1 per declaration (×2 in total) | 4.0 MB |
 | `dbl_5` … `dbl_30` | doubling `Dbl<Pair<T,T>>` | rejected | substitution ×1 per declaration (×2) | 8.4 MB |
 | `shared_12` | shared subtree, 2^12 leaves | rejected | substitution ×1 | 16.4 MB |
@@ -100,6 +100,15 @@ Notes on the table:
   has one. The substitution node count is not printed. Reporting these counts
   would require instrumenting the analyzer, which was not added.
 
+### Parser nesting limit (pre-existing, not changed here)
+
+The parser recurses on type nesting. In a 2 MB test thread (debug) it overflows
+between 1000 and 2000 levels, before analysis starts. The `ashe` CLI runs with an
+8 MB main thread and parses 5000 levels. The analyzer depth check now runs on the
+source tree, iteratively, before the resolver descends. Without that check the
+analyzer adds its own recursion on top of the parser's. A parser depth limit is
+outside CORE-3c, so it is not changed here. It is recorded as an open risk.
+
 ### Defects found and corrected during measurement
 
 The first measurement found a defect that blocks merging. It is corrected in
@@ -118,12 +127,25 @@ this PR.
    report per declaration context (`report_limit`). A later parent could still
    report after a descendant had spent the budget. Fix: `check_generic_arguments`
    returns early when exhausted.
-3. **Non-generic programs paid for a field clone.** The first version of
+3. **Cascading unknown-type diagnostics.** A failed application returned `None`,
+   and the resolver then reported `semantic.unknown_type` for each enclosing level.
+   Fix: the generic branch returns the application's own result. A failed
+   application already has its diagnostic.
+4. **Stack depth before the check.** The argument tree was resolved recursively
+   before the depth check, so a deep source could overflow the analyzer's stack
+   first. Fix: `source_nesting_within` walks the source tree iteratively and runs
+   before the resolver descends.
+5. **Non-generic programs paid for a field clone.** The first version of
    `check_concrete_applications` cloned every field type even with no generic
    declaration. `control_1000` was +4.8 ms (95% CI 2.5 to 6.8). Fix: return early
    when no generic declaration is registered. After the fix the CI includes 0.
 
 ## 3. Timing protocol
+
+The timing table below predates corrections 3 and 4 in §2. Those corrections
+affect only generic programs. They add a source walk of the arguments and remove
+diagnostics. The non-generic path does not reach either, so the control rows are
+unchanged. The generic rows should be re-timed before a baseline is recorded.
 
 Method: 15 rounds per fixture. Within each round the two binaries run in
 alternating order, so pairing is by round. Wall time is measured around the
