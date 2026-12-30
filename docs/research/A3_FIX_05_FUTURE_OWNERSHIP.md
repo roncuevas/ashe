@@ -12,13 +12,18 @@ The owner approved this on 2026-12-29:
   block of the same `taskgroup`. The task stays in the group: moving the handle neither
   creates, cancels nor detaches it.
 
-Rejected for now, as limits of the current support and not as rules of the language: assigning
-a child's handle, overwriting a binding that holds one, putting it in a tuple or array,
-destructuring or discarding it, moving it into a nested block, returning it, passing it to an
-`own` parameter and capturing it in a `task` block. Ordinary futures have none of these limits.
+Rejected for a child's handle:
 
-Also rejected, for any future, because they would copy an element out of an array: `a[i]`
-bound to a name and `for x in a`.
+| Restriction | Why | Kind |
+| --- | --- | --- |
+| Return it, or assign it to a binding outside the group | No task outlives its group | Follows from structured concurrency |
+| Move it into a nested block (including `unsafe`) or a `task` block, or pass it to an `own` parameter | The new owner releases the frame when its own scope ends, before the join | Temporary |
+| Assign or overwrite it, put it in a tuple or array, destructure or discard it | The group tracks one owning binding | Temporary |
+
+Rejected for any future: `a[i]` bound to a name and `for x in a`. One owner rules out copying
+an element out. Collections of futures, partial moves, borrowing or consuming iteration, safe
+element extraction and transfers to compatible scopes are not ruled out; they are future work.
+Ordinary futures have none of the child limits.
 
 ## 2. Root cause
 
@@ -77,9 +82,24 @@ to be a use-after-free and is now a compile error.
 | ordinary future moved in a group | UAF | runs |
 | ordinary future never awaited | runs | runs |
 
-Two programs that ran before are now rejected (generic `own` parameter and `task` capture).
-Both ran because the child had already completed; with a suspended child, the new owner can
-free the frame before the join reads it. That is inferred from the code, not reproduced.
+Two programs that compiled before are now rejected: a child's handle passed to a generic `own`
+parameter, and one captured by a `task` block. They ran when the child had already completed.
+**Demonstrated** on `29c5d76` with a suspended child, the real runtime and ASan: both crash at
+the join with a `SEGV` reading address 0 (four of five variants; the fifth, capture followed by
+`return`, did not crash). The move clears the child's slot and the join reads it. This is not a
+use-after-free, and no use-after-free was reproduced for these two programs.
+
+### Found in review
+
+- A child's handle could move inside `unsafe { ... }`, which was not counted as a block. The
+  child was cancelled when the block ended, or the backend stopped with an internal error. Fixed
+  here.
+- Shadowing is rejected (`DuplicateName`), so a name cannot stand for two handles in one group.
+- Moving a child changes the owner only for code emitted afterwards: a frame stopped before the
+  move releases through `c`, after it through `d`
+  (`a_move_between_two_suspensions_keeps_both_stops`).
+- #181: awaiting a child whose result is not `Copyable` clears its slot, and the join then reads
+  it. Present before, not fixed here.
 
 ## 5. State model and invariants
 
@@ -100,7 +120,9 @@ Three independent states per child, extending the
 | A child's own error reaches the parent once | `a_moved_child_reports_its_own_error_once` |
 | A double release is visible | `a_second_destruction_of_a_moved_frame_is_detected` |
 
-All are in `crates/ashe-cli/tests/future_ownership.rs`. On `29c5d760`, 15 of its 19 tests fail.
+All are in `crates/ashe-cli/tests/future_ownership.rs`. Cancellation uses the real runtime
+(failing sibling, `return`). Destroying a suspended frame from its owner has no public trigger,
+so `stops` rewrites the emitted IR.
 
 ## 6. Ten languages: moving a handle
 
@@ -138,12 +160,17 @@ to change name inside the scope, and from Tokio in never detaching.
 
 ## 7. Cost
 
-A move is a load and a store of the frame pointer, plus clearing the source slot and its owner
-flag, as for any other moved value. No allocation, reference count, retain or frame copy is
-added, and nothing changes in programs that do not move a future: of the 103 `.ashe` files in
-the repository, the same 76 emit IR before and after, and it is byte-identical. Programs that
-move a future had no valid baseline to compare with. Frame sizes and compile time were not
-measured.
+A move adds no allocation, reference count, retain or frame copy. It adds an owner flag and the
+drop sites guarded by it. Measured per program, macOS ARM64, clang 22.1.8, `ashe build`:
+
+| Program | IR bytes | Drop sites | Owner flag stores | Frame `-O0` / `-O2` | `malloc` calls at run time |
+| --- | --- | --- | --- | --- | --- |
+| ordinary future, 0 / 1 / 2 moves | 33193 / 33987 / 34781 | 14 / 17 / 20 | 10 / 15 / 20 | 168, 176, 184 / 112 | 35 |
+| child, 0 / 1 / 2 moves | 36350 / 38587 / 39896 | 18 / 25 / 29 | 14 / 23 / 29 | 216, 224, 232 / 120 | 35 |
+
+`ashe check` on the largest fixture that checks: p50 51.3 ms before, 50.5 ms after (30
+interleaved samples). `ashe build`: median paired delta -0.5 ms, 95 % interval -13.7 to 5.0.
+The 76 repository fixtures that emit IR emit the same bytes as before; they move no future.
 
 ## 8. For A3 and A4
 
@@ -152,6 +179,12 @@ measured.
 - Represent group membership as (slot, owner) explicitly, not as a set of binding names.
 - `Copy`, `Move`, `Borrow`, `Consume` and `Drop` should be distinct in the IR; today `Borrowed`
   plus a later `Retain` pass stands for copy, and any missing analysis turns into a copy.
+
+- Both `ashe-semantics` and `ashe-codegen-llvm` have their own `holds_future`. A4 should take
+  ownership properties from one source: copyable, move-only, needs drop, retainable, transfer
+  restrictions, and how each propagates through aggregates.
+- The backend check is a safety net for monomorphized generics, not a substitute for a semantic
+  diagnostic.
 
 ## 9. Future work
 

@@ -41,3 +41,5 @@ tear down taskgroups, then release pending temporaries, then bindings.
 #174 is fixed. A child moved to another binding is released once on normal exit, `break`,
 `continue`, `return`, a thrown error, a failing sibling, and cancellation or destruction of the
 suspended frame (`future_ownership.rs`; the last two rewrite the emitted IR).
+
+Open: #181, a child whose single-use result was awaited is read from its cleared slot at the join.

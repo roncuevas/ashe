@@ -143,6 +143,11 @@ async fn external(_ values: own Array<Int>) -> Int {{
     return values[0] + seven
 }}
 async fn fail() throws Failure -> Int {{ throw Failure.failed() }}
+async fn holder() -> Int {{
+    const f = external([70])
+    const h = f
+    return await h
+}}
 async fn work() throws Failure -> Int {{
     taskgroup {{
 {body}
@@ -194,6 +199,14 @@ fn the_join_polls_a_moved_child_after_an_external_wake() {
 fn a_failing_sibling_cancels_a_suspended_moved_child() {
     with_external_wake(
         "async const c = external([70])\n const d = c\n async const broken = fail()",
+        "drop 70\ncancelled\n1\n",
+    );
+}
+
+#[test]
+fn cancellation_releases_a_suspended_moved_future_once() {
+    with_external_wake(
+        "async const c = holder()\n async const broken = fail()",
         "drop 70\ncancelled\n1\n",
     );
 }
