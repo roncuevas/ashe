@@ -181,6 +181,64 @@ Reading of the table:
 - Infinite expansion (`grow`): reports the depth limit, not a recursion error.
   The two are distinguished.
 
+## 4b. Definitive measurements (iterative expansion, commit fa23b45)
+
+Environment and method are those of section 3, with two differences: the release binary is built from `fa23b45`, and the host load average was about 25 on 11 users, so timings are noisy and only the ratios and the growth trend are meaningful.
+
+Explicit-stack expansion (instrumented once, the instrumentation is not committed):
+
+| Fixture | Contexts | Expansion steps (max) | Peak pending work | Substitution budget used | Unique instances (max) |
+|---|---|---|---|---|---|
+| chain_300 | 302 | 39 906 | 301 | 40 205 | 301 |
+| chain_800 | 802 | 106 406 | 801 | 107 205 | 801 |
+| chain_1000 | 1002 | 133 006 | 1001 | 134 005 | 1001 |
+| indep_1024 | 2049 | 6 | 1 | 5 120 | 1024 (limit) |
+| indep_2000 | 4001 | 6 | 1 | 6 098 | 1024 (limit) |
+| dbl_5 | — | 24 603 | 37 | 250 000 (limit) | 14 |
+| shared_16 | — | 14 | 8 | 250 000 (limit) | 1 |
+| grow | 3 | 13 000 | 130 | 150 473 | 129 |
+
+"Peak pending work" is the maximum length of the explicit stack, and "contexts" counts the per-declaration validations. The explicit stack grows with the chain length, as expected for a chain: one pending item per declaration. It is bounded by the substitution budget, because every item that starts an instance or substitutes a field is charged when it is pushed.
+
+Fixture results on the final binary (exit codes and diagnostic counts, one run each):
+
+| Fixture | Exit | Outcome |
+|---|---|---|
+| chain_300, chain_600, chain_800, chain_1000 | 1 | Boundary diagnostic per declaration (301, 601, 801, 1001); no crash |
+| chain_1100 | 1 | Boundary plus 78 unique-instance limit reports, one per context |
+| nest_5000 (CLI) | 1 | One depth diagnostic, no crash |
+| indep_1025, indep_2000 | 1 | One unique-instance diagnostic each |
+| shared_12, shared_14, shared_16 | 1 | One work diagnostic each |
+| dbl_5, dbl_10, dbl_17, dbl_20, dbl_30 | 1 | Two of each limit, bounded |
+| valid_rec_1, valid_rec_100 | 1 | Boundary only |
+| No fixture times out or dies with a signal (exit 124, 134, 139 counted: 0) | | |
+
+Release wall time for the chain family (single sample per point, same host):
+
+| Chain | Generic chain (CORE-3c) | Non-generic chain of the same shape |
+|---|---|---|
+| 300 | 0.79 s | not measured |
+| 600 | 1.15 s | 2.59 s |
+| 800 | 2.09 s | 6.58 s |
+| 1000 | 3.33 s | 10.42 s |
+
+The non-generic chain is slower than the generic one at equal size, and `origin/main` shows the same super-linear growth on the non-generic chain (0.15 s at 200, 0.42 s at 400). The generic expansion does not cause that growth; it is a pre-existing cost tracked in a separate issue.
+
+Iterative (fa23b45) versus the previous recursive implementation (e0962cb), 15 interleaved rounds, bootstrap 95% CI of the median delta (negative means the new build is faster):
+
+| Fixture | new median (ms) | previous median (ms) | median delta (ms) | 95% CI (ms) |
+|---|---|---|---|---|
+| chain_600 | 1166.6 | 1518.9 | -5.6 | [-115.1, 7.1] |
+| indep_1024 | 20.7 | 20.6 | 0.3 | [-1.1, 4.5] |
+| dbl_5 | 65.4 | 64.5 | -1.5 | [-5.7, 5.4] |
+| shared_14 | 140.3 | 118.9 | 15.6 | [-12.4, 31.3] |
+| nested_200 | 14.3 | 13.4 | 1.6 | [-1.6, 3.2] |
+| control_1000 (non-generic) | 12.4 | 12.4 | 0.1 | [-0.6, 0.5] |
+
+Reading: the new build does not regress the non-generic control or the bounded adversarial families. The CIs include 0, so no improvement is claimed. The previous build finishes chain_600 in release (and overflows at 800 and above, and in debug at 300), so chain_600 is the largest chain both builds finish in release; the comparison is recorded only for cases both finish. The adversarial families are not performance evidence: they show boundedness, not speed.
+
+Remaining measurements are unchanged from the previous sections: `Type` is 32 bytes on both builds, and the thresholds are 1024 instances and 65 applications allowed.
+
 ## 5. Limitations of this evidence
 
 - One host, one toolchain, one build profile. The Fedora and Ubuntu runs in CI
