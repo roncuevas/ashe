@@ -132,6 +132,35 @@ fn a_later_edit_does_not_reach_a_loaded_snapshot() {
 }
 
 #[test]
+fn a_new_request_reloads_edits_without_a_cross_request_snapshot_cache() {
+    let root = package("fresh-request", true);
+    let first = ok(Snapshot::load(&root, &nothing, Facts::ALL));
+    let first_symbols = first.symbols();
+    assert!(first_symbols.iter().any(|symbol| symbol.id.name == "Point"));
+
+    fs::write(root.join(FILE), "struct Fresh { value: Int }\n").expect("replace source");
+
+    let second = ok(Snapshot::load(&root, &nothing, Facts::ALL));
+    let second_symbols = second.symbols();
+    assert!(
+        second_symbols
+            .iter()
+            .any(|symbol| symbol.id.name == "Fresh")
+    );
+    assert!(
+        !second_symbols
+            .iter()
+            .any(|symbol| symbol.id.name == "Point")
+    );
+    assert!(
+        first
+            .symbols()
+            .iter()
+            .any(|symbol| symbol.id.name == "Point")
+    );
+}
+
+#[test]
 fn a_package_that_does_not_compile_has_no_snapshot() {
     let root = package("broken", true);
     fs::write(root.join("Sources/main.ashe"), "fn main() { missing() }\n").expect("main");
@@ -139,6 +168,15 @@ fn a_package_that_does_not_compile_has_no_snapshot() {
         Snapshot::load(&root, &nothing, Facts::default()),
         Err(QueryError::Semantic { .. })
     ));
+
+    fs::write(root.join("Sources/main.ashe"), "fn main() {}\n").expect("repair main");
+    let retried = ok(Snapshot::load(&root, &nothing, Facts::ALL));
+    assert!(
+        retried
+            .symbols()
+            .iter()
+            .any(|symbol| symbol.id.name == "main")
+    );
 }
 
 /// Asking for what was not recorded is a mistake of the caller, reported as one.
