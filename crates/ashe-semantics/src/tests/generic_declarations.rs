@@ -134,10 +134,53 @@ fn doubling_argument_growth_hits_the_substitution_budget_before_the_depth_limit(
     );
     assert!(
         kinds.contains(&SemanticErrorKind::InstantiationLimitExceeded {
-            declaration: "Double".to_owned(),
+            declaration: "Pair".to_owned(),
             limit: InstantiationLimit::SubstitutionWork(250_000),
         })
     );
+}
+
+#[test]
+fn shared_substructures_stop_at_one_work_diagnostic() {
+    // Each level repeats the same argument twice. Without charging before walking
+    // and cloning, the work grew without bound once the budget was spent, and each
+    // visited application reported the same diagnostic.
+    let mut source =
+        String::from("struct Pair<A, B> { first: A, second: B } struct S0 { x: Int } ");
+    let mut inner = "S0".to_owned();
+    for _ in 0..16 {
+        inner = format!("Pair<{inner}, {inner}>");
+    }
+    source.push_str(&format!(
+        "struct Outer {{ a: {inner}, b: {inner} }} fn main() {{}}"
+    ));
+    let kinds = error_kinds(&source);
+    let limits = kinds
+        .iter()
+        .filter(|kind| matches!(kind, SemanticErrorKind::InstantiationLimitExceeded { .. }))
+        .count();
+    assert_eq!(limits, 1, "exceeded budget is reported once: {kinds:?}");
+}
+
+#[test]
+fn unique_instance_limit_is_reported_once() {
+    let mut source = String::from("protocol Marker {} struct Box<T: Marker> { value: T } ");
+    for index in 0..1100 {
+        source.push_str(&format!("struct S{index}: Marker {{ x: Int }} "));
+    }
+    let fields: Vec<String> = (0..1100)
+        .map(|index| format!("f{index}: Box<S{index}>"))
+        .collect();
+    source.push_str(&format!(
+        "struct Outer {{ {} }} fn main() {{}}",
+        fields.join(", ")
+    ));
+    let kinds = error_kinds(&source);
+    let limits = kinds
+        .iter()
+        .filter(|kind| matches!(kind, SemanticErrorKind::InstantiationLimitExceeded { .. }))
+        .count();
+    assert_eq!(limits, 1, "limit is reported once per declaration");
 }
 
 #[test]
@@ -249,4 +292,21 @@ fn generic_applications_in_enum_payloads_are_constraint_checked() {
         type_: Type::Integer(crate::IntegerKind::INT),
         protocol: "Marker".to_owned(),
     }));
+}
+
+#[test]
+fn argument_depth_overflow_is_reported_once() {
+    // Each level below the limit would otherwise report the same overflow again.
+    let mut inner = "Int".to_owned();
+    for _ in 0..100 {
+        inner = format!("Box<{inner}>");
+    }
+    let source =
+        format!("struct Box<T> {{ value: T }} struct Outer {{ f: {inner} }} fn main() {{}}");
+    let kinds = error_kinds(&source);
+    let limits = kinds
+        .iter()
+        .filter(|kind| matches!(kind, SemanticErrorKind::InstantiationLimitExceeded { .. }))
+        .count();
+    assert_eq!(limits, 1, "depth overflow is reported once: {kinds:?}");
 }

@@ -51,6 +51,10 @@ pub(super) struct GenericStructs {
     fields: HashMap<String, Vec<(String, Type)>>,
     instances: HashMap<Vec<u8>, InstanceState>,
     substitution_budget: usize,
+    /// Set by the first exceeded budget of the declaration being checked. Later
+    /// work is skipped, so one exceeded limit produces one diagnostic and no
+    /// further walks, clones or keys of the same type.
+    exhausted: bool,
     /// Test hook: production uses [`MAX_UNIQUE_INSTANCES`].
     pub(super) unique_instance_limit: usize,
 }
@@ -62,12 +66,20 @@ impl Default for GenericStructs {
             fields: HashMap::new(),
             instances: HashMap::new(),
             substitution_budget: MAX_SUBSTITUTION_WORK,
+            exhausted: false,
             unique_instance_limit: MAX_UNIQUE_INSTANCES,
         }
     }
 }
 
 impl GenericStructs {
+    /// Starts a new declaration: clears its registry and restores its budget.
+    pub(super) fn begin_declaration(&mut self) {
+        self.instances.clear();
+        self.substitution_budget = MAX_SUBSTITUTION_WORK;
+        self.exhausted = false;
+    }
+
     pub(super) fn is_declared(&self, name: &str) -> bool {
         self.declarations.contains_key(name)
     }
@@ -188,8 +200,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 .collect();
 
             self.enter_generic_declaration(&declaration.type_parameters, &constraints);
-            self.generic_structs.instances.clear();
-            self.generic_structs.substitution_budget = MAX_SUBSTITUTION_WORK;
+            self.generic_structs.begin_declaration();
             self.instantiate_generic_struct(&declaration.name, &arguments, declaration.span);
             self.leave_generic_declaration();
         }
@@ -200,6 +211,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     /// its own registry and budget, as for generic declarations. Function signatures
     /// and bodies are resolved after the boundary and are checked from CORE-3c-3.
     pub(super) fn check_concrete_applications(&mut self) {
+        // Programs without generic declarations pay nothing: no field is cloned.
+        if self.generic_structs.declarations.is_empty() {
+            return;
+        }
         let program = self.program;
         for declaration in &program.structs {
             if !declaration.type_parameters.is_empty() {
@@ -208,8 +223,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             let Some(fields) = self.struct_fields.get(&declaration.name).cloned() else {
                 continue;
             };
-            self.generic_structs.instances.clear();
-            self.generic_structs.substitution_budget = MAX_SUBSTITUTION_WORK;
+            self.generic_structs.begin_declaration();
             for (name, type_) in &fields {
                 let span = declaration
                     .fields
@@ -228,8 +242,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 let Some(payloads) = self.enum_payloads.get(&key).cloned() else {
                     continue;
                 };
-                self.generic_structs.instances.clear();
-                self.generic_structs.substitution_budget = MAX_SUBSTITUTION_WORK;
+                self.generic_structs.begin_declaration();
                 for payload in &payloads {
                     self.check_applications(payload, case.span, true);
                 }
@@ -297,6 +310,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         arguments: &[Type],
         span: Span,
     ) -> bool {
+        // Charged before the clone and the key below, which both walk the arguments.
+        if !self.charge_arguments(declaration, arguments, span) {
+            return false;
+        }
         let instance = Type::GenericStruct(Box::new(GenericStructApplication {
             declaration: declaration.to_owned(),
             arguments: arguments.to_vec(),
@@ -318,14 +335,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             return false;
         }
         if self.generic_structs.instances.len() >= self.generic_structs.unique_instance_limit {
-            self.error(
-                SemanticErrorKind::InstantiationLimitExceeded {
-                    declaration: source_name(declaration),
-                    limit: InstantiationLimit::UniqueInstances(
-                        self.generic_structs.unique_instance_limit,
-                    ),
-                },
+            let limit = self.generic_structs.unique_instance_limit;
+            self.report_limit(
+                declaration,
                 span,
+                InstantiationLimit::UniqueInstances(limit),
             );
             return false;
         }
@@ -370,18 +384,49 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 &mut self.generic_structs.substitution_budget,
             );
             let Some(substituted) = substituted else {
-                self.error(
-                    SemanticErrorKind::InstantiationLimitExceeded {
-                        declaration: source_name(declaration),
-                        limit: InstantiationLimit::SubstitutionWork(MAX_SUBSTITUTION_WORK),
-                    },
+                self.report_limit(
+                    declaration,
                     span,
+                    InstantiationLimit::SubstitutionWork(MAX_SUBSTITUTION_WORK),
                 );
                 return false;
             };
             ok &= self.check_applications(&substituted, span, true);
         }
         ok
+    }
+
+    /// Charges the nodes of `arguments` before any walk, clone or key of them. The
+    /// first exceeded budget is reported and makes every later check return early.
+    fn charge_arguments(&mut self, declaration: &str, arguments: &[Type], span: Span) -> bool {
+        if self.generic_structs.exhausted {
+            return false;
+        }
+        for argument in arguments {
+            let charged =
+                charge_type_nodes(argument, &mut self.generic_structs.substitution_budget);
+            if charged.is_none() {
+                self.report_limit(
+                    declaration,
+                    span,
+                    InstantiationLimit::SubstitutionWork(MAX_SUBSTITUTION_WORK),
+                );
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Reports an exceeded budget once for the declaration being checked.
+    fn report_limit(&mut self, declaration: &str, span: Span, limit: InstantiationLimit) {
+        self.generic_structs.exhausted = true;
+        self.error(
+            SemanticErrorKind::InstantiationLimitExceeded {
+                declaration: source_name(declaration),
+                limit,
+            },
+            span,
+        );
     }
 
     /// Checks the arguments of one application: nesting depth, the work to walk
@@ -393,6 +438,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         arguments: &[Type],
         span: Span,
     ) -> bool {
+        // A descendant may have spent the budget while this application's arguments
+        // were walked; the exceeded budget was already reported, so stop here.
+        if self.generic_structs.exhausted {
+            return false;
+        }
         let Some(declared) = self.generic_structs.declarations.get(declaration) else {
             return true;
         };
@@ -403,28 +453,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             .iter()
             .all(|argument| nesting_within(argument, MAX_ARGUMENT_DEPTH))
         {
-            self.error(
-                SemanticErrorKind::InstantiationLimitExceeded {
-                    declaration: source_name(declaration),
-                    limit: InstantiationLimit::ArgumentDepth(MAX_ARGUMENT_DEPTH),
-                },
+            self.report_limit(
+                declaration,
                 span,
+                InstantiationLimit::ArgumentDepth(MAX_ARGUMENT_DEPTH),
             );
             return false;
-        }
-        for argument in arguments {
-            let charged =
-                charge_type_nodes(argument, &mut self.generic_structs.substitution_budget);
-            if charged.is_none() {
-                self.error(
-                    SemanticErrorKind::InstantiationLimitExceeded {
-                        declaration: source_name(declaration),
-                        limit: InstantiationLimit::SubstitutionWork(MAX_SUBSTITUTION_WORK),
-                    },
-                    span,
-                );
-                return false;
-            }
         }
 
         let mut ok = true;
@@ -451,7 +485,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     fn check_applications(&mut self, type_: &Type, span: Span, inline: bool) -> bool {
         match type_ {
             Type::GenericStruct(application) => {
+                if self.generic_structs.exhausted {
+                    return false;
+                }
                 let (declaration, arguments) = (&application.declaration, &application.arguments);
+                if !inline && !self.charge_arguments(declaration, arguments, span) {
+                    return false;
+                }
                 let mut ok = true;
                 for argument in arguments {
                     ok &= self.check_applications(argument, span, false);
