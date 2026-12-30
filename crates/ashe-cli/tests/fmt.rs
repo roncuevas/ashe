@@ -215,3 +215,26 @@ fn rejects_unknown_arguments() {
         assert_eq!(ashe(arguments, &scratch.0).0, 2, "{arguments:?}");
     }
 }
+
+#[test]
+fn text_over_the_output_limit_is_refused_with_and_without_check() {
+    // 500 nested blocks indent each of 40,000 lines by 2,000 bytes: 80 MB.
+    let source = format!(
+        "fn main() {{\n{}const x = [\n{}1\n]\n{}}}\n",
+        "if true {\n".repeat(500),
+        "1,\n".repeat(40_000),
+        "}\n".repeat(500)
+    );
+    let scratch = Scratch::new();
+    let path = scratch.write("deep.ashe", &source);
+    for arguments in [&["--check"][..], &[]] {
+        let (status, stdout, stderr) = ashe(arguments, &path);
+        assert_eq!(status, 1, "{stderr}");
+        assert_eq!(stdout, "");
+        assert!(
+            stderr.contains("over the formatter's limit of 67108864"),
+            "{stderr}"
+        );
+        assert_eq!(read(&path), source);
+    }
+}

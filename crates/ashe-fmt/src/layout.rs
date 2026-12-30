@@ -7,26 +7,62 @@ use crate::spacing::{Code, space};
 
 const INDENT: &str = "    ";
 
+/// Where the writer puts its text: nowhere, to size it, or into a `String`.
+trait Sink {
+    fn text(&mut self, text: &str);
+    fn indent(&mut self, levels: usize);
+}
+
+/// The length the text would have. It takes no memory and no time per level.
+struct Length(usize);
+
+impl Sink for Length {
+    fn text(&mut self, text: &str) {
+        self.0 = self.0.saturating_add(text.len());
+    }
+
+    fn indent(&mut self, levels: usize) {
+        self.0 = self.0.saturating_add(levels.saturating_mul(INDENT.len()));
+    }
+}
+
+impl Sink for String {
+    fn text(&mut self, text: &str) {
+        self.push_str(text);
+    }
+
+    fn indent(&mut self, levels: usize) {
+        for _ in 0..levels {
+            self.push_str(INDENT);
+        }
+    }
+}
+
 pub(crate) struct LaidOut {
     pub text: String,
     /// The starts of the source tokens a comma was added after, in order.
     pub commas_after: Vec<usize>,
 }
 
-struct Writer<'source> {
+struct Writer<'a, 'source, S> {
     source: &'source str,
     /// Every token of the source, in order, without `Eof`.
-    code: Vec<Code<'source>>,
-    switch_labels: Vec<usize>,
-    commas_after: Vec<usize>,
+    code: &'a [Code<'source>],
+    switch_labels: &'a [usize],
+    commas_after: &'a [usize],
     /// For each delimiter still open, the indentation its closer returns to.
     open: Vec<usize>,
     /// How many tokens of `code` are written.
     written: usize,
-    out: String,
+    out: S,
 }
 
-pub(crate) fn lay_out(view: &Lossless<'_>, mut roles: TokenRoles) -> LaidOut {
+/// The new text, or the length it would have when that is over `limit`.
+pub(crate) fn lay_out(
+    view: &Lossless<'_>,
+    mut roles: TokenRoles,
+    limit: usize,
+) -> Result<LaidOut, usize> {
     roles.generic_angles.sort_unstable();
     roles.switch_labels.sort_unstable();
     roles.open_list_ends.sort_unstable();
@@ -48,7 +84,7 @@ pub(crate) fn lay_out(view: &Lossless<'_>, mut roles: TokenRoles) -> LaidOut {
         })
         .collect();
     // A list closed at the start of a line gets its comma after the element.
-    let commas_after = code
+    let commas_after: Vec<usize> = code
         .windows(2)
         .filter(|pair| {
             let closer = pair[1].start;
@@ -59,14 +95,35 @@ pub(crate) fn lay_out(view: &Lossless<'_>, mut roles: TokenRoles) -> LaidOut {
         })
         .map(|pair| pair[0].start)
         .collect();
+    let length = write(view, &code, &roles.switch_labels, &commas_after, Length(0)).0;
+    if length > limit {
+        return Err(length);
+    }
+    let text = write(
+        view,
+        &code,
+        &roles.switch_labels,
+        &commas_after,
+        String::with_capacity(length),
+    );
+    Ok(LaidOut { text, commas_after })
+}
+
+fn write<S: Sink>(
+    view: &Lossless<'_>,
+    code: &[Code<'_>],
+    switch_labels: &[usize],
+    commas_after: &[usize],
+    out: S,
+) -> S {
     let mut writer = Writer {
-        source,
+        source: view.source(),
         code,
-        switch_labels: roles.switch_labels,
+        switch_labels,
         commas_after,
         open: Vec::new(),
         written: 0,
-        out: String::with_capacity(source.len() + source.len() / 8),
+        out,
     };
     for line in view
         .pieces()
@@ -74,13 +131,10 @@ pub(crate) fn lay_out(view: &Lossless<'_>, mut roles: TokenRoles) -> LaidOut {
     {
         writer.line(line);
     }
-    LaidOut {
-        text: writer.out,
-        commas_after: writer.commas_after,
-    }
+    writer.out
 }
 
-impl<'source> Writer<'source> {
+impl<'source, S: Sink> Writer<'_, 'source, S> {
     fn line(&mut self, pieces: &[Piece]) {
         let mut pieces = pieces;
         let mut line_break = "";
@@ -96,7 +150,7 @@ impl<'source> Writer<'source> {
         {
             self.content(pieces);
         }
-        self.out.push_str(line_break);
+        self.out.text(line_break);
     }
 
     /// A line that holds a token or a comment.
@@ -115,9 +169,7 @@ impl<'source> Writer<'source> {
             })
             .count();
         let (indent, base) = self.indentation(closers);
-        for _ in 0..indent {
-            self.out.push_str(INDENT);
-        }
+        self.out.indent(indent);
         let mut first = true;
         let mut gap = "";
         for piece in pieces {
@@ -127,9 +179,9 @@ impl<'source> Writer<'source> {
                 PieceKind::Comment => {
                     if !first {
                         // The author's alignment of a trailing comment stays.
-                        self.out.push_str(if gap.is_empty() { " " } else { gap });
+                        self.out.text(if gap.is_empty() { " " } else { gap });
                     }
-                    self.out.push_str(text);
+                    self.out.text(text);
                     first = false;
                     gap = "";
                 }
@@ -139,12 +191,12 @@ impl<'source> Writer<'source> {
                         let left = self.code[self.written - 1];
                         let before = self.written.checked_sub(2).map(|i| self.code[i]);
                         if space(before, left, token) {
-                            self.out.push(' ');
+                            self.out.text(" ");
                         }
                     }
-                    self.out.push_str(text);
+                    self.out.text(text);
                     if self.commas_after.binary_search(&token.start).is_ok() {
-                        self.out.push(',');
+                        self.out.text(",");
                     }
                     if token.opens() {
                         self.open.push(base);

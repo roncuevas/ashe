@@ -176,6 +176,12 @@ fn prepare(path: &Path, check: bool) -> Result<Option<Change>, String> {
             return Err("has other hard links, which replacing it would leave behind".to_owned());
         }
     }
+    // `--check` only names the files, so it keeps none of their text.
+    let (original, formatted) = if check {
+        (String::new(), String::new())
+    } else {
+        (original, formatted)
+    };
     Ok(Some(Change {
         path: path.to_path_buf(),
         original,

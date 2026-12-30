@@ -349,3 +349,15 @@ fn generic_struct_and_enum_declarations_keep_tight_angles() {
         "struct Pair<A, B: Equatable> {\n    first: A,\n    second: B,\n}\nenum Maybe<T> {\n    case some(T)\n}\n",
     );
 }
+
+#[test]
+fn the_output_limit_is_exact_and_refuses_before_writing() {
+    let source = "fn main() {\nif true {\nif true {\nprint( 1 )\n}\n}\n}\n";
+    let formatted = format(source).expect("formats");
+    let bytes = formatted.len();
+    assert_eq!(crate::format_within(source, bytes), Ok(formatted));
+    assert_eq!(
+        crate::format_within(source, bytes - 1),
+        Err(FormatError::TooLarge { bytes })
+    );
+}

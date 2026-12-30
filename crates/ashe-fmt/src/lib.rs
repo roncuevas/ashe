@@ -25,6 +25,10 @@ pub enum FormatError {
     /// Valid Ashe holding a character that looks like a line break but is not
     /// one for the lexer, so keeping the lines cannot be promised.
     LineBreakCharacter { line: usize, character: char },
+    /// The formatted text would be longer than [`MAX_OUTPUT_BYTES`]. Every
+    /// level of nesting indents every line inside it, so deeply nested code
+    /// grows with the square of its depth.
+    TooLarge { bytes: usize },
     /// The formatter's own output failed a check. A defect of the formatter;
     /// the check names what differed.
     Unsafe(&'static str),
@@ -39,6 +43,10 @@ impl fmt::Display for FormatError {
                 "{line}: unsupported line break character U+{:04X}",
                 u32::from(*character)
             ),
+            Self::TooLarge { bytes } => write!(
+                formatter,
+                "the formatted text would be {bytes} bytes, over the formatter's limit of {MAX_OUTPUT_BYTES}; deeply nested blocks make every line long"
+            ),
             Self::Unsafe(what) => write!(
                 formatter,
                 "internal formatter error: the output would change {what}"
@@ -49,8 +57,16 @@ impl fmt::Display for FormatError {
 
 impl std::error::Error for FormatError {}
 
+/// The longest text the formatter writes. It bounds the formatter only: the
+/// language and the other commands accept what it refuses.
+pub const MAX_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
+
 /// The formatted text of `source`. Formatting it again gives the same text.
 pub fn format(source: &str) -> Result<String, FormatError> {
+    format_within(source, MAX_OUTPUT_BYTES)
+}
+
+fn format_within(source: &str, limit: usize) -> Result<String, FormatError> {
     let (program, roles) = parse_with_roles(source).map_err(FormatError::Invalid)?;
     let view = lex_lossless(source);
     let mut line = 1;
@@ -72,7 +88,8 @@ pub fn format(source: &str) -> Result<String, FormatError> {
             PieceKind::Comment | PieceKind::Error => {}
         }
     }
-    let laid_out = layout::lay_out(&view, roles);
+    let laid_out =
+        layout::lay_out(&view, roles, limit).map_err(|bytes| FormatError::TooLarge { bytes })?;
     verify::verify(&view, program, &laid_out)?;
     Ok(laid_out.text)
 }
