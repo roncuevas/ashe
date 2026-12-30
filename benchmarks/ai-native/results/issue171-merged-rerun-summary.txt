@@ -1,0 +1,52 @@
+measured structs-interp-1000
+measured structs-interp-10000
+measured structs-interp-100000
+measured structs-calls-1000
+measured structs-calls-10000
+measured structs-calls-100000
+measured mixed-1000
+measured mixed-10000
+measured mixed-100000
+measured control-1000
+measured control-10000
+measured control-100000
+structs-interp-1000      A/A      time    -0.18% CI[-0.69,-0.01] rss -0.109 MiB
+structs-interp-1000      new/base time   -96.65% CI[-96.67,-96.62] rss -0.422 MiB
+structs-interp-1000      new           0.752 ms allocations 13051 bytes 3164200 (base 1015051, 31074442)
+structs-interp-10000     A/A      time    +0.14% CI[-0.66,+0.51] rss -0.016 MiB
+structs-interp-10000     new/base time   -99.60% CI[-99.61,-99.60] rss -0.907 MiB
+structs-interp-10000     new           9.507 ms allocations 130066 bytes 34608184 (base 100150066, 2923819186)
+structs-interp-100000    new          99.213 ms allocations 1300079 bytes 360000392 (base not run)
+structs-calls-1000       A/A      time    -0.07% CI[-1.57,+1.47] rss +0.000 MiB
+structs-calls-1000       new/base time   -31.57% CI[-32.18,-30.68] rss -0.094 MiB
+structs-calls-1000       new           0.679 ms allocations 11051 bytes 2748090 (base 12051, 2768332)
+structs-calls-10000      A/A      time    +0.10% CI[-0.05,+0.45] rss +0.016 MiB
+structs-calls-10000      new/base time   -81.90% CI[-81.99,-81.84] rss -0.218 MiB
+structs-calls-10000      new           8.429 ms allocations 110067 bytes 36748530 (base 120067, 37059532)
+structs-calls-100000     A/A      time    +0.59% CI[-0.70,+1.36] rss +0.133 MiB
+structs-calls-100000     new/base time   -97.74% CI[-97.76,-97.72] rss -2.188 MiB
+structs-calls-100000     new          87.394 ms allocations 1100079 bytes 318589282 (base 1200079, 321275292)
+mixed-1000               A/A      time    -0.00% CI[-0.20,+0.17] rss -0.007 MiB
+mixed-1000               new/base time   -95.17% CI[-95.18,-95.16] rss -1.085 MiB
+mixed-1000               new           1.122 ms allocations 20053 bytes 5172438 (base 1022053, 33082680)
+mixed-10000              A/A      time    -0.13% CI[-0.60,+0.54] rss +0.000 MiB
+mixed-10000              new/base time   -99.43% CI[-99.43,-99.42] rss -0.657 MiB
+mixed-10000              new          14.296 ms allocations 200068 bytes 55998486 (base 100220068, 2945209488)
+mixed-100000             new         153.308 ms allocations 2000080 bytes 496084470 (base not run)
+control-1000             A/A      time    -0.31% CI[-1.45,+0.40] rss +0.000 MiB
+control-1000             new/base time    -2.19% CI[-2.91,-1.27] rss +0.000 MiB
+control-1000             new           0.786 ms allocations 16034 bytes 3648132 (base 16034, 3648132)
+control-10000            A/A      time    -1.19% CI[-2.20,+0.14] rss +0.015 MiB
+control-10000            new/base time    -2.22% CI[-3.53,-0.37] rss +0.015 MiB
+control-10000            new           9.288 ms allocations 160041 bytes 40642236 (base 160041, 40642236)
+control-100000           A/A      time    +0.41% CI[-1.58,+1.35] rss +0.016 MiB
+control-100000           new/base time    +1.30% CI[-2.03,+2.36] rss +0.047 MiB
+control-100000           new          94.289 ms allocations 1600048 bytes 414244540 (base 1600048, 414244540)
+structs-interp 1000->10000: time x12.64 allocations x9.97 bytes x10.94
+structs-interp 10000->100000: time x10.44 allocations x10.00 bytes x10.40
+structs-calls 1000->10000: time x12.42 allocations x9.96 bytes x13.37
+structs-calls 10000->100000: time x10.37 allocations x9.99 bytes x8.67
+mixed 1000->10000: time x12.74 allocations x9.98 bytes x10.83
+mixed 10000->100000: time x10.72 allocations x10.00 bytes x8.86
+control 1000->10000: time x11.81 allocations x9.98 bytes x11.14
+control 10000->100000: time x10.15 allocations x10.00 bytes x10.19
