@@ -1,0 +1,12 @@
+[package]
+name = "ashe-u4-access-policy-bench"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+ashe-loader = { path = "../../crates/ashe-loader" }
+ashe-modules = { path = "../../crates/ashe-modules" }
+ashe-package = { path = "../../crates/ashe-package" }
+ashe-query = { path = "../../crates/ashe-query" }
