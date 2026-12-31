@@ -354,7 +354,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         if inferred {
             return true;
         }
-        match (field, first_bound_parameter(declared, substitutions)) {
+        match (
+            field,
+            conflicting_parameter(declared, actual, substitutions),
+        ) {
             (Some(field), Some(parameter)) => {
                 let established = substitutions[&parameter].clone();
                 self.error(
@@ -477,13 +480,22 @@ fn argument_context(argument: &Expression, context: Option<Type>) -> Option<Type
     }
 }
 
-/// The first type parameter, in source order, of `type_` that already has a binding.
-fn first_bound_parameter(type_: &Type, substitutions: &HashMap<String, Type>) -> Option<String> {
+/// The type parameter whose established binding disagrees with `actual`, if one does. A parameter
+/// is at fault only when `actual` fails against its binding alone: the other parameters of `type_`
+/// are unbound in that check, so they cannot fail it. Parameters are tried in source order.
+fn conflicting_parameter(
+    declared: &Type,
+    actual: &Type,
+    substitutions: &HashMap<String, Type>,
+) -> Option<String> {
     let mut names = Vec::new();
-    collect_parameter_names(type_, &mut names);
-    names
-        .into_iter()
-        .find(|name| substitutions.contains_key(name))
+    collect_parameter_names(declared, &mut names);
+    names.into_iter().find(|name| {
+        substitutions.get(name).is_some_and(|binding| {
+            let mut alone = HashMap::from([(name.clone(), binding.clone())]);
+            !infer_type_arguments(declared, actual, &mut alone)
+        })
+    })
 }
 
 fn collect_parameter_names(type_: &Type, names: &mut Vec<String>) {

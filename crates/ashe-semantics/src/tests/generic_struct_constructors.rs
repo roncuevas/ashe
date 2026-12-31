@@ -291,3 +291,24 @@ fn body_errors_are_reported_next_to_the_boundary() {
     );
     assert_eq!(found.len(), 2, "{found:?}");
 }
+
+// Codex P2 (PR #216): the conflict names the parameter that disagrees, not an earlier parameter of
+// the same field type that matched. Here `U` is the only parameter that conflicts.
+#[test]
+fn a_conflict_names_the_parameter_that_disagrees() {
+    let source = program(
+        "struct Mixed<T, U> { a: T, b: U, c: (T, U) }\n",
+        "    const i: Int = 1\n    const s = Mixed(a: i, b: true, c: (i, \"Ashe\"))",
+    );
+    let found = real_kinds(&source);
+    assert_eq!(found.len(), 1, "{found:?}");
+    match &found[0] {
+        SemanticErrorKind::ConflictingTypeEvidence {
+            parameter, field, ..
+        } => {
+            assert_eq!(parameter, "U");
+            assert_eq!(field, "c");
+        }
+        other => panic!("expected a conflict, got {other:?}"),
+    }
+}
