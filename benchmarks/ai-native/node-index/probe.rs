@@ -1,7 +1,8 @@
 //! Cost of `parse` and of the node index on one file (AI-4C, budgets B1, B3,
 //! B5). Built by `run.py` outside the workspace, against one source tree.
 //!
-//! Usage: probe FILE parse|index ITERATIONS
+//! Usage: probe FILE parse|names|index ITERATIONS
+//! `sizes` prints the size in bytes of one node and one name.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::hint::black_box;
@@ -54,6 +55,11 @@ fn run(source: &str, mode: &str) -> usize {
             0
         }
         #[cfg(feature = "index")]
+        "names" => {
+            black_box(ashe_parser::parse_with_names(source).expect("parses"));
+            0
+        }
+        #[cfg(feature = "index")]
         "index" => {
             let (program, index) = ashe_parser::NodeIndex::parse(source).expect("parses");
             black_box(&program);
@@ -65,6 +71,15 @@ fn run(source: &str, mode: &str) -> usize {
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(feature = "index")]
+    if arguments == ["sizes"] {
+        println!(
+            "{{\"node\":{},\"name\":{}}}",
+            size_of::<ashe_parser::Node>(),
+            size_of::<ashe_parser::Name>()
+        );
+        return;
+    }
     let source = std::fs::read_to_string(&arguments[0]).expect("readable");
     let (mode, iterations) = (&arguments[1], arguments[2].parse::<usize>().expect("a count"));
     run(&source, mode); // warm-up, the same for every size and mode

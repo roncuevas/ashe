@@ -75,6 +75,7 @@ def main() -> int:
             path = work / f"{name}.ashe"
             path.write_text(generated(size))
             inputs[name] = path
+        sizes = json.loads(subprocess.run([str(new), "sizes"], check=True, capture_output=True, text=True).stdout)
         rows = {}
         for name, path in inputs.items():
             before = probe(base, path, "parse")
@@ -86,6 +87,7 @@ def main() -> int:
                 "sha256": hashlib.sha256(data).hexdigest(),
                 "base_parse": before,
                 "parse": probe(new, path, "parse"),
+                "names": probe(new, path, "names"),
                 "index": probe(new, path, "index"),
             }
 
@@ -99,6 +101,7 @@ def main() -> int:
         "candidate": revision(ROOT),
         "iterations": ITERATIONS,
         "load": os.getloadavg(),
+        "sizes": sizes,
         "inputs": rows,
     }, indent=1) + "\n")
 
@@ -120,6 +123,12 @@ def main() -> int:
             failed.append(f"B3 time {name}: x{time:.2f}")
         if peak > 4:
             failed.append(f"B3 peak {name}: x{peak:.2f}")
+    for name in SIZES:
+        parse, names = rows[name]["parse"], rows[name]["names"]
+        print(f"{name:10} names: +{names['allocations'] - parse['allocations']} allocs, "
+              f"+{(names['bytes'] - parse['bytes']) / 1e6:.2f} MB requested, "
+              f"peak x{names['peak'] / parse['peak']:.3f}, time x{names['median_ns'] / parse['median_ns']:.2f}")
+    print(f"size in bytes: {sizes}")
     for small, large in (("size-20k", "size-200k"), ("size-200k", "size-2m")):
         first, second = rows[small]["index"], rows[large]["index"]
         ratios = {key: second[key] / first[key] for key in ("median_ns", "nodes", "bytes")}
