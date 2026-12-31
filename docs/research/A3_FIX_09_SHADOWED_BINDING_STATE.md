@@ -63,6 +63,26 @@ This argument stops holding if Ashe gains a way to reach a binding other than by
 the name in scope, such as closures or stored borrows. State then has to be
 keyed by identity.
 
+## Every route out of a scope
+
+Ownership state leaves a scope in exactly these ways. `return` discards it.
+
+| Route | Where it is stored | Restored by |
+| --- | --- | --- |
+| Falling through | the current state | `with_binding` |
+| `break` | the innermost loop's `breaks` | `with_binding` |
+| `continue` | the innermost loop's `continues` | `with_binding` |
+| `throw`, `try`, `await` | the innermost `do`'s error states | `with_binding` |
+| A failing `task` | the `do`'s error states | the outer state at the `task` |
+| A group's join | the `do`'s error states | the group's state, itself restored |
+
+Loop exit and header states are joins of the above. A join takes a binding's
+attributes from the state before the construct and only availability from the
+paths, and no route carries an inner name it did not restore.
+
+The task capture map of the type checker is also keyed by name. It is filled at
+each `task` from the bindings visible there, so a shadow replaces what it hides.
+
 ## Not fixed here: #212
 
 A `catch` reached only by an unawaited `async const` child's error is not
@@ -71,10 +91,23 @@ missing error edge and has its own issue.
 
 ## Proof
 
-`crates/ashe-cli/tests/shadowed_binding_ownership.rs`, 11 tests. Accepted
+`crates/ashe-cli/tests/shadowed_binding_ownership.rs`, 12 tests. Accepted
 programs run under ASan and UBSan in Debug and Release with no live allocation
 at exit, including a suspension inside a shadowing scope with cancellation and
-destruction. With `main`'s move analysis 6 fail; the other 5 are controls.
+destruction. With `main`'s move analysis 7 fail; the other 5 are controls.
+
+**Identity.** Renaming a shadowing binding must change nothing. One test builds
+1152 programs from the four constructs, twelve ways in and out of them, three
+states of the outer binding and its later moves, over a `String` and a
+`Future`, and requires the same errors on the same lines for both spellings
+(1020 rejected, 132 accepted). A one-off run, not kept in the suite, executed the
+132 accepted pairs under ASan and UBSan: all clean, with identical output and
+release order.
+
+One difference is allowed between the spellings. The existing join turns two
+"may have been moved" states into "moved", so the wording of a rejection depends
+on how many joins a state passed through. Both wordings reject the same use;
+this is an older diagnostic imprecision and is unchanged.
 
 ## How others identify a binding
 
