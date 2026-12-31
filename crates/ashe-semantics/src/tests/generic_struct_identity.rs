@@ -16,7 +16,7 @@ fn program(declarations: &str, body: &str) -> String {
 }
 
 /// The semantic errors other than the temporary generic boundary.
-fn real_kinds(source: &str) -> Vec<SemanticErrorKind> {
+pub(super) fn real_kinds(source: &str) -> Vec<SemanticErrorKind> {
     match analyze_source(source) {
         Ok(_) => Vec::new(),
         Err(errors) => errors
@@ -53,7 +53,7 @@ fn unique_limit_errors(source: &str, limit: usize) -> usize {
 }
 
 /// The number of distinct instances `source` registers: the smallest limit that admits it.
-fn registered_instances(source: &str) -> usize {
+pub(super) fn registered_instances(source: &str) -> usize {
     (1..=32)
         .find(|&limit| unique_limit_errors(source, limit) == 0)
         .expect("the program registers at most 32 instances")

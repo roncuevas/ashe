@@ -419,6 +419,7 @@ mod expressions_and_control_flow;
 mod ffi;
 #[path = "functions_and_errors.rs"]
 mod functions_and_errors;
+mod generic_aggregate_context;
 mod generic_call_context;
 mod generic_declarations;
 mod generic_expansion;
