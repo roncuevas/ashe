@@ -172,7 +172,20 @@ The reference model is unchanged: a struct instance is a **value** with nominal 
 **Limits found, reported and not changed in 3c-3.2:**
 
 1. **Imported names in body type annotations.** `const p: Point = Point(x: 1)` with `Point` imported gives `semantic.unknown_type`, even for a non-generic struct. Cause: `crates/ashe-modules/src/resolver/rewrite.rs`, `Statement::Binding`, rewrites the initializer but not the annotation. The 3c-3.2 diff does not touch that path, so the gap predates this stage. Reproducer: the ignored test `imported_type_annotations_in_bodies_are_resolved` in `generic_struct_packages.rs`. Consequence for the tests: identity across packages is checked through signatures.
-2. **Instance budget of body constructions.** Every body shares one registry, which is cleared only when declarations are validated. Two functions, each with 600 distinct instances of `Box<S_i>`, report `semantic.instantiation_limit_exceeded` in the second one, while one function with 600 does not. §9.2 fixes 1024 "per declaration context", and a function body is not a declaration context. Which scope is meant is a decision for the owner: per declaration, per function body, or program-wide. No budget was changed.
+2. **Instance budget of body constructions (resolved in #216, regression found in review).** Before this fix, the registry was shared by all bodies and was cleared only during declaration validation, so the 1024 limit became a program-wide count for constructions in bodies. This was introduced by the body constructors of #216, because `main` never registered instances in bodies. The fix adds `begin_function_context()`, called before each function body.
+
+**Scope now implemented:**
+
+- Each function body is its own budget context: the substitution budget (250 000), the `exhausted` flag and the unique-instance count (1024) restart for it. The counted instances are only those the function registers (`context_instances`), not the size of the shared registry.
+- The registry is shared across the analysis. A `Complete` instance is reused by later functions (deduplication holds across functions). A `Failed` instance stays failed and is not revalidated.
+- A declaration context still restarts everything and clears the registry, as before. Structs and enums keep their behavior.
+- Depth (64) and the substitution and instance limits keep applying within each context.
+
+**Protections, stated precisely:** these limits are per context. They are not a global guarantee against resource exhaustion. A program with N function bodies or N declarations can perform up to N times the per-context work, as already happened with declarations. No global budget was added, and the constants 1024, 64 and 250 000 are unchanged.
+
+**Technical debt (not measured):** the cumulative memory and CPU of programs with many contexts has not been evaluated. It is deferred to a later stage and must be measured before any claim about cost.
+
+**Not demonstrated:** a failed instance caused by a real expansion error, which must not become valid after a reset. I did not find a constructible program for it in this stage. A budget-refused instance is not failed (it is never registered), and the test `a_budget_refused_instance_is_checked_fresh_in_the_next_function` covers that case.
 
 ## 4. Contextual inference
 
