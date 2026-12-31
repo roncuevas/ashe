@@ -111,8 +111,9 @@ output and release order. The probe stops at the first profile, so it never ran
 them in Release. It is not part of the suite.
 
 It was run twice, and only the second run describes the final move analysis:
-first at `12edc69`, then at `5acd718`, after the fix for tasks that cannot fail.
-Both runs predate the later merges of `main`; neither was repeated on a merged
+first with the move analysis of `979dca7`, then with that of `3bcad99`, after
+the fix for tasks that cannot fail; each ran from the working tree shortly before
+its changes were committed. Both runs predate the later merges of `main`; neither was repeated on a merged
 head.
 
 ## Diagnostic limitation: "moved" and "may have been moved"
