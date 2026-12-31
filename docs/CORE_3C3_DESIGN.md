@@ -78,6 +78,8 @@ No global constraint solver is introduced (§9).
 
 ### 3.1 Examples in Ashe
 
+These examples are **validated semantically only**. In CORE-3c-3 they stop at the temporary boundary (§8) and are not executable; no example in this section is a claim of runtime support.
+
 ```ash
 struct Box<T> {
     value: T
@@ -97,21 +99,21 @@ const nested = Box(value: Box(value: 42))          // Box<Box<Int>>
 
 Keep the `value:` labels: they are the only spelling of a struct initializer. Field order may differ from declaration order, as the current `SYNTAX.md` allows.
 
-Negative examples (expected diagnostics in §7):
+Negative examples (expected diagnostics in §3.4 and §4.4):
 
 ```ash
 const d: Box<Int8> = Box(value: x)     // x: Int -> conflict between the annotation and the argument
 const e = Box(value: nil)              // nil needs an Optional type; T cannot be inferred
 const f = Box(value: [])               // empty array has no element type; T cannot be inferred
 const g: Box<Int> = Box(value: "Ashe") // argument String conflicts with annotation Int
-const h = Box(value: 300)              // literal 300 is out of range for the type chosen by an annotation Int8
+const h: Box<Int8> = Box(value: 300)  // literal 300 is out of range for Int8 (the annotation supplies the context; without it, 300 is a valid Int)
 ```
 
 ### 3.2 Constructor identification
 
 - **Spelling:** `Name(label: value, ...)`, the same spelling as today. No type arguments appear in the call. Explicit `Box<Int8>(value: 42)` is **not** added: D-G1 defers explicit generic arguments in calls, and D-G1d forbids a `type_arguments` field.
 - **Name lookup:** a `StructLiteral` names a struct declaration by the same rule as non-generic structs (same file through the parser, imports through the resolver). Generic and non-generic declarations share one namespace rule; a name cannot be both a struct and a function (existing `semantic.duplicate_name`).
-- **Struct vs enum:** struct construction is `StructLiteral`. Enum case construction (`Maybe.some(42)`) is a different node and is **not** part of 3c-3 (§8.4).
+- **Struct vs enum:** struct construction is `StructLiteral`. Enum case construction (`Maybe.some(42)`) is a different node and is **not** part of 3c-3 (CORE-3d; the result-type precedent is in §8.5).
 
 ### 3.3 Binding arguments to parameters
 
@@ -160,15 +162,15 @@ The reference model is unchanged: a struct instance is a **value** with nominal 
 For each type parameter `P` of a constructor, evidence comes from three sources. The order below is the order in which they are **consulted**, and it is fixed; it never depends on argument order.
 
 1. **Non-literal argument types.** An argument whose type does not depend on context (a variable, a call with a concrete result, an arithmetic expression with concrete operands) gives exact evidence. Its type is computed once.
-2. **Expected type.** The binding annotation, the parameter type of an enclosing call, or the declared return type. It gives evidence only through the constructor's result type `Box<P>` matched against the expected `Box<X>`, which yields `P = X`.
+2. **Expected type.** The binding annotation, the parameter type of an enclosing call, or the declared return type. For generic **function** calls (3c-3.1, implemented in PR #202) it is a **hint** for pending arguments only: it never overrides an established argument type and an incompatible result is reported by the assignment check. For constructors (3c-3.2) the same rule is planned and must be re-validated when that stage starts. It is not a new semantic rule of the language.
 3. **Literal defaults.** An integer or float literal with no other evidence takes its default (`Int`, `Float64`), exactly as today.
 
 Literal arguments are **not** evidence in step 1. They are contextualized in step 2 once the expected type has fixed the parameter they feed (§4.2).
 
 ### 4.2 Rules
 
-- **R1 — determinism.** The result is a function of the source, not of the order of the fields. Evidence is merged in declaration order of the type parameters, and conflicts are reported in that order.
-- **R2 — agreement.** All evidence for one parameter must be identical under the existing `==` on `Type`. Disagreement is an error that names both sources (§7).
+- **R1 — determinism.** The result is a function of the program, not of incidental ordering. For functions, arguments are positional, so there is no permutation at a call site; the claim is verified only for permutations of the callee's parameter declaration (tests in `generic_call_context.rs`). For constructors, labels may reorder fields; the stall rank of §4.3 uses **field declaration order**, not source order. This is planned, not yet demonstrated, and is a 3c-3.2 gate.
+- **R2 — agreement.** All evidence for one parameter must be identical under the existing `==` on `Type`. Disagreement is an error that names both sources (§4.4).
 - **R3 — literal contextualization** (approved in D-G3, currently unimplemented for generic calls): a literal takes the concrete type of the parameter it feeds, if that type is established by step 1 or 2. The literal is then checked against that type's range. It never widens across a concrete type.
 - **R4 — no implicit conversion.** `Int8` evidence with an `Int` value is an error, never a conversion. A literal is not a value of an established type, so R3 is the only mechanism that adapts it.
 - **R5 — propagation into arguments.** When the expected type fixes a parameter `P = X`, the argument for that field is checked with expected type `X`. This is the only way `Box(value: Box(value: 42))` with `const n: Box<Box<Int8>> = ...` can give the inner literal an `Int8`. Propagation is top-down and happens once per argument.
@@ -176,34 +178,41 @@ Literal arguments are **not** evidence in step 1. They are contextualized in ste
 
 ### 4.3 Algorithm (no global solver)
 
-```
-infer_constructor(declaration, fields, expected):
-    # 1. type each non-literal argument exactly once, without expected type
-    evidence = {}
-    for field in fields in source order:
-        if not is_context_dependent(field.value):          # literal, nil, [], nested constructor
-            t = type_expression(field.value)               # computed once and cached by span
-            unify(field.declared_type, t, evidence, source = argument(field))
-    # 2. expected type fixes what it determines
-    if expected is GenericStruct(declaration, args):
-        for (param, x) in zip(declaration.parameters, args):
-            unify_parameter(param, x, evidence, source = expected)
-    # 3. contextualize the remaining arguments with substituted field types
-    for field in fields in source order where is_context_dependent(field.value):
-        expected_field = substitute(field.declared_type, evidence)   # may still hold unresolved parameters
-        t = type_expression(field.value, expected = expected_field if concrete else none)
-        unify(field.declared_type, t, evidence, source = argument(field))
-    # 4. defaults and completion
-    for param in declaration.parameters in declaration order:
-        if param not in evidence: error CannotInferTypeParameter(param)
-    return substitute(declaration, evidence)
-```
+This is the algorithm implemented for generic **function** calls in CORE-3c-3.1 (PR #202). The constructor version (3c-3.2) reuses it with field order; it is not yet implemented or measured.
 
-Points that make this deterministic and cheap:
+Phases, per call, in a single analysis:
 
-- Each argument is typed **once**. Step 3 types context-dependent arguments with a concrete expected type; it never types a non-literal argument a second time. The existing `generic_call_type` already follows this for `nil` and `[]`; the design extends the same rule to nested constructors.
-- Evidence is a map from parameter to type; unification is structural over `Type` and is linear in the size of the types, which are bounded by the argument-depth budget.
-- Only one pass over the fields per phase. There is no backtracking and no fixpoint.
+1. **Non-contextual arguments.** Each argument whose type does not depend on context (not a literal-like expression, `nil`, an empty array, or a generic call) is typed **once**, in source order. Its result is exact evidence, unified with the parameter (`infer_type_arguments`). A failed argument is recorded; no further evidence is taken from it.
+2. **Hints.** The call's expected type is matched structurally against the declared return type (`bind_expected_shape`: plain parameter, optional, array, tuple). This produces **hints**, which are used only for pending arguments. Hints never replace evidence.
+3. **Pending rounds.** A pending argument (literal-like, `nil`, empty array, or generic call) waits without being typed while its parameter's expected type still contains an unresolved parameter. In each round every ready argument is typed once with that expected type and unified. Rounds repeat while at least one argument progresses.
+4. **Stall.** If a round makes no progress, exactly one pending argument is typed without context, chosen by the minimum of `(default_rank, index)`:
+   - rank 0: its type comes from its own values (for example `identity(xs)` with `xs` established);
+   - rank 1: it contains a literal, whose type would be a default;
+   - rank 2: `nil` or an empty array, which cannot be typed without context.
+   Rank 0 goes first so that a literal default cannot fix a parameter that an established value would fix (`pair(1, identity(xs))` with `xs: Int8` infers `Int8`; the same program is rejected when the literal is chosen first, which was checked with the CLI).
+5. **Completion.** Parameters without evidence are `semantic.cannot_infer_type_parameter`, unless a pending argument has already failed (its own diagnostic is the report). Each argument is checked for assignability against the substituted parameter (`semantic.type_mismatch`). Only a complete, successful substitution reaches instance registration or template recording.
+
+**Guarantees, as implemented and tested:**
+
+- Each argument is typed at most once per call analysis. A waiting argument is not typed; a stalled round types exactly one argument. The number of rounds is bounded by the number of pending arguments, so the work is polynomial and there is no backtracking.
+- An established argument type is never overridden by a hint or by the expected type (tested).
+- No implicit conversion is introduced: a value of an established type is only compared (tested for `Int` against `Int8`, `Float64` against `Int`, and the converse).
+- Moves and borrow diagnostics are not duplicated, because an argument is not re-analyzed (the move test in `generic_call_context.rs`).
+
+**Order independence, stated precisely.** Independence of the result from ordering is **not** demonstrated in general. What is demonstrated:
+
+- For functions, a parameter declaration in either order yields the same accepted result for `[]` with a literal, and for `nil` with `[]` (tests `a_contextual_empty_array_and_a_literal_do_not_depend_on_declaration_order` and `an_empty_array_with_no_other_evidence_is_uninferable_in_any_declaration_order`).
+- The rank rule resolves the literal-before-generic-call case in both orders (`an_argument_with_its_own_type_is_typed_before_a_literal_default`, `reversed_literal_and_own_type_arguments_infer_the_same_type`).
+
+**Limitations of the ranking:**
+
+- The rank is a local, one-step rule, not a dependency graph. It resolves the dependencies found by the tests, but a case that needs two independent stalls to unlock each other has not been analyzed; none was found in the tested families.
+- Among several rank-1 arguments, index order decides which literal default is applied first. This can change which of two conflicting defaults is named in the single `type_mismatch`, but not whether the program is accepted.
+- For constructors, the rank must use field declaration order (labels can reorder source). This requires the 3c-3.2 permutation tests before the claim can be made.
+
+**Span-keyed caches.** No cache is added for inference contexts. The existing per-span expression type table is written once per argument under the single-typing rule above, so a span is never typed under two expected types in one analysis. The tests cover: distinct specializations of one template (`specializations_of_one_template_do_not_share_literal_contexts`), identical calls at different spans (`identical_calls_at_different_spans_get_their_own_contexts`), and a failed call not changing a later identical call (`a_failed_call_does_not_change_a_later_call_with_the_same_shape`). Any future re-analysis of the same span must respect the single-typing rule, or a context-keyed cache becomes necessary.
+
+**Measurements.** Nested generic calls were checked with the release CLI at depths 50, 100 and 200, one sample each (0.51, 0.04 and 0.03 s; the first includes warm-up). This is a spot check, not a benchmark, and it does not demonstrate absence of exponential behaviour by itself; the single-typing rule is the argument for it.
 
 ### 4.4 Incompatible sources
 
@@ -252,15 +261,16 @@ Sources and their verification status are inherited from CORE-3 §14. Only quest
 | Diagnostic for uninferable parameter | "type annotations needed" with a suggestion | "generic parameter could not be inferred" | comptime error | not verified | not verified | not verified | not verified | not verified | n/a | "cannot infer T" | n/a |
 | Cost model of inference | Unification with trait solving | Constraint solver with solver-time limits | Evaluation at compile time | not verified | fuel-bounded specialization | not verified | not verified | not verified | n/a | Dictionary per shape (gcshapes), instance cache | n/a |
 
-The table is built from the verified sources of CORE-3 §14 and from the reference documentation named there. Cells marked "not verified" were not checked in this stage and must not be cited as evidence. Cost-model statements about Swift's solver are background knowledge, not measurements.
+The table is built from the verified sources of CORE-3 §14 and from the reference documentation named there. Cells marked "not verified" were not checked in this stage and must not be cited as evidence. The remaining "Yes", "No" and cost-model cells for Rust, Swift, Zig, Nim, Mojo, Ruby and C are background knowledge from prior study, not re-verified here; they are used only as orientation, never as evidence for a Ashe decision. Cost-model statements about Swift's solver are background knowledge, not measurements.
 
 Findings relevant to CORE-3c-3:
 
-- **Local inference wins over global solving for constructors.** Rust and Swift infer a constructor's parameter from its arguments and the surrounding annotation, not from a global constraint system, and both have documented solver-time problems for large expressions. The design in §4.3 uses only local unification with one pass per phase.
+- **Local inference over a global solver.** Swift uses a constraint solver for expression type inference; that is a global mechanism with solver-time limits (background knowledge, not verified here). Rust's inference is unification-based with trait solving (background knowledge). Ashe's §4.3 uses only local unification with the phases stated there, and no global solver.
 - **Literals are contextualized in both Rust and Swift**, which supports R3. The difference is that Ashe forbids the widening that C allows; R4 keeps that.
 - **Ambiguity needs explicit annotations, and the diagnostic should say so.** §3.4 follows that. Ashe has no explicit argument syntax in calls (D-G1), so the remedy is always a typed binding (CORE-3 §2.3).
+- **Go's inference is not its code-generation strategy.** Go's type checker infers function type arguments and untyped constants. Its gcshapes and per-shape dictionaries are a code-generation strategy for instances, not an inference mechanism, and they are not part of §4 (background knowledge, not verified here).
 - **Go's parseability argument** (`w < x, y > (z)`, verified in CORE-3 §14) supports keeping the call spelling `Name(label: value)` without any type-argument syntax at constructor sites.
-- **Swift's generic metadata cost** (verified in CORE-3 §14) is the reason Ashe keeps no runtime metadata; instances are monomorphized and their layout is per instance (CORE-3c-4).
+- **Swift's generic metadata cost** (verified in CORE-3 §14, as recorded there) is the reason Ashe keeps no runtime metadata; instances are monomorphized and their layout is per instance (CORE-3c-4).
 - **Rattle's "compile once" model** informs the template approach of §8.2, but Rattle's runtime tables are rejected for Ashe's memory model (CORE-3 §14.1).
 
 Adopt, adapt, avoid, defer:
@@ -380,6 +390,15 @@ Legend: **Yes** (implemented and tested), **Planned** (3c-3), **No** (3c-4 or la
 
 ### 8.2 Where the boundary stays
 
+Four distinct states must not be confused:
+
+- **Valid declaration:** a generic `struct` accepted by declaration checks (3c-2).
+- **Semantically valid instance:** an instance whose arguments and constraints check (3c-3.2 onward).
+- **Semantically valid operation:** a field read, construction or call that type-checks (3c-3.3 onward for scalar reads).
+- **Executable feature:** code that lowers, links and runs. None of the instance features is executable in 3c-3.
+
+Analyzer tests may inspect inferred types directly, including for programs that the CLI rejects at the boundary. The boundary does not hide real semantic diagnostics: a genuine error in a generic program is reported as itself, and only a valid use that cannot execute is reported as the boundary.
+
 Three possible places exist for `semantic.generic_declaration_unsupported`. The design uses them as follows:
 
 1. **Analysis (current location).** It remains the **only** place that blocks programs, and it blocks only programs that contain a **valid instance use that is not yet executable**. Programs whose generic code has errors report those errors. Programs whose generic code is valid but uses a blocked feature report the boundary at the blocked use. Programs with no generic use are unaffected.
@@ -451,7 +470,7 @@ Each stage is a separate PR, validated on `main` before the next starts, with th
 | **3c-3.2** | Constructor inference and instance registration for `StructLiteral` with generic declarations (§4.3, §2.4). Analysis only. Boundary still reports at the end. | `analyzer/expressions.rs` (StructLiteral arm), `generic_structs.rs`, `diagnostics.rs` (new evidence-conflict diagnostic), `analyzer/types.rs` | Positive and negative tests of §3.1 and §3.4; no IR change |
 | **3c-3.3** | Scalar field reads on concrete instances; blocked diagnostics of §6.2 | `analyzer/expressions.rs` (member access), `diagnostics.rs` (`semantic.generic_field_unsupported`), `move_analysis.rs` | Tests of §6.2 rows; Copyable and move rules unchanged |
 | **3c-3.4** | Templates for constructions in generic bodies and validation of instance parameters/returns/locals in concrete functions (§7.1) | `analyzer/generics.rs`, `signatures.rs`, `statement_bindings.rs` | Tests of §7.1 rows; expansion validates without IR |
-| **3c-3.5** | Narrow the boundary to blocked uses only (§8.2); harden `lower.rs:674` into a `LoweringError` | `analyzer/declarations.rs`, `ashe-ir/src/lower.rs`, `ashe-cli/src/diagnostics.rs` (if a new code) | Valid programs with no blocked use still report the boundary; lowering error reachable only by test injection |
+| **3c-3.5** | Narrow the boundary to blocked uses only (§8.2); harden `lower.rs:674` into a `LoweringError`. Programs with no instance use report no boundary; a valid but blocked instance use reports the boundary at that use (this corrects an earlier wording that said valid programs without blocked uses still report it) | `analyzer/declarations.rs`, `ashe-ir/src/lower.rs`, `ashe-cli/src/diagnostics.rs` (if a new code) | Valid programs with no blocked use still report the boundary; lowering error reachable only by test injection |
 
 CORE-3c-4 (layout, ownership, lowering, IR representation of §8.4) and CORE-3c-5 (query output) are **not** part of 3c-3.
 
@@ -492,7 +511,7 @@ Sanitizers are not part of 3c-3, because no generated code exists for instances.
 | Instance IR representation chosen badly | Medium | High (rework) | §8.4 decision before CORE-3c-4 |
 | Budget changes are proposed without evidence | Low | Medium | §9.2: budgets fixed in 3c-3 |
 
-Costs: 3c-3 adds one inference path and roughly the field-typing path; no runtime cost and no change to compiled output for non-generic programs (the non-generic control stays the same as in the CORE-3c measurement record).
+Costs: 3c-3 adds one inference path and a field-typing path. **No performance claim is made.** The effect on compile time and on compiled output of non-generic programs is expected to be none, but it is not measured yet; each stage must measure its own non-generic control before any such statement is made.
 
 ---
 
