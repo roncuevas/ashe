@@ -35,10 +35,7 @@ LATENCY = [
 
 
 def script(name: str, *arguments: str) -> None:
-    subprocess.run([sys.executable, "-I", "-c",
-                    f"import sys,runpy; sys.path[:0]=[{str(HARNESS)!r},{str(HARNESS.parent)!r}]; "
-                    f"sys.argv=[{name!r}]+sys.argv[1:]; runpy.run_path({str(HARNESS / name)!r}, run_name='__main__')",
-                    *arguments], check=True)
+    subprocess.run([sys.executable, "-I", str(HARNESS / name), *arguments], check=True)
 
 
 def memory_cases(base: Path, work: Path):
