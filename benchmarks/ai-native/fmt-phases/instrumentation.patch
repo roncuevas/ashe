@@ -1,0 +1,72 @@
+diff --git a/crates/ashe-fmt/src/layout.rs b/crates/ashe-fmt/src/layout.rs
+index ea228cf..e8f5ca8 100644
+--- a/crates/ashe-fmt/src/layout.rs
++++ b/crates/ashe-fmt/src/layout.rs
+@@ -96,6 +96,7 @@ pub(crate) fn lay_out(
+         .map(|pair| pair[0].start)
+         .collect();
+     let length = write(view, &code, &roles.switch_labels, &commas_after, Length(0)).0;
++    crate::mark("3 tamano de salida");
+     if length > limit {
+         return Err(length);
+     }
+diff --git a/crates/ashe-fmt/src/lib.rs b/crates/ashe-fmt/src/lib.rs
+index a9ec88f..366e2fa 100644
+--- a/crates/ashe-fmt/src/lib.rs
++++ b/crates/ashe-fmt/src/lib.rs
+@@ -12,6 +12,14 @@ mod layout;
+ mod spacing;
+ mod verify;
+
++/// Diagnostic only: called at the end of each phase.
++pub static MARK: std::sync::OnceLock<fn(&'static str)> = std::sync::OnceLock::new();
++pub(crate) fn mark(name: &'static str) {
++    if let Some(f) = MARK.get() {
++        f(name);
++    }
++}
++
+ use std::fmt;
+
+ use ashe_lexer::{PieceKind, lex_lossless};
+@@ -68,7 +76,9 @@ pub fn format(source: &str) -> Result<String, FormatError> {
+
+ fn format_within(source: &str, limit: usize) -> Result<String, FormatError> {
+     let (program, roles) = parse_with_roles(source).map_err(FormatError::Invalid)?;
++    mark("2 parseo inicial");
+     let view = lex_lossless(source);
++    mark("1 lexer lossless");
+     let mut line = 1;
+     for piece in view.pieces() {
+         let text = &source[piece.span.start..piece.span.end];
+@@ -90,7 +100,9 @@ fn format_within(source: &str, limit: usize) -> Result<String, FormatError> {
+     }
+     let laid_out =
+         layout::lay_out(&view, roles, limit).map_err(|bytes| FormatError::TooLarge { bytes })?;
++    mark("4 generar texto");
+     verify::verify(&view, program, &laid_out)?;
++    mark("8 liberar AST");
+     Ok(laid_out.text)
+ }
+
+diff --git a/crates/ashe-fmt/src/verify.rs b/crates/ashe-fmt/src/verify.rs
+index 06b7dde..0e6c405 100644
+--- a/crates/ashe-fmt/src/verify.rs
++++ b/crates/ashe-fmt/src/verify.rs
+@@ -45,13 +45,16 @@ pub(crate) fn verify(
+     if written.next().is_some() {
+         return Err(FormatError::Unsafe("the end of the file"));
+     }
++    crate::mark("5 validacion lexica");
+     let mut reparsed =
+         parse(&laid_out.text).map_err(|_| FormatError::Unsafe("whether the source parses"))?;
++    crate::mark("6 segundo parseo");
+     let clear = &mut |span: &mut Span| *span = Span { start: 0, end: 0 };
+     program.for_each_span(clear);
+     reparsed.for_each_span(clear);
+     if program != reparsed {
+         return Err(FormatError::Unsafe("the structure of the program"));
+     }
++    crate::mark("7 comparar AST");
+     Ok(())
+ }
