@@ -60,35 +60,99 @@ fn printCharacter(value: Char) { print(value) }"#,
     assert!(output.stderr.is_empty());
 }
 #[test]
-fn runs_canonical_documentation_programs() {
-    let paths = [
-        "README.md",
-        "docs/LANGUAGE_OVERVIEW.md",
-        "docs/V0.1_SCOPE.md",
-    ];
-    let examples = paths.map(first_ashe_markdown_example);
+fn runs_classified_readme_examples_and_independent_documentation_programs() {
+    let readme = markdown_file("README.md");
+    let mut classified = 0;
+    for (header, source) in ashe_fences(&readme) {
+        let class = header
+            .strip_prefix("ashe ")
+            .unwrap_or_else(|| panic!("README Ashe fence must have an explicit class: {header:?}"));
+        match class {
+            "run" => {
+                classified += 1;
+                let marker = "<!-- expect: ";
+                let expected = readme[..readme
+                    .find(&format!("```{header}\n{source}\n```"))
+                    .expect("fence is in README")]
+                    .lines()
+                    .rev()
+                    .find_map(|line| {
+                        line.strip_prefix(marker)
+                            .and_then(|v| v.strip_suffix(" -->"))
+                    })
+                    .unwrap_or_else(|| {
+                        panic!("run example has no adjacent expected-output marker: {header}")
+                    })
+                    .replace("\\n", "\n");
+                let file = SourceFile::new(&source);
+                let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+                    .arg("run")
+                    .arg(file.path())
+                    .output()
+                    .expect("run README program");
+                assert!(
+                    output.status.success(),
+                    "{header}: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                assert_eq!(
+                    String::from_utf8_lossy(&output.stdout),
+                    expected,
+                    "{header}"
+                );
+                assert!(output.stderr.is_empty(), "{header}: unexpected stderr");
+            }
+            class if class.starts_with("diagnostic ") => {
+                classified += 1;
+                let expected_code = class.strip_prefix("diagnostic ").unwrap();
+                let file = SourceFile::new(&source);
+                let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+                    .arg("check")
+                    .arg(file.path())
+                    .arg("--diagnostics")
+                    .arg("json")
+                    .output()
+                    .expect("check README diagnostic example");
+                assert!(!output.status.success(), "{header} unexpectedly compiled");
+                assert!(
+                    String::from_utf8_lossy(&output.stderr).contains(expected_code),
+                    "{header}: expected diagnostic {expected_code}, got {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+            "fragment" | "diagnostic" | "future" => {
+                classified += 1;
+            }
+            class if class.starts_with("package ") => {
+                classified += 1;
+            }
+            other => panic!("unknown README Ashe example class {other:?}"),
+        }
+    }
     assert!(
-        examples.windows(2).all(|pair| pair[0] == pair[1]),
-        "canonical getting-started examples drifted across documentation files"
+        classified >= 10,
+        "README example inventory unexpectedly shrank"
     );
 
-    let source = SourceFile::new(&examples[0]);
-    let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
-        .arg("run")
-        .arg(source.path())
-        .output()
-        .expect("run the canonical documentation program");
-
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        "Hello, Ashe!\n0.1\n"
-    );
-    assert!(output.stderr.is_empty());
+    for path in ["docs/LANGUAGE_OVERVIEW.md", "docs/V0.1_SCOPE.md"] {
+        let source = SourceFile::new(&first_ashe_markdown_example(path));
+        let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
+            .arg("run")
+            .arg(source.path())
+            .output()
+            .expect("run documentation program independently");
+        assert!(
+            output.status.success(),
+            "{path}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "Hello, Ashe!\n0.1\n",
+            "{path}"
+        );
+        assert!(output.stderr.is_empty(), "{path}: unexpected stderr");
+    }
 
     let syntax_example = SourceFile::new(&first_ashe_markdown_example("docs/SYNTAX.md"));
     let output = Command::new(env!("CARGO_BIN_EXE_ashe"))
@@ -103,6 +167,33 @@ fn runs_canonical_documentation_programs() {
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "Hello, Ashe!\n");
     assert!(output.stderr.is_empty());
+}
+
+fn ashe_fences(markdown: &str) -> Vec<(String, String)> {
+    let mut result = Vec::new();
+    let mut lines = markdown.lines();
+    while let Some(line) = lines.next() {
+        let Some(header) = line.strip_prefix("```") else {
+            continue;
+        };
+        if !header.starts_with("ashe") {
+            continue;
+        }
+        let mut source = String::new();
+        let mut closed = false;
+        for line in lines.by_ref() {
+            if line == "```" {
+                closed = true;
+                break;
+            }
+            source.push_str(line);
+            source.push('\n');
+        }
+        assert!(closed, "unterminated Ashe fence: {header}");
+        source.pop();
+        result.push((header.to_owned(), source));
+    }
+    result
 }
 #[test]
 fn runs_recursive_fibonacci() {

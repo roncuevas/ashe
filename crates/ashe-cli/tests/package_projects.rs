@@ -38,6 +38,47 @@ impl Drop for Project {
 }
 
 #[test]
+fn runs_the_readme_local_dependency_example() {
+    let project = Project::new();
+    let readme = common::markdown_file("README.md");
+    let mut written = 0;
+    let mut lines = readme.lines();
+    while let Some(line) = lines.next() {
+        let Some(relative) = line.strip_prefix("```ashe package ") else {
+            continue;
+        };
+        let mut contents = String::new();
+        let mut closed = false;
+        for line in lines.by_ref() {
+            if line == "```" {
+                closed = true;
+                break;
+            }
+            contents.push_str(line);
+            contents.push('\n');
+        }
+        assert!(closed, "unterminated README package source: {relative}");
+        contents.pop();
+        let relative = relative
+            .strip_prefix("App/")
+            .expect("README package path is under App/");
+        project.write(relative, &contents);
+        written += 1;
+    }
+    assert_eq!(written, 4, "README package example inventory changed");
+
+    let output = project.command(&["run"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"42\n");
+    assert!(output.stderr.is_empty());
+    assert!(project.0.join("Package.lock").is_file());
+}
+
+#[test]
 fn package_run_resolves_transitive_imports_and_writes_reproducible_lock() {
     let project = Project::new();
     project.write(
