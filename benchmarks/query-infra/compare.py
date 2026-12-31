@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Interleave reference-query samples from baseline and candidate binaries."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import random
+import re
+import subprocess
+
+
+QUERY = re.compile(r"one_snapshot_10_reference_questions_ms p50=([0-9.]+) p95=([0-9.]+)")
+
+
+def percentile(values: list[float], fraction: float) -> float:
+    ordered = sorted(values)
+    return ordered[max(0, min(len(ordered) - 1, round((len(ordered) - 1) * fraction)))]
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def tool_version(command: str) -> str:
+    result = subprocess.run([command, "--version"], capture_output=True, text=True, check=True)
+    return result.stdout.strip().splitlines()[0]
+
+
+def sample(binary: Path, files: int, mode: str) -> tuple[float, str]:
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "ASHE_QUERY_BENCH_FILES": str(files),
+            "ASHE_QUERY_BENCH_WARMUPS": "0",
+            "ASHE_QUERY_BENCH_SAMPLES": "1",
+            "ASHE_QUERY_BENCH_FRESH_REQUESTS": "0",
+            "ASHE_QUERY_BENCH_MODE": mode,
+        }
+    )
+    result = subprocess.run([str(binary)], capture_output=True, text=True, env=environment, check=False)
+    if result.returncode or result.stderr:
+        raise RuntimeError(f"{binary} failed for {files} files: {result.stderr[-1000:]}")
+    match = QUERY.search(result.stdout)
+    if not match:
+        raise RuntimeError(f"missing query measurement in output from {binary}: {result.stdout!r}")
+    return float(match.group(1)), result.stdout
+
+
+def compare_size(
+    baseline: Path, candidate: Path, files: int, mode: str, pairs: int, seed: int
+) -> dict:
+    randomizer = random.Random(seed + files)
+    baseline_ms, candidate_ms, raw = [], [], []
+    for round_index in range(pairs):
+        order = [("baseline", baseline), ("candidate", candidate)]
+        randomizer.shuffle(order)
+        results = {}
+        for name, binary in order:
+            elapsed, stdout = sample(binary, files, mode)
+            results[name] = elapsed
+            raw.append({"round": round_index, "variant": name, "ms": elapsed, "stdout": stdout})
+        baseline_ms.append(results["baseline"])
+        candidate_ms.append(results["candidate"])
+    deltas = [after - before for before, after in zip(baseline_ms, candidate_ms)]
+    return {
+        "files": files,
+        "mode": mode,
+        "questions_per_sample": 10,
+        "pairs": pairs,
+        "baseline_ms": {
+            "p50": percentile(baseline_ms, 0.50),
+            "p95": percentile(baseline_ms, 0.95),
+            "samples": baseline_ms,
+        },
+        "candidate_ms": {
+            "p50": percentile(candidate_ms, 0.50),
+            "p95": percentile(candidate_ms, 0.95),
+            "samples": candidate_ms,
+        },
+        "paired_delta_candidate_minus_baseline_ms": deltas,
+        "paired_delta_median_ms": percentile(deltas, 0.50),
+        "raw_runs": raw,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline", type=Path, required=True)
+    parser.add_argument("--candidate", type=Path, required=True)
+    parser.add_argument("--baseline-revision", required=True)
+    parser.add_argument("--candidate-revision", required=True)
+    parser.add_argument("--sizes", default="100,1000,10000")
+    parser.add_argument("--mode", choices=("permissive", "restrictive"), default="restrictive")
+    parser.add_argument("--pairs", type=int, default=30)
+    parser.add_argument("--seed", type=int, default=20261230)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    baseline, candidate = args.baseline.resolve(), args.candidate.resolve()
+    if not baseline.is_file() or not candidate.is_file() or args.pairs < 1:
+        parser.error("baseline/candidate binaries must exist and --pairs must be positive")
+    sizes = [int(value) for value in args.sizes.split(",")]
+    report = {
+        "schema_version": 1,
+        "captured_at_utc": datetime.now(timezone.utc).isoformat(),
+        "host": {"platform": platform.platform(), "machine": platform.machine()},
+        "toolchain": {
+            "rustup_toolchain": os.environ.get("RUSTUP_TOOLCHAIN", "default"),
+            "rustc": tool_version("rustc"),
+            "cargo": tool_version("cargo"),
+        },
+        "warmups": 0,
+        "filesystem_state": "fixture rewritten and loaded before each timed query batch; OS cache state not cold",
+        "fixture": "three-package transitive graph with one small function per source; three authorized roots",
+        "mode": args.mode,
+        "correctness": "each binary independently asserts target identity, path, spans, no references, and source digest for ten queries",
+        "baseline": {"revision": args.baseline_revision, "sha256": sha256(baseline)},
+        "candidate": {"revision": args.candidate_revision, "sha256": sha256(candidate)},
+        "seed": args.seed,
+        "results": [
+            compare_size(baseline, candidate, size, args.mode, args.pairs, args.seed)
+            for size in sizes
+        ],
+        "limitations": [
+            "benchmarks reference queries on one already-loaded snapshot, not snapshot loading",
+            "timings exclude process startup, fixture creation, loading, resolution, and analysis",
+            "RSS, allocation counts, and filesystem syscall counts are not collected",
+            "single macOS ARM64 host; p95 is exploratory at this sample count",
+        ],
+    }
+    args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    for result in report["results"]:
+        print(
+            f"files={result['files']} baseline p50/p95="
+            f"{result['baseline_ms']['p50']:.3f}/{result['baseline_ms']['p95']:.3f} ms; "
+            f"candidate p50/p95={result['candidate_ms']['p50']:.3f}/"
+            f"{result['candidate_ms']['p95']:.3f} ms; "
+            f"paired median delta={result['paired_delta_median_ms']:.3f} ms"
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
