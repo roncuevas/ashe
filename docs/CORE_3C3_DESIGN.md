@@ -128,7 +128,7 @@ A type parameter with no evidence is an error, never a default. Examples:
 | Program | Result |
 | --- | --- |
 | `struct Phantom<T> { n: Int }` and `Phantom(n: 1)` | `semantic.cannot_infer_type_parameter` names `T`; the annotation `const p: Phantom<Int> = Phantom(n: 1)` is accepted |
-| `Box(value: nil)` | `semantic.cannot_infer_type_parameter` names `T`, and the `nil` rule of D-G3 is cited |
+| `Box(value: nil)` | **Implemented result:** `semantic.cannot_infer_nil`, the same diagnostic as a non-generic `Plain(value: nil)`. The first proposal named `cannot_infer_type_parameter`; the implementation keeps the literal diagnostic and the compiler was not changed to match the table. `const b: Box<Int?> = Box(value: nil)` and `Box<Int?>?` are accepted, so the optional parameter is inferred from context. `Box<Int>` with `nil` is `cannot_infer_nil`, as `Plain(value: nil)` is. Tests: `generic_struct_identity.rs`. |
 | `Box(value: [])` | same as above, with the array rule |
 
 Ashe does not invent a default for an uninferred parameter, because a default would make `Phantom(n: 1)` silently pick a type.
@@ -145,15 +145,34 @@ Ashe does not invent a default for an uninferred parameter, because a default wo
 | --- | --- | --- |
 | Local struct, same file | Parser recognizes the constructor (`lib.rs:25`) | probe: non-generic `Point(x: 42)` runs |
 | Imported struct, same package | Resolver rewrite (`rewrite.rs:344`) reinterprets `LabeledCall` to `StructLiteral` | probe: cross-module `Point(x: 42)` runs |
-| Imported struct from another package | Same rewrite, through the dependency's visible symbols | **assumption:** the rewrite uses package-visible symbols; to verify in a dependency fixture before 3c-3.2 |
+| Imported struct from another package | Same rewrite, through the dependency's visible symbols | **Verified** in CORE-3c-3.2 (`crates/ashe-cli/tests/generic_struct_packages.rs`): a generic constructor resolves through a dependency package |
 | Inaccessible struct | `scope.inaccessible` also matches the rewrite, so a clear visibility diagnostic is expected rather than a silent call | **assumption:** verify the diagnostic text |
-| Alias of an instance (`typealias IntBox = Box<Int>`) | Usable in **type** positions. Constructing through the alias is rejected, because aliases carry no constructor (`SYNTAX.md`: "use the original type name to construct"). | diagnostic to define in 3c-3.2 |
+| Alias of an instance (`typealias IntBox = Box<Int>`) | Usable in **type** positions. Constructing through the alias is rejected, because aliases carry no constructor (`SYNTAX.md`: "use the original type name to construct"). | **Decided in 3c-3.2:** no dedicated code. The rejection is the existing `semantic.unknown_function` at the alias name, with `semantic.argument_label`, the same as for a non-generic alias. A new public code was not added (§15.3). Test: `construction_through_an_alias_is_rejected_at_the_alias`. |
 
 ### 3.7 Reference rules
 
 The reference model is unchanged: a struct instance is a **value** with nominal identity. Nothing in 3c-3 changes ownership: an instance is not `Copyable` (D3 of CORE-3c), so passing or returning one follows the existing rules for non-`Copyable` values, which 3c-3 may only check, not lower (§8).
 
 ---
+
+### 3.8 Status of CORE-3c-3.2 (constructors, analysis only)
+
+**Demonstrated by tests:**
+
+- Identity and deduplication, observed through the unique-instance limit hook, which counts the registry (`generic_struct_identity.rs`): repeated constructions of one instance register once; different arguments register different instances; the order of written fields registers no second instance; swapped arguments are distinct; a transparent alias adds no registration; nested instances are distinct from their arguments; each distinct body instance adds exactly one registration.
+- Modules and packages (`generic_struct_packages.rs`, `nominal_identity.rs`): import from a module of the same package; import from a dependency package; a private declaration is `module.inaccessible_symbol`; two same-spelled generic structs of two packages are distinct types (`semantic.type_mismatch` across them) and get distinct canonical names; two imports of the same name are ambiguous; moving a declaration to another module keeps the constructor's diagnostics.
+- Aliases: accepted in signatures and as an expected return type; construction through an alias is rejected at the alias name (§3.6).
+
+**Not demonstrated:**
+
+- Order independence in general. Only the listed permutations are checked (two-field `Pair` in both orders; swapped arguments).
+- "Same module, different files": not representable. Since v0.5 each `.ashe` file is one module, so the closest case is a declaration and a use in different modules of one package.
+- Constructors of generic structs are analyzed, never lowered: the boundary still reports every generic declaration.
+
+**Limits found, reported and not changed in 3c-3.2:**
+
+1. **Imported names in body type annotations.** `const p: Point = Point(x: 1)` with `Point` imported gives `semantic.unknown_type`, even for a non-generic struct. Cause: `crates/ashe-modules/src/resolver/rewrite.rs`, `Statement::Binding`, rewrites the initializer but not the annotation. The 3c-3.2 diff does not touch that path, so the gap predates this stage. Reproducer: the ignored test `imported_type_annotations_in_bodies_are_resolved` in `generic_struct_packages.rs`. Consequence for the tests: identity across packages is checked through signatures.
+2. **Instance budget of body constructions.** Every body shares one registry, which is cleared only when declarations are validated. Two functions, each with 600 distinct instances of `Box<S_i>`, report `semantic.instantiation_limit_exceeded` in the second one, while one function with 600 does not. §9.2 fixes 1024 "per declaration context", and a function body is not a declaration context. Which scope is meant is a decision for the owner: per declaration, per function body, or program-wide. No budget was changed.
 
 ## 4. Contextual inference
 
@@ -562,8 +581,8 @@ Costs: 3c-3 adds one inference path and a field-typing path. **No performance cl
 
 ## 15. Open assumptions (to verify before the stage that depends on them)
 
-1. Imported constructor across **packages** (not only modules): the resolver rewrite uses the dependency's visible symbols. Verify with a two-package fixture before 3c-3.2.
+1. **Verified in 3c-3.2.** Imported constructor across **packages**: `generic_struct_packages.rs` (dependency package, homonyms, private).
 2. Field visibility of imported concrete structs under the same rule as §6.3. Verify before 3c-3.3.
-3. Alias construction is rejected with a located diagnostic. The diagnostic code is to be chosen in 3c-3.2.
+3. **Decided in 3c-3.2.** Alias construction is rejected with the located `semantic.unknown_function` (existing code); see §3.6.
 4. The async and task restrictions of §7.1 are exactly the current conservative rules of the v0.4 approval; verify against `docs/CONCURRENCY.md` before 3c-3.4.
 5. Nested-constructor scaling (§9.1) is measured for functions only. It must be measured for constructors in 3c-3.2 before the regression threshold is fixed.
