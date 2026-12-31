@@ -1,6 +1,6 @@
 # AI-5.2 design: experimental representations, conversion and equivalence
 
-**Status:** proposal for review. Design only: nothing here is implemented, no grammar is selected and no agent was run. It details phase 5.2 of [`AI_NATIVE_AI5_DESIGN.md`](AI_NATIVE_AI5_DESIGN.md), whose decisions stand. Scripts, raw output and examples are in [`research/AI5_2_EVIDENCE.md`](research/AI5_2_EVIDENCE.md).
+**Status:** general direction approved by the user on 2026-12-31, with the decisions of section 10. Only AI-5.2a is authorized, after AI-5.1 is closed and this document is merged. Nothing here is implemented, no representation is selected and no agent was run. It details phase 5.2 of [`AI_NATIVE_AI5_DESIGN.md`](AI_NATIVE_AI5_DESIGN.md), whose decisions stand. Scripts, raw output and examples are in [`research/AI5_2_EVIDENCE.md`](research/AI5_2_EVIDENCE.md).
 
 Claims are marked **[M]** measured, **[I]** inferred, **[H]** hypothesis not tested.
 
@@ -66,7 +66,9 @@ One mechanism can be measured as it would really be written: **a name table per 
 - **A name table is the only mechanism measured with a real gain over layout that stays self-contained** (6 to 10 %). It replaces names with indexes, which may hurt comprehension and generation [H]. It can be added to any form and measured as its own arm.
 - **The budget for teaching a new form is small.** The base averages about 130 `o200k` tokens per file here, so a 20 % gain is under 30 tokens per file, and a grammar description of 1,000 tokens needs dozens of files per task to pay for itself [I]. These are small test programs; larger files repeat more and would shift this.
 
-**Conclusion.** No structural design found so far is much smaller than layout plus the word changes of G1. G1.1 does not yet have a design that justifies a decoder. This is a result about **size**; a form could still earn its place by reducing errors or making edits precise, and the research continues on those terms.
+**Conclusion.** No structural design found so far is much smaller than layout plus the word changes of G1. G1.1 does not yet have a design that justifies a decoder. This is a result about **size**; a form could still earn its place by reducing errors or making edits precise, and the research continues on those terms. G1.1 is not discarded: the juxtaposition and the arity variants, the ceilings and the alternatives above stay on record.
+
+**The name table** stays as an experimental mechanism of its own, to be combined with G1, G1-complete or a later form. Its evaluation counts the alias declarations and fixes their scope and deterministic resolution (by position in the text, never by name or type resolution in the decoder), and measures the burden on the agent, which tokens do not show.
 
 ### 3.4 What a next G1.1 design must show
 
@@ -79,7 +81,7 @@ One mechanism can be measured as it would really be written: **a name table per 
 
 ## 4. The other candidates
 
-**G1.** Stays verbatim as the experimental baseline. It has rules for one program only, and five ambiguities (AI-5, 6.2). Carrying a whole program needs rules for every construct and repairs for those ambiguities, which changes it. The completed grammar is therefore named **G1-complete**, its deviations from G1 are listed, and the two are reported apart. Whether to complete it at all is D11.
+**G1.** Stays verbatim as the experimental baseline. It has rules for one program only, and five ambiguities (AI-5, 6.2). Carrying a whole program needs rules for every construct and repairs for those ambiguities, which changes it. The completed grammar is therefore named **G1-complete**, its deviations from G1 are listed, and the two are reported apart. It is approved as an experimental direction (D11) and not yet authorized for implementation. It must resolve the ambiguities, cover everything Ashe implements today, keep names and meaning, carry whole programs both ways, and have explicit deterministic rules. G1 itself stays as documented.
 
 **C2 with C4: handles and operations.** No new program grammar.
 
@@ -110,7 +112,7 @@ The decoder does **not** build an AST. It writes Ashe tokens and the existing pa
 | Diagnostics | Map token positions back | Direct |
 | Limit | Only forms that map onto Ashe tokens in order | Any form |
 
-The limit is acceptable for G1, C2 and every G1.1 sketch above. A form that reorders or merges constructs would need the second route, and should have to show why. ADR-002 speaks of a second lexer and parser; reusing the parser is a narrower reading of it, to be confirmed (D9).
+The limit is acceptable for G1, C2 and every G1.1 sketch above. A form that reorders or merges constructs would need the second route, and should have to show why; the bridge does not close that question. ADR-002 allows a second lexer and parser; reusing the parser is narrower and was approved (D9).
 
 - **Positions.** The decoder records, for each token it writes, the range of the agent text it came from. A diagnostic is moved through that map.
 - **The printer works from tokens and `NodeIndex`, never from the AST**, which has no parentheses, no comments, no spellings and one list per declaration kind.
@@ -139,11 +141,20 @@ The probe did not handle comments, blank lines or `else` placement beyond what `
 
 ## 6. Equivalence
 
+Three properties, never used for one another:
+
+| Property | Means | Claimed when |
+|---|---|---|
+| Token equivalence | The same token kinds and texts, in order | Every conversion |
+| Semantic equivalence | The same program for the compiler | Follows from token equivalence; the AST confirms it |
+| Textual reversibility | The same bytes | Only within one form's canonical output. **Never** for a conversion that changes layout |
+
 A conversion is checked every time and writes nothing if the check fails.
 
-1. **Tokens.** The decoded token sequence equals the original's. This covers tree, declaration order, spellings and parentheses, and is stricter than comparing ASTs. A form that normalizes something lists it; only a trailing comma added by `fmt` is allowed by default.
-2. **Comments.** Same texts, same order, same owners.
-3. **Parse.** The result parses; with a normalization, ASTs equal ignoring spans and top-level order equal (AI-5, 7).
+1. **Tokens**, their values included. This keeps identifiers, declaration order, spellings and parentheses. A form that normalizes something lists it; by default only a trailing comma added by `fmt`.
+2. **Comments.** The same contents, in the same order, each with a corresponding owner node.
+3. **Nodes.** The k-th node of one `NodeIndex` pairs with the k-th of the other, with the same kind. Top-level declarations are in the same order.
+4. **AST**, equal ignoring spans, as a second oracle. It adds no semantic rule.
 
 Round trips required of each complete representation:
 
@@ -153,7 +164,7 @@ Round trips required of each complete representation:
 | agent → human → agent | **Byte-identical** agent text: the printer is canonical |
 | Twice the same direction | The same bytes |
 
-Meaning is the same because the compiler sees the same tokens. Positions differ, so diagnostics are compared by node, not by offset.
+Positions differ between forms, so diagnostics are compared by node, not by offset.
 
 - **#218.** A comment inside an interpolation is mis-scanned by the lexer, so token equality could accept it. Conversion **refuses** any file with a comment inside an interpolation until #218 is fixed.
 - **#139.** Deep nesting aborts the parser. A decoder bounds nesting before parsing. This does not make agent input trusted: #139 still blocks untrusted input.
@@ -185,13 +196,35 @@ The order is by dependency and risk, not by interest: G1.1 research goes on besi
 - The sketches were written by hand and no parser reads them.
 - The printer probe is a script, not the printer.
 
-## 10. Decisions requested
+## 10. Decisions
 
-| # | Decision | Recommendation |
+Taken by the user on 2026-12-31.
+
+| # | Decision | Outcome |
 |---|---|---|
-| D9 | Decoders write Ashe tokens for the existing parser instead of building the AST | Yes |
-| D10 | Equivalence by token sequence and comments, AST comparison only for listed normalizations | Yes |
-| D11 | Complete G1 as G1-complete, kept apart from the original | Yes: it is the only complete textual candidate with a measured gain, and the baseline the trials need |
-| D12 | Authorize 5.2a alone first | Yes |
+| D9 | Decode to Ashe tokens and reuse the parser; no second AST or semantic analysis | **Approved.** Another architecture may be evaluated if a later form shows the bridge is not enough |
+| D10 | Equivalence | **Approved** as section 6 states it |
+| D11 | G1-complete beside an unchanged G1 | **Approved** as an experimental direction. Implementation is a later phase |
+| D12 | AI-5.2a alone | **Authorized**, after AI-5.1 closes and this design is merged, as one complete pull request that is not merged without authorization |
 
 D5 (pilot size and criteria) and D6 (paid calls, not authorized) stay pending.
+
+## 11. AI-5.2a: scope, budgets and method
+
+Fixed before implementation. **In:** the token bridge, the equivalence check, the human layout printer, and tests of conversion and correspondence. **Out:** any G1, G1-complete or G1.1 decoder, any new production grammar, the edit operations (C4, 5.2b and AI-6), MCP and LSP. No change to the grammar, to semantics or to the policy of `ashe fmt`; no new external dependency.
+
+In this slice the input of the bridge is Ashe tokens in any layout, which is the form the later decoders will write. The printer's output must be valid, readable Ashe; recovering the author's layout is not required, and the 62 files and 90 % of the probe are a reference, not a criterion.
+
+| | Criterion | Over |
+|---|---|---|
+| Q1 | Every accepted input passes the four checks of section 6 | Every `.ashe` file of the repository the parser accepts, in current and in minimal layout |
+| Q2 | Comments, documentation, multi-line strings, interpolations and Unicode are kept | Written cases for each |
+| Q3 | Two runs give the same bytes; printing printed text changes nothing; the output is a fixed point of `ashe fmt` | The same files |
+| Q4 | Each wrong conversion is rejected and names what differs: a token dropped, added or changed; a name changed; declarations reordered; a spelling swapped; a comment lost, changed or moved | One mutation of each kind |
+| Q5 | Every `NodeKind` and every `TokenKind` the language produces occurs in the tested inputs; a new one fails the tests until it has a rule | A coverage test |
+| P1 | Wall time of print and check, median over `ashe fmt` on the same input: at most 4 | Generated input at 1x and 16x |
+| P2 | Peak memory, over `ashe fmt` on the same input: at most 4 | The same |
+| P3 | 16x against 1x: at most 20 | The same |
+| P4 | No cost to `check`, `build` or `run`: no file under `crates/`, the workspace manifest or its lock changes | The diff. If one must change, stop and report it |
+
+One campaign: 30 interleaved rounds, release builds, exact outputs verified before timing, p50, p95 and 95 % bootstrap intervals. A budget is met only when the interval is within it; a crossing interval is reported as inconclusive. No campaign is repeated for a better number.
