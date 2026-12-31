@@ -360,3 +360,84 @@ fn a_comment_after_a_closing_brace_is_the_outermost_nodes() {
         ]
     );
 }
+
+#[test]
+fn a_node_starts_at_its_first_word() {
+    let source = r#"import A
+foreign "c" from "m" { async fn a() -> Int }
+@export(abi: "c", name: "b") public async fn b() {
+    async const c = a()
+    const (d, e) = c
+    switch d { case .f: g() default: h() }
+    taskgroup { task { i() } }
+}
+package enum E {
+    case j
+    case k(Int)
+}
+protocol P { var l: Int { get } }
+struct S { m: Int }
+"#;
+    let (_, index) = NodeIndex::parse(source).expect("parses");
+    let first: Vec<_> = index
+        .nodes()
+        .iter()
+        .filter(|node| {
+            use NodeKind::*;
+            matches!(
+                node.kind,
+                Import
+                    | ForeignBlock
+                    | ForeignFunction
+                    | Function
+                    | Enum
+                    | EnumCase
+                    | Protocol
+                    | Requirement
+                    | Struct
+                    | Field
+                    | Binding
+                    | Switch
+                    | SwitchCase
+                    | TaskGroup
+                    | Task
+            )
+        })
+        .map(|node| {
+            let text = index.text(node.range);
+            let end = text.find([' ', '\n', ':', '(']).unwrap_or(text.len());
+            (node.kind, &text[..end])
+        })
+        .collect();
+    use NodeKind::*;
+    assert_eq!(
+        first,
+        [
+            (Import, "import"),
+            (ForeignBlock, "foreign"),
+            (ForeignFunction, "async"),
+            (Function, "@export"),
+            (Binding, "async"),
+            (Binding, "const"),
+            (Switch, "switch"),
+            (SwitchCase, "case"),
+            (SwitchCase, "default"),
+            (TaskGroup, "taskgroup"),
+            (Task, "task"),
+            (Enum, "package"),
+            (EnumCase, "case"),
+            (EnumCase, "case"),
+            (Protocol, "protocol"),
+            (Requirement, "var"),
+            (Struct, "struct"),
+            (Field, "m"),
+        ]
+    );
+
+    // So a comment above a case is the case's.
+    let (_, index) = NodeIndex::parse("enum E {\n// doc\ncase a\n}").expect("parses");
+    assert!(matches!(
+        index.comments()[0].owner,
+        CommentOwner::Leading(id) if index.node(id).is_some_and(|node| node.kind == EnumCase)
+    ));
+}

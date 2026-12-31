@@ -267,7 +267,9 @@ impl Parser<'_, '_> {
         let conformances = self.type_conformances()?;
         self.expect(TokenKind::LeftBrace, "`{` after enum name")?;
         let mut cases = Vec::new();
-        while self.take(TokenKind::Case) {
+        while self.check(TokenKind::Case) {
+            let keyword_start = self.current_token().span.start;
+            self.advance();
             let (case_name, case_start, case_end) =
                 self.name(NameRole::Declaration, "enum case name")?;
             let mut payload_types = Vec::new();
@@ -290,6 +292,14 @@ impl Parser<'_, '_> {
                     .span
                     .end;
             }
+            self.note_extent(
+                Span {
+                    start: case_start,
+                    end,
+                },
+                keyword_start,
+                end,
+            );
             cases.push(EnumCaseDecl {
                 name: case_name,
                 payload_types,

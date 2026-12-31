@@ -188,6 +188,7 @@ fn has_extent(kind: NodeKind) -> bool {
         NodeKind::Function
             | NodeKind::Struct
             | NodeKind::Enum
+            | NodeKind::EnumCase
             | NodeKind::Protocol
             | NodeKind::TypeAlias
             | NodeKind::TypeParameter
