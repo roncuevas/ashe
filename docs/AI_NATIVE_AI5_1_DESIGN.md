@@ -1,6 +1,6 @@
 # AI-5.1: compact query responses
 
-**Status:** design and budgets, written before implementation. Authorized by the user on 2026-12-31 (decisions D2 and D4 of [`AI_NATIVE_AI5_DESIGN.md`](AI_NATIVE_AI5_DESIGN.md)).
+**Status:** implemented, under review; results in section 8. Design and budgets (sections 1 to 7) were written before implementation. Authorized by the user on 2026-12-31 (decisions D2 and D4 of [`AI_NATIVE_AI5_DESIGN.md`](AI_NATIVE_AI5_DESIGN.md)).
 
 ## 1. Scope
 
@@ -83,3 +83,54 @@ Unicode in names, text and paths; paths with spaces; comments inside items; mult
 ## 7. Out of scope
 
 Deduplication across requests (needs the caller to state what it holds; a later proposal), field selection, and any agent representation (AI-5.2).
+
+## 8. Results
+
+macOS ARM64, release builds; base `ef12b34`. `generated-4x` is the 82-file package. Raw samples: [`ai5-1-responses-20261231.json`](../benchmarks/ai-native/results/ai5-1-responses-20261231.json), and the [first run](../benchmarks/ai-native/results/ai5-1-responses-first-20261231.json). Script: `benchmarks/ai-native/measure_responses.py`.
+
+### Budgets
+
+| | Result | Worst value |
+|---|---|---|
+| P1 default output unchanged | Met | No difference in any command or workload |
+| P2 same data | Met | Tests decode `text` and parse `json-min` |
+| P3 response limit | Met | Tests over small limits, a stride and the last bytes |
+| S1 `json-min` tokens, at least -25 % | Met | -26 % (`context`, 82 files, Qwen) |
+| S2 `text` tokens, at least -40 % | Met | -46 % (the same) |
+| T1 default time, at most 1.05 | Met | 1.01 |
+| T2 new formats' time, at most 1.05 | **Inconclusive** | `symbols --format json-min` at 16x: 1.025 in the first run, 1.053 in the second. Every other case within |
+| T3 with a response budget, at most 1.5 | Met | 1.23 |
+| T4 16x against 1x, at most 20 | Met | 7.9 |
+| M1 peak RSS, at most 1.05 | Met | 1.04 |
+| M2 default allocations, at most 1.02 | Met | 1.000 |
+
+The first run missed T2 on `symbols --format text` at 16x (1.15): it printed the JSON, parsed it back and then wrote the text. `symbols` text is now written from the records, with byte-identical output; it takes 0.85 of the JSON time. That was the one change between the two runs.
+
+### Tokens saved against the current output
+
+`cl100k_base` and `o200k_base` / Qwen. Proxies, not the counters of commercial models.
+
+| Response | `json-min` | `text` |
+|---|---|---|
+| `symbols`, 82 files (148,965 `o200k` tokens today) | 37 % / 33 % | **81 % / 77 %** (28,033) |
+| `symbols`, 4 modules | 41 % / 40 % | 82 % / 80 % |
+| `context`, 82 files, median of 12 | 30 % / 26 % | 52 % / 46 % |
+| `context`, 4 modules | 33 % / 31 % | 57 % / 52 % |
+| `references` | 33-39 % / 29-35 % | 55-66 % / 48-60 % |
+| `types` | 49-51 % / 46 % | 74-78 % / 68-70 % |
+
+### Allocations of the new formats (M3, against the default of the same binary)
+
+| | Allocations | Bytes requested |
+|---|---|---|
+| `json-min` | 1.00 | up to 1.03 |
+| `text` | 0.87 to 1.11 | 0.82 to 1.08 |
+| With `--max-response` | 0.89 to 1.64 | 0.86 to 1.61 |
+
+### Limits of the evidence
+
+- No agent was run: fewer tokens do not show better results on tasks.
+- One host. The A/A control on it is known to be unstable (#133).
+- Generated packages repeat one module shape.
+- The `text` format has a reader only in the tests. Nothing measures how well a model reads it.
+- The disk of the measuring host filled twice while other work ran on it. One run of the script stopped for that and was discarded; the two recorded runs completed.
