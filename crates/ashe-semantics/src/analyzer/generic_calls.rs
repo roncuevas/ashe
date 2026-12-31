@@ -121,7 +121,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     .parameter_types
                     .get(index)
                     .and_then(Option::as_ref);
-                let own_type = self.default_rank(&arguments[index]) < 2;
+                // A generic call is typed without context: its own arguments resolve its own
+                // parameters, and its result is evidence for this one. `nil` and empty arrays
+                // keep the declared context, so their uninferable diagnostic is unchanged.
+                let own_type = self.default_rank(&arguments[index]) < 2
+                    || self.is_generic_call(&arguments[index]);
                 let context = if own_type {
                     None
                 } else {

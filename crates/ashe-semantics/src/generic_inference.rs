@@ -340,17 +340,21 @@ pub(super) fn bind_expected_shape(
     parameters: &[String],
     hints: &mut HashMap<String, Type>,
 ) {
-    let expected = match expected {
-        Type::Optional(inner) => inner.as_ref(),
-        other => other,
-    };
     match return_type {
         Type::TypeParameter(name) if parameters.contains(name) => {
             hints
                 .entry(name.clone())
                 .or_insert_with(|| expected.clone());
         }
-        Type::Optional(inner) => bind_expected_shape(inner, expected, parameters, hints),
+        // `U?` accepts a value of `U` or of `U?`; only this wrapper is removed. Optionals nested
+        // inside the expected type belong to the parameter's type and are kept.
+        Type::Optional(inner) => {
+            let inner_expected = match expected {
+                Type::Optional(wrapped) => wrapped.as_ref(),
+                other => other,
+            };
+            bind_expected_shape(inner, inner_expected, parameters, hints);
+        }
         Type::Array(inner) => {
             if let Type::Array(expected) = expected {
                 bind_expected_shape(inner, expected, parameters, hints);

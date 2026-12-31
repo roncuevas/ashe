@@ -446,3 +446,21 @@ fn reversed_literal_and_own_type_arguments_infer_the_same_type() {
         "{identity}fn pair<T>(first: T, second: T) -> T {{\n    return first\n}}\nfn main() {{\n    const xs: Int8 = 2\n    const left = pair(identity(xs), 1)\n    const right = pair(1, identity(xs))\n    const a: Int8 = left\n    const b: Int8 = right\n}}\n"
     ));
 }
+
+// Codex P2 (PR #202): a nested call whose own arguments resolve its parameters supplies evidence
+// to the outer call, even when one of its arguments is an empty array.
+#[test]
+fn a_nested_call_with_a_resolvable_inner_call_supplies_evidence() {
+    accepts(
+        "fn identity<T>(value: T) -> T {\n    return value\n}\nfn first<T>(values: Array<T>, value: T) -> T {\n    return value\n}\nfn main() {\n    const r = identity(first([], 1))\n    const s: Int = r\n}\n",
+    );
+}
+
+// Codex P2 (PR #202): optional wrappers nested in the expected type are part of the parameter's
+// type and are not removed by the return-context hint.
+#[test]
+fn optional_elements_in_the_expected_type_are_kept_for_a_parameter_inside_an_array() {
+    accepts(
+        "fn wrap<T>(values: Array<T>) -> Array<T> {\n    return values\n}\nfn main() {\n    const values: Array<Int8?> = wrap([])\n}\n",
+    );
+}
