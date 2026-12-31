@@ -330,7 +330,7 @@ pub(crate) struct Index<'a> {
     pub(crate) root: &'a str,
     pub(crate) modules: HashMap<&'a ModuleId, &'a ModuleSource>,
     pub(crate) files: HashMap<&'a str, &'a ModuleSource>,
-    tokens: HashMap<&'a str, Vec<Token>>,
+    tokens: HashMap<&'a str, OnceCell<Vec<Token>>>,
     /// Built for a file the first time one of its names is placed.
     positions: HashMap<&'a str, OnceCell<Positions>>,
     /// Declarations of every loaded module, keyed as the resolver names them.
@@ -369,10 +369,7 @@ impl<'a> Index<'a> {
             // The compiler's own lexer: these modules have already lexed once.
             tokens: modules
                 .iter()
-                .map(|module| {
-                    let tokens = lex(&module.source).expect("a resolved module lexes");
-                    (module.display_path.as_str(), tokens)
-                })
+                .map(|module| (module.display_path.as_str(), OnceCell::new()))
                 .collect(),
             positions,
             records,
@@ -442,7 +439,8 @@ impl<'a> Index<'a> {
         after_colon: bool,
     ) -> Span {
         let text = |token: &Token| &module.source[token.span.start..token.span.end];
-        let tokens = &self.tokens[module.display_path.as_str()];
+        let tokens = self.tokens[module.display_path.as_str()]
+            .get_or_init(|| lex(&module.source).expect("a resolved module lexes"));
         let first = tokens.partition_point(|token| token.span.start < span.start);
         tokens[first..]
             .iter()
@@ -519,5 +517,49 @@ pub(crate) fn kind(kind: DeclarationKind) -> Kind {
         DeclarationKind::Enum => Kind::Enum,
         DeclarationKind::TypeAlias => Kind::TypeAlias,
         DeclarationKind::Protocol => Kind::Protocol,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ashe_modules::{ModuleId, ModuleSource};
+    use ashe_parser::parse;
+
+    use super::Index;
+
+    fn module(name: &str, source: &str) -> ModuleSource {
+        ModuleSource {
+            id: ModuleId {
+                package: "Demo".into(),
+                logical_path: vec![name.into()],
+            },
+            display_path: format!("Sources/{name}.ashe"),
+            source: source.into(),
+            program: parse(source).expect("test module parses"),
+        }
+    }
+
+    #[test]
+    fn reference_index_lexes_only_files_used_for_name_locations() {
+        let modules = vec![
+            module("queried", "public fn target() -> Int { return 1 }"),
+            module("unqueried", "public fn other() -> Int { return 2 }"),
+        ];
+        let index = Index::new(&modules, "Demo");
+        let queried_path = "Sources/queried.ashe";
+        let unqueried_path = "Sources/unqueried.ashe";
+
+        assert!(index.tokens[queried_path].get().is_none());
+        assert!(index.tokens[unqueried_path].get().is_none());
+
+        let record = index
+            .records
+            .values()
+            .find(|record| record.id.name == "target")
+            .expect("target record exists");
+        assert_eq!(index.definition_range(record).start, "public fn ".len());
+
+        assert!(index.tokens[queried_path].get().is_some());
+        assert!(index.tokens[unqueried_path].get().is_none());
     }
 }
