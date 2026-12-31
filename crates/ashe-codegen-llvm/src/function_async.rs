@@ -309,7 +309,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.output,
             "  {result_slot} = getelementptr {promise_type}, ptr {promise}, i32 0, i32 {result_index}"
         );
-        let transfers_result = matches!(future_expression.kind, ExpressionKind::Move(_));
+        // A temporary future is awaited once, so a result with a single owner
+        // moves out of it, as from a `Move`, instead of being retained.
+        let transfers_result = matches!(future_expression.kind, ExpressionKind::Move(_))
+            || (future_expression.ownership == ValueOwnership::Owned
+                && crate::function_core::holds_future(&output_type));
         if transfers_result {
             let consumed_slot = self.temp();
             let _ = writeln!(
