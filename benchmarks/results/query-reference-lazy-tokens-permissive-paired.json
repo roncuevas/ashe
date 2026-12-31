@@ -20,7 +20,7 @@
     "sha256": "2082717adb10bd5808462c26e571eb55ebfb93ef03308a856f15e36fb4046011"
   },
   "candidate": {
-    "revision": "working-tree-lazy-reference-tokens",
+    "revision": "21d77b94c5107f83087bc5ad68c1650a566d54f1",
     "sha256": "e8c036687d500025cf22dc870e7e93d866fe6a279999984fd6f413e6a5f44054"
   },
   "seed": 20261230,
