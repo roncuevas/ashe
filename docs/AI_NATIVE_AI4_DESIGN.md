@@ -1,6 +1,6 @@
 # AI-4 design: lossless syntax, formatter and source maps
 
-**Status:** approved by the user on 2026-12-28 with decisions F1-F7 (section 9). **AI-4A**, the lossless lexical layer, is closed (#165, section 11), with the accepted exceptions listed there. **AI-4B**, the formatter, is implemented and awaiting review (sections 12 and 13). 4C is not started, and AI-4 stays open until it is resolved. It adds no dependency and changes no grammar. It follows [ADR-004](AI_NATIVE_ROADMAP.md) (re-evaluate a concrete tree at AI-4) and the AI-4 gate of the roadmap.
+**Status:** approved by the user on 2026-12-28 with decisions F1-F7 (section 9). **AI-4A**, the lossless lexical layer, is closed (#165, section 11), with the accepted exceptions listed there. **AI-4B**, the formatter, is closed (#172, sections 12 and 13), with the exceptions of its closing decision. 4C is not implemented; its design is proposed in [`AI_NATIVE_AI4C_DESIGN.md`](AI_NATIVE_AI4C_DESIGN.md) and not approved. AI-4 stays open until it is resolved. It adds no dependency and changes no grammar. It follows [ADR-004](AI_NATIVE_ROADMAP.md) (re-evaluate a concrete tree at AI-4) and the AI-4 gate of the roadmap.
 
 ## 1. What AI-4 has to give
 
@@ -108,8 +108,8 @@ AI-4 is three deliveries, each one reviewable pull request. **AI-4 is not comple
 | Delivery | Content | State | Evidence |
 |---|---|---|---|
 | **4A** | Lossless lexical layer: tokens, comments, whitespace, tabs, line breaks, delimiters, literals and escapes; the source rebuilt byte for byte; spans over the original buffer without copying its text; opt-in, so ordinary compilation does not pay | **Closed** (#165) | Exact round trip; Unicode, LF, CRLF, empty files and span limits; valid and invalid inputs; the existing lexer and parser unchanged; properties and fuzzing; determinism and scaling; memory and latency against `main`, ordinary and lossless measured apart |
-| **4B** | Formatter `ashe-fmt` and `ashe fmt`: deterministic and idempotent; syntax validated before and after; structurally equal AST; comments and content kept; `--check` strictly read-only; safe writing that detects concurrent modification | **Authorized** | Hand-written expected outputs; idempotence; the self-check on every file in the repository; examples still run with identical output; fuzzing |
-| **4C** | Concrete tree and node correspondence: own tree or `rowan`; tokens, nodes, AST and positions; memory, speed, preservation, error recovery, AI-5 and AI-6 | Design waits for 4B | A full tree is not assumed if something lighter meets the demonstrated needs |
+| **4B** | Formatter `ashe-fmt` and `ashe fmt`: deterministic and idempotent; syntax validated before and after; structurally equal AST; comments and content kept; `--check` strictly read-only; safe writing that detects concurrent modification | **Closed** (#172) | Hand-written expected outputs; idempotence; the self-check on every file in the repository; examples still run with identical output; fuzzing |
+| **4C** | Concrete tree and node correspondence: own tree or `rowan`; tokens, nodes, AST and positions; memory, speed, preservation, error recovery, AI-5 and AI-6 | [Design proposed](AI_NATIVE_AI4C_DESIGN.md), not approved | A full tree is not assumed if something lighter meets the demonstrated needs |
 
 No second lexer, parser or grammar, and no change of public semantics. Performance budgets of 4A are fixed before its implementation, with the method proposed in #133; all results are kept, and noise is not presented as absence of regressions.
 
