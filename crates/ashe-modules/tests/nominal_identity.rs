@@ -15,6 +15,7 @@ fn module(package: &str, logical_path: &[&str], source: &str) -> ModuleSource {
         display_path: format!("{package}/{}", logical_path.join("/")),
         source: source.to_owned(),
         program: parse(source),
+        names: None,
     }
 }
 

@@ -14,6 +14,7 @@ fn module(package: &str, path: &[&str], display_path: &str, source: &str) -> Mod
         display_path: display_path.to_owned(),
         source: source.to_owned(),
         program: parse(source).expect("module fixture should parse"),
+        names: None,
     }
 }
 

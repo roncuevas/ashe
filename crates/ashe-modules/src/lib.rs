@@ -5,6 +5,7 @@ mod resolver;
 use std::fmt;
 
 use ashe_ast::{Program, Span, Visibility};
+use ashe_parser::Name;
 
 pub use resolver::{
     DeclarationKind, canonical_name, resolve, resolve_package, resolve_package_recording,
@@ -36,6 +37,9 @@ pub struct ModuleSource {
     pub display_path: String,
     pub source: String,
     pub program: Program,
+    /// The names of `source` with their places, when the load was asked to
+    /// record them. Only queries read them.
+    pub names: Option<Vec<Name>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

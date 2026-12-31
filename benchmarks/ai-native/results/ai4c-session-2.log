@@ -1,0 +1,96 @@
+started Thu Dec 31 04:05:32 CST 2026
+ 4:05  up 7 days, 16:48, 11 users, load averages: 4.31 8.64 13.87
+Now drawing from 'AC Power'
+vm.swapusage: total = 9728.00M  used = 8145.06M  free = 1582.94M  (encrypted)
+size-20k   parse     0.30 ms    0.70 MB    5182 allocs | index     0.49 ms    1.33 MB    5220 allocs    3249 nodes | x1.65 time x1.89 peak 118 B/B
+size-200k  parse     2.87 ms    6.91 MB   50093 allocs | index     5.14 ms   12.58 MB   50140 allocs   31553 nodes | x1.79 time x1.82 peak 108 B/B
+size-2m    parse    32.08 ms   62.77 MB  487473 allocs | index    62.12 ms  123.59 MB  487531 allocs  307285 nodes | x1.94 time x1.97 peak 107 B/B
+size-20k   names: +11 allocs, +0.14 MB requested, peak x1.070, time x1.00
+size-200k  names: +14 allocs, +1.15 MB requested, peak x1.057, time x1.01
+size-2m    names: +18 allocs, +16.14 MB requested, peak x1.100, time x1.05
+size in bytes: {'node': 48, 'name': 24}
+size-20k -> size-200k: median_ns x10.41 nodes x9.71 bytes x9.14
+size-200k -> size-2m: median_ns x12.09 nodes x9.74 bytes x9.90
+97 inputs; over budget: 1
+  B5 median_ns size-200k -> size-2m: x12.09
+load at start: (4.4208984375, 8.51806640625, 13.765625)
+=== latency check aa, load 4.4
+small   base p50=3.99 p95=4.57 rss=3.55 | cand p50=3.99 p95=4.83 rss=3.55 | paired median delta=+0.012 ms CI95=[-0.032,+0.049] | paired RSS delta=+0.000 MiB CI95=[+0.000,+0.000]
+medium  base p50=4.31 p95=5.13 rss=4.02 | cand p50=4.32 p95=4.83 rss=4.02 | paired median delta=-0.021 ms CI95=[-0.045,+0.054] | paired RSS delta=+0.000 MiB CI95=[+0.000,+0.016]
+large   base p50=15.82 p95=17.72 rss=15.96 | cand p50=15.88 p95=17.24 rss=15.96 | paired median delta=-0.014 ms CI95=[-0.097,+0.065] | paired RSS delta=+0.008 MiB CI95=[-0.031,+0.047]
+=== latency check ab, load 4.4
+small   base p50=4.00 p95=4.59 rss=3.55 | cand p50=4.06 p95=4.55 rss=3.62 | paired median delta=+0.023 ms CI95=[-0.009,+0.068] | paired RSS delta=+0.078 MiB CI95=[+0.062,+0.078]
+medium  base p50=4.35 p95=4.98 rss=4.02 | cand p50=4.40 p95=5.18 rss=4.14 | paired median delta=+0.020 ms CI95=[-0.008,+0.084] | paired RSS delta=+0.125 MiB CI95=[+0.109,+0.125]
+large   base p50=15.89 p95=18.05 rss=15.90 | cand p50=16.00 p95=17.75 rss=16.00 | paired median delta=+0.063 ms CI95=[-0.019,+0.110] | paired RSS delta=+0.031 MiB CI95=[+0.016,+0.094]
+=== latency check-10x aa, load 5.1
+small   base p50=4.46 p95=4.83 rss=3.55 | cand p50=4.38 p95=4.82 rss=3.55 | paired median delta=-0.049 ms CI95=[-0.092,+0.017] | paired RSS delta=+0.000 MiB CI95=[+0.000,+0.000]
+medium  base p50=4.74 p95=5.03 rss=4.02 | cand p50=4.81 p95=5.22 rss=4.02 | paired median delta=+0.104 ms CI95=[+0.040,+0.154] | paired RSS delta=+0.000 MiB CI95=[+0.000,+0.016]
+large   base p50=146.11 p95=159.35 rss=113.15 | cand p50=146.61 p95=158.15 rss=112.68 | paired median delta=+0.055 ms CI95=[-1.093,+2.131] | paired RSS delta=-0.508 MiB CI95=[-1.227,+0.797]
+=== latency check-10x ab, load 5.1
+small   base p50=4.44 p95=4.84 rss=3.55 | cand p50=4.45 p95=5.32 rss=3.62 | paired median delta=+0.008 ms CI95=[-0.071,+0.074] | paired RSS delta=+0.078 MiB CI95=[+0.062,+0.078]
+medium  base p50=4.86 p95=5.39 rss=4.02 | cand p50=4.91 p95=5.61 rss=4.12 | paired median delta=+0.024 ms CI95=[-0.056,+0.124] | paired RSS delta=+0.125 MiB CI95=[+0.109,+0.125]
+large   base p50=147.21 p95=160.82 rss=113.39 | cand p50=147.02 p95=159.80 rss=113.02 | paired median delta=-0.154 ms CI95=[-1.179,+1.471] | paired RSS delta=+0.195 MiB CI95=[-0.828,+0.859]
+=== latency references aa, load 5.4
+small   base p50=4.14 p95=4.78 rss=3.42 | cand p50=4.17 p95=4.53 rss=3.42 | paired median delta=+0.032 ms CI95=[-0.015,+0.064] | paired RSS delta=+0.000 MiB CI95=[+0.000,+0.000]
+medium  base p50=4.29 p95=4.75 rss=3.52 | cand p50=4.33 p95=4.75 rss=3.52 | paired median delta=+0.043 ms CI95=[+0.008,+0.108] | paired RSS delta=+0.000 MiB CI95=[-0.016,+0.000]
+large   base p50=13.08 p95=13.91 rss=14.66 | cand p50=13.16 p95=13.86 rss=14.66 | paired median delta=+0.068 ms CI95=[-0.014,+0.101] | paired RSS delta=+0.008 MiB CI95=[-0.016,+0.031]
+=== latency references ab, load 5.2
+small   base p50=4.12 p95=4.72 rss=3.42 | cand p50=4.11 p95=4.87 rss=3.50 | paired median delta=+0.008 ms CI95=[-0.011,+0.046] | paired RSS delta=+0.078 MiB CI95=[+0.078,+0.094]
+medium  base p50=4.22 p95=4.88 rss=3.52 | cand p50=4.28 p95=5.01 rss=3.64 | paired median delta=+0.056 ms CI95=[+0.026,+0.084] | paired RSS delta=+0.125 MiB CI95=[+0.125,+0.141]
+large   base p50=12.98 p95=14.11 rss=14.62 | cand p50=13.12 p95=14.22 rss=15.17 | paired median delta=+0.159 ms CI95=[+0.118,+0.215] | paired RSS delta=+0.562 MiB CI95=[+0.531,+0.625]
+=== latency references-position aa, load 4.6
+small   base p50=4.17 p95=4.86 rss=3.45 | cand p50=4.16 p95=4.75 rss=3.45 | paired median delta=+0.019 ms CI95=[-0.018,+0.075] | paired RSS delta=+0.000 MiB CI95=[+0.000,+0.000]
+medium  base p50=4.33 p95=5.06 rss=3.55 | cand p50=4.37 p95=4.97 rss=3.55 | paired median delta=+0.039 ms CI95=[-0.000,+0.056] | paired RSS delta=+0.000 MiB CI95=[+0.000,+0.000]
+large   base p50=14.02 p95=15.13 rss=15.22 | cand p50=13.97 p95=15.49 rss=15.22 | paired median delta=-0.054 ms CI95=[-0.115,+0.015] | paired RSS delta=-0.016 MiB CI95=[-0.031,+0.016]
+=== latency references-position ab, load 4.4
+small   base p50=4.12 p95=4.70 rss=3.45 | cand p50=4.10 p95=4.70 rss=3.52 | paired median delta=-0.009 ms CI95=[-0.034,+0.020] | paired RSS delta=+0.047 MiB CI95=[+0.047,+0.062]
+medium  base p50=4.23 p95=4.88 rss=3.56 | cand p50=4.29 p95=4.89 rss=3.66 | paired median delta=+0.018 ms CI95=[-0.009,+0.041] | paired RSS delta=+0.094 MiB CI95=[+0.094,+0.094]
+large   base p50=13.89 p95=15.22 rss=15.22 | cand p50=13.89 p95=15.06 rss=15.84 | paired median delta=+0.019 ms CI95=[-0.062,+0.067] | paired RSS delta=+0.633 MiB CI95=[+0.594,+0.656]
+=== latency context aa, load 4.3
+small   base p50=4.06 p95=4.57 rss=3.42 | cand p50=4.11 p95=4.69 rss=3.42 | paired median delta=+0.067 ms CI95=[+0.050,+0.086] | paired RSS delta=+0.000 MiB CI95=[-0.016,+0.000]
+medium  base p50=4.23 p95=4.68 rss=3.53 | cand p50=4.28 p95=4.84 rss=3.53 | paired median delta=+0.035 ms CI95=[+0.003,+0.083] | paired RSS delta=+0.000 MiB CI95=[-0.016,+0.016]
+large   base p50=12.92 p95=13.99 rss=14.69 | cand p50=12.95 p95=14.44 rss=14.72 | paired median delta=+0.023 ms CI95=[-0.027,+0.080] | paired RSS delta=+0.008 MiB CI95=[-0.031,+0.078]
+=== latency context ab, load 4.2
+small   base p50=4.10 p95=4.70 rss=3.42 | cand p50=4.12 p95=4.97 rss=3.55 | paired median delta=+0.057 ms CI95=[+0.017,+0.081] | paired RSS delta=+0.125 MiB CI95=[+0.109,+0.125]
+medium  base p50=4.27 p95=5.02 rss=3.53 | cand p50=4.31 p95=5.11 rss=3.67 | paired median delta=+0.056 ms CI95=[+0.007,+0.095] | paired RSS delta=+0.141 MiB CI95=[+0.125,+0.156]
+large   base p50=13.00 p95=14.44 rss=14.75 | cand p50=13.17 p95=14.44 rss=15.19 | paired median delta=+0.112 ms CI95=[+0.072,+0.181] | paired RSS delta=+0.531 MiB CI95=[+0.469,+0.555]
+=== latency references-hub aa, load 4.0
+hub     base p50=27.09 p95=29.49 rss=29.50 | cand p50=27.12 p95=29.48 rss=29.50 | paired median delta=+0.038 ms CI95=[-0.087,+0.179] | paired RSS delta=-0.008 MiB CI95=[-0.039,+0.031]
+=== latency references-hub ab, load 4.1
+hub     base p50=28.46 p95=29.55 rss=29.50 | cand p50=27.93 p95=30.31 rss=30.45 | paired median delta=-0.602 ms CI95=[-0.728,-0.519] | paired RSS delta=+0.852 MiB CI95=[+0.719,+0.984]
+=== latency references-position-hub aa, load 4.0
+hub     base p50=29.18 p95=32.73 rss=31.12 | cand p50=29.32 p95=31.23 rss=31.44 | paired median delta=+0.247 ms CI95=[-0.036,+0.419] | paired RSS delta=-0.023 MiB CI95=[-0.211,+0.672]
+=== latency references-position-hub ab, load 4.3
+hub     base p50=28.73 p95=29.80 rss=31.45 | cand p50=27.89 p95=28.82 rss=30.74 | paired median delta=-0.823 ms CI95=[-0.963,-0.688] | paired RSS delta=+0.797 MiB CI95=[+0.320,+1.016]
+=== latency context-hub aa, load 4.1
+hub     base p50=42.34 p95=43.55 rss=36.77 | cand p50=42.14 p95=43.35 rss=36.71 | paired median delta=-0.253 ms CI95=[-0.577,-0.071] | paired RSS delta=-0.031 MiB CI95=[-0.297,+0.234]
+=== latency context-hub ab, load 4.0
+hub     base p50=42.16 p95=45.00 rss=37.00 | cand p50=41.98 p95=43.66 rss=37.89 | paired median delta=-0.049 ms CI95=[-0.314,+0.299] | paired RSS delta=+1.109 MiB CI95=[+0.805,+1.344]
+=== memory check-small
+check        base 3.547 [3.547,3.562] cand 3.625 [3.609,3.641] delta +0.078 MiB
+=== memory check-medium
+check        base 4.016 [4.000,4.047] cand 4.109 [4.078,4.141] delta +0.094 MiB
+=== memory check-large
+check        base 16.008 [15.734,16.172] cand 16.125 [16.016,16.328] delta +0.117 MiB
+=== memory check-large-10x
+check        base 113.031 [111.203,115.109] cand 112.969 [110.531,115.203] delta -0.062 MiB
+=== memory references-medium
+references   base 3.547 [3.531,3.578] cand 3.633 [3.609,3.656] delta +0.086 MiB
+=== memory references-position-medium
+references   base 3.578 [3.547,3.609] cand 3.641 [3.609,3.688] delta +0.062 MiB
+=== memory context-medium
+context      base 3.562 [3.531,3.562] cand 3.672 [3.656,3.688] delta +0.109 MiB
+=== memory references-large
+references   base 14.672 [14.453,14.828] cand 15.195 [15.031,15.297] delta +0.523 MiB
+=== memory references-position-large
+references   base 15.383 [15.078,15.547] cand 15.797 [15.609,15.906] delta +0.414 MiB
+=== memory context-large
+context      base 14.734 [14.438,14.812] cand 15.234 [15.047,15.328] delta +0.500 MiB
+=== memory references-hub
+references   base 30.336 [29.047,31.375] cand 30.336 [30.219,32.359] delta +0.000 MiB
+=== memory references-position-hub
+references   base 29.711 [29.016,29.938] cand 30.312 [29.906,30.672] delta +0.602 MiB
+=== memory context-hub
+context      base 35.156 [34.266,35.391] cand 35.672 [35.266,35.781] delta +0.516 MiB
+load at end: (5.861328125, 6.1787109375, 10.50146484375)
+ 4:12  up 7 days, 16:56, 11 users, load averages: 5.86 6.18 10.50

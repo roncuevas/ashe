@@ -1,0 +1,7 @@
+Instructions retired by `ashe check` on the generated large project, 9 runs per binary (/usr/bin/time -l).
+binary                          median     min      max
+first base (6a32e29)            187.60M  185.10   199.62
+first candidate                 185.89M  184.56   198.25
+final base (main f6fc387)       185.91M  184.67   199.24
+final candidate                 186.30M  184.31   210.01
+The +6.5 % of check-large in ai4c-counters-first-candidate.json is inside this spread.
