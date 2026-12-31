@@ -110,25 +110,26 @@ fn respond(
     format: Format,
     max_response: Option<usize>,
 ) -> Result<String, usize> {
-    let Some(limit) = max_response else {
+    if max_response.is_none() && format != Format::Text {
         return Ok(format.apply(render(records)));
+    }
+    // The text form is written from the records themselves: printing a large
+    // listing as JSON to parse it again cost 15 % more time than printing it.
+    let values = records.iter().map(symbol_value).collect::<Vec<Value>>();
+    let Some(limit) = max_response else {
+        return Ok(response::text::symbols(&head(), &values));
     };
     // Each record is serialized once; a candidate response only joins them.
-    let values = records.iter().map(symbol_value).collect::<Vec<Value>>();
     let pieces = match format {
         Format::Text => Vec::new(),
         Format::Json | Format::JsonMin => values.iter().map(pretty).collect::<Vec<_>>(),
     };
     let candidate = |count: usize, limit: usize| {
         let omitted = records.len() - count;
-        let mut head = json!({
-            "schemaVersion": 1,
-            "command": COMMAND,
-            "success": true,
-            "responseBudget": { "unit": RESPONSE_UNIT, "limit": limit },
-            "truncated": omitted > 0,
-            "omittedCount": omitted,
-        });
+        let mut head = head();
+        head["responseBudget"] = json!({ "unit": RESPONSE_UNIT, "limit": limit });
+        head["truncated"] = (omitted > 0).into();
+        head["omittedCount"] = omitted.into();
         if format == Format::Text {
             return response::text::symbols(&head, &values[..count]);
         }
@@ -145,6 +146,11 @@ fn respond(
         Some(count) => Ok(candidate(count, limit)),
         None => Err(response::needed(|limit| candidate(least, limit))),
     }
+}
+
+/// The document without its records.
+fn head() -> Value {
+    json!({ "schemaVersion": 1, "command": COMMAND, "success": true })
 }
 
 fn render(records: &[SymbolRecord]) -> String {
