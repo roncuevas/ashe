@@ -120,7 +120,7 @@ fn unknown_name_fails_closed_without_a_symbol_list() {
 fn only_the_two_flag_positions_are_accepted() {
     let root = corpus("modules_basic");
     let text = std::process::Command::new(env!("CARGO_BIN_EXE_ashe"))
-        .args(["symbols", "--format", "text"])
+        .args(["symbols", "--format", "yaml"])
         .arg(&root)
         .output()
         .expect("run");
