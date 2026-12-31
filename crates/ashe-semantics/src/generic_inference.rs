@@ -340,6 +340,23 @@ pub(super) fn bind_expected_shape(
     parameters: &[String],
     hints: &mut HashMap<String, Type>,
 ) {
+    // Assignment lifts a non-optional result into an optional binding (`Array<Int8>` into
+    // `Array<Int8>?`). Only that outer wrapper is removed here; optionals nested in the expected
+    // type belong to the parameters and are kept.
+    let expected = match (return_type, expected) {
+        (Type::Optional(_), _) => expected,
+        (_, Type::Optional(wrapped)) => wrapped.as_ref(),
+        _ => expected,
+    };
+    bind_shape(return_type, expected, parameters, hints);
+}
+
+fn bind_shape(
+    return_type: &Type,
+    expected: &Type,
+    parameters: &[String],
+    hints: &mut HashMap<String, Type>,
+) {
     match return_type {
         Type::TypeParameter(name) if parameters.contains(name) => {
             hints
@@ -353,11 +370,11 @@ pub(super) fn bind_expected_shape(
                 Type::Optional(wrapped) => wrapped.as_ref(),
                 other => other,
             };
-            bind_expected_shape(inner, inner_expected, parameters, hints);
+            bind_shape(inner, inner_expected, parameters, hints);
         }
         Type::Array(inner) => {
             if let Type::Array(expected) = expected {
-                bind_expected_shape(inner, expected, parameters, hints);
+                bind_shape(inner, expected, parameters, hints);
             }
         }
         Type::Tuple(elements) => {
@@ -365,7 +382,7 @@ pub(super) fn bind_expected_shape(
                 && elements.len() == expected.len()
             {
                 for (element, expected) in elements.iter().zip(expected) {
-                    bind_expected_shape(element, expected, parameters, hints);
+                    bind_shape(element, expected, parameters, hints);
                 }
             }
         }

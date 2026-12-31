@@ -464,3 +464,39 @@ fn optional_elements_in_the_expected_type_are_kept_for_a_parameter_inside_an_arr
         "fn wrap<T>(values: Array<T>) -> Array<T> {\n    return values\n}\nfn main() {\n    const values: Array<Int8?> = wrap([])\n}\n",
     );
 }
+
+// Codex P2 (PR #202): a bare `nil` waits for evidence that a sibling nested call supplies.
+#[test]
+fn a_bare_nil_waits_for_evidence_from_a_nested_call() {
+    accepts(
+        "fn first<T>(values: Array<T>, value: T) -> T {\n    return value\n}\nfn keep<T>(optional: T?, value: T) -> T {\n    return value\n}\nfn main() {\n    const r = keep(nil, first([], 1))\n    const s: Int = r\n}\n",
+    );
+}
+
+// Codex P2 (PR #202): an expected optional binding lifts a non-optional result, and the
+// element type of the expected array still supplies the parameter.
+#[test]
+fn an_expected_optional_array_supplies_the_element_type_through_lifting() {
+    accepts(
+        "fn wrap<T>(values: Array<T>) -> Array<T> {\n    return values\n}\nfn main() {\n    const values: Array<Int8>? = wrap([])\n}\n",
+    );
+}
+
+// Codex P2 (PR #202, and the approved use of the expected type): a parameter that only the return
+// type determines takes its value from the annotation.
+#[test]
+fn a_parameter_only_in_the_return_type_is_completed_from_the_annotation() {
+    accepts(
+        "fn make<T>(n: Int) -> Array<T> {\n    return []\n}\nfn main() {\n    const values: Array<Int8> = make(1)\n}\n",
+    );
+    let kinds = error_kinds(
+        "fn make<T>(n: Int) -> Array<T> {\n    return []\n}\nfn main() {\n    const values = make(1)\n}\n",
+    );
+    assert!(
+        has(&kinds, |kind| matches!(
+            kind,
+            SemanticErrorKind::CannotInferTypeParameter(_) | SemanticErrorKind::CannotInferArray
+        )),
+        "{kinds:?}"
+    );
+}

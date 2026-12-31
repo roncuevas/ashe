@@ -143,6 +143,16 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
         }
 
+        // A parameter that no argument determines may take its value from the expected type: that
+        // is the approved use of the context. The value then takes part in the return check below.
+        for parameter in &signature.type_parameters {
+            if !failed_pending
+                && !substitutions.contains_key(parameter)
+                && let Some(hint) = hints.get(parameter)
+            {
+                substitutions.insert(parameter.clone(), hint.clone());
+            }
+        }
         for parameter in &signature.type_parameters {
             if !failed_pending && !substitutions.contains_key(parameter) {
                 self.error(
@@ -285,26 +295,31 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
     }
 
-    /// How much an argument depends on defaults when it is typed without context:
-    /// 0 if its type is fixed by its own values, 1 if it contains a literal whose type
-    /// would be a default, and 2 if it needs context (`nil`, an empty array).
+    /// How much an argument depends on defaults or context when it is typed alone:
+    /// 0 if its type is fixed by its own values; 1 if it contains a literal whose type would be a
+    /// default; 2 for a generic call whose own arguments need context, which can still resolve
+    /// its own parameters from its siblings; 3 for a bare `nil` or empty array, which has no
+    /// type of its own. A stalled round types the lowest rank first, so a bare `nil` can wait for
+    /// evidence that a nested call supplies.
     fn default_rank(&self, expression: &Expression) -> u8 {
         if is_literal_like(expression) {
             return 1;
         }
         match &expression.kind {
-            ExpressionKind::NilLiteral => 2,
-            ExpressionKind::ArrayLiteral(elements) if elements.is_empty() => 2,
+            ExpressionKind::NilLiteral => 3,
+            ExpressionKind::ArrayLiteral(elements) if elements.is_empty() => 3,
             ExpressionKind::Call { arguments, .. } => arguments
                 .iter()
                 .map(|argument| self.default_rank(argument))
                 .max()
-                .unwrap_or(0),
+                .unwrap_or(0)
+                .min(2),
             ExpressionKind::LabeledCall { arguments, .. } => arguments
                 .iter()
                 .map(|argument| self.default_rank(&argument.value))
                 .max()
-                .unwrap_or(0),
+                .unwrap_or(0)
+                .min(2),
             _ => 0,
         }
     }
