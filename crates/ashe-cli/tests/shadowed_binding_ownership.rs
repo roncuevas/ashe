@@ -5,6 +5,7 @@ mod common;
 mod driver;
 
 use driver::*;
+use std::collections::BTreeSet;
 
 const HELPERS: &str = r#"
 fn pick(_ x: Int) -> Int? { return x }
@@ -251,4 +252,86 @@ fn a_task_error_does_not_hide_the_surrounding_bindings_from_a_catch() {
         "async fn run() -> Int {\n const s = \"o\\(1)\"\n do { taskgroup { task { const n = try await failing() }\n print(take(s)) } } catch e { print(take(s)) }\n return 0\n}",
         "may have been moved",
     );
+}
+
+/// Renaming a shadowing binding must not change what the analysis says. This
+/// pairs every shadowing construct with every way out of it, the outer
+/// binding's state before it, and moves of the outer binding after it.
+#[test]
+fn renaming_a_shadow_never_changes_the_diagnostics() {
+    let values = ["\"o\\(1)\"", "ready()"];
+    let before = [
+        "",
+        "print(take(s))",
+        "if const z = pick(1) { print(take(s)) }",
+    ];
+    let scopes = [
+        "if const NAME = pick(1) {",
+        "for NAME in 0..<1 {",
+        "for NAME in [1] {",
+        "do { const p = try fail() } catch NAME {",
+    ];
+    let inside = [
+        "",
+        "print(take(NAME))",
+        "break",
+        "continue",
+        "return 0",
+        "const q = try fail()",
+        "throw Failure.failed()",
+        "print(await ready())",
+        "taskgroup { task { const q = try await failing() } }",
+        "if const NAME = pick(2) { break }",
+        "print(take(NAME))\n break",
+        "print(take(NAME))\n const q = try fail()",
+    ];
+    let after = ["", "print(take(s))"];
+    let mut programs = 0;
+    let mut rejected_programs = 0;
+    for value in values {
+        for before in before {
+            for scope in scopes {
+                for inside in inside {
+                    for in_loop in after {
+                        for in_catch in after {
+                            let body = format!(
+                                "async fn run() -> Int {{\n const s = {value}\n {before}\n var i = 0\n do {{\n while i < 2 {{ i = i + 1\n {scope}\n {inside}\n }}\n {in_loop}\n }}\n }} catch e {{ {in_catch} }}\n return take(s)\n}}"
+                            );
+                            let shadowing = diagnostics(&body.replace("NAME", "s"));
+                            let renamed = diagnostics(&body.replace("NAME", "t"));
+                            assert_eq!(shadowing, renamed, "{body}");
+                            programs += 1;
+                            rejected_programs += usize::from(!shadowing.is_empty());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(programs, 1152);
+    // Both outcomes are well represented.
+    assert!(rejected_programs >= 100, "{rejected_programs}");
+    assert!(programs - rejected_programs >= 100, "{rejected_programs}");
+}
+
+/// Each error's line and message. Both spellings of a use after a move count as
+/// one: a join of two "maybe moved" states reports "moved", so the wording
+/// depends on how many joins a state went through.
+fn diagnostics(functions: &str) -> BTreeSet<(usize, String)> {
+    let source = format!("{PRELUDE}\n{HELPERS}\n{functions}\n{MAIN}");
+    let ast = ashe_parser::parse(&source).expect("source parses");
+    match ashe_semantics::analyze(&source, &ast) {
+        Ok(_) => BTreeSet::new(),
+        Err(errors) => errors
+            .iter()
+            .map(|error| {
+                let message = error
+                    .message()
+                    .replace("`t`", "`s`")
+                    .replace("because it may have been moved on another path", "moved")
+                    .replace("after its value was moved", "moved");
+                (error.line, message)
+            })
+            .collect(),
+    }
 }
