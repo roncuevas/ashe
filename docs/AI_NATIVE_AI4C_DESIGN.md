@@ -108,8 +108,8 @@ Comparable mechanisms: swift-syntax identifies a node by tree and index in preor
 
 Ownership is a pure function of the tokens and the index, so nothing is stored:
 
-1. A comment after code on the same line belongs to the outermost statement, member or declaration that ends on that line.
-2. Comment lines directly above one, with no blank line between, belong to it.
+1. A comment after code on the same line belongs to the outermost statement, member or declaration that ends right before it: only spaces and commas in between.
+2. Comment lines directly above one, with no blank line between, belong to it. A `switch` case counts as a member.
 3. Any other comment belongs to the enclosing block or file and stays where it is.
 
 Approved as the first version (C3). Its hard cases, a comment inside a list or between operands, fall under rule 3 and must be in the tests: an edit that would drop such a comment is refused, not silently applied.
