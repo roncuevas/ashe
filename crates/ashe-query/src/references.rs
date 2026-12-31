@@ -570,6 +570,263 @@ impl<'a> Index<'a> {
     }
 }
 
+#[cfg(test)]
+mod differential_tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use ashe_loader::LoadError;
+    use ashe_modules::ModuleSource;
+    use ashe_package::{AccessGrant, AccessPolicy, FileClass, FileOperation};
+
+    use super::*;
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+    struct Fixture(PathBuf);
+
+    impl Fixture {
+        fn new() -> Self {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let root = std::env::temp_dir().join(format!(
+                "reference-differential-{}-{id}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&root);
+            fs::create_dir_all(&root).expect("fixture root");
+            fs::write(
+                root.join("Package.ashe"),
+                "package \"Root\" { version \"0.1.0\" dependencies { package \"Dep\" path \"deps/Dep\" } }\n",
+            )
+            .expect("root manifest");
+            write_package(&root, "Target", "Root", TARGET);
+            write_package(
+                &root,
+                "Other",
+                "Root",
+                "public fn duplicate() -> Int { return 8 }\n",
+            );
+            write_package(
+                &root,
+                "UseA",
+                "Root",
+                "import Target\nfn useA() -> Int { return duplicate() + duplicate() + identity(1) }\n",
+            );
+            write_package(
+                &root,
+                "UseB",
+                "Root",
+                "import Target\nfn useB() -> Int { return duplicate() }\n",
+            );
+            write_package(
+                &root,
+                "UseAlias",
+                "Root",
+                "import Target\nfn count(value: Count) -> Count { return value }\n",
+            );
+            write_package(
+                &root,
+                "UseShadow",
+                "Root",
+                "import Target\nfn shadow(duplicate: Int) -> Int { return duplicate }\n",
+            );
+            write_package(
+                &root.join("deps/Dep"),
+                "Api",
+                "Dep",
+                "public fn duplicate() -> Int { return 9 }\n",
+            );
+            Self(root.canonicalize().expect("canonical fixture root"))
+        }
+
+        fn roots(&self) -> [PathBuf; 2] {
+            [
+                self.0.clone(),
+                self.0
+                    .join("deps/Dep")
+                    .canonicalize()
+                    .expect("canonical dependency"),
+            ]
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const TARGET: &str = "public fn duplicate() -> Int { return 7 }\n\
+public fn identity<T>(value: T) -> T { return value }\n\
+public typealias Count = Int\n";
+
+    fn write_package(root: &Path, module: &str, package: &str, source: &str) {
+        fs::create_dir_all(root.join("Sources")).expect("package sources");
+        if package == "Dep" {
+            fs::write(
+                root.join("Package.ashe"),
+                "package \"Dep\" { version \"0.1.0\" }\n",
+            )
+            .expect("dependency manifest");
+        }
+        fs::write(root.join("Sources").join(format!("{module}.ashe")), source)
+            .expect("module source");
+    }
+
+    fn no_generated(_: &Path, _: &str) -> Result<Vec<ModuleSource>, LoadError> {
+        Ok(Vec::new())
+    }
+
+    fn no_policy_generated(
+        _: &Path,
+        _: &str,
+        _: &AccessPolicy,
+    ) -> Result<Vec<ModuleSource>, LoadError> {
+        Ok(Vec::new())
+    }
+
+    fn restrictive_policy(roots: impl IntoIterator<Item = PathBuf>) -> AccessPolicy {
+        let mut grants = Vec::new();
+        for class in [FileClass::Manifest, FileClass::Source] {
+            for operation in [
+                FileOperation::ReadContent,
+                FileOperation::ResolveSymlink,
+                FileOperation::CheckExistence,
+                FileOperation::QueryMetadata,
+                FileOperation::EnumerateDirectory,
+                FileOperation::DiscoverEntry,
+            ] {
+                grants.push(AccessGrant::new(class, operation));
+            }
+        }
+        AccessPolicy::restrictive(roots, grants).expect("valid fixture policy")
+    }
+
+    fn global_index_answer(snapshot: &Snapshot, id: &str) -> Result<References, QueryError> {
+        let modules = snapshot.project.modules();
+        let root = snapshot.project.root_name();
+        let index = Index::new(modules, root);
+        let record = index
+            .records
+            .values()
+            .find(|record| record.id.canonical() == id)
+            .ok_or_else(|| QueryError::UnknownSymbol(id.to_owned()))?;
+        let all = all_uses(snapshot, &index, root);
+        let target_id = record.id.canonical();
+        let found = all.get(&target_id).cloned().unwrap_or_default();
+        let definition = index.place(record.file.as_str(), index.definition_range(record));
+        let references = found
+            .into_iter()
+            .map(|(file, start, end)| index.place(file, Span { start, end }))
+            .collect::<Vec<_>>();
+        let files = std::iter::once(&definition)
+            .chain(&references)
+            .map(|place| place.file.as_str())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|file| (file.to_owned(), file_digest(&index.files[file].source)))
+            .collect();
+
+        Ok(References {
+            target: Target {
+                id: target_id,
+                kind: record.id.kind.as_str(),
+                name: record.id.name.clone(),
+            },
+            definition,
+            references,
+            related: None,
+            files,
+        })
+    }
+
+    #[test]
+    fn direct_top_level_queries_match_the_global_index() {
+        let fixture = Fixture::new();
+        let facts = Facts {
+            references: true,
+            ..Facts::default()
+        };
+        let permissive = Snapshot::load(&fixture.0, &no_generated, facts)
+            .unwrap_or_else(|_| panic!("permissive load"));
+        let policy = restrictive_policy(fixture.roots());
+        let restrictive =
+            Snapshot::load_with_policy(&fixture.0, &no_policy_generated, facts, &policy)
+                .unwrap_or_else(|_| panic!("authorized restrictive load"));
+
+        for id in [
+            "Root.Target#function:duplicate",
+            "Root.Target#function:identity",
+            "Root.Target#typealias:Count",
+            "Root.Other#function:duplicate",
+            "Dep.Api#function:duplicate",
+        ] {
+            let query = ReferenceQuery::Symbol(id.to_owned());
+            let expected = global_index_answer(&permissive, id)
+                .unwrap_or_else(|_| panic!("global index answer"));
+            let permissive_answer = permissive
+                .references(&query)
+                .unwrap_or_else(|_| panic!("permissive answer"));
+            let restrictive_answer = restrictive
+                .references(&query)
+                .unwrap_or_else(|_| panic!("restrictive answer"));
+            assert_eq!(permissive_answer, expected, "permissive query {id}");
+            assert_eq!(restrictive_answer, expected, "restrictive query {id}");
+            if id == "Root.Target#function:duplicate" {
+                assert_eq!(expected.references.len(), 3);
+                assert_eq!(
+                    expected
+                        .references
+                        .iter()
+                        .map(|place| (place.file.as_str(), place.range.start))
+                        .collect::<BTreeSet<_>>()
+                        .len(),
+                    3,
+                    "uses are deduplicated and ordered by source location"
+                );
+                assert_eq!(
+                    expected
+                        .references
+                        .iter()
+                        .map(|place| place.file.as_str())
+                        .collect::<Vec<_>>(),
+                    [
+                        "Sources/UseA.ashe",
+                        "Sources/UseA.ashe",
+                        "Sources/UseB.ashe"
+                    ],
+                    "root uses exclude homonymous declarations in other modules and packages"
+                );
+                assert!(expected.references.windows(2).all(|pair| {
+                    (&pair[0].file, pair[0].range.start) < (&pair[1].file, pair[1].range.start)
+                }));
+            }
+            if id == "Root.Target#typealias:Count" {
+                assert_eq!(expected.references.len(), 2);
+            }
+            if id == "Root.Other#function:duplicate" || id == "Dep.Api#function:duplicate" {
+                assert!(expected.references.is_empty());
+            }
+        }
+
+        let id = "Root.Target#function:absent";
+        let query = ReferenceQuery::Symbol(id.to_owned());
+        assert!(matches!(
+            permissive.references(&query),
+            Err(QueryError::UnknownSymbol(found)) if found == id
+        ));
+        assert!(matches!(
+            restrictive.references(&query),
+            Err(QueryError::UnknownSymbol(found)) if found == id
+        ));
+        assert!(matches!(
+            global_index_answer(&permissive, id),
+            Err(QueryError::UnknownSymbol(found)) if found == id
+        ));
+    }
+}
+
 /// Every name declared by a module, borrowed from it so that index keys need no
 /// allocation. A set, because each of the module's records looks its name up.
 fn declared_names(module: &ModuleSource) -> HashSet<&str> {
