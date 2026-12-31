@@ -13,9 +13,19 @@ name = "ashe-ast"
 version = "0.1.0"
 
 [[package]]
+name = "ashe-fmt"
+version = "0.1.0"
+dependencies = [
+ "ashe-ast",
+ "ashe-lexer",
+ "ashe-parser",
+]
+
+[[package]]
 name = "ashe-fuzz"
 version = "0.0.0"
 dependencies = [
+ "ashe-fmt",
  "ashe-lexer",
  "ashe-package",
  "ashe-parser",

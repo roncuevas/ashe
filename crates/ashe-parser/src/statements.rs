@@ -273,6 +273,7 @@ impl Parser<'_, '_> {
         let mut cases = Vec::new();
         while self.check(TokenKind::Case) || self.is_default_branch() {
             let is_default = self.is_default_branch();
+            self.note_switch_label(self.current_token().span.start);
             let (case_name, case_start, case_end) = if is_default {
                 let default = self.advance();
                 (None, default.span.start, default.span.end)
@@ -301,6 +302,7 @@ impl Parser<'_, '_> {
                         }
                     }
                 }
+                self.note_list_end(TokenKind::RightParen);
                 end = self
                     .expect(TokenKind::RightParen, "`)` after enum payload bindings")?
                     .span
@@ -443,6 +445,7 @@ impl Parser<'_, '_> {
             }
             elements.push(self.binding_pattern()?);
         }
+        self.note_list_end(TokenKind::RightParen);
         let end = self
             .expect(TokenKind::RightParen, "`)` after tuple binding pattern")?
             .span

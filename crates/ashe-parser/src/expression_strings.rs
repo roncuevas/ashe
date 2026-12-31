@@ -200,6 +200,8 @@ impl Parser<'_, '_> {
             current: 0,
             split_closer: None,
             interpolation_depth: self.interpolation_depth + 1,
+            // The inside of a literal is never formatted.
+            roles: None,
         };
         let expression = parser.expression(0)?;
         if !parser.check(TokenKind::Eof) {

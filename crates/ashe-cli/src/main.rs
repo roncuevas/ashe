@@ -10,6 +10,7 @@ mod bridge_recipe;
 mod commands;
 mod context_command;
 mod diagnostics;
+mod fmt_command;
 mod module_loader;
 mod package_cli;
 mod profile;
@@ -53,6 +54,9 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
     let raw_arguments = arguments.collect::<Vec<_>>();
     if command == OsStr::new("bridge") {
         return bridge_recipe::run(&raw_arguments);
+    }
+    if command == OsStr::new("fmt") {
+        return fmt_command::run(&raw_arguments);
     }
     if command == OsStr::new("context") {
         return context_command::run(&raw_arguments);
@@ -496,6 +500,7 @@ fn usage() {
     );
     println!("       ashe build [<package-root>] [-o <output-file>] [--release] [--locked]");
     println!("       ashe run [<source-file-or-package-root>] [--release] [--locked]");
+    println!("       ashe fmt [--check] [<file.ashe> | <directory>]");
     println!("       ashe init");
     println!("       ashe test [--locked]");
     println!("       ashe bridge plan <AsheBridge.toml>");
