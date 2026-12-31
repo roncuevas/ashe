@@ -2,10 +2,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use ashe_loader::LoadError;
+use ashe_loader::{LoadError, LockPolicy, load_project_sources_with_policy};
 use ashe_modules::ModuleSource;
-use ashe_package::{AccessGrant, AccessPolicy, FileClass, FileOperation};
-use ashe_query::{Facts, ReferenceQuery, Snapshot};
+use ashe_package::{
+    AccessGrant, AccessPolicy, FileClass, FileOperation, resolve_graph_with_policy,
+};
+use ashe_query::{Facts, QueryError, ReferenceQuery, Snapshot};
+use ashe_semantics::analyze_recording;
 
 const QUESTIONS: usize = 10;
 
@@ -17,64 +20,109 @@ fn main() {
     let warmups = env_count("ASHE_QUERY_BENCH_WARMUPS", 3);
     let samples = env_count("ASHE_QUERY_BENCH_SAMPLES", 30);
     let fresh_requests = env_count("ASHE_QUERY_BENCH_FRESH_REQUESTS", 3);
+    let phase_samples = env_count("ASHE_QUERY_BENCH_PHASE_SAMPLES", 0);
     let mode = std::env::var("ASHE_QUERY_BENCH_MODE").unwrap_or_else(|_| "restrictive".into());
+    let workload = std::env::var("ASHE_QUERY_BENCH_WORKLOAD").unwrap_or_else(|_| "symbols".into());
+    assert!(matches!(workload.as_str(), "symbols" | "references" | "missing"));
     println!(
-        "host_os={} arch={} mode={mode} warmups={warmups} samples={samples} questions={QUESTIONS} fresh_requests={fresh_requests}",
+        "host_os={} arch={} mode={mode} workload={workload} warmups={warmups} samples={samples} questions={QUESTIONS} fresh_requests={fresh_requests} phase_samples={phase_samples}",
         std::env::consts::OS,
         std::env::consts::ARCH,
     );
     for files in sizes {
-        measure(files, &mode, warmups, samples, fresh_requests);
+        measure(
+            files,
+            &mode,
+            &workload,
+            warmups,
+            samples,
+            fresh_requests,
+            phase_samples,
+        );
     }
 }
 
-fn measure(files: usize, mode: &str, warmups: usize, samples: usize, fresh_request_count: usize) {
-    let fixture = fixture(files);
+fn measure(
+    files: usize,
+    mode: &str,
+    workload: &str,
+    warmups: usize,
+    samples: usize,
+    fresh_request_count: usize,
+    phase_samples: usize,
+) {
+    let fixture = fixture(files, workload);
     let policy = match mode {
         "permissive" => AccessPolicy::permissive(),
         "restrictive" => policy(&fixture.roots),
         _ => panic!("ASHE_QUERY_BENCH_MODE must be permissive or restrictive"),
     };
     let queries = (0..QUESTIONS.min(files.div_ceil(3)))
-        .map(|local| {
-            ReferenceQuery::Symbol(format!("Root.file{local:05}#function:symbol0_{local:05}"))
+        .map(|local| match workload {
+            "symbols" => {
+                ReferenceQuery::Symbol(format!("Root.file{local:05}#function:symbol0_{local:05}"))
+            }
+            "references" => ReferenceQuery::Symbol(format!("Root.Shared#function:shared{local:02}")),
+            "missing" => {
+                ReferenceQuery::Symbol(format!("Root.file00000#function:missing{local:02}"))
+            }
+            _ => unreachable!(),
         })
         .collect::<Vec<_>>();
 
     for _ in 0..warmups {
         let snapshot = load(&fixture.root, &policy, files);
-        answer_one(&snapshot, &queries[0], 0, files);
-        answer_all(&snapshot, &queries, files);
-        fresh_requests(&fixture.root, &policy, &queries, files, fresh_request_count);
+        answer_one(&snapshot, &queries[0], 0, files, workload);
+        answer_all(&snapshot, &queries, files, workload);
+        fresh_requests(
+            &fixture.root,
+            &policy,
+            &queries,
+            files,
+            fresh_request_count,
+            workload,
+        );
     }
 
     let mut load_ms = Vec::with_capacity(samples);
     let mut one_question_ms = Vec::with_capacity(samples);
     let mut one_snapshot_questions_ms = Vec::with_capacity(samples);
     let mut fresh_requests_ms = Vec::with_capacity(samples);
+    let mut snapshot_drop_ms = Vec::with_capacity(samples);
     for _ in 0..samples {
         let started = Instant::now();
         let snapshot = load(&fixture.root, &policy, files);
         load_ms.push(elapsed_ms(started));
 
         let started = Instant::now();
-        answer_one(&snapshot, &queries[0], 0, files);
+        answer_one(&snapshot, &queries[0], 0, files, workload);
         one_question_ms.push(elapsed_ms(started));
 
         let started = Instant::now();
-        answer_all(&snapshot, &queries, files);
+        answer_all(&snapshot, &queries, files, workload);
         one_snapshot_questions_ms.push(elapsed_ms(started));
 
         let started = Instant::now();
-        fresh_requests(&fixture.root, &policy, &queries, files, fresh_request_count);
+        fresh_requests(
+            &fixture.root,
+            &policy,
+            &queries,
+            files,
+            fresh_request_count,
+            workload,
+        );
         fresh_requests_ms.push(elapsed_ms(started));
+
+        let started = Instant::now();
+        drop(snapshot);
+        snapshot_drop_ms.push(elapsed_ms(started));
     }
 
-    println!("files={files} roots={} mode={mode}", fixture.roots.len());
+    println!("files={files} roots={} mode={mode} workload={workload}", fixture.roots.len());
     stats("snapshot_load_ms", &load_ms);
     stats("one_snapshot_one_reference_question_ms", &one_question_ms);
     stats(
-        "one_snapshot_10_reference_questions_ms",
+        "one_snapshot_10_queries_ms",
         &one_snapshot_questions_ms,
     );
     if fresh_request_count > 0 {
@@ -83,13 +131,59 @@ fn measure(files: usize, mode: &str, warmups: usize, samples: usize, fresh_reque
             &fresh_requests_ms,
         );
     }
+    stats("snapshot_drop_ms", &snapshot_drop_ms);
     println!("snapshot_load_samples_ms={load_ms:?}");
     println!("one_question_samples_ms={one_question_ms:?}");
     println!("one_snapshot_questions_samples_ms={one_snapshot_questions_ms:?}");
     if fresh_request_count > 0 {
         println!("fresh_requests_samples_ms={fresh_requests_ms:?}");
     }
+    println!("snapshot_drop_samples_ms={snapshot_drop_ms:?}");
+    if phase_samples > 0 {
+        measure_phases(&fixture.root, &policy, files, phase_samples);
+    }
     let _ = fs::remove_dir_all(fixture.base);
+}
+
+fn measure_phases(root: &Path, policy: &AccessPolicy, files: usize, samples: usize) {
+    let (mut graph_ms, mut loader_ms, mut resolver_ms, mut semantic_ms, mut snapshot_ms) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for _ in 0..samples {
+        let started = Instant::now();
+        let graph = resolve_graph_with_policy(root, policy)
+            .unwrap_or_else(|_| panic!("graph resolution failed for {files} files"));
+        graph_ms.push(elapsed_ms(started));
+        drop(graph);
+
+        let started = Instant::now();
+        let loaded = load_project_sources_with_policy(root, LockPolicy::Ignore, &no_generated, policy)
+            .unwrap_or_else(|_| panic!("source loading failed for {files} files"));
+        loader_ms.push(elapsed_ms(started));
+
+        let started = Instant::now();
+        let (resolved, _) = loaded
+            .resolve_recording()
+            .unwrap_or_else(|_| panic!("module resolution failed for {files} files"));
+        resolver_ms.push(elapsed_ms(started));
+
+        let started = Instant::now();
+        let library = !resolved.program.functions.iter().any(|function| function.name == "main");
+        let (analysis, _) = analyze_recording(&resolved.source, &resolved.program, library)
+            .unwrap_or_else(|_| panic!("semantic analysis failed for {files} files"));
+        semantic_ms.push(elapsed_ms(started));
+        drop((analysis, resolved));
+
+        let started = Instant::now();
+        let snapshot = load(root, policy, files);
+        snapshot_ms.push(elapsed_ms(started));
+        drop(snapshot);
+    }
+    stats("package_graph_resolution_ms", &graph_ms);
+    stats("loader_discovery_read_lex_parse_ms", &loader_ms);
+    stats("module_resolver_ms", &resolver_ms);
+    stats("semantic_analysis_recording_ms", &semantic_ms);
+    stats("snapshot_end_to_end_ms", &snapshot_ms);
+    println!("phase_samples={{graph:{graph_ms:?},loader:{loader_ms:?},resolver:{resolver_ms:?},semantic:{semantic_ms:?},snapshot:{snapshot_ms:?}}}");
 }
 
 fn load(root: &Path, policy: &AccessPolicy, files: usize) -> Snapshot {
@@ -106,41 +200,86 @@ fn load(root: &Path, policy: &AccessPolicy, files: usize) -> Snapshot {
     .unwrap_or_else(|_| panic!("policy-aware load failed for {files} files"))
 }
 
-fn answer_all(snapshot: &Snapshot, queries: &[ReferenceQuery], files: usize) {
+fn answer_all(snapshot: &Snapshot, queries: &[ReferenceQuery], files: usize, workload: &str) {
     for (local, query) in queries.iter().enumerate() {
-        answer_one(snapshot, query, local, files);
+        answer_one(snapshot, query, local, files, workload);
     }
 }
 
-fn answer_one(snapshot: &Snapshot, query: &ReferenceQuery, local: usize, files: usize) {
+fn answer_one(
+    snapshot: &Snapshot,
+    query: &ReferenceQuery,
+    local: usize,
+    files: usize,
+    workload: &str,
+) {
+    if workload == "missing" {
+        let expected = match query {
+            ReferenceQuery::Symbol(id) => id,
+            ReferenceQuery::Position { .. } => unreachable!(),
+        };
+        assert!(matches!(
+            snapshot.references(query),
+            Err(QueryError::UnknownSymbol(id)) if id == *expected
+        ));
+        return;
+    }
     let answer = snapshot
         .references(query)
         .unwrap_or_else(|_| panic!("reference query {local} failed for {files} files"));
-    let name = format!("symbol0_{local:05}");
+    let (name, expected_file, expected_references) = if workload == "references" {
+        let root_references = (0..files)
+            .filter(|index| index % 3 == 0)
+            .filter(|index| (index / 3) % QUESTIONS == local)
+            .count();
+        (format!("shared{local:02}"), "Sources/Shared.ashe", root_references)
+    } else {
+        (format!("symbol0_{local:05}"), "Sources/file00000.ashe", 0)
+    };
     assert_eq!(
         answer.target.id,
-        format!("Root.file{local:05}#function:{name}")
+        if workload == "references" {
+            format!("Root.Shared#function:{name}")
+        } else {
+            format!("Root.file{local:05}#function:{name}")
+        }
     );
     assert_eq!(answer.target.name, name);
     assert_eq!(
         answer.definition.file,
-        format!("Sources/file{local:05}.ashe")
+        if workload == "references" {
+            expected_file.to_owned()
+        } else {
+            format!("Sources/file{local:05}.ashe")
+        }
     );
-    assert_eq!(answer.references.len(), 0);
+    assert_eq!(answer.references.len(), expected_references);
     assert_eq!(answer.related, None);
-    assert_eq!(answer.definition.range.start, 3);
-    assert_eq!(answer.definition.range.end, 3 + name.len());
+    if workload == "symbols" {
+        assert_eq!(answer.definition.range.start, 3);
+    }
+    assert_eq!(answer.definition.range.end, answer.definition.range.start + name.len());
     assert_eq!(
         snapshot.text(&answer.definition.file, answer.definition.range),
         Some(name.as_str())
     );
-    assert_eq!(
-        answer.files,
-        vec![(
-            answer.definition.file.clone(),
-            snapshot.digest(&answer.definition.file).unwrap()
-        )]
-    );
+    if workload == "references" {
+        assert_eq!(answer.files.len(), expected_references + 1);
+        for (file, digest) in &answer.files {
+            assert_eq!(snapshot.digest(file).as_ref(), Some(digest));
+        }
+        assert!(answer.references.iter().all(|place| {
+            snapshot.text(&place.file, place.range) == Some(name.as_str())
+        }));
+    } else {
+        assert_eq!(
+            answer.files,
+            vec![(
+                answer.definition.file.clone(),
+                snapshot.digest(&answer.definition.file).unwrap()
+            )]
+        );
+    }
 }
 
 fn fresh_requests(
@@ -149,10 +288,11 @@ fn fresh_requests(
     queries: &[ReferenceQuery],
     files: usize,
     requests: usize,
+    workload: &str,
 ) {
     for _ in 0..requests {
         let snapshot = load(root, policy, files);
-        answer_all(&snapshot, queries, files);
+        answer_all(&snapshot, queries, files, workload);
     }
 }
 
@@ -172,7 +312,7 @@ struct Fixture {
     roots: Vec<PathBuf>,
 }
 
-fn fixture(files: usize) -> Fixture {
+fn fixture(files: usize, workload: &str) -> Fixture {
     let base =
         std::env::temp_dir().join(format!("ashe-query-infra-{}-{files}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
@@ -185,16 +325,31 @@ fn fixture(files: usize) -> Fixture {
     for (root, manifest) in roots.iter().zip(manifests) {
         fs::create_dir_all(root.join("Sources")).expect("create source directory");
         fs::write(root.join("Package.ashe"), manifest).expect("write package manifest");
+        if workload == "references" {
+            let declarations = (0..QUESTIONS)
+                .map(|index| format!("public fn shared{index:02}() -> Int {{ return {index} }}\n"))
+                .collect::<String>();
+            fs::write(root.join("Sources/Shared.ashe"), declarations)
+                .expect("write shared declaration module");
+        }
     }
     for index in 0..files {
         let package = index % roots.len();
         let local = index / roots.len();
         let name = format!("symbol{package}_{local:05}");
+        let source = if workload == "references" {
+            format!(
+                "import Shared\nfn {name}() -> Int {{ return shared{:02}() }}\n",
+                local % QUESTIONS
+            )
+        } else {
+            format!("fn {name}() -> Int {{ return {index} }}\n")
+        };
         fs::write(
             roots[package]
                 .join("Sources")
                 .join(format!("file{local:05}.ashe")),
-            format!("fn {name}() -> Int {{ return {index} }}\n"),
+            source,
         )
         .expect("write source file");
     }

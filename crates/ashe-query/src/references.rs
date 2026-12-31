@@ -161,23 +161,22 @@ fn references(
     root_name: &str,
     query: &ReferenceQuery,
 ) -> Result<References, QueryError> {
-    let index = Index::new(modules, root_name);
+    let direct_record = match query {
+        ReferenceQuery::Symbol(id) if is_top_level_id(id) => Some(
+            top_level_record(modules, id).ok_or_else(|| QueryError::UnknownSymbol(id.clone()))?,
+        ),
+        ReferenceQuery::Symbol(_) | ReferenceQuery::Position { .. } => None,
+    };
+    let index = if direct_record.is_some() {
+        Index::without_records(modules, root_name)
+    } else {
+        Index::new(modules, root_name)
+    };
+    let uses = match query {
+        ReferenceQuery::Position { .. } => Some(all_uses(snapshot, &index, root_name)),
+        ReferenceQuery::Symbol(_) => None,
+    };
 
-    // Every use in the root package, by target identity.
-    let mut uses = BTreeMap::<String, BTreeSet<(&str, usize, usize)>>::new();
-    for reference in &snapshot.references {
-        let module = index.modules[&reference.module];
-        if reference.module.package != root_name || is_generated(module) {
-            continue;
-        }
-        let range = index.name_range(module, reference.span, &reference.name, reference.kind);
-        let record = &index.records[&(&reference.target, kind(reference.kind), &*reference.name)];
-        uses.entry(record.id.canonical()).or_default().insert((
-            &module.display_path,
-            range.start,
-            range.end,
-        ));
-    }
     // Naming every binding costs time, so only a query that can name one does.
     let mut bindings = match query {
         ReferenceQuery::Symbol(id) if !id.contains('/') => Vec::new(),
@@ -188,6 +187,7 @@ fn references(
         name.0 == file && (name.1..name.2).contains(&offset)
     };
     let record = match query {
+        ReferenceQuery::Symbol(_) if direct_record.is_some() => direct_record.as_ref(),
         ReferenceQuery::Symbol(id) => index
             .records
             .values()
@@ -196,13 +196,23 @@ fn references(
             let name = index.definition_range(record);
             at(*offset, file, (&record.file, name.start, name.end))
                 || uses
-                    .get(&record.id.canonical())
+                    .as_ref()
+                    .and_then(|uses| uses.get(&record.id.canonical()))
                     .is_some_and(|set| set.iter().any(|u| at(*offset, file, *u)))
         }),
     };
     let (target, file, range, found, related) = if let Some(record) = record {
         let id = record.id.canonical();
-        let found = uses.remove(&id).unwrap_or_default();
+        let found = match query {
+            ReferenceQuery::Symbol(_) if direct_record.is_some() => {
+                uses_for_record(snapshot, &index, root_name, record)
+            }
+            _ => uses
+                .as_ref()
+                .and_then(|uses| uses.get(&id))
+                .cloned()
+                .unwrap_or_default(),
+        };
         let target = Target {
             id,
             kind: record.id.kind.as_str(),
@@ -303,6 +313,73 @@ fn references(
     })
 }
 
+fn all_uses<'a>(
+    snapshot: &Snapshot,
+    index: &Index<'a>,
+    root_name: &str,
+) -> BTreeMap<String, BTreeSet<(&'a str, usize, usize)>> {
+    let mut uses = BTreeMap::<String, BTreeSet<(&str, usize, usize)>>::new();
+    for reference in &snapshot.references {
+        let module = index.modules[&reference.module];
+        if reference.module.package != root_name || is_generated(module) {
+            continue;
+        }
+        let range = index.name_range(module, reference.span, &reference.name, reference.kind);
+        let record = &index.records[&(&reference.target, kind(reference.kind), &*reference.name)];
+        uses.entry(record.id.canonical()).or_default().insert((
+            &module.display_path,
+            range.start,
+            range.end,
+        ));
+    }
+    uses
+}
+
+fn uses_for_record<'a>(
+    snapshot: &Snapshot,
+    index: &Index<'a>,
+    root_name: &str,
+    record: &SymbolRecord,
+) -> BTreeSet<(&'a str, usize, usize)> {
+    snapshot
+        .references
+        .iter()
+        .filter(|reference| {
+            reference.module.package == root_name
+                && reference.target.package == record.id.package
+                && reference.target.logical_path == record.id.module
+                && kind(reference.kind) == record.id.kind
+                && reference.name == record.id.name
+        })
+        .filter_map(|reference| {
+            let module = index.modules[&reference.module];
+            (!is_generated(module)).then(|| {
+                let range =
+                    index.name_range(module, reference.span, &reference.name, reference.kind);
+                (module.display_path.as_str(), range.start, range.end)
+            })
+        })
+        .collect()
+}
+
+fn top_level_record(modules: &[ModuleSource], id: &str) -> Option<SymbolRecord> {
+    let (scope, _) = id.split_once('#')?;
+    let module = modules
+        .iter()
+        .find(|module| module.id.qualified_display() == scope)?;
+    let mut records = Vec::new();
+    push_module(module, &OnceCell::new(), &mut records);
+    records
+        .into_iter()
+        .find(|record| record.id.canonical() == id)
+}
+
+fn is_top_level_id(id: &str) -> bool {
+    id.split_once('#')
+        .and_then(|(_, declaration)| declaration.split_once(':'))
+        .is_some_and(|(_, name)| !name.contains('.') && !name.contains('/'))
+}
+
 /// Hex SHA-256 of the bytes the compiler consumed.
 pub(crate) fn file_digest(source: &str) -> String {
     let digest = Sha256::digest(source.as_bytes());
@@ -339,24 +416,34 @@ pub(crate) struct Index<'a> {
 
 impl<'a> Index<'a> {
     pub(crate) fn new(modules: &'a [ModuleSource], root: &'a str) -> Self {
+        Self::build(modules, root, true)
+    }
+
+    fn without_records(modules: &'a [ModuleSource], root: &'a str) -> Self {
+        Self::build(modules, root, false)
+    }
+
+    fn build(modules: &'a [ModuleSource], root: &'a str, with_records: bool) -> Self {
         let mut records = BTreeMap::new();
         let positions: HashMap<&str, OnceCell<Positions>> = modules
             .iter()
             .map(|module| (module.display_path.as_str(), OnceCell::new()))
             .collect();
-        for module in modules {
-            let mut declared = Vec::new();
-            push_module(
-                module,
-                &positions[module.display_path.as_str()],
-                &mut declared,
-            );
-            let names = declared_names(module);
-            for record in declared {
-                let name = *names
-                    .get(record.id.name.as_str())
-                    .expect("a record names a declaration of its module");
-                records.insert((&module.id, record.id.kind, name), record);
+        if with_records {
+            for module in modules {
+                let mut declared = Vec::new();
+                push_module(
+                    module,
+                    &positions[module.display_path.as_str()],
+                    &mut declared,
+                );
+                let names = declared_names(module);
+                for record in declared {
+                    let name = *names
+                        .get(record.id.name.as_str())
+                        .expect("a record names a declaration of its module");
+                    records.insert((&module.id, record.id.kind, name), record);
+                }
             }
         }
         Self {

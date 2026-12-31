@@ -12,10 +12,12 @@ from pathlib import Path
 import platform
 import random
 import re
+import resource
 import subprocess
+import tempfile
 
 
-QUERY = re.compile(r"one_snapshot_10_reference_questions_ms p50=([0-9.]+) p95=([0-9.]+)")
+QUERY = re.compile(r"one_snapshot_10_queries_ms p50=([0-9.]+) p95=([0-9.]+)")
 
 
 def percentile(values: list[float], fraction: float) -> float:
@@ -32,7 +34,7 @@ def tool_version(command: str) -> str:
     return result.stdout.strip().splitlines()[0]
 
 
-def sample(binary: Path, files: int, mode: str) -> tuple[float, str]:
+def sample(binary: Path, files: int, mode: str, workload: str) -> tuple[float, str, int]:
     environment = os.environ.copy()
     environment.update(
         {
@@ -41,36 +43,67 @@ def sample(binary: Path, files: int, mode: str) -> tuple[float, str]:
             "ASHE_QUERY_BENCH_SAMPLES": "1",
             "ASHE_QUERY_BENCH_FRESH_REQUESTS": "0",
             "ASHE_QUERY_BENCH_MODE": mode,
+            "ASHE_QUERY_BENCH_WORKLOAD": workload,
         }
     )
-    result = subprocess.run([str(binary)], capture_output=True, text=True, env=environment, check=False)
-    if result.returncode or result.stderr:
-        raise RuntimeError(f"{binary} failed for {files} files: {result.stderr[-1000:]}")
-    match = QUERY.search(result.stdout)
+    with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as stdout_file, tempfile.TemporaryFile(
+        mode="w+t", encoding="utf-8"
+    ) as stderr_file:
+        process = subprocess.Popen(
+            [str(binary)], stdout=stdout_file, stderr=stderr_file, text=True, env=environment
+        )
+        _, status, usage = os.wait4(process.pid, 0)
+        process.returncode = os.waitstatus_to_exitcode(status)
+        stdout_file.seek(0)
+        stderr_file.seek(0)
+        stdout, stderr = stdout_file.read(), stderr_file.read()
+    if process.returncode or stderr:
+        raise RuntimeError(f"{binary} failed for {files} files: {stderr[-1000:]}")
+    match = QUERY.search(stdout)
     if not match:
-        raise RuntimeError(f"missing query measurement in output from {binary}: {result.stdout!r}")
-    return float(match.group(1)), result.stdout
+        raise RuntimeError(f"missing query measurement in output from {binary}: {stdout!r}")
+    rss_bytes = usage.ru_maxrss if platform.system() == "Darwin" else usage.ru_maxrss * 1024
+    return float(match.group(1)), stdout, rss_bytes
 
 
 def compare_size(
-    baseline: Path, candidate: Path, files: int, mode: str, pairs: int, seed: int
+    baseline: Path,
+    candidate: Path,
+    files: int,
+    mode: str,
+    workload: str,
+    pairs: int,
+    seed: int,
 ) -> dict:
     randomizer = random.Random(seed + files)
-    baseline_ms, candidate_ms, raw = [], [], []
+    baseline_ms, candidate_ms, baseline_rss, candidate_rss, raw = [], [], [], [], []
     for round_index in range(pairs):
         order = [("baseline", baseline), ("candidate", candidate)]
         randomizer.shuffle(order)
         results = {}
         for name, binary in order:
-            elapsed, stdout = sample(binary, files, mode)
+            elapsed, stdout, rss_bytes = sample(binary, files, mode, workload)
             results[name] = elapsed
-            raw.append({"round": round_index, "variant": name, "ms": elapsed, "stdout": stdout})
+            if name == "baseline":
+                baseline_rss.append(rss_bytes)
+            else:
+                candidate_rss.append(rss_bytes)
+            raw.append(
+                {
+                    "round": round_index,
+                    "variant": name,
+                    "ms": elapsed,
+                    "max_rss_bytes": rss_bytes,
+                    "stdout": stdout,
+                }
+            )
         baseline_ms.append(results["baseline"])
         candidate_ms.append(results["candidate"])
     deltas = [after - before for before, after in zip(baseline_ms, candidate_ms)]
     return {
         "files": files,
         "mode": mode,
+        "workload": workload,
         "questions_per_sample": 10,
         "pairs": pairs,
         "baseline_ms": {
@@ -82,6 +115,16 @@ def compare_size(
             "p50": percentile(candidate_ms, 0.50),
             "p95": percentile(candidate_ms, 0.95),
             "samples": candidate_ms,
+        },
+        "baseline_max_rss_bytes": {
+            "p50": percentile(baseline_rss, 0.50),
+            "p95": percentile(baseline_rss, 0.95),
+            "samples": baseline_rss,
+        },
+        "candidate_max_rss_bytes": {
+            "p50": percentile(candidate_rss, 0.50),
+            "p95": percentile(candidate_rss, 0.95),
+            "samples": candidate_rss,
         },
         "paired_delta_candidate_minus_baseline_ms": deltas,
         "paired_delta_median_ms": percentile(deltas, 0.50),
@@ -97,6 +140,9 @@ def main() -> int:
     parser.add_argument("--candidate-revision", required=True)
     parser.add_argument("--sizes", default="100,1000,10000")
     parser.add_argument("--mode", choices=("permissive", "restrictive"), default="restrictive")
+    parser.add_argument(
+        "--workload", choices=("symbols", "references", "missing"), default="symbols"
+    )
     parser.add_argument("--pairs", type=int, default=30)
     parser.add_argument("--seed", type=int, default=20261230)
     parser.add_argument("--output", type=Path, required=True)
@@ -116,14 +162,32 @@ def main() -> int:
         },
         "warmups": 0,
         "filesystem_state": "fixture rewritten and loaded before each timed query batch; OS cache state not cold",
-        "fixture": "three-package transitive graph with one small function per source; three authorized roots",
+        "fixture": (
+            "three-package transitive graph with one small function per source; three authorized roots"
+            if args.workload != "references"
+            else "three-package transitive graph; each package has ten shared declarations and source modules call them round-robin"
+        ),
         "mode": args.mode,
-        "correctness": "each binary independently asserts target identity, path, spans, no references, and source digest for ten queries",
+        "workload": args.workload,
+        "correctness": (
+            "each binary independently asserts UnknownSymbol for ten absent targets"
+            if args.workload == "missing"
+            else "each binary independently asserts target identity, path, exact source text at spans, "
+            "reference counts and file digests for ten queries"
+        ),
         "baseline": {"revision": args.baseline_revision, "sha256": sha256(baseline)},
         "candidate": {"revision": args.candidate_revision, "sha256": sha256(candidate)},
         "seed": args.seed,
         "results": [
-            compare_size(baseline, candidate, size, args.mode, args.pairs, args.seed)
+            compare_size(
+                baseline,
+                candidate,
+                size,
+                args.mode,
+                args.workload,
+                args.pairs,
+                args.seed,
+            )
             for size in sizes
         ],
         "limitations": [
@@ -131,6 +195,8 @@ def main() -> int:
             "timings exclude process startup, fixture creation, loading, resolution, and analysis",
             "RSS, allocation counts, and filesystem syscall counts are not collected",
             "single macOS ARM64 host; p95 is exploratory at this sample count",
+            "maximum RSS is per child process and includes fixture generation and snapshot loading",
+            "allocation counts and filesystem syscall counts are unavailable on this host",
         ],
     }
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
