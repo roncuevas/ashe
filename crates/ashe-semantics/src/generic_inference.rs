@@ -340,11 +340,13 @@ pub(super) fn bind_expected_shape(
     parameters: &[String],
     hints: &mut HashMap<String, Type>,
 ) {
-    // Assignment lifts a non-optional result into an optional binding (`Array<Int8>` into
-    // `Array<Int8>?`). Only that outer wrapper is removed here; optionals nested in the expected
-    // type belong to the parameters and are kept.
+    // Assignment lifts a non-optional structural result into an optional binding (`Array<Int8>`
+    // into `Array<Int8>?`). Only that outer wrapper is removed here; optionals nested in the
+    // expected type belong to the parameters and are kept.
+    // A bare parameter keeps the whole expected type: an optional there may be the parameter itself
+    // (`identity(nil)` into `Int8?` gives `T = Int8?`).
     let expected = match (return_type, expected) {
-        (Type::Optional(_), _) => expected,
+        (Type::Optional(_) | Type::TypeParameter(_), _) => expected,
         (_, Type::Optional(wrapped)) => wrapped.as_ref(),
         _ => expected,
     };

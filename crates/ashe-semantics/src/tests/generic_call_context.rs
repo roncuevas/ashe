@@ -500,3 +500,11 @@ fn a_parameter_only_in_the_return_type_is_completed_from_the_annotation() {
         "{kinds:?}"
     );
 }
+
+// Codex P2 (PR #202): a bare parameter keeps an optional expected type, so `nil` takes it.
+#[test]
+fn nil_into_an_optional_binding_through_a_bare_parameter_keeps_the_optional() {
+    accepts(
+        "fn identity<T>(value: T) -> T {\n    return value\n}\nfn main() {\n    const value: Int8? = identity(nil)\n}\n",
+    );
+}
