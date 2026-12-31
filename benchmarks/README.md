@@ -1,5 +1,9 @@
 # Benchmark Fixtures
 
+## Package and semantic query infrastructure
+
+The request-scoped query benchmark and comparison commands are documented in [`QUERY_PERFORMANCE_ROUND_2.md`](../docs/research/QUERY_PERFORMANCE_ROUND_2.md). It covers 100, 1,000 and 10,000 source modules, permissive/restrictive policies, symbols with and without uses, and missing symbols. It records interleaved raw samples, p50/p95, paired bootstrap intervals and process peak RSS. Its loader phases are public-API boundaries; discovery, filesystem calls, lexing and parsing are not individually instrumented.
+
 `fixtures/ashe/` holds small, deterministic, compilable programs covering the current language frontend:
 
 - `core.ashe`: enum construction and exhaustive switching, tuples, optionals, and interpolation.

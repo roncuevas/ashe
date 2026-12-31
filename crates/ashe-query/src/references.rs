@@ -161,23 +161,22 @@ fn references(
     root_name: &str,
     query: &ReferenceQuery,
 ) -> Result<References, QueryError> {
-    let index = Index::new(modules, root_name);
+    let direct_record = match query {
+        ReferenceQuery::Symbol(id) if is_top_level_id(id) => Some(
+            top_level_record(modules, id).ok_or_else(|| QueryError::UnknownSymbol(id.clone()))?,
+        ),
+        ReferenceQuery::Symbol(_) | ReferenceQuery::Position { .. } => None,
+    };
+    let index = if direct_record.is_some() {
+        Index::without_records(modules, root_name)
+    } else {
+        Index::new(modules, root_name)
+    };
+    let uses = match query {
+        ReferenceQuery::Position { .. } => Some(all_uses(snapshot, &index, root_name)),
+        ReferenceQuery::Symbol(_) => None,
+    };
 
-    // Every use in the root package, by target identity.
-    let mut uses = BTreeMap::<String, BTreeSet<(&str, usize, usize)>>::new();
-    for reference in &snapshot.references {
-        let module = index.modules[&reference.module];
-        if reference.module.package != root_name || is_generated(module) {
-            continue;
-        }
-        let range = index.name_range(module, reference.span, &reference.name, reference.kind);
-        let record = &index.records[&(&reference.target, kind(reference.kind), &*reference.name)];
-        uses.entry(record.id.canonical()).or_default().insert((
-            &module.display_path,
-            range.start,
-            range.end,
-        ));
-    }
     // Naming every binding costs time, so only a query that can name one does.
     let mut bindings = match query {
         ReferenceQuery::Symbol(id) if !id.contains('/') => Vec::new(),
@@ -188,6 +187,7 @@ fn references(
         name.0 == file && (name.1..name.2).contains(&offset)
     };
     let record = match query {
+        ReferenceQuery::Symbol(_) if direct_record.is_some() => direct_record.as_ref(),
         ReferenceQuery::Symbol(id) => index
             .records
             .values()
@@ -196,13 +196,23 @@ fn references(
             let name = index.definition_range(record);
             at(*offset, file, (&record.file, name.start, name.end))
                 || uses
-                    .get(&record.id.canonical())
+                    .as_ref()
+                    .and_then(|uses| uses.get(&record.id.canonical()))
                     .is_some_and(|set| set.iter().any(|u| at(*offset, file, *u)))
         }),
     };
     let (target, file, range, found, related) = if let Some(record) = record {
         let id = record.id.canonical();
-        let found = uses.remove(&id).unwrap_or_default();
+        let found = match query {
+            ReferenceQuery::Symbol(_) if direct_record.is_some() => {
+                uses_for_record(snapshot, &index, root_name, record)
+            }
+            _ => uses
+                .as_ref()
+                .and_then(|uses| uses.get(&id))
+                .cloned()
+                .unwrap_or_default(),
+        };
         let target = Target {
             id,
             kind: record.id.kind.as_str(),
@@ -303,6 +313,73 @@ fn references(
     })
 }
 
+fn all_uses<'a>(
+    snapshot: &Snapshot,
+    index: &Index<'a>,
+    root_name: &str,
+) -> BTreeMap<String, BTreeSet<(&'a str, usize, usize)>> {
+    let mut uses = BTreeMap::<String, BTreeSet<(&str, usize, usize)>>::new();
+    for reference in &snapshot.references {
+        let module = index.modules[&reference.module];
+        if reference.module.package != root_name || is_generated(module) {
+            continue;
+        }
+        let range = index.name_range(module, reference.span, &reference.name, reference.kind);
+        let record = &index.records[&(&reference.target, kind(reference.kind), &*reference.name)];
+        uses.entry(record.id.canonical()).or_default().insert((
+            &module.display_path,
+            range.start,
+            range.end,
+        ));
+    }
+    uses
+}
+
+fn uses_for_record<'a>(
+    snapshot: &Snapshot,
+    index: &Index<'a>,
+    root_name: &str,
+    record: &SymbolRecord,
+) -> BTreeSet<(&'a str, usize, usize)> {
+    snapshot
+        .references
+        .iter()
+        .filter(|reference| {
+            reference.module.package == root_name
+                && reference.target.package == record.id.package
+                && reference.target.logical_path == record.id.module
+                && kind(reference.kind) == record.id.kind
+                && reference.name == record.id.name
+        })
+        .filter_map(|reference| {
+            let module = index.modules[&reference.module];
+            (!is_generated(module)).then(|| {
+                let range =
+                    index.name_range(module, reference.span, &reference.name, reference.kind);
+                (module.display_path.as_str(), range.start, range.end)
+            })
+        })
+        .collect()
+}
+
+fn top_level_record(modules: &[ModuleSource], id: &str) -> Option<SymbolRecord> {
+    let (scope, _) = id.split_once('#')?;
+    let module = modules
+        .iter()
+        .find(|module| module.id.qualified_display() == scope)?;
+    let mut records = Vec::new();
+    push_module(module, &OnceCell::new(), &mut records);
+    records
+        .into_iter()
+        .find(|record| record.id.canonical() == id)
+}
+
+fn is_top_level_id(id: &str) -> bool {
+    id.split_once('#')
+        .and_then(|(_, declaration)| declaration.split_once(':'))
+        .is_some_and(|(_, name)| !name.contains('.') && !name.contains('/'))
+}
+
 /// Hex SHA-256 of the bytes the compiler consumed.
 pub(crate) fn file_digest(source: &str) -> String {
     let digest = Sha256::digest(source.as_bytes());
@@ -339,24 +416,34 @@ pub(crate) struct Index<'a> {
 
 impl<'a> Index<'a> {
     pub(crate) fn new(modules: &'a [ModuleSource], root: &'a str) -> Self {
+        Self::build(modules, root, true)
+    }
+
+    fn without_records(modules: &'a [ModuleSource], root: &'a str) -> Self {
+        Self::build(modules, root, false)
+    }
+
+    fn build(modules: &'a [ModuleSource], root: &'a str, with_records: bool) -> Self {
         let mut records = BTreeMap::new();
         let positions: HashMap<&str, OnceCell<Positions>> = modules
             .iter()
             .map(|module| (module.display_path.as_str(), OnceCell::new()))
             .collect();
-        for module in modules {
-            let mut declared = Vec::new();
-            push_module(
-                module,
-                &positions[module.display_path.as_str()],
-                &mut declared,
-            );
-            let names = declared_names(module);
-            for record in declared {
-                let name = *names
-                    .get(record.id.name.as_str())
-                    .expect("a record names a declaration of its module");
-                records.insert((&module.id, record.id.kind, name), record);
+        if with_records {
+            for module in modules {
+                let mut declared = Vec::new();
+                push_module(
+                    module,
+                    &positions[module.display_path.as_str()],
+                    &mut declared,
+                );
+                let names = declared_names(module);
+                for record in declared {
+                    let name = *names
+                        .get(record.id.name.as_str())
+                        .expect("a record names a declaration of its module");
+                    records.insert((&module.id, record.id.kind, name), record);
+                }
             }
         }
         Self {
@@ -480,6 +567,263 @@ impl<'a> Index<'a> {
                 .location(&module.source, range.start),
             origin,
         }
+    }
+}
+
+#[cfg(test)]
+mod differential_tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use ashe_loader::LoadError;
+    use ashe_modules::ModuleSource;
+    use ashe_package::{AccessGrant, AccessPolicy, FileClass, FileOperation};
+
+    use super::*;
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+    struct Fixture(PathBuf);
+
+    impl Fixture {
+        fn new() -> Self {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let root = std::env::temp_dir().join(format!(
+                "reference-differential-{}-{id}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&root);
+            fs::create_dir_all(&root).expect("fixture root");
+            fs::write(
+                root.join("Package.ashe"),
+                "package \"Root\" { version \"0.1.0\" dependencies { package \"Dep\" path \"deps/Dep\" } }\n",
+            )
+            .expect("root manifest");
+            write_package(&root, "Target", "Root", TARGET);
+            write_package(
+                &root,
+                "Other",
+                "Root",
+                "public fn duplicate() -> Int { return 8 }\n",
+            );
+            write_package(
+                &root,
+                "UseA",
+                "Root",
+                "import Target\nfn useA() -> Int { return duplicate() + duplicate() + identity(1) }\n",
+            );
+            write_package(
+                &root,
+                "UseB",
+                "Root",
+                "import Target\nfn useB() -> Int { return duplicate() }\n",
+            );
+            write_package(
+                &root,
+                "UseAlias",
+                "Root",
+                "import Target\nfn count(value: Count) -> Count { return value }\n",
+            );
+            write_package(
+                &root,
+                "UseShadow",
+                "Root",
+                "import Target\nfn shadow(duplicate: Int) -> Int { return duplicate }\n",
+            );
+            write_package(
+                &root.join("deps/Dep"),
+                "Api",
+                "Dep",
+                "public fn duplicate() -> Int { return 9 }\n",
+            );
+            Self(root.canonicalize().expect("canonical fixture root"))
+        }
+
+        fn roots(&self) -> [PathBuf; 2] {
+            [
+                self.0.clone(),
+                self.0
+                    .join("deps/Dep")
+                    .canonicalize()
+                    .expect("canonical dependency"),
+            ]
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const TARGET: &str = "public fn duplicate() -> Int { return 7 }\n\
+public fn identity<T>(value: T) -> T { return value }\n\
+public typealias Count = Int\n";
+
+    fn write_package(root: &Path, module: &str, package: &str, source: &str) {
+        fs::create_dir_all(root.join("Sources")).expect("package sources");
+        if package == "Dep" {
+            fs::write(
+                root.join("Package.ashe"),
+                "package \"Dep\" { version \"0.1.0\" }\n",
+            )
+            .expect("dependency manifest");
+        }
+        fs::write(root.join("Sources").join(format!("{module}.ashe")), source)
+            .expect("module source");
+    }
+
+    fn no_generated(_: &Path, _: &str) -> Result<Vec<ModuleSource>, LoadError> {
+        Ok(Vec::new())
+    }
+
+    fn no_policy_generated(
+        _: &Path,
+        _: &str,
+        _: &AccessPolicy,
+    ) -> Result<Vec<ModuleSource>, LoadError> {
+        Ok(Vec::new())
+    }
+
+    fn restrictive_policy(roots: impl IntoIterator<Item = PathBuf>) -> AccessPolicy {
+        let mut grants = Vec::new();
+        for class in [FileClass::Manifest, FileClass::Source] {
+            for operation in [
+                FileOperation::ReadContent,
+                FileOperation::ResolveSymlink,
+                FileOperation::CheckExistence,
+                FileOperation::QueryMetadata,
+                FileOperation::EnumerateDirectory,
+                FileOperation::DiscoverEntry,
+            ] {
+                grants.push(AccessGrant::new(class, operation));
+            }
+        }
+        AccessPolicy::restrictive(roots, grants).expect("valid fixture policy")
+    }
+
+    fn global_index_answer(snapshot: &Snapshot, id: &str) -> Result<References, QueryError> {
+        let modules = snapshot.project.modules();
+        let root = snapshot.project.root_name();
+        let index = Index::new(modules, root);
+        let record = index
+            .records
+            .values()
+            .find(|record| record.id.canonical() == id)
+            .ok_or_else(|| QueryError::UnknownSymbol(id.to_owned()))?;
+        let all = all_uses(snapshot, &index, root);
+        let target_id = record.id.canonical();
+        let found = all.get(&target_id).cloned().unwrap_or_default();
+        let definition = index.place(record.file.as_str(), index.definition_range(record));
+        let references = found
+            .into_iter()
+            .map(|(file, start, end)| index.place(file, Span { start, end }))
+            .collect::<Vec<_>>();
+        let files = std::iter::once(&definition)
+            .chain(&references)
+            .map(|place| place.file.as_str())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|file| (file.to_owned(), file_digest(&index.files[file].source)))
+            .collect();
+
+        Ok(References {
+            target: Target {
+                id: target_id,
+                kind: record.id.kind.as_str(),
+                name: record.id.name.clone(),
+            },
+            definition,
+            references,
+            related: None,
+            files,
+        })
+    }
+
+    #[test]
+    fn direct_top_level_queries_match_the_global_index() {
+        let fixture = Fixture::new();
+        let facts = Facts {
+            references: true,
+            ..Facts::default()
+        };
+        let permissive = Snapshot::load(&fixture.0, &no_generated, facts)
+            .unwrap_or_else(|_| panic!("permissive load"));
+        let policy = restrictive_policy(fixture.roots());
+        let restrictive =
+            Snapshot::load_with_policy(&fixture.0, &no_policy_generated, facts, &policy)
+                .unwrap_or_else(|_| panic!("authorized restrictive load"));
+
+        for id in [
+            "Root.Target#function:duplicate",
+            "Root.Target#function:identity",
+            "Root.Target#typealias:Count",
+            "Root.Other#function:duplicate",
+            "Dep.Api#function:duplicate",
+        ] {
+            let query = ReferenceQuery::Symbol(id.to_owned());
+            let expected = global_index_answer(&permissive, id)
+                .unwrap_or_else(|_| panic!("global index answer"));
+            let permissive_answer = permissive
+                .references(&query)
+                .unwrap_or_else(|_| panic!("permissive answer"));
+            let restrictive_answer = restrictive
+                .references(&query)
+                .unwrap_or_else(|_| panic!("restrictive answer"));
+            assert_eq!(permissive_answer, expected, "permissive query {id}");
+            assert_eq!(restrictive_answer, expected, "restrictive query {id}");
+            if id == "Root.Target#function:duplicate" {
+                assert_eq!(expected.references.len(), 3);
+                assert_eq!(
+                    expected
+                        .references
+                        .iter()
+                        .map(|place| (place.file.as_str(), place.range.start))
+                        .collect::<BTreeSet<_>>()
+                        .len(),
+                    3,
+                    "uses are deduplicated and ordered by source location"
+                );
+                assert_eq!(
+                    expected
+                        .references
+                        .iter()
+                        .map(|place| place.file.as_str())
+                        .collect::<Vec<_>>(),
+                    [
+                        "Sources/UseA.ashe",
+                        "Sources/UseA.ashe",
+                        "Sources/UseB.ashe"
+                    ],
+                    "root uses exclude homonymous declarations in other modules and packages"
+                );
+                assert!(expected.references.windows(2).all(|pair| {
+                    (&pair[0].file, pair[0].range.start) < (&pair[1].file, pair[1].range.start)
+                }));
+            }
+            if id == "Root.Target#typealias:Count" {
+                assert_eq!(expected.references.len(), 2);
+            }
+            if id == "Root.Other#function:duplicate" || id == "Dep.Api#function:duplicate" {
+                assert!(expected.references.is_empty());
+            }
+        }
+
+        let id = "Root.Target#function:absent";
+        let query = ReferenceQuery::Symbol(id.to_owned());
+        assert!(matches!(
+            permissive.references(&query),
+            Err(QueryError::UnknownSymbol(found)) if found == id
+        ));
+        assert!(matches!(
+            restrictive.references(&query),
+            Err(QueryError::UnknownSymbol(found)) if found == id
+        ));
+        assert!(matches!(
+            global_index_answer(&permissive, id),
+            Err(QueryError::UnknownSymbol(found)) if found == id
+        ));
     }
 }
 
