@@ -22,6 +22,8 @@
 - [Performance](#performance)
 - [Getting started](#getting-started)
 - [Project status and roadmap](#project-status-and-roadmap)
+- [Long-term vision](#long-term-vision)
+- [Contributing](#contributing)
 - [Documentation map](#documentation-map)
 
 ## Why Ashe
@@ -42,14 +44,16 @@ These are design goals and current engineering directions, not claims that Ashe 
 
 The following program is a complete, executable README example. Its expected output is checked by the CLI integration tests.
 
-<!-- expect: Hello, Ashe!\n0.1\n -->
+<!-- expect: Hello, Ada!\nThe answer is 42.\n -->
 ```ashe run
-fn main() {
-    const language = "Ashe"
-    const version: Float64 = 0.1
+fn greet(name: String) -> String {
+    return "Hello, \(name)!"
+}
 
-    print("Hello, \(language)!")
-    print(version)
+fn main() {
+    const answer = 6 * 7
+    print(greet("Ada"))
+    print("The answer is \(answer).")
 }
 ```
 
@@ -59,16 +63,15 @@ fn main() {
 
 <!-- expect: 42\nHello, Ada!\n -->
 ```ashe run
-fn greet(person: String) -> String {
+fn announce(person: String) -> String {
     return "Hello, \(person)!"
 }
 
 fn main() {
     var answer: Int = 40
     answer = answer + 2
-    const message = greet("Ada")
     print(answer)
-    print(message)
+    print(announce("Ada"))
 }
 ```
 
@@ -97,20 +100,52 @@ fn main() {
 }
 ```
 
-Structs are nominal value types with explicitly typed stored fields. Enums can carry positional associated values. Generic functions and protocol constraints have a bounded implementation; generic structs and protocol method requirements do not.
+Structs are nominal value types with explicitly typed stored fields. Enums can carry positional associated values. Generic functions and protocol constraints have a bounded implementation; generic structs and protocol method requirements do not. This complete example exercises a struct, enum, exhaustive `switch`, a protocol-constrained generic function, typed errors, and an optional:
 
-```ashe fragment
-struct Point {
-    x: Int
-    y: Int
+<!-- expect: id=7\nequal=true\nUser(id: 7, name: Ada)\nerror missing(99)\nAda\nGuest\n -->
+```ashe run
+protocol Identifiable { var id: Int { get } }
+
+struct User: Equatable, Identifiable {
+    id: Int,
+    name: String,
 }
 
-enum Lookup {
-    case found(Int)
-    case missing
+enum Selection {
+    case found(User)
+    case empty
 }
 
-fn describe<T: Equatable>(_ value: T) -> T { return value }
+enum LookupError { case missing(Int) }
+
+fn userID<T: Equatable & Identifiable>(user: T) -> Int {
+    return user.id
+}
+
+fn findUser(id: Int) throws LookupError -> User {
+    if id == 7 { return User(name: "Ada", id: 7) }
+    throw LookupError.missing(id)
+}
+
+fn main() {
+    const user = User(name: "Ada", id: 7)
+    print("id=\(userID(user))")
+    print("equal=\(user == User(id: 7, name: "Ada"))")
+    const maybeName: String? = user.name
+    const absentName: String? = nil
+    const selection = Selection.found(user)
+    switch selection {
+    case .found(found): print(found)
+    case .empty: print("empty")
+    }
+    do {
+        print(try findUser(99))
+    } catch error {
+        print("error \(error)")
+    }
+    print(maybeName ?? "Guest")
+    print(absentName ?? "Guest")
+}
 ```
 
 Arrays support homogeneous literals, integer subscripting, `.count`, `append`, and copy-on-write value behavior in the implemented slice. `Set` and `Dictionary` behavior is not yet a supported language promise. Optionals use `T?`, `nil`, lazy nil coalescing (`??` or `otherwise`), and `if const` binding:
@@ -148,19 +183,32 @@ The current function-parameter forms are:
 | `value: own T` | Transfer ownership into the callee; whole-binding moves are checked. |
 | `value: copy T` | Copy only when the value satisfies structural `Copyable`; managed values may still need retain/release. |
 
-```ashe fragment
-fn inspect(text: borrow String) { print(text) }
-fn consume(text: own String) { print(text) }
-fn increment(value: borrow mutable Int) { value = value + 1 }
+<!-- expect: ready\n21\n42\n3\n -->
+```ashe run
+struct Box { value: Int, }
 
-fn useValue() {
-    var count = 1
-    increment(count)
+fn inspect(text: borrow String) { print(text) }
+fn consume(box: own Box) -> Int { return box.value }
+fn double(value: copy Int) -> Int { return value * 2 }
+fn increment(counter: borrow mutable Counter) {
+    counter.value = counter.value + 1
+}
+struct Counter { value: Int, }
+
+fn main() {
     const label = "ready"
     inspect(label)
-    consume(label) // a later use of label is rejected after the move
+    const box = Box(value: 21)
+    print(consume(box))
+    print(double(21))
+    var counter = Counter(value: 1)
+    increment(counter)
+    increment(counter)
+    print(counter.value)
 }
 ```
+
+`own` transfers a whole binding into the callee; a later use of the moved binding is rejected. `borrow mutable` permits mutation through an exclusive borrow of an eligible whole local binding. `copy` is accepted only for structurally `Copyable` values. Lifetimes are inferred/checked only within the implemented finite subset; source-level lifetime annotations and field/index borrow places are not implemented.
 
 The checker rejects supported cases such as use-after-move, mutation through an immutable binding, overlapping mutable borrows, and copies of non-`Copyable` values. The audited guarantees are bounded to the cases listed in [`MEMORY_MODEL.md`](docs/MEMORY_MODEL.md) and [`OWNERSHIP_AUDIT.md`](docs/OWNERSHIP_AUDIT.md). General lifetime syntax/analysis and field or indexed borrow places are not complete. `unsafe` and FFI are explicit boundaries, not ways to claim safety for an unchecked foreign contract.
 
@@ -170,15 +218,21 @@ Recoverable errors use typed `throws`/`try` propagation and `do`/`catch`. Ordina
 
 The implemented asynchronous subset has `async fn`, explicit `await`, `taskgroup` (with `concurrent` as an alias), and `async const` child tasks. Async calls do not spawn by themselves. A task group joins on normal exit; early exit, external cancellation, or an escaping child error requests cooperative cancellation and joins remaining children. Borrowed async parameters are conservatively rejected because safe borrow lifetimes across suspension are not yet proven.
 
-<!-- expect: 42\n -->
+<!-- expect: 13\njoined\n -->
 ```ashe run
-async fn value() -> Int { return 42 }
+async fn square(value: copy Int) -> Int {
+    return value * value
+}
 
 fn main() {
     taskgroup {
-        async const answer = value()
-        print(await answer)
+        async const first = square(2)
+        async const second = square(3)
+        const a = await first
+        const b = await second
+        print(a + b)
     }
+    print("joined")
 }
 ```
 
@@ -261,20 +315,118 @@ fn useC() -> Int {
 
 ### Rust libraries through adapters
 
-There are no direct `import some_crate` semantics. The present bridge workflow discovers a bounded Rust API surface, plans and generates bindings from an explicit binding description, then builds a private adapter and Ashe-facing wrapper. CLI entry points are `ashe bridge discover`, `ashe bridge plan`, `ashe bridge generate`, and `ashe bridge build`. The tested `serde_json` path converts an Ashe string to a JSON value and returns compact JSON text; it is not a general Rust crate importer or arbitrary API binding generator.
+There is no direct `import some_crate` syntax. The verified v0.8-B path is a versioned bridge recipe that pins a Cargo crate, describes one bounded operation, generates an isolated Cargo sidecar plus typed Ashe wrapper, compiles it, and then resolves `import JSON` as generated module source. In this tested recipe, the `[operation]` section is the binding description. It is not the separate `AsheRustBindings.toml` overlay used by the v0.8-C2 discovery prototype.
 
-```bash
-ashe bridge discover AsheBridge.toml
-ashe bridge plan AsheBridge.toml --bindings AsheRustBindings.toml
-ashe bridge generate AsheBridge.toml --bindings AsheRustBindings.toml
-ashe bridge build AsheBridge.toml
+`AsheBridge.toml` at the Ashe package root:
+
+<!-- ashe-doc-example: serde-recipe -->
+```toml
+format = "ashe-bridge"
+version = 1
+module = "JSON"
+max_payload_bytes = 16777216
+
+[dependency]
+crate = "serde_json"
+version = "=1.0.157"
+default_features = false
+features = ["std"]
+
+[operation]
+recipe = "serde_json.value_compact.v1"
+function = "normalize"
+argument = "document"
+argument_type = "String"
+ownership = "borrow"
+result_type = "String"
+throws = "JsonError"
+
+[errors]
+invalid_argument = "invalidArgument"
+invalid_utf8 = "invalidUtf8"
+length_out_of_range = "lengthOutOfRange"
+invalid_json = "invalidJson"
+adapter_failure = "adapterFailure"
 ```
 
-Discovery starts from a versioned `AsheBridge.toml` recipe naming the Cargo target/toolchain and features. A binding description can narrow the API for planning and generation; the generated sidecar and Ashe wrapper live outside the dependency source. The bounded `serde_json` flow uses `String → JSON value → compact String`. Rust `rlib` files are not a general foreign ABI. A broad wrapper must state supported types and lifetimes; it cannot infer safety merely from a Rust signature. See [`INTEROPERABILITY.md`](docs/INTEROPERABILITY.md), [`V0.8_C_RUST_API_DISCOVERY.md`](docs/V0.8_C_RUST_API_DISCOVERY.md), [`V0.8_C2_WRAPPER_GENERATION.md`](docs/V0.8_C2_WRAPPER_GENERATION.md), and [`docs/releases/v0.8.0-B-report.md`](docs/releases/v0.8.0-B-report.md).
+The exact Cargo input is locked to `serde_json = "=1.0.157"`, with defaults disabled and only `std` enabled. The generated sidecar's dependency entry is:
+
+<!-- ashe-doc-example: serde-cargo-dependency -->
+```toml
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+```
+
+`ashe bridge build` generates `Generated/AsheRust/JSON/<recipe-hash>/Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `Sources/JSON.ashe`, and internal `Sources/JSON.asheffi` metadata; it compiles the sidecar against the pinned dependency. The generated wrapper exposes a borrowed `String` input, `String` result, and typed `JsonError`. `.asheffi` is compiler integration metadata, not an import language.
+
+A minimal consumer package:
+
+<!-- ashe-doc-example: serde-package -->
+```ashe package
+package "JsonBridge" {
+    version "0.1.0"
+}
+```
+
+`Sources/main.ashe`:
+
+<!-- ashe-doc-example: serde-consumer -->
+```ashe package
+import JSON
+
+fn main() {
+    do {
+        print(try normalize("{ \"b\": 2, \"a\": [1, 2] }"))
+        print(try normalize("{ bad json"))
+    } catch error {
+        print("error \(error)")
+    }
+}
+```
+
+Run the bridge and package:
+
+<!-- ashe-doc-example: serde-commands -->
+```sh
+ashe bridge plan AsheBridge.toml
+ashe bridge build AsheBridge.toml
+ashe run .
+```
+
+Expected output:
+
+```text
+{"a":[1,2],"b":2}
+error JsonError.invalidJson
+```
+
+This operation parses `String → serde_json::Value` and emits compact JSON text. It is a recipe-specific adapter, not general Rust API import. `discover`/`plan --bindings`/`generate --bindings` are separate v0.8-C discovery and wrapper-generation paths and require their own v2 discovery recipe and bindings overlay. Rust `rlib` files are not a general foreign ABI; supported types, ownership and errors must be described by a bounded adapter contract. See [`INTEROPERABILITY.md`](docs/INTEROPERABILITY.md), [`V0.8_B_GENERATOR.md`](docs/V0.8_B_GENERATOR.md), [`V0.8_C_RUST_API_DISCOVERY.md`](docs/V0.8_C_RUST_API_DISCOVERY.md), and [`V0.8_C2_WRAPPER_GENERATION.md`](docs/V0.8_C2_WRAPPER_GENERATION.md).
 
 ### Swift, iOS, Kotlin, and Android
 
-A bounded macOS Swift consumer path generates a Clang module for supported Ashe exports. This is not stable ABI compatibility. Swift integration for iOS packaging is future work; Kotlin/JVM and Android JNI are future interoperability goals, not implemented targets. The project intends to integrate with those ecosystems progressively rather than promise that arbitrary APIs can be imported unchanged.
+A bounded macOS ARM64 test builds an Ashe shared library and Clang module, then compiles a Swift consumer. This scalar C ABI path is experimental, not a stable Swift ABI; the snippet below is exercised by the platform-gated `ffi` integration test.
+
+<!-- ashe-doc-example: swift-exports -->
+```ashe library
+@export(abi: "C", name: "ashe_add") public fn add(lhs: Int, rhs: Int) -> Int {
+    return lhs + rhs
+}
+
+@export(abi: "C", name: "ashe_scale") fn scale(value: Float64) -> Float64 {
+    return value * 2.0
+}
+
+@export(abi: "C", name: "ashe_flush") fn flush() {}
+```
+
+<!-- ashe-doc-example: swift-consumer -->
+```swift
+import AsheMath
+print(ashe_add(20, 22))
+print(ashe_scale(1.25))
+ashe_flush()
+```
+
+The test generates `AsheMath.h` and `module.modulemap`, links `libashe_swift_fixture`, and expects `42` and `2.5` on stdout. iOS packaging, strings, callbacks and Kotlin/Android JNI are future work.
 
 ## Runtime and I/O direction
 
@@ -293,23 +445,50 @@ Compiler + typed async IR ───────► Ashe runtime contract
                                                   Tokio / other runtime
 ```
 
-Current v0.9 work includes private provider integration and bounded HTTP experiments. Public Bytes/HTTP APIs, timers, networking contracts, provider portability, and a complete async I/O surface are not all finalized. Cancellation and errors must cross provider boundaries according to Ashe's own rules; an adapter must not silently redefine them. Consult the [provider contract](docs/V0.9_IO0_PROVIDER_CONTRACT.md), the [HTTP API design gate](docs/IO3_HTTP_DESIGN_GATE.md), and the [`IO3` Bytes/HTTP proposal](docs/IO3_B2_BYTES_HTTP_API_DESIGN.md) for current status and open decisions.
+Current v0.9 work includes private provider integration and bounded HTTP experiments. IO3-B1 has a tested private Reqwest HTTP/1 GET bridge (`ashe_io_tokio_http_get` / `ashe_io_tokio_http_take_result`) and local integration tests for concurrent requests, status handling, limits, and cancellation. Those are internal C-facing symbols; they are not a public Ashe HTTP API. No verified user-facing Ashe HTTP call is shown here. Public Bytes/HTTP APIs, timers, networking contracts, provider portability, and a complete async I/O surface are not all finalized. Cancellation and errors must cross provider boundaries according to Ashe's own rules; an adapter must not silently redefine them. Consult the [provider contract](docs/V0.9_IO0_PROVIDER_CONTRACT.md), the [IO3-B1 report](docs/releases/v0.9-IO3-B1-report.md), the [HTTP API design gate](docs/IO3_HTTP_DESIGN_GATE.md), and the [`IO3` Bytes/HTTP proposal](docs/IO3_B2_BYTES_HTTP_API_DESIGN.md) for current status and open decisions.
 
 ## AI-Native design
 
-Ashe is intended to support tools and agents through compiler-owned semantic information, not only through text that happens to be readable by a model. The human source remains the implemented representation. A second agent-oriented source representation is a design requirement, but its syntax and frontend are not implemented or finalized.
+Ashe is intended to support tools and agents through compiler-owned semantic information, not only through text that happens to be readable by a model. The human Ashe source is the implemented language representation. AI-5.2 evaluates whether any additional agent-oriented representation is useful; no second representation, grammar, or frontend has been selected or implemented.
 
-The current direction keeps one authoritative semantic model and explores replaceable frontends that map their nodes to source locations and shared compiler facts. The CLI exposes structured JSON queries including `symbols`, `references`, `types`, and `context`; diagnostics also have structured output. Symbols and references carry stable query identities within a package analysis, and package context includes module/dependency information. A loader resolves source files and module graphs independently of query clients, so editor, agent, or MCP tools can live outside the compiler process.
+The current compiler accepts human Ashe source and produces a shared semantic/type analysis for lowering. Structured JSON queries (`symbols`, `references`, `types`, and `context`) and structured diagnostics are implemented. The loader resolves sources and module graphs independently of query clients. The target architecture leaves room for replaceable frontends and external editor/agent clients, but these are architectural directions, not all shipped capabilities.
+
+**Current implementation:**
+
+```text
+Human Ashe source → lexer → parser / AST → semantic analysis → typed IR → LLVM IR → Clang
+                                            └─ query facts → CLI JSON tools
+Loader / package graph ───────────────────────┘
+```
+
+**Possible target, pending evidence and decisions:**
+
+```text
+Human source ── candidate frontend ─┐
+                                    ├─ source/node correspondence ─┐
+Candidate agent representation ─────┘                              ▼
+                                                     shared semantic model
+                                                   (names, types, ownership,
+                                                    diagnostics, module graph)
+                                                             │
+                                                      typed/lowered IR
+                                                             │
+                                                replaceable native backends
+
+External tools and agents ── semantic queries / validated edits ──┘
+```
+
+A candidate agent representation is explicitly optional pending the AI-5.2/5.4 evidence and later authorization. If one is pursued, token correspondence and semantic equivalence are separate from textual reversibility: layout-changing conversion can preserve token sequence and meaning while changing whitespace/comments placement; byte-identical output is promised only for a canonical form's own round trip. See the [AI-5.2 design](docs/AI_NATIVE_AI5_2_DESIGN.md#6-equivalence).
 
 ```bash
-ashe symbols --format json .
-ashe references --format json . --symbol '<symbol-id>'
-ashe types --format json . --file Sources/main.ashe --offset 0
+ashe symbols --format json-min --max-response 4096 .
+ashe references --format text . --file Sources/main.ashe --offset 0
+ashe types --format text . --file Sources/main.ashe --offset 0
 ashe context --format json . --file Sources/main.ashe --offset 0 --budget 4096
 ashe check main.ashe --diagnostics json
 ```
 
-The first four commands assume a package root and use placeholders where a selected symbol or byte offset is needed. [`CLI.md`](docs/CLI.md) contains JSON examples and query semantics. The aim is to let a tool ask for relevant declarations, types, references, and dependency context instead of sending an entire repository into every task. Semantic edits should be traceable to source spans, validated by the compiler, and reversible in both semantic and textual form. External interfaces such as MCP/LSP exposure and a second frontend are future capabilities, not current product features. `ashe fmt` exists but does not yet reflow layout.
+The first four commands assume a package root and use placeholders where a selected symbol or byte offset is needed. [`CLI.md`](docs/CLI.md) contains JSON examples and query semantics. The aim is to let a tool ask for relevant declarations, types, references, and dependency context instead of sending an entire repository into every task. Semantic edits should be traceable to source spans and validated by the compiler. Semantic equivalence means a conversion preserves the program's tokens and meaning; textual reversibility means it restores the exact original bytes. Layout-changing conversions may satisfy the first without satisfying the second. External interfaces such as MCP/LSP exposure and any additional frontend are future capabilities, not current product features. `ashe fmt` exists but does not yet reflow layout.
 
 ## Compiler architecture
 
@@ -378,10 +557,22 @@ For contributor validation, select the same toolchain explicitly: `cargo +1.100.
 | Concurrency | Async/await and task groups work in a bounded subset. Actors, channels, timeouts, and parallel CPU constructs remain future work. |
 | Packages | Local package graphs, manifests, deterministic lockfiles, tests, and bundled standard modules are implemented. No registry or remote dependency resolution exists. |
 | Interoperability | Scalar C ABI, a bounded Rust adapter workflow, and a bounded macOS Swift consumer path exist. General foreign API import, iOS packaging, and Kotlin/Android support are future goals. |
-| AI-Native | JSON semantic queries and structured diagnostics exist. The additional agent-oriented representation and external editor/agent interfaces remain design work. |
+| AI-Native | JSON semantic queries and structured diagnostics exist. Candidate additional representations and external editor/agent interfaces remain under evaluation or design. |
 | v0.9 | Several integrated slices have bounded GO decisions, but the stage has no global technical GO. |
 
 Technical GO records completion of a bounded engineering gate; it does not declare a public release, stable ABI, production readiness, or completion of the full roadmap. [`STATUS.md`](docs/STATUS.md) and [`ROADMAP.md`](docs/ROADMAP.md) are authoritative and may evolve independently from this overview.
+
+## Long-term vision
+
+The long-term goal is a readable, statically typed native language with Ruby-like approachability, Swift-like clarity, and Rust-inspired ownership, compiled to native code without a tracing garbage collector. The intended memory model makes ownership, borrowing, mutation, and deterministic cleanup understandable in everyday code while preserving explicit boundaries for unsafe and foreign operations.
+
+Ashe's concurrency model is structured around async/await and task groups, with cooperative cancellation and typed error propagation. The project aims for an Ashe-owned runtime contract that can schedule work and coordinate I/O while connecting through replaceable providers. Tokio is one possible provider adapter; it is not the language runtime or the only possible provider. Package manifests and lockfiles already cover local dependencies; a broader dependency ecosystem and registry remain future work.
+
+Interoperability should let Ashe reuse established C and Rust libraries through reviewed wrappers and generated adapters, then grow Swift integration for Apple platforms and Kotlin integration for Android as ABI, ownership, packaging, and toolchain contracts are proven. AI-Native tooling should expose precise semantic queries and diagnostics to external tools, reduce unnecessary repository context, and validate proposed changes against the same compiler model. Multiple source representations remain candidates to evaluate, not a committed requirement.
+
+## Contributing
+
+Ashe is a public repository licensed for Ashe-authored code and documentation under MIT OR Apache-2.0. The project is experimental and actively developed. Before opening a change, read [`AGENTS.md`](AGENTS.md), [`STATUS.md`](docs/STATUS.md), the relevant design document, and the applicable release gates. Keep confirmed behavior distinct from proposals, include focused tests for behavior changes, and report exact toolchains and validation commands. See [`docs/ENGINEERING_GUIDELINES.md`](docs/ENGINEERING_GUIDELINES.md) and [`docs/LICENSES.md`](docs/LICENSES.md) for contributor and licensing details.
 
 ## Documentation map
 

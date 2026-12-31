@@ -123,6 +123,9 @@ fn runs_classified_readme_examples_and_independent_documentation_programs() {
             "fragment" | "diagnostic" | "future" => {
                 classified += 1;
             }
+            "package" | "library" => {
+                classified += 1;
+            }
             class if class.starts_with("package ") => {
                 classified += 1;
             }
