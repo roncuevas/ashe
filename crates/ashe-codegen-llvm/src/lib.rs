@@ -799,6 +799,9 @@ struct FunctionEmitter<'function, 'module, 'debug> {
     frame_obligations: Vec<FrameObligation>,
     requires_drop_flags: HashSet<String>,
     async_group_children: HashSet<(String, Span)>,
+    /// Bindings some path of the emitted code has moved out of. A taskgroup
+    /// join reads one of these only while its ownership flag is still set.
+    moved_out_bindings: HashSet<(String, Span)>,
     is_async: bool,
     coroutine_id: Option<String>,
     coroutine_handle: Option<String>,
