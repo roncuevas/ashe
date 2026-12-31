@@ -55,9 +55,11 @@ saves that entry, analyzes the scope, and writes it back into the current state
 and into each state the scope recorded. Nested scopes restore from the inside
 out. All four constructs go through it; the two `for` forms now share one body.
 
-A `task` body gets its own error and loop stacks. If an error can leave it, the
-surrounding `catch` receives the outer state at the `task` and at the group's
-join, where the error arrives.
+A `task` body gets its own error and loop stacks. If an error can leave it, as
+the type checker records in `task_error_types`, the surrounding `catch` receives
+the outer state at the `task` and at the group's join, where the error arrives.
+An `await` inside a `task` that cannot fail adds no edge at the join; treating
+it as one rejected a valid program (found in review).
 
 This argument stops holding if Ashe gains a way to reach a binding other than by
 the name in scope, such as closures or stored borrows. State then has to be
@@ -73,8 +75,8 @@ Ownership state leaves a scope in exactly these ways. `return` discards it.
 | `break` | the innermost loop's `breaks` | `with_binding` |
 | `continue` | the innermost loop's `continues` | `with_binding` |
 | `throw`, `try`, `await` | the innermost `do`'s error states | `with_binding` |
-| A failing `task` | the `do`'s error states | the outer state at the `task` |
-| A group's join | the `do`'s error states | the group's state, itself restored |
+| A `task` that fails or awaits | the `do`'s error states | the outer state at the `task` |
+| The join of a group with a failing `task` | the `do`'s error states | the group's state, itself restored |
 
 Loop exit and header states are joins of the above. A join takes a binding's
 attributes from the state before the construct and only availability from the
@@ -91,23 +93,31 @@ missing error edge and has its own issue.
 
 ## Proof
 
-`crates/ashe-cli/tests/shadowed_binding_ownership.rs`, 12 tests. Accepted
+`crates/ashe-cli/tests/shadowed_binding_ownership.rs`, 13 tests. Accepted
 programs run under ASan and UBSan in Debug and Release with no live allocation
 at exit, including a suspension inside a shadowing scope with cancellation and
-destruction. With `main`'s move analysis 7 fail; the other 5 are controls.
+destruction. With `main`'s move analysis 7 fail; the other 6 are controls.
 
 **Identity.** Renaming a shadowing binding must change nothing. One test builds
 1152 programs from the four constructs, twelve ways in and out of them, three
 states of the outer binding and its later moves, over a `String` and a
 `Future`, and requires the same errors on the same lines for both spellings
-(1020 rejected, 132 accepted). A one-off run, not kept in the suite, executed the
-132 accepted pairs under ASan and UBSan: all clean, with identical output and
-release order.
+(1020 rejected, 132 accepted). It compares diagnostics only, so it guards
+ownership decisions, availability and transfers, not what a binary does.
 
-One difference is allowed between the spellings. The existing join turns two
-"may have been moved" states into "moved", so the wording of a rejection depends
-on how many joins a state passed through. Both wordings reject the same use;
-this is an older diagnostic imprecision and is unchanged.
+**Sanitizer campaign, run once.** The 132 accepted pairs were also executed
+under ASan and UBSan with the allocation registry: all clean, with identical
+output and release order. This was a single campaign over the final code, not a
+repeated measurement, and it is not part of the suite.
+
+## Diagnostic limitation: "moved" and "may have been moved"
+
+The existing join turns two "may have been moved" states into "moved", so the
+wording of a rejection depends on how many joins a state passed through, and the
+two spellings of a program can word the same rejection differently. Only the
+message reads the difference: every ownership decision asks whether the binding
+is available, and the join treats both states alike. So it cannot accept or
+reject a program wrongly. It predates this change and is not corrected here.
 
 ## How others identify a binding
 
@@ -130,6 +140,11 @@ C, C++, Goose, Blood and Ruby were not re-read.
 - Scopes may contain distinct bindings with the same name.
 - Flow joins must preserve identities.
 - A destruction obligation belongs to a resource and the binding that holds it.
+- **Renaming invariance.** Renaming a binding consistently, without changing how
+  any name resolves, must preserve the availability of resources, ownership
+  decisions, transfers, cleanup obligations, observable behaviour and
+  destruction order. Today a permanent test checks the diagnostics, and a
+  one-off campaign checked behaviour and order.
 
 Conceptual separation, none of it implemented:
 
