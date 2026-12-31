@@ -9,6 +9,7 @@
 
 use std::path::Path;
 use std::sync::OnceLock;
+use std::sync::atomic::AtomicUsize;
 
 use ashe_ast::Span;
 use ashe_loader::{
@@ -66,6 +67,8 @@ pub struct Snapshot {
     /// recorded.
     pub(crate) files: Vec<SourceFile>,
     module_order: OnceLock<Vec<usize>>,
+    pub(crate) type_query_count: AtomicUsize,
+    pub(crate) type_span_order: OnceLock<Vec<Span>>,
 }
 
 impl Snapshot {
@@ -137,6 +140,8 @@ impl Snapshot {
                 resolved.files
             },
             module_order: OnceLock::new(),
+            type_query_count: AtomicUsize::new(0),
+            type_span_order: OnceLock::new(),
         })
     }
 

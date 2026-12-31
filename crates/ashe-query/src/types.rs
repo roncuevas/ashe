@@ -6,6 +6,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::atomic::Ordering;
 
 use ashe_ast::Span;
 use ashe_loader::{GeneratedModules, PolicyGeneratedModules};
@@ -16,6 +17,8 @@ use crate::references::{file_digest, is_generated};
 use crate::symbol::Location;
 use crate::type_text::TypeNames;
 use crate::{Facts, QueryError, Snapshot};
+
+const TYPE_INDEX_AFTER_QUERIES: usize = 16;
 
 /// Which typed expressions of the file to report.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -105,17 +108,44 @@ impl Snapshot {
         };
 
         // The analyzer's spans are offsets into the bundled source.
-        let mut found = analysis
-            .expression_types
-            .iter()
-            .filter_map(|(span, type_)| {
-                let range = Span {
-                    start: bundled.local_offset(span.start)?,
-                    end: bundled.local_offset(span.end)?,
-                };
-                Some((range, type_))
-            })
-            .collect::<Vec<_>>();
+        let mut found = if self.type_span_order.get().is_some()
+            || self.type_query_count.fetch_add(1, Ordering::Relaxed) >= TYPE_INDEX_AFTER_QUERIES - 1
+        {
+            let spans = self.type_span_order.get_or_init(|| {
+                let mut spans = analysis
+                    .expression_types
+                    .keys()
+                    .copied()
+                    .collect::<Vec<_>>();
+                spans.sort_unstable_by_key(|span| (span.start, span.end));
+                spans
+            });
+            let start = spans.partition_point(|span| span.start < bundled.global_start);
+            let end = spans.partition_point(|span| span.start <= bundled.global_end);
+            spans[start..end]
+                .iter()
+                .filter_map(|span| {
+                    let type_ = analysis.expression_types.get(span)?;
+                    let range = Span {
+                        start: bundled.local_offset(span.start)?,
+                        end: bundled.local_offset(span.end)?,
+                    };
+                    Some((range, type_))
+                })
+                .collect::<Vec<_>>()
+        } else {
+            analysis
+                .expression_types
+                .iter()
+                .filter_map(|(span, type_)| {
+                    let range = Span {
+                        start: bundled.local_offset(span.start)?,
+                        end: bundled.local_offset(span.end)?,
+                    };
+                    Some((range, type_))
+                })
+                .collect::<Vec<_>>()
+        };
         let (total, limit) = match selection {
             TypeSelection::At(offset) => {
                 found.retain(|(range, _)| (range.start..range.end).contains(&offset));
@@ -161,5 +191,195 @@ impl Snapshot {
             total,
             file: (file.to_owned(), file_digest(&module.source)),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use ashe_loader::LoadError;
+    use ashe_modules::ModuleSource;
+
+    use super::{TYPE_INDEX_AFTER_QUERIES, TypeSelection};
+    use crate::{Facts, Snapshot};
+
+    fn no_generated(_root: &Path, _package: &str) -> Result<Vec<ModuleSource>, LoadError> {
+        Ok(Vec::new())
+    }
+
+    #[test]
+    fn repeated_type_queries_keep_results_and_initialize_the_snapshot_local_index() {
+        let root =
+            std::env::temp_dir().join(format!("ashe-query-types-index-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Sources")).expect("create source directory");
+        std::fs::write(
+            root.join("Package.ashe"),
+            "package \"Demo\" {\n    version \"0.1.0\"\n}\n",
+        )
+        .expect("write manifest");
+        let source = "fn compute() -> Int { const value = 2\nreturn value }\n";
+        std::fs::write(root.join("Sources/main.ashe"), source).expect("write source");
+        std::fs::write(
+            root.join("Sources/other.ashe"),
+            "fn other() -> Int { const value = 3\nreturn value }\n",
+        )
+        .expect("write second source");
+        std::fs::create_dir_all(root.join("Sources/nested")).expect("create nested source dir");
+        std::fs::write(
+            root.join("Sources/nested/third.ashe"),
+            "fn third() -> Int { const value = 4\nreturn value }\n",
+        )
+        .expect("write third source");
+
+        let snapshot = Snapshot::load(
+            &root,
+            &no_generated,
+            Facts {
+                types: true,
+                ..Facts::default()
+            },
+        )
+        .unwrap_or_else(|_| panic!("load type snapshot"));
+        let selection = TypeSelection::Within {
+            within: None,
+            limit: None,
+        };
+        let files = [
+            "Sources/main.ashe",
+            "Sources/other.ashe",
+            "Sources/nested/third.ashe",
+        ];
+        let expected = files
+            .iter()
+            .map(|file| {
+                (
+                    *file,
+                    snapshot
+                        .types(file, selection)
+                        .unwrap_or_else(|_| panic!("initial query for {file}")),
+                )
+            })
+            .collect::<Vec<_>>();
+        let expected_at = expected
+            .iter()
+            .map(|(file, result)| {
+                let offset = result.types[0].range.start;
+                (
+                    *file,
+                    snapshot
+                        .types(file, TypeSelection::At(offset))
+                        .unwrap_or_else(|_| panic!("initial position query for {file}")),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert!(snapshot.type_span_order.get().is_none());
+        for repetition in files.len() * 2..TYPE_INDEX_AFTER_QUERIES {
+            let (file, expected) = &expected[repetition % expected.len()];
+            let actual = snapshot
+                .types(file, selection)
+                .unwrap_or_else(|_| panic!("repeated query for {file}"));
+            assert_eq!(&actual, expected);
+            if repetition + 1 < TYPE_INDEX_AFTER_QUERIES {
+                assert!(snapshot.type_span_order.get().is_none());
+            }
+        }
+        let ordered_spans = snapshot
+            .type_span_order
+            .get()
+            .expect("repeated queries initialize one index");
+        assert_eq!(
+            ordered_spans.len(),
+            snapshot
+                .analysis
+                .as_ref()
+                .expect("type facts are recorded")
+                .expression_types
+                .len()
+        );
+        for (file, expected) in &expected {
+            let actual = snapshot
+                .types(file, selection)
+                .unwrap_or_else(|_| panic!("indexed query for {file}"));
+            assert_eq!(&actual, expected);
+        }
+        for (file, expected) in &expected_at {
+            let actual = snapshot
+                .types(file, TypeSelection::At(expected.types[0].range.start))
+                .unwrap_or_else(|_| panic!("indexed position query for {file}"));
+            assert_eq!(&actual, expected);
+        }
+
+        let fresh_snapshot = Snapshot::load(
+            &root,
+            &no_generated,
+            Facts {
+                types: true,
+                ..Facts::default()
+            },
+        )
+        .unwrap_or_else(|_| panic!("load independent snapshot"));
+        assert!(fresh_snapshot.type_span_order.get().is_none());
+        let _ = fresh_snapshot
+            .types(files[0], selection)
+            .unwrap_or_else(|_| panic!("query independent snapshot"));
+        assert!(fresh_snapshot.type_span_order.get().is_none());
+
+        std::fs::remove_dir_all(root).expect("remove fixture");
+    }
+
+    #[test]
+    fn concurrent_type_queries_share_one_snapshot_local_index() {
+        let root = std::env::temp_dir().join(format!(
+            "ashe-query-types-index-concurrent-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Sources")).expect("create source directory");
+        std::fs::write(
+            root.join("Package.ashe"),
+            "package \"Demo\" {\n    version \"0.1.0\"\n}\n",
+        )
+        .expect("write manifest");
+        std::fs::write(
+            root.join("Sources/main.ashe"),
+            "fn compute() -> Int { const value = 2\nreturn value }\n",
+        )
+        .expect("write source");
+
+        let snapshot = Snapshot::load(
+            &root,
+            &no_generated,
+            Facts {
+                types: true,
+                ..Facts::default()
+            },
+        )
+        .unwrap_or_else(|_| panic!("load type snapshot"));
+        let selection = TypeSelection::Within {
+            within: None,
+            limit: None,
+        };
+        let expected = snapshot
+            .types("Sources/main.ashe", selection)
+            .unwrap_or_else(|_| panic!("first query"));
+        std::thread::scope(|scope| {
+            let queries = (0..TYPE_INDEX_AFTER_QUERIES)
+                .map(|_| {
+                    scope.spawn(|| {
+                        snapshot
+                            .types("Sources/main.ashe", selection)
+                            .unwrap_or_else(|_| panic!("concurrent query"))
+                    })
+                })
+                .collect::<Vec<_>>();
+            for query in queries {
+                assert_eq!(query.join().expect("join query"), expected);
+            }
+        });
+        assert!(snapshot.type_span_order.get().is_some());
+
+        std::fs::remove_dir_all(root).expect("remove fixture");
     }
 }
