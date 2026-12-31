@@ -220,6 +220,23 @@ fn context_stays_within_every_response_limit() {
     );
 }
 
+/// The limit counts bytes, not characters: the target holds `é` and `🦀`.
+#[test]
+fn context_counts_the_bytes_of_multibyte_source() {
+    let extra = [
+        "--symbol",
+        "Fixture.main#function:texts",
+        "--budget",
+        "100000",
+    ];
+    every_limit(
+        "context",
+        &extra,
+        "items",
+        "context.response_budget_too_small",
+    );
+}
+
 #[test]
 fn context_counts_every_declaration_it_leaves_out() {
     let root = fixture();
