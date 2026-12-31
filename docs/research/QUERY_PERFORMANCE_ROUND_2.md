@@ -61,22 +61,31 @@ Maximum RSS is measured with the standard-library child-process `wait4` accounti
 
 ### Reproducible comparison
 
-The executable and result files are self-contained. Rebuild the benchmark with the same Rust version for both revisions, then run one command per mode and workload:
+The comparison requires the **updated harness source** to be built twice against two different production revisions. Do not build the old benchmark crate from the baseline revision: it emits a different measurement label and lacks the workload switches used by this comparison. From a checkout containing the updated harness, create clean worktrees, overlay the same harness directory into each worktree, and build with separate targets:
 
 ```sh
-CARGO_TARGET_DIR=/tmp/ashe-query-main cargo build --locked --release \
-  --manifest-path benchmarks/query-infra/Cargo.toml
-CARGO_TARGET_DIR=/tmp/ashe-query-candidate cargo build --locked --release \
-  --manifest-path benchmarks/query-infra/Cargo.toml
+git worktree add --detach /tmp/ashe-query-main d8343bace10e941c046d03d6792d62eab547e811
+git worktree add --detach /tmp/ashe-query-candidate 921780a463c931746a293f571ebee2c264802b81
+rm -rf /tmp/ashe-query-main/benchmarks/query-infra
+cp -R benchmarks/query-infra /tmp/ashe-query-main/benchmarks/query-infra
+rm -rf /tmp/ashe-query-candidate/benchmarks/query-infra
+cp -R benchmarks/query-infra /tmp/ashe-query-candidate/benchmarks/query-infra
+
+CARGO_TARGET_DIR=/tmp/ashe-query-main-target cargo +1.100.1 build --locked --release \
+  --manifest-path /tmp/ashe-query-main/benchmarks/query-infra/Cargo.toml
+CARGO_TARGET_DIR=/tmp/ashe-query-candidate-target cargo +1.100.1 build --locked --release \
+  --manifest-path /tmp/ashe-query-candidate/benchmarks/query-infra/Cargo.toml
 
 python3 benchmarks/query-infra/compare.py \
-  --baseline /tmp/ashe-query-main/release/ashe-query-infra-bench \
-  --candidate /tmp/ashe-query-candidate/release/ashe-query-infra-bench \
+  --baseline /tmp/ashe-query-main-target/release/ashe-query-infra-bench \
+  --candidate /tmp/ashe-query-candidate-target/release/ashe-query-infra-bench \
   --baseline-revision d8343bace10e941c046d03d6792d62eab547e811 \
   --candidate-revision 921780a463c931746a293f571ebee2c264802b81 \
   --sizes 100,1000,10000 --mode restrictive --workload references --pairs 15 \
   --output /tmp/query-references-restrictive.json
 ```
+
+Run the command again for each other `--mode` and `--workload` combination, using a distinct `--output`. The harness source and lockfile are identical in both worktrees; only the production crates differ. The temporary worktrees and target directories can be removed after collecting the artifacts.
 
 The comparison script uses a fixed seed (`20261230`), randomizes the order within each pair, validates exact query behavior on every child, and records SHA-256 binary hashes. Its bootstrap interval uses 20,000 paired resamples. The six checked-in artifacts are:
 
