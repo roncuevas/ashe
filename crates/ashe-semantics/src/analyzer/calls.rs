@@ -66,11 +66,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         &mut self,
         callee: &Expression,
         arguments: &[Expression],
-        argument_labels: Option<&[Option<String>]>,
-        argument_label_spans: Option<&[Span]>,
+        labels: Option<(&[Option<String>], &[Span])>,
         call_span: Span,
         symbols: &HashMap<String, LocalBinding>,
+        expected: Option<&Type>,
     ) -> Option<Type> {
+        let (argument_labels, argument_label_spans) = match labels {
+            Some((labels, spans)) => (Some(labels), Some(spans)),
+            None => (None, None),
+        };
         let name = match &callee.kind {
             ExpressionKind::Identifier(name) => Some(name.as_str()),
             _ => None,
@@ -429,7 +433,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
 
         if !signature.type_parameters.is_empty() {
-            return self.generic_call_type(name, &signature, arguments, call_span, symbols);
+            return self
+                .generic_call_type(name, &signature, arguments, call_span, symbols, expected);
         }
 
         self.check_call_borrows(&signature, arguments, symbols);

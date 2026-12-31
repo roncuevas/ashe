@@ -7,7 +7,7 @@ use ashe_ast::Span;
 use ashe_loader::LoadError;
 use ashe_modules::ModuleSource;
 use ashe_query::{
-    Facts, QueryError, ReferenceQuery, References, Snapshot, TypeSelection, Types,
+    Facts, HandleError, QueryError, ReferenceQuery, References, Snapshot, TypeSelection, Types,
     package_references, package_symbols, package_types,
 };
 
@@ -102,6 +102,68 @@ fn one_snapshot_answers_like_the_separate_queries() {
             ok(package_types(&root, &nothing, FILE, every_type()))
         );
     }
+}
+
+#[test]
+fn top_level_reference_query_keeps_every_use_in_source_order() {
+    let root = package("multiple-uses", false);
+    fs::write(
+        root.join("Sources/Target.ashe"),
+        "public fn shared() -> Int { return 1 }\n",
+    )
+    .expect("target source");
+    fs::write(
+        root.join("Sources/First.ashe"),
+        "import Target\nfn first() -> Int { return shared() }\n",
+    )
+    .expect("first user");
+    fs::write(
+        root.join("Sources/Second.ashe"),
+        "import Target\nfn second() -> Int { return shared() }\n",
+    )
+    .expect("second user");
+
+    let snapshot = ok(Snapshot::load(
+        &root,
+        &nothing,
+        Facts {
+            references: true,
+            ..Facts::default()
+        },
+    ));
+    let answer = ok(snapshot.references(&ReferenceQuery::Symbol(
+        "Root.Target#function:shared".to_owned(),
+    )));
+
+    assert_eq!(answer.references.len(), 2);
+    assert_eq!(
+        answer
+            .references
+            .iter()
+            .map(|place| place.file.as_str())
+            .collect::<Vec<_>>(),
+        ["Sources/First.ashe", "Sources/Second.ashe"]
+    );
+    assert_eq!(
+        snapshot.text("Sources/First.ashe", answer.references[0].range),
+        Some("shared")
+    );
+    assert_eq!(
+        snapshot.text("Sources/Second.ashe", answer.references[1].range),
+        Some("shared")
+    );
+}
+
+#[test]
+fn missing_top_level_reference_still_reports_unknown_symbol() {
+    let root = package("missing-top-level", true);
+    let snapshot = ok(Snapshot::load(&root, &nothing, Facts::ALL));
+    let id = "Root.Shapes#function:absent";
+
+    assert!(matches!(
+        snapshot.references(&ReferenceQuery::Symbol(id.to_owned())),
+        Err(QueryError::UnknownSymbol(found)) if found == id
+    ));
 }
 
 #[test]
@@ -265,4 +327,20 @@ fn arbitrary_positions_ids_and_ranges_are_answered() {
                 .is_err()
         );
     }
+}
+
+#[test]
+fn the_nodes_of_a_file_are_of_the_text_the_snapshot_read() {
+    let root = package("nodes", true);
+    let snapshot = ok(Snapshot::load(&root, &nothing, Facts::ALL));
+    fs::write(root.join(FILE), "fn other() {}\n").expect("edit");
+
+    let file = snapshot.nodes(FILE).expect("a loaded file");
+    assert_eq!(file.index().source(), SHAPES);
+    let (id, node) = file.index().iter().last().expect("nodes");
+    let handle = file.handle(id).expect("a node of this index");
+    assert_eq!(file.resolve(&handle), Ok(node));
+    let main = snapshot.nodes("Sources/main.ashe").expect("a loaded file");
+    assert_eq!(main.resolve(&handle), Err(HandleError::OtherFile));
+    assert!(snapshot.nodes("Sources/Missing.ashe").is_none());
 }

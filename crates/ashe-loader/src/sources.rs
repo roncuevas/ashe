@@ -62,8 +62,8 @@ pub fn load_for_source_with_policy(
     })?;
     let mut paths = Vec::new();
     collect_sources_with_policy(&source_root, &mut paths, policy).map_err(|error| match error {
-        super::project::SourceCollectError::Denied => LoadError::AccessDenied,
-        super::project::SourceCollectError::Io(error) => LoadError::ModuleIo {
+        crate::graph_sources::SourceCollectError::Denied => LoadError::AccessDenied,
+        crate::graph_sources::SourceCollectError::Io(error) => LoadError::ModuleIo {
             path: source_root.clone(),
             error,
         },
@@ -106,6 +106,7 @@ pub fn load_for_source_with_policy(
             display_path,
             source,
             program,
+            names: None,
         });
     }
 
@@ -156,8 +157,8 @@ fn collect_sources_with_policy(
     directory: &Path,
     files: &mut Vec<PathBuf>,
     policy: &AccessPolicy,
-) -> Result<(), super::project::SourceCollectError> {
-    super::project::collect_sources_with_policy(directory, files, policy)
+) -> Result<(), crate::graph_sources::SourceCollectError> {
+    crate::graph_sources::collect_sources_with_policy(directory, files, policy)
 }
 
 pub(crate) fn module_path(source_root: &Path, path: &Path) -> Option<Vec<String>> {
