@@ -165,13 +165,22 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             .iter()
             .map(|argument| self.requires_contextual_type(argument))
             .collect();
+        let callee_parameters: HashSet<String> = site.type_parameters.iter().cloned().collect();
         let mut conflicted = vec![false; arguments.len()];
         let mut actual_types: Vec<Option<Type>> = Vec::with_capacity(arguments.len());
-        for (argument, &is_contextual) in arguments.iter().zip(&contextual) {
+        for (index, (argument, &is_contextual)) in arguments.iter().zip(&contextual).enumerate() {
             actual_types.push(if is_contextual {
                 None
             } else {
-                self.expression_type(argument, symbols)
+                // A concrete aggregate takes its declared type as context, so its literals take
+                // the element types of the parameter. Other arguments keep their own type.
+                let context = site
+                    .parameter_types
+                    .get(index)
+                    .and_then(Option::as_ref)
+                    .filter(|declared| !contains_named_type_parameter(declared, &callee_parameters))
+                    .and_then(|declared| aggregate_context(argument, declared));
+                self.expression_type_expected(argument, symbols, context.as_ref())
             });
         }
 
@@ -203,7 +212,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         // Pending arguments are typed in declaration order, repeatedly, until no further
         // parameter becomes known. Evidence only grows, so the result does not depend on
         // the order of the arguments in the source.
-        let callee_parameters: HashSet<String> = site.type_parameters.iter().cloned().collect();
         let mut pending: Vec<usize> = (0..arguments.len())
             .filter(|&index| contextual[index])
             .collect();
@@ -477,6 +485,27 @@ fn argument_context(argument: &Expression, context: Option<Type>) -> Option<Type
             Some(*inner)
         }
         (_, context) => context,
+    }
+}
+
+/// The declared type a concrete aggregate argument is typed against in the first pass: a
+/// non-empty array takes an array parameter type and a tuple takes a tuple of the same arity, so
+/// its literals take the element types (`[1]` into `Array<Int8>`). Any other pairing keeps the
+/// aggregate's own type, and the argument check reports it as before. Optional parameters are
+/// not unwrapped here: a binding `const o: Array<Int8>? = [1]` is still rejected, and the
+/// argument must agree with it. Empty arrays are contextual and are typed later (see
+/// `argument_context`).
+fn aggregate_context(argument: &Expression, declared: &Type) -> Option<Type> {
+    match (&argument.kind, declared) {
+        (ExpressionKind::ArrayLiteral(elements), Type::Array(_)) if !elements.is_empty() => {
+            Some(declared.clone())
+        }
+        (ExpressionKind::TupleLiteral(elements), Type::Tuple(types))
+            if elements.len() == types.len() =>
+        {
+            Some(declared.clone())
+        }
+        _ => None,
     }
 }
 
