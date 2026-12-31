@@ -7,6 +7,7 @@
 
 mod access;
 mod error;
+mod graph_sources;
 mod project;
 mod read;
 mod sources;
