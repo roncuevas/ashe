@@ -368,6 +368,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     None
                 }
             }
+            ExpressionKind::StructLiteral { name, fields }
+                if self.generic_structs.is_declared(name) =>
+            {
+                self.generic_struct_literal_type(expression.span, name, fields, symbols, expected)
+            }
             ExpressionKind::StructLiteral { name, fields } => {
                 let Some(declared_fields) = self.struct_fields.get(name).cloned() else {
                     for field in fields {

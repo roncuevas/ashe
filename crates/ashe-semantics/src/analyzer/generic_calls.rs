@@ -167,6 +167,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             .iter()
             .map(|argument| self.requires_contextual_type(argument))
             .collect();
+        let mut conflicted = vec![false; arguments.len()];
         let mut actual_types: Vec<Option<Type>> = Vec::with_capacity(arguments.len());
         for (argument, &is_contextual) in arguments.iter().zip(&contextual) {
             actual_types.push(if is_contextual {
@@ -182,13 +183,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             else {
                 continue;
             };
-            self.infer_argument(
+            if !self.infer_argument(
                 arguments[index],
                 declared,
                 actual,
                 &mut substitutions,
                 style.field(index),
-            );
+            ) {
+                conflicted[index] = true;
+            }
         }
 
         // The expected type of the call only supplies hints for arguments that are still
@@ -209,6 +212,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         // A pending argument that fails has already reported its own diagnostic. Its parameter
         // is then not reported again as uninferable, and the call has no result type.
         let mut failed_pending = false;
+        // An argument whose evidence conflicts is reported once, as a conflict; it is not then
+        // checked again against the binding it conflicts with.
         while !pending.is_empty() {
             let mut waiting = Vec::new();
             let mut progressed = false;
@@ -228,13 +233,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     argument_context(arguments[index], argument_expected).as_ref(),
                 );
                 if let (Some(declared), Some(actual)) = (declared, actual.as_ref()) {
-                    self.infer_argument(
+                    if !self.infer_argument(
                         arguments[index],
                         declared,
                         actual,
                         &mut substitutions,
                         style.field(index),
-                    );
+                    ) {
+                        conflicted[index] = true;
+                    }
                 }
                 failed_pending |= actual.is_none();
                 actual_types[index] = actual;
@@ -274,13 +281,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     argument_context(arguments[index], context).as_ref(),
                 );
                 if own_type && let (Some(declared), Some(actual)) = (declared, actual.as_ref()) {
-                    self.infer_argument(
+                    if !self.infer_argument(
                         arguments[index],
                         declared,
                         actual,
                         &mut substitutions,
                         style.field(index),
-                    );
+                    ) {
+                        conflicted[index] = true;
+                    }
                 }
                 failed_pending |= actual.is_none();
                 actual_types[index] = actual;
@@ -312,6 +321,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             };
             let expected = substitute_type(expected, &substitutions);
             if let Some(actual) = &actual_types[index]
+                && !conflicted[index]
                 && !is_assignable(&expected, actual)
             {
                 self.error(
@@ -337,13 +347,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         actual: &Type,
         substitutions: &mut HashMap<String, Type>,
         field: Option<&str>,
-    ) {
+    ) -> bool {
         let inference_started = self.profile.start();
         let inferred = infer_type_arguments(declared, actual, substitutions);
         self.profile
             .record("generic_type_inference", inference_started);
         if inferred {
-            return;
+            return true;
         }
         match (field, first_bound_parameter(declared, substitutions)) {
             (Some(field), Some(parameter)) => {
@@ -366,6 +376,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 argument.span,
             ),
         }
+        false
     }
 
     /// Whether the argument must wait for its parameter type: `nil`, an empty array,
