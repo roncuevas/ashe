@@ -98,10 +98,10 @@ macOS ARM64, release builds; base `ef12b34`. `generated-4x` is the 82-file packa
 | S1 `json-min` tokens, at least -25 % | Met | -26 % (`context`, 82 files, Qwen) |
 | S2 `text` tokens, at least -40 % | Met | -46 % (the same) |
 | T1 default time, at most 1.05 | Met | 1.01 |
-| T2 new formats' time, at most 1.05 | **Inconclusive, accepted as an exception** | `symbols --format json-min` at 16x: 1.025 in the first run, 1.053 in the second. See the intervals below |
+| T2 new formats' time, at most 1.05 | **Inconclusive, accepted as an exception** (and four more cases, below) | `symbols --format json-min` at 16x: 1.025 in the first run, 1.053 in the second. See the intervals below |
 | T3 with a response budget, at most 1.5 | Met | 1.23 |
 | T4 16x against 1x, at most 20 | Met | 7.9 |
-| M1 peak RSS, at most 1.05 | Met | 1.04 |
+| M1 peak RSS, at most 1.05 | Met in the second run | 1.04; inconclusive in the first, accepted |
 | M2 default allocations, at most 1.02 | Met | 1.000 |
 
 The first run missed T2 on `symbols --format text` at 16x (1.15): it printed the JSON, parsed it back and then wrote the text. `symbols` text is now written from the records, with byte-identical output; it takes 0.85 of the JSON time. That was the one change between the two runs.
@@ -125,6 +125,8 @@ The table above reports paired median ratios, the statistic the budgets name. Re
 - T2, first run: missed for `symbols` `text` at 4x and 16x (fixed, see above).
 - M1: within the limit in the second run; in the first, the interval of one case reaches the limit (median 1.046).
 - T1, T3 and T4: every interval is within the limit in both runs.
+
+**Exceptions accepted.** On 2026-12-31 the user accepted the five T2 cases of the table and the M1 case of the first run (`symbols` `json`, 4 modules, 1.046, met in the second) as **inconclusive exceptions, not as budgets met**. The limits are unchanged, every measurement is kept and no campaign is repeated.
 
 The same step reproduces the 88 measured outputs of each run and compares them byte for byte with `response_oracle.py`, an independent implementation of the formats and the response limit that reads only the base binary's JSON. Fixture tree hashes and tool versions in the two analysis files were recorded after the runs, on the same host.
 
