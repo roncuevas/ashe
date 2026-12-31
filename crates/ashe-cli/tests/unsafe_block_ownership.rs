@@ -207,3 +207,68 @@ fn a_synchronous_function_releases_a_moved_value_once() {
         );
     }
 }
+
+const SCOPES: &str = "fn pick(_ x: Int) -> Int? { return x }\nfn fail() throws Failure -> Int { throw Failure.failed() }";
+
+fn scoped(body: &str) -> String {
+    format!("{SCOPES}\n{}", plain(body))
+}
+
+/// Binding the moved name again, then leaving that scope, keeps it moved (#208).
+#[test]
+fn a_shadow_does_not_give_back_what_a_block_moved() {
+    for shadow in [
+        "if const f = pick(1) {} else { return 0 }",
+        "for f in 0..<1 {}",
+        "for f in [1] {}",
+        "do { const n = try fail() } catch f {}",
+        "const x = unsafe { if const f = pick(1) {} else { return 0 }\n 1 }",
+        "do { if const f = pick(1) { break }\n return 0 } while true",
+    ] {
+        let errors = rejected(&scoped(&format!(
+            "const f = ready()\n const g = unsafe {{ f }}\n {shadow}\n return await g + await f"
+        )));
+        assert_eq!(errors.len(), 1, "{shadow}: {errors:?}");
+        assert!(errors[0].contains("moved"), "{shadow}: {errors:?}");
+    }
+}
+
+/// A block inside a shadowing scope still moves the surrounding binding, on
+/// every way out of the scope.
+#[test]
+fn a_move_by_a_block_leaves_a_shadowing_scope() {
+    for body in [
+        "if const x = pick(1) { const g = unsafe { f } }\n return await f",
+        "for x in 0..<1 { const g = unsafe { f }\n break }\n return await f",
+        "do { if const x = pick(1) { const g = unsafe { f }\n const n = try fail() } } catch e { return await f }\n return 0",
+        "const g = unsafe { if const f = pick(1) {} else { return 0 }\n f }\n return await f",
+    ] {
+        let errors = rejected(&scoped(&format!("const f = ready()\n {body}")));
+        assert_eq!(errors.len(), 1, "{body}: {errors:?}");
+        assert!(errors[0].contains("moved"), "{body}: {errors:?}");
+    }
+}
+
+#[test]
+fn a_block_over_a_shadow_leaves_the_outer_future_alone() {
+    for (body, result) in [
+        (
+            "if const f = pick(3) { const x = unsafe { f }\n return x + f }\n return await f",
+            "6",
+        ),
+        (
+            "if const f = pick(3) { const x = unsafe { f } }\n return await f",
+            "7",
+        ),
+        (
+            "var total = 0\n for f in 0..<2 { total = total + unsafe { f } }\n return total + await f",
+            "8",
+        ),
+        (
+            "const g = unsafe { f }\n if const f = pick(3) { return f + await g }\n return await g",
+            "10",
+        ),
+    ] {
+        runs(&scoped(&format!("const f = ready()\n {body}")), &[result]);
+    }
+}
