@@ -20,6 +20,7 @@ import tempfile
 MEASUREMENTS = {
     "snapshot-load": re.compile(r"snapshot_load_ms p50=([0-9.]+) p95=([0-9.]+)"),
     "query-batch": re.compile(r"one_snapshot_10_queries_ms p50=([0-9.]+) p95=([0-9.]+)"),
+    "type-batch": re.compile(r"one_snapshot_\d+_queries_ms p50=([0-9.]+) p95=([0-9.]+)"),
 }
 
 
@@ -47,7 +48,13 @@ def tool_version(command: str) -> str:
 
 
 def sample(
-    binary: Path, files: int, mode: str, workload: str, metric: str, padding: int
+    binary: Path,
+    files: int,
+    mode: str,
+    workload: str,
+    metric: str,
+    padding: int,
+    questions: int,
 ) -> tuple[float, str, int]:
     environment = os.environ.copy()
     environment.update(
@@ -59,6 +66,7 @@ def sample(
             "ASHE_QUERY_BENCH_MODE": mode,
             "ASHE_QUERY_BENCH_WORKLOAD": workload,
             "ASHE_QUERY_BENCH_SOURCE_PADDING_BYTES": str(padding),
+            "ASHE_QUERY_BENCH_TYPE_QUERIES": str(questions),
         }
     )
     with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as stdout_file, tempfile.TemporaryFile(
@@ -89,6 +97,7 @@ def compare_size(
     workload: str,
     metric: str,
     padding: int,
+    questions: int,
     pairs: int,
     seed: int,
 ) -> dict:
@@ -99,7 +108,9 @@ def compare_size(
         randomizer.shuffle(order)
         results = {}
         for name, binary in order:
-            elapsed, stdout, rss_bytes = sample(binary, files, mode, workload, metric, padding)
+            elapsed, stdout, rss_bytes = sample(
+                binary, files, mode, workload, metric, padding, questions
+            )
             results[name] = elapsed
             if name == "baseline":
                 baseline_rss.append(rss_bytes)
@@ -123,7 +134,10 @@ def compare_size(
         "workload": workload,
         "metric": metric,
         "source_padding_bytes_per_file": padding,
-        "questions_per_sample": 10,
+        "questions_per_sample": (
+            min(questions, (files + 2) // 3) if metric == "type-batch" else 10
+        ),
+        "type_queries_requested": questions if metric == "type-batch" else None,
         "pairs": pairs,
         "baseline_ms": {
             "p50": percentile(baseline_ms, 0.50),
@@ -164,10 +178,11 @@ def main() -> int:
     parser.add_argument("--sizes", default="100,1000,10000")
     parser.add_argument("--mode", choices=("permissive", "restrictive"), default="restrictive")
     parser.add_argument(
-        "--workload", choices=("symbols", "references", "missing"), default="symbols"
+        "--workload", choices=("symbols", "references", "missing", "types"), default="symbols"
     )
     parser.add_argument("--metric", choices=tuple(MEASUREMENTS), default="query-batch")
     parser.add_argument("--source-padding-bytes", type=int, default=0)
+    parser.add_argument("--questions", type=int, default=100)
     parser.add_argument("--pairs", type=int, default=30)
     parser.add_argument("--seed", type=int, default=20261230)
     parser.add_argument("--output", type=Path, required=True)
@@ -176,8 +191,15 @@ def main() -> int:
     source_root = Path(__file__).resolve().parents[2]
     benchmark_main = source_root / "benchmarks/query-infra/src/main.rs"
     benchmark_manifest = source_root / "benchmarks/query-infra/Cargo.toml"
-    if not baseline.is_file() or not candidate.is_file() or args.pairs < 1:
-        parser.error("baseline/candidate binaries must exist and --pairs must be positive")
+    type_query_source = source_root / "crates/ashe-query/src/types.rs"
+    snapshot_source = source_root / "crates/ashe-query/src/snapshot.rs"
+    if (
+        not baseline.is_file()
+        or not candidate.is_file()
+        or args.pairs < 1
+        or args.questions < 1
+    ):
+        parser.error("binaries must exist; --pairs and --questions must be positive")
     sizes = [int(value) for value in args.sizes.split(",")]
     report = {
         "schema_version": 1,
@@ -195,7 +217,9 @@ def main() -> int:
             else "fixture recreated and snapshot loaded before each timed query batch; OS cache state not cold"
         ),
         "fixture": (
-            "three-package transitive graph with one small function per source; three authorized roots"
+            "three-package graph with ten typed initializers per module for type queries"
+            if args.workload == "types"
+            else "three-package transitive graph with one small function per source; three authorized roots"
             if args.workload != "references"
             else "three-package transitive graph; each package has ten shared declarations and source modules call them round-robin"
         ),
@@ -206,6 +230,8 @@ def main() -> int:
         "correctness": (
             "each binary independently asserts UnknownSymbol for ten absent targets"
             if args.workload == "missing"
+            else "each binary independently asserts requested file identity, a non-empty type result, and total/result count equality"
+            if args.workload == "types"
             else "each binary independently asserts target identity, path, exact source text at spans, "
             "reference counts and file digests for ten queries"
         ),
@@ -215,6 +241,8 @@ def main() -> int:
             "comparison_script_sha256": sha256(Path(__file__).resolve()),
             "benchmark_main_sha256": sha256(benchmark_main),
             "benchmark_manifest_sha256": sha256(benchmark_manifest),
+            "type_query_source_sha256": sha256(type_query_source),
+            "snapshot_source_sha256": sha256(snapshot_source),
         },
         "seed": args.seed,
         "results": [
@@ -226,6 +254,7 @@ def main() -> int:
                 args.workload,
                 args.metric,
                 args.source_padding_bytes,
+                args.questions,
                 args.pairs,
                 args.seed,
             )

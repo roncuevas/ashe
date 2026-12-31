@@ -7,10 +7,11 @@ use ashe_modules::ModuleSource;
 use ashe_package::{
     AccessGrant, AccessPolicy, FileClass, FileOperation, resolve_graph_with_policy,
 };
-use ashe_query::{Facts, QueryError, ReferenceQuery, Snapshot};
+use ashe_query::{Facts, QueryError, ReferenceQuery, Snapshot, TypeSelection};
 use ashe_semantics::analyze_recording;
 
 const QUESTIONS: usize = 10;
+const TYPE_INDEX_AFTER_QUERIES: usize = 16;
 
 fn main() {
     let sizes = std::env::var("ASHE_QUERY_BENCH_FILES")
@@ -22,11 +23,21 @@ fn main() {
     let fresh_requests = env_count("ASHE_QUERY_BENCH_FRESH_REQUESTS", 3);
     let phase_samples = env_count("ASHE_QUERY_BENCH_PHASE_SAMPLES", 0);
     let source_padding = env_count("ASHE_QUERY_BENCH_SOURCE_PADDING_BYTES", 0);
+    let requested_type_queries = env_count("ASHE_QUERY_BENCH_TYPE_QUERIES", 100);
     let mode = std::env::var("ASHE_QUERY_BENCH_MODE").unwrap_or_else(|_| "restrictive".into());
     let workload = std::env::var("ASHE_QUERY_BENCH_WORKLOAD").unwrap_or_else(|_| "symbols".into());
-    assert!(matches!(workload.as_str(), "symbols" | "references" | "missing"));
+    let query_count = if workload == "types" {
+        requested_type_queries
+    } else {
+        QUESTIONS
+    };
+    assert!(query_count > 0, "query count must be positive");
+    assert!(matches!(
+        workload.as_str(),
+        "symbols" | "references" | "missing" | "types"
+    ));
     println!(
-        "host_os={} arch={} mode={mode} workload={workload} warmups={warmups} samples={samples} questions={QUESTIONS} fresh_requests={fresh_requests} phase_samples={phase_samples} source_padding_bytes={source_padding}",
+        "host_os={} arch={} mode={mode} workload={workload} warmups={warmups} samples={samples} questions={query_count} fresh_requests={fresh_requests} phase_samples={phase_samples} source_padding_bytes={source_padding}",
         std::env::consts::OS,
         std::env::consts::ARCH,
     );
@@ -40,6 +51,7 @@ fn main() {
             fresh_requests,
             phase_samples,
             source_padding,
+            requested_type_queries,
         );
     }
 }
@@ -53,14 +65,20 @@ fn measure(
     fresh_request_count: usize,
     phase_samples: usize,
     source_padding: usize,
+    requested_type_queries: usize,
 ) {
+    let query_count = if workload == "types" {
+        requested_type_queries.min(files.div_ceil(3))
+    } else {
+        QUESTIONS.min(files.div_ceil(3))
+    };
     let fixture = fixture(files, workload, source_padding);
     let policy = match mode {
         "permissive" => AccessPolicy::permissive(),
         "restrictive" => policy(&fixture.roots),
         _ => panic!("ASHE_QUERY_BENCH_MODE must be permissive or restrictive"),
     };
-    let queries = (0..QUESTIONS.min(files.div_ceil(3)))
+    let queries = (0..query_count)
         .map(|local| match workload {
             "symbols" => {
                 ReferenceQuery::Symbol(format!("Root.file{local:05}#function:symbol0_{local:05}"))
@@ -69,14 +87,15 @@ fn measure(
             "missing" => {
                 ReferenceQuery::Symbol(format!("Root.file00000#function:missing{local:02}"))
             }
+            "types" => ReferenceQuery::Symbol(String::new()),
             _ => unreachable!(),
         })
         .collect::<Vec<_>>();
 
     for _ in 0..warmups {
-        let snapshot = load(&fixture.root, &policy, files);
+        let snapshot = load_workload(&fixture.root, &policy, files, workload);
         answer_one(&snapshot, &queries[0], 0, files, workload);
-        answer_all(&snapshot, &queries, files, workload);
+        let _ = answer_all(&snapshot, &queries, files, workload);
         fresh_requests(
             &fixture.root,
             &policy,
@@ -92,9 +111,11 @@ fn measure(
     let mut one_snapshot_questions_ms = Vec::with_capacity(samples);
     let mut fresh_requests_ms = Vec::with_capacity(samples);
     let mut snapshot_drop_ms = Vec::with_capacity(samples);
+    let (mut type_query_prefix_ms, mut type_query_index_init_ms, mut type_query_indexed_ms) =
+        (Vec::new(), Vec::new(), Vec::new());
     for _ in 0..samples {
         let started = Instant::now();
-        let snapshot = load(&fixture.root, &policy, files);
+        let snapshot = load_workload(&fixture.root, &policy, files, workload);
         load_ms.push(elapsed_ms(started));
 
         let started = Instant::now();
@@ -102,7 +123,18 @@ fn measure(
         one_question_ms.push(elapsed_ms(started));
 
         let started = Instant::now();
-        answer_all(&snapshot, &queries, files, workload);
+        let query_times = answer_all(&snapshot, &queries, files, workload);
+        if workload == "types" {
+            for (index, elapsed) in query_times.into_iter().enumerate() {
+                match index + 2 {
+                    count if count < TYPE_INDEX_AFTER_QUERIES => {
+                        type_query_prefix_ms.push(elapsed);
+                    }
+                    TYPE_INDEX_AFTER_QUERIES => type_query_index_init_ms.push(elapsed),
+                    _ => type_query_indexed_ms.push(elapsed),
+                }
+            }
+        }
         one_snapshot_questions_ms.push(elapsed_ms(started));
 
         let started = Instant::now();
@@ -121,11 +153,15 @@ fn measure(
         snapshot_drop_ms.push(elapsed_ms(started));
     }
 
-    println!("files={files} roots={} mode={mode} workload={workload}", fixture.roots.len());
+    println!(
+        "files={files} roots={} questions={} mode={mode} workload={workload}",
+        fixture.roots.len(),
+        queries.len()
+    );
     stats("snapshot_load_ms", &load_ms);
-    stats("one_snapshot_one_reference_question_ms", &one_question_ms);
+    stats("one_snapshot_one_query_ms", &one_question_ms);
     stats(
-        "one_snapshot_10_queries_ms",
+        &format!("one_snapshot_{}_queries_ms", queries.len()),
         &one_snapshot_questions_ms,
     );
     if fresh_request_count > 0 {
@@ -135,6 +171,14 @@ fn measure(
         );
     }
     stats("snapshot_drop_ms", &snapshot_drop_ms);
+    if workload == "types" {
+        stats("type_query_prefix_ms", &type_query_prefix_ms);
+        stats("type_query_index_init_ms", &type_query_index_init_ms);
+        stats("type_query_indexed_ms", &type_query_indexed_ms);
+        println!("type_query_prefix_samples_ms={type_query_prefix_ms:?}");
+        println!("type_query_index_init_samples_ms={type_query_index_init_ms:?}");
+        println!("type_query_indexed_samples_ms={type_query_indexed_ms:?}");
+    }
     println!("snapshot_load_samples_ms={load_ms:?}");
     println!("one_question_samples_ms={one_question_ms:?}");
     println!("one_snapshot_questions_samples_ms={one_snapshot_questions_ms:?}");
@@ -143,12 +187,18 @@ fn measure(
     }
     println!("snapshot_drop_samples_ms={snapshot_drop_ms:?}");
     if phase_samples > 0 {
-        measure_phases(&fixture.root, &policy, files, phase_samples);
+        measure_phases(&fixture.root, &policy, files, workload, phase_samples);
     }
     let _ = fs::remove_dir_all(fixture.base);
 }
 
-fn measure_phases(root: &Path, policy: &AccessPolicy, files: usize, samples: usize) {
+fn measure_phases(
+    root: &Path,
+    policy: &AccessPolicy,
+    files: usize,
+    workload: &str,
+    samples: usize,
+) {
     let (mut graph_ms, mut loader_ms, mut project_clone_ms, mut resolver_ms, mut semantic_ms, mut snapshot_ms) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut loaded_source_bytes = 0usize;
@@ -184,7 +234,7 @@ fn measure_phases(root: &Path, policy: &AccessPolicy, files: usize, samples: usi
         drop((analysis, resolved));
 
         let started = Instant::now();
-        let snapshot = load(root, policy, files);
+        let snapshot = load_workload(root, policy, files, workload);
         snapshot_ms.push(elapsed_ms(started));
         drop(snapshot);
     }
@@ -198,13 +248,13 @@ fn measure_phases(root: &Path, policy: &AccessPolicy, files: usize, samples: usi
     println!("phase_samples={{graph:{graph_ms:?},loader:{loader_ms:?},project_clone:{project_clone_ms:?},resolver:{resolver_ms:?},semantic:{semantic_ms:?},snapshot:{snapshot_ms:?}}}");
 }
 
-fn load(root: &Path, policy: &AccessPolicy, files: usize) -> Snapshot {
+fn load_workload(root: &Path, policy: &AccessPolicy, files: usize, workload: &str) -> Snapshot {
     Snapshot::load_with_policy(
         root,
         &no_generated,
         Facts {
-            types: false,
-            references: true,
+            types: workload == "types",
+            references: workload != "types",
             bindings: false,
         },
         policy,
@@ -212,10 +262,19 @@ fn load(root: &Path, policy: &AccessPolicy, files: usize) -> Snapshot {
     .unwrap_or_else(|_| panic!("policy-aware load failed for {files} files"))
 }
 
-fn answer_all(snapshot: &Snapshot, queries: &[ReferenceQuery], files: usize, workload: &str) {
+fn answer_all(
+    snapshot: &Snapshot,
+    queries: &[ReferenceQuery],
+    files: usize,
+    workload: &str,
+) -> Vec<f64> {
+    let mut timings = Vec::with_capacity(queries.len());
     for (local, query) in queries.iter().enumerate() {
+        let started = Instant::now();
         answer_one(snapshot, query, local, files, workload);
+        timings.push(elapsed_ms(started));
     }
+    timings
 }
 
 fn answer_one(
@@ -225,6 +284,22 @@ fn answer_one(
     files: usize,
     workload: &str,
 ) {
+    if workload == "types" {
+        let file = format!("Sources/file{local:05}.ashe");
+        let answer = snapshot
+            .types(
+                &file,
+                TypeSelection::Within {
+                    within: None,
+                    limit: None,
+                },
+            )
+            .unwrap_or_else(|_| panic!("type query {local} failed for {files} files"));
+        assert_eq!(answer.file.0, file);
+        assert_eq!(answer.types.len(), answer.total);
+        assert!(answer.total >= 10);
+        return;
+    }
     if workload == "missing" {
         let expected = match query {
             ReferenceQuery::Symbol(id) => id,
@@ -303,8 +378,8 @@ fn fresh_requests(
     workload: &str,
 ) {
     for _ in 0..requests {
-        let snapshot = load(root, policy, files);
-        answer_all(&snapshot, queries, files, workload);
+        let snapshot = load_workload(root, policy, files, workload);
+        let _ = answer_all(&snapshot, queries, files, workload);
     }
 }
 
@@ -354,6 +429,15 @@ fn fixture(files: usize, workload: &str, source_padding: usize) -> Fixture {
                 "import Shared\nfn {name}() -> Int {{ return shared{:02}() }}\n",
                 local % QUESTIONS
             )
+        } else if workload == "types" {
+            let mut source = format!(
+                "fn identity<T>(value: T) -> T {{ return value }}\nfn {name}() -> Int {{\n"
+            );
+            for value in 0..10 {
+                source.push_str(&format!("const value{value} = identity({value})\n"));
+            }
+            source.push_str("return value9\n}\n");
+            source
         } else {
             format!("fn {name}() -> Int {{ return {index} }}\n")
         };
@@ -409,6 +493,10 @@ fn elapsed_ms(started: Instant) -> f64 {
 }
 
 fn stats(label: &str, values: &[f64]) {
+    if values.is_empty() {
+        println!("{label} samples=0");
+        return;
+    }
     let mut sorted = values.to_vec();
     sorted.sort_by(f64::total_cmp);
     println!(
