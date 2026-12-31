@@ -1,7 +1,5 @@
 use std::collections::{HashMap, HashSet};
 
-use ashe_ast::{Expression, ExpressionKind};
-
 use super::{GenericStructApplication, Type, is_assignable};
 
 pub(super) fn infer_type_arguments(
@@ -333,10 +331,40 @@ pub(super) fn contains_named_type_parameter(type_: &Type, names: &HashSet<String
     }
 }
 
-pub(super) fn requires_generic_type_context(expression: &Expression) -> bool {
-    match &expression.kind {
-        ExpressionKind::NilLiteral => true,
-        ExpressionKind::ArrayLiteral(elements) => elements.is_empty(),
-        _ => false,
+/// Records what an expected type says about the parameters in the return type. These are
+/// hints for pending arguments and never evidence. An expected optional wrapping is
+/// ignored because assignment to an optional type wraps the value.
+pub(super) fn bind_expected_shape(
+    return_type: &Type,
+    expected: &Type,
+    parameters: &[String],
+    hints: &mut HashMap<String, Type>,
+) {
+    let expected = match expected {
+        Type::Optional(inner) => inner.as_ref(),
+        other => other,
+    };
+    match return_type {
+        Type::TypeParameter(name) if parameters.contains(name) => {
+            hints
+                .entry(name.clone())
+                .or_insert_with(|| expected.clone());
+        }
+        Type::Optional(inner) => bind_expected_shape(inner, expected, parameters, hints),
+        Type::Array(inner) => {
+            if let Type::Array(expected) = expected {
+                bind_expected_shape(inner, expected, parameters, hints);
+            }
+        }
+        Type::Tuple(elements) => {
+            if let Type::Tuple(expected) = expected
+                && elements.len() == expected.len()
+            {
+                for (element, expected) in elements.iter().zip(expected) {
+                    bind_expected_shape(element, expected, parameters, hints);
+                }
+            }
+        }
+        _ => {}
     }
 }

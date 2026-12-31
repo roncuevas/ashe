@@ -1,3 +1,5 @@
+use super::expressions::is_literal_like;
+use super::generic_inference::bind_expected_shape;
 use super::*;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
@@ -8,6 +10,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         arguments: &[Expression],
         call_span: Span,
         symbols: &HashMap<String, LocalBinding>,
+        expected: Option<&Type>,
     ) -> Option<Type> {
         self.check_call_borrows(signature, arguments, symbols);
         if arguments.len() != signature.parameter_types.len() {
@@ -20,39 +23,124 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 call_span,
             );
         }
-        let mut actual_types = Vec::with_capacity(arguments.len());
-        for argument in arguments {
-            actual_types.push(if requires_generic_type_context(argument) {
+        // Arguments whose type does not depend on the call are typed once, in source order.
+        // The rest wait until their parameter type is known (see below).
+        let contextual: Vec<bool> = arguments
+            .iter()
+            .map(|argument| self.requires_contextual_type(argument))
+            .collect();
+        let mut actual_types: Vec<Option<Type>> = Vec::with_capacity(arguments.len());
+        for (argument, &is_contextual) in arguments.iter().zip(&contextual) {
+            actual_types.push(if is_contextual {
                 None
             } else {
                 self.expression_type(argument, symbols)
             });
         }
+
         let mut substitutions = HashMap::new();
-        for ((argument, expected), actual) in arguments
-            .iter()
-            .zip(&signature.parameter_types)
-            .zip(actual_types.iter().cloned())
-        {
-            let (Some(expected), Some(actual)) = (expected, actual) else {
+        for (index, actual) in actual_types.iter().enumerate() {
+            let (Some(actual), Some(Some(declared))) =
+                (actual, signature.parameter_types.get(index))
+            else {
                 continue;
             };
-            let inference_started = self.profile.start();
-            let inferred = infer_type_arguments(expected, &actual, &mut substitutions);
-            self.profile
-                .record("generic_type_inference", inference_started);
-            if !inferred {
-                self.error(
-                    SemanticErrorKind::TypeMismatch {
-                        expected: substitute_type(expected, &substitutions),
-                        actual,
-                    },
-                    argument.span,
+            self.infer_argument(&arguments[index], declared, actual, &mut substitutions);
+        }
+
+        // The expected type of the call only supplies hints for arguments that are still
+        // pending. It is never evidence, so it cannot override an established argument type
+        // and no conversion is implied.
+        let mut hints = HashMap::new();
+        if let (Some(expected), Some(return_type), false) =
+            (expected, signature.return_type.as_ref(), signature.is_async)
+        {
+            bind_expected_shape(
+                return_type,
+                expected,
+                &signature.type_parameters,
+                &mut hints,
+            );
+        }
+
+        // Pending arguments are typed in declaration order, repeatedly, until no further
+        // parameter becomes known. Evidence only grows, so the result does not depend on
+        // the order of the arguments in the source.
+        let callee_parameters: HashSet<String> =
+            signature.type_parameters.iter().cloned().collect();
+        let mut pending: Vec<usize> = (0..arguments.len())
+            .filter(|&index| contextual[index])
+            .collect();
+        // A pending argument that fails has already reported its own diagnostic. Its parameter
+        // is then not reported again as uninferable, and the call has no result type.
+        let mut failed_pending = false;
+        while !pending.is_empty() {
+            let mut waiting = Vec::new();
+            let mut progressed = false;
+            for index in std::mem::take(&mut pending) {
+                let declared = signature
+                    .parameter_types
+                    .get(index)
+                    .and_then(Option::as_ref);
+                let argument_expected = declared
+                    .map(|declared| substitute_type(declared, &with_hints(&substitutions, &hints)));
+                if argument_expected.as_ref().is_some_and(|expected| {
+                    contains_named_type_parameter(expected, &callee_parameters)
+                }) {
+                    waiting.push(index);
+                    continue;
+                }
+                let actual = self.expression_type_expected(
+                    &arguments[index],
+                    symbols,
+                    argument_expected.as_ref(),
                 );
+                if let (Some(declared), Some(actual)) = (declared, actual.as_ref()) {
+                    self.infer_argument(&arguments[index], declared, actual, &mut substitutions);
+                }
+                failed_pending |= actual.is_none();
+                actual_types[index] = actual;
+                progressed = true;
+            }
+            pending = waiting;
+            // Stalled: exactly one pending argument types itself. Arguments with their own type
+            // (literal defaults) go before `nil` and empty arrays, which only accept a type that
+            // is already known, so the outcome does not depend on the order of the arguments
+            // within the group.
+            if !progressed && !pending.is_empty() {
+                // Function arguments are positional, so the argument index is the parameter
+                // declaration index. Constructors (CORE-3c-3.2) order by field declaration.
+                let chosen = pending
+                    .iter()
+                    .copied()
+                    .min_by_key(|&index| (self.default_rank(&arguments[index]), index))
+                    .expect("a stalled round has a pending argument");
+                pending.retain(|&index| index != chosen);
+                let index = chosen;
+                let declared = signature
+                    .parameter_types
+                    .get(index)
+                    .and_then(Option::as_ref);
+                let own_type = self.default_rank(&arguments[index]) < 2;
+                let context = if own_type {
+                    None
+                } else {
+                    declared.map(|declared| {
+                        substitute_type(declared, &with_hints(&substitutions, &hints))
+                    })
+                };
+                let actual =
+                    self.expression_type_expected(&arguments[index], symbols, context.as_ref());
+                if own_type && let (Some(declared), Some(actual)) = (declared, actual.as_ref()) {
+                    self.infer_argument(&arguments[index], declared, actual, &mut substitutions);
+                }
+                failed_pending |= actual.is_none();
+                actual_types[index] = actual;
             }
         }
+
         for parameter in &signature.type_parameters {
-            if !substitutions.contains_key(parameter) {
+            if !failed_pending && !substitutions.contains_key(parameter) {
                 self.error(
                     SemanticErrorKind::CannotInferTypeParameter(parameter.clone()),
                     call_span,
@@ -66,10 +154,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 continue;
             };
             let expected = substitute_type(expected, &substitutions);
-            if actual_types[index].is_none() && requires_generic_type_context(argument) {
-                actual_types[index] =
-                    self.expression_type_expected(argument, symbols, Some(&expected));
-            }
             if let Some(actual) = &actual_types[index]
                 && !is_assignable(&expected, actual)
             {
@@ -83,6 +167,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
         }
 
+        if failed_pending {
+            // No instance is registered from an incomplete inference.
+            return None;
+        }
         for (parameter, protocols) in &signature.protocol_constraints {
             if let Some(actual) = substitutions.get(parameter) {
                 for protocol in protocols {
@@ -160,4 +248,87 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             })
         }
     }
+
+    fn infer_argument(
+        &mut self,
+        argument: &Expression,
+        declared: &Type,
+        actual: &Type,
+        substitutions: &mut HashMap<String, Type>,
+    ) {
+        let inference_started = self.profile.start();
+        let inferred = infer_type_arguments(declared, actual, substitutions);
+        self.profile
+            .record("generic_type_inference", inference_started);
+        if !inferred {
+            self.error(
+                SemanticErrorKind::TypeMismatch {
+                    expected: substitute_type(declared, substitutions),
+                    actual: actual.clone(),
+                },
+                argument.span,
+            );
+        }
+    }
+
+    /// Whether the argument must wait for its parameter type: `nil`, an empty array,
+    /// a literal, or a call to a generic function (whose own result depends on context).
+    fn requires_contextual_type(&self, expression: &Expression) -> bool {
+        match &expression.kind {
+            ExpressionKind::NilLiteral => true,
+            ExpressionKind::ArrayLiteral(elements) => elements.is_empty(),
+            _ => is_literal_like(expression) || self.is_generic_call(expression),
+        }
+    }
+
+    /// How much an argument depends on defaults when it is typed without context:
+    /// 0 if its type is fixed by its own values, 1 if it contains a literal whose type
+    /// would be a default, and 2 if it needs context (`nil`, an empty array).
+    fn default_rank(&self, expression: &Expression) -> u8 {
+        if is_literal_like(expression) {
+            return 1;
+        }
+        match &expression.kind {
+            ExpressionKind::NilLiteral => 2,
+            ExpressionKind::ArrayLiteral(elements) if elements.is_empty() => 2,
+            ExpressionKind::Call { arguments, .. } => arguments
+                .iter()
+                .map(|argument| self.default_rank(argument))
+                .max()
+                .unwrap_or(0),
+            ExpressionKind::LabeledCall { arguments, .. } => arguments
+                .iter()
+                .map(|argument| self.default_rank(&argument.value))
+                .max()
+                .unwrap_or(0),
+            _ => 0,
+        }
+    }
+
+    fn is_generic_call(&self, expression: &Expression) -> bool {
+        let (ExpressionKind::Call { callee, .. } | ExpressionKind::LabeledCall { callee, .. }) =
+            &expression.kind
+        else {
+            return false;
+        };
+        matches!(
+            &callee.kind,
+            ExpressionKind::Identifier(name)
+                if self
+                    .signatures
+                    .get(name)
+                    .is_some_and(|signature| !signature.type_parameters.is_empty())
+        )
+    }
+}
+
+/// Parameter bindings with the call's known parameters first, then the hints.
+/// Inferred bindings take precedence over hints.
+fn with_hints(
+    substitutions: &HashMap<String, Type>,
+    hints: &HashMap<String, Type>,
+) -> HashMap<String, Type> {
+    let mut merged = hints.clone();
+    merged.extend(substitutions.clone());
+    merged
 }
