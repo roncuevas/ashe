@@ -228,3 +228,23 @@ In this slice the input of the bridge is Ashe tokens in any layout, which is the
 | P4 | No cost to `check`, `build` or `run`: no file under `crates/`, the workspace manifest or its lock changes | The diff. If one must change, stop and report it |
 
 One campaign: 30 interleaved rounds, release builds, exact outputs verified before timing, p50, p95 and 95 % bootstrap intervals. A budget is met only when the interval is within it; a crossing interval is reported as inconclusive. No campaign is repeated for a better number.
+
+## 12. Results of AI-5.2a
+
+Implemented in [`benchmarks/ai-native/representations/`](../benchmarks/ai-native/representations/README.md). macOS ARM64, release builds, one campaign of 30 interleaved rounds; raw samples in [`ai5-2a-printer-20261231.json`](../benchmarks/ai-native/results/ai5-2a-printer-20261231.json).
+
+| | Result | Evidence |
+|---|---|---|
+| Q1 every accepted input passes the checks | Met | `tests/corpus.rs`, current and compact layout |
+| Q2 comments, multi-line strings, interpolations, Unicode | Met | `tests/conversion.rs` |
+| Q3 deterministic, idempotent, fixed point of `fmt` | Met | `tests/corpus.rs` |
+| Q4 wrong conversions rejected and named | Met | One mutation of each kind |
+| Q5 every node and token kind converted | Met | 42 node kinds; every token kind but `Eof` |
+| P1 time over `ashe fmt`, at most 4 | Met | 2.34 (16x), 95 % interval 2.01 to 2.83 |
+| P2 peak memory over `ashe fmt`, at most 4 | Met | 2.10 (16x), 2.06 to 2.12 |
+| P3 16x against 1x, at most 20 | Met | 4.0, 3.3 to 5.4 |
+| P4 no cost to the compiler | Met | No file under `crates/`, the workspace manifest or its lock changes |
+
+- The generated input at 1x has 799 lines and at 16x 12,799. Times are of whole processes, so start-up weighs on the small one.
+- The host was noisy: p95 is up to 2.4 times p50. The verdicts are far from their limits.
+- The agreement measured is of tokens, comments, nodes and trees. Nothing here says anything about agents.
