@@ -500,6 +500,30 @@ fn the_join_skips_a_consumed_child_that_can_fail() {
     }
 }
 
+/// The child fails, so the `await` destroys its frame before the error reaches
+/// the `catch`, inside the group or around it.
+#[test]
+fn the_join_skips_a_consumed_child_that_failed() {
+    const BROKEN: &str =
+        "async fn broken<T>(_ v: own T) throws Failure -> T { throw Failure.failed() }";
+    for (body, trace) in [
+        (
+            "taskgroup {\n async const c = broken(sink([70]))\n do { const inner = try await c } catch error { print(\"caught\") }\n }",
+            &["drop 70", "caught", "5"][..],
+        ),
+        (
+            "taskgroup {\n async const c = broken(sink([70]))\n do { const inner = try await c } catch error {}\n async const s = failing()\n }",
+            &["drop 70", "failed", "0"],
+        ),
+        (
+            "taskgroup {\n async const c = broken(sink([70]))\n const inner = try await c\n }",
+            &["drop 70", "failed", "0"],
+        ),
+    ] {
+        runs(&format!("{BROKEN}\n{}", consuming(body)), trace);
+    }
+}
+
 /// Only the path that awaited the child has nothing left to join, and each
 /// iteration starts again with an owned child.
 #[test]
