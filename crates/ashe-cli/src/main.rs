@@ -16,6 +16,7 @@ mod package_cli;
 mod profile;
 mod project_commands;
 mod references_command;
+mod response;
 mod rust_api_bindings;
 mod rust_api_discovery;
 mod rust_api_normalizer;
@@ -483,15 +484,17 @@ fn temporary_backup_path(output: &Path) -> PathBuf {
 fn usage() {
     println!("Usage: ashe check <source-file> [--diagnostics json]");
     println!("       ashe check [<package-root>] [--locked] [--diagnostics json]");
-    println!("       ashe symbols --format json <package-root>");
     println!(
-        "       ashe context --format json <package-root> (--symbol <id> | --file <path> --offset <byte>) --budget <bytes>"
+        "       ashe symbols --format <json|json-min|text> <package-root> [--max-response <bytes>]"
     );
     println!(
-        "       ashe references --format json <package-root> (--symbol <id> | --file <path> --offset <byte>)"
+        "       ashe context --format <json|json-min|text> <package-root> (--symbol <id> | --file <path> --offset <byte>) --budget <bytes> [--max-response <bytes>]"
     );
     println!(
-        "       ashe types --format json <package-root> --file <path> (--offset <byte> | [--start <byte> --end <byte>] [--limit <count>])"
+        "       ashe references --format <json|json-min|text> <package-root> (--symbol <id> | --file <path> --offset <byte>)"
+    );
+    println!(
+        "       ashe types --format <json|json-min|text> <package-root> --file <path> (--offset <byte> | [--start <byte> --end <byte>] [--limit <count>])"
     );
     println!("       ashe build <source-file> [-o <output-file>] [--release] [--diagnostics json]");
     println!("       ashe build <source-file> --library [-o <output-file>] [--release]");

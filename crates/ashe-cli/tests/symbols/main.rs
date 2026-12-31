@@ -4,6 +4,7 @@ mod bridges;
 mod collisions;
 mod context;
 mod contract;
+mod formats;
 mod generated;
 mod locals;
 mod members;
