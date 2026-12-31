@@ -1,0 +1,59 @@
+U6 consecutive policy-aware query measurements
+==============================================
+
+Repository base: 97fc48fd7750e82c7e38f990b3daedfd60c7b460
+Host: macOS 27.3.1, arm64, same local Mac as U5
+Rust: 1.100.1 (20ddd0171 2026-11-25)
+Cargo: 1.100.1 (3acc79c0c 2026-11-05)
+Clang: Homebrew 22.1.8
+Command: cargo +1.100.1 run --manifest-path benchmarks/u5-query-policy/Cargo.toml --release --locked
+Build environment: CARGO_INCREMENTAL=0, CARGO_PROFILE_RELEASE_DEBUG=0
+Fixture: three-package root -> dependency -> transitive dependency graph;
+         100, 1,000, and 10,000 source files; 3 roots in server policy
+Warmups: 3 per size and measurement path
+Samples: 20 paired single-request samples; 10 paired samples of 3 fresh requests
+Compared paths:
+  fresh_policy_requests: construct the root-restricted effective policy and
+    load/analyze the project with Facts::ALL for each fresh request;
+  one_policy_snapshot_questions: construct one effective policy, load/analyze
+    once with Facts::ALL, then answer 3 symbol questions inside that request.
+Correctness: each fresh request's symbol IDs and logical paths equal those
+  returned by the one-snapshot path. The harness asserts equality in every round.
+Scope: whole query load, dependency resolution, semantic analysis, policy
+  composition, and symbol extraction. No filesystem-operation phase counters.
+Memory: not collected; local RSS sampling remains unavailable in this environment.
+
+Hashes:
+benchmark source sha256 9b9c5584643559989f500c02770979d050ed88e0b2a449ab002d978dad91be52
+benchmark lock sha256   152a07f371080df5b10af3b540a16c7036f2040fe2c4447aa192b43cb1365670
+benchmark binary sha256 b7feddafa6fa512dcc88f16bd6ee2dfd5f7bf27470129466317ddcf0c7b63d35
+
+Raw output:
+os=macos arch=aarch64 warmups=3 paired_samples=20 toolchain=record externally
+files=100
+permissive_request_ms p50=2.274 p95=2.622
+restrictive_request_ms p50=8.796 p95=9.836
+paired_samples_ms=[(2.273667, 9.8365), (2.6215840000000004, 8.79575), (2.253583, 8.6675), (2.552417, 8.966959), (2.438584, 9.012667), (2.338625, 8.75625), (2.4692920000000003, 9.041749999999999), (2.267458, 8.900542), (2.3510419999999996, 8.643542), (2.226709, 8.752334000000001), (2.505875, 9.201917), (2.389875, 8.863707999999999), (2.427375, 8.835583), (2.244917, 8.892292), (2.252542, 8.563583), (2.1510000000000002, 8.493167), (2.15475, 8.577), (2.159042, 8.518167), (2.157792, 8.495583), (2.1619170000000003, 8.525958)]
+files=100 consecutive_requests=3 paired_samples=10
+request_scope_composition_ms p50=0.005 p95=0.005
+fresh_policy_requests_ms p50=26.646 p95=27.411
+one_policy_snapshot_questions_ms p50=8.873 p95=9.050
+consecutive_samples_ms=[(25.881083, 8.72475), (26.720625000000002, 8.87275), (26.770459, 8.860292000000001), (26.643167, 8.645916999999999), (25.802, 8.716042), (25.820916999999998, 8.613833), (26.189875, 9.003625), (27.41075, 9.0495), (26.6465, 8.949541), (26.84475, 8.920000000000002)]
+files=1000
+permissive_request_ms p50=21.742 p95=33.388
+restrictive_request_ms p50=83.818 p95=95.635
+paired_samples_ms=[(21.133375, 82.681541), (20.716124999999998, 85.537791), (21.69575, 81.449625), (22.028875, 85.5125), (21.524541000000003, 84.218791), (21.148125, 83.65383299999999), (20.88475, 85.794125), (21.952375, 83.850542), (22.508209, 83.812792), (21.289042000000002, 83.81820900000001), (21.672833999999998, 83.39366700000001), (21.741875, 83.507208), (21.925083, 83.52812499999999), (21.712292, 85.47866699999999), (22.269083, 83.29616700000001), (22.198334, 83.688791), (22.614584, 84.953917), (33.388374999999996, 95.634875), (20.478832999999998, 83.059459), (22.893333, 88.58395800000001)]
+files=1000 consecutive_requests=3 paired_samples=10
+request_scope_composition_ms p50=0.008 p95=0.009
+fresh_policy_requests_ms p50=292.229 p95=330.953
+one_policy_snapshot_questions_ms p50=94.645 p95=112.982
+consecutive_samples_ms=[(280.70045799999997, 97.43641699999999), (330.952875, 112.98237499999999), (297.002041, 92.43870799999999), (292.228625, 90.776666), (317.87654100000003, 107.449375), (301.89887500000003, 102.62062499999999), (263.00849999999997, 90.266833), (264.461834, 85.102791), (251.445667, 83.170541), (274.368375, 94.645375)]
+files=10000
+permissive_request_ms p50=252.719 p95=368.147
+restrictive_request_ms p50=883.532 p95=1010.610
+paired_samples_ms=[(252.74962499999998, 974.6721670000001), (368.147209, 1010.610084), (279.625792, 862.6465840000001), (311.233, 901.6604580000001), (249.685291, 878.436291), (248.728875, 886.434042), (253.41604099999998, 868.608583), (282.830792, 883.531959), (247.821917, 861.191583), (251.341417, 892.029458), (252.71900000000002, 885.705208), (260.722125, 916.2471250000001), (256.633167, 959.091208), (247.852875, 872.7420420000001), (250.98462500000002, 876.945416), (248.983708, 871.603166), (255.539542, 865.9221670000001), (249.729292, 865.207209), (250.080083, 886.460333), (247.65525, 879.5995)]
+files=10000 consecutive_requests=3 paired_samples=10
+request_scope_composition_ms p50=0.017 p95=0.022
+fresh_policy_requests_ms p50=2771.201 p95=3184.854
+one_policy_snapshot_questions_ms p50=893.141 p95=1772.708
+consecutive_samples_ms=[(2771.2014169999998, 884.69625), (2724.578625, 876.239042), (2638.420875, 862.1834160000001), (2688.791208, 861.485208), (2594.244834, 893.140584), (2871.2875000000004, 1772.707792), (3184.854417, 1028.3973330000001), (2990.3917500000002, 1015.295333), (2876.8351660000003, 966.756958), (2620.220625, 859.451208)]
