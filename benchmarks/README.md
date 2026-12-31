@@ -4,6 +4,40 @@
 
 The request-scoped query benchmark and comparison commands are documented in [`QUERY_PERFORMANCE_ROUND_2.md`](../docs/research/QUERY_PERFORMANCE_ROUND_2.md). It covers 100, 1,000 and 10,000 source modules, permissive/restrictive policies, symbols with and without uses, and missing symbols. It records interleaved raw samples, p50/p95, paired bootstrap intervals and process peak RSS. Its loader phases are public-API boundaries; discovery, filesystem calls, lexing and parsing are not individually instrumented.
 
+### Repeated query lookups
+
+`query-infra/` compares package query snapshots and repeated semantic reference
+queries. Each child process builds a deterministic three-package fixture before
+timing. `snapshot-load` includes loading, resolution and semantic analysis;
+`query-batch` times ten answers on one loaded snapshot. The latter checks target
+identity, definition paths, text spans, reference counts and file digests before
+recording a sample. OS filesystem caches are warm; these are not cold-disk
+measurements.
+
+Build baseline and candidate with the same toolchain and separate target
+directories, then interleave pairs:
+
+```sh
+RUSTUP_TOOLCHAIN=1.100.1 CARGO_TARGET_DIR=/tmp/ashe-query-before \
+  cargo build --locked --release --manifest-path /path/to/baseline/benchmarks/query-infra/Cargo.toml
+RUSTUP_TOOLCHAIN=1.100.1 CARGO_TARGET_DIR=/tmp/ashe-query-after \
+  cargo build --locked --release --manifest-path benchmarks/query-infra/Cargo.toml
+RUSTUP_TOOLCHAIN=1.100.1 python3 benchmarks/query-infra/compare.py \
+  --baseline /tmp/ashe-query-before/release/ashe-query-infra-bench \
+  --candidate /tmp/ashe-query-after/release/ashe-query-infra-bench \
+  --baseline-revision BASE_SHA --candidate-revision CANDIDATE_SHA \
+  --sizes 100,1000,10000 --mode restrictive --workload references \
+  --metric query-batch --pairs 10 --output benchmarks/results/query-infra-comparison.json
+```
+
+Reports preserve paired samples, p50/p95, paired median deltas, a seeded
+bootstrap interval, binary hashes, benchmark source hashes, toolchain, host and
+per-process maximum RSS. RSS includes fixture generation and snapshot loading;
+it is not retained-snapshot memory or an allocation count. Use
+`--source-padding-bytes` only for controlled sensitivity experiments and report
+it separately from ordinary fixtures. See the dated raw reports and conclusions
+in [`query-infra-round3-report-20261231.md`](results/query-infra-round3-report-20261231.md).
+
 `fixtures/ashe/` holds small, deterministic, compilable programs covering the current language frontend:
 
 - `core.ashe`: enum construction and exhaustive switching, tuples, optionals, and interpolation.
