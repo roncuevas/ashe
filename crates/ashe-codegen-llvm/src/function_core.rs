@@ -41,6 +41,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             frame_obligations: Vec::new(),
             requires_drop_flags: function_move_tracking::move_sources(&function.body),
             async_group_children: HashSet::new(),
+            moved_out_bindings: HashSet::new(),
             is_async: matches!(&function.return_type, Type::Future(..)),
             coroutine_id: None,
             coroutine_handle: None,
@@ -559,10 +560,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             .binding_locals
             .iter()
             .find(|(_, binding)| binding.pointer == local.pointer)
-            .map(|(key, _)| key);
-        let Some(flag) = key.and_then(|key| self.owned_flags.get(key)).cloned() else {
+            .map(|(key, _)| key.clone());
+        let Some(key) = key else {
             return;
         };
+        let Some(flag) = self.owned_flags.get(&key).cloned() else {
+            return;
+        };
+        if !live {
+            self.moved_out_bindings.insert(key);
+        }
         let _ = writeln!(self.output, "  store i1 {}, ptr {flag}", live);
     }
 }
