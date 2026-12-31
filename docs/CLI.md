@@ -75,6 +75,22 @@ The response is in [`AI_NATIVE_AI2_SLICE2_DESIGN.md`](AI_NATIVE_AI2_SLICE2_DESIG
 
 Mandatory limits for context and transport are to be defined before the query is exposed through MCP.
 
+## Query formats and response budget
+
+`symbols`, `context`, `references` and `types` take `--format json`, `json-min` or `text`:
+
+| Format | Content |
+|---|---|
+| `json` | The documented schema, unchanged |
+| `json-min` | The same JSON value on one line |
+| `text` | A compact line format, version 1, carrying the same values |
+
+Errors are the JSON diagnostic envelope on stderr in every case.
+
+`text` starts with `ashe-text 1 <command> <schemaVersion>`; its lines are described in the [AI-5.1 design](AI_NATIVE_AI5_1_DESIGN.md#3-text-format-version-1). File numbers (`F0`) mean nothing outside the response that states them.
+
+`symbols` and `context` also take `--max-response <bytes>`, an upper bound on the whole of stdout: UTF-8 bytes, not tokens. Records are never cut. The response then states `responseBudget`, `truncated` and `omittedCount`. For `context`, `--budget` keeps its meaning and selects first. A limit that cannot hold the smallest response fails with `query.response_budget_too_small` or `context.response_budget_too_small`, which names the bytes needed.
+
 ## Declaration context
 
 `ashe context` returns the source around one top-level declaration of a package: the declaration, the types and protocols it names, the signatures of the functions it names, and the root-package declarations that use it. Only direct relations are followed. Select the target with `--symbol <id>`, or with `--file <path> --offset <byte>` anywhere inside it. It has the same checks and read-only behaviour as `symbols`.

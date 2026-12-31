@@ -7,10 +7,11 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use ashe_context::{Context, ContextError, FACTS, select};
+use ashe_context::{Context, ContextError, FACTS, Item, select};
 use ashe_query::{DeclarationQuery, QueryError, Snapshot, visibility_text};
 use serde_json::{Value, json};
 
+use crate::response::{self, Format, RESPONSE_UNIT, fill, pretty};
 use crate::{diagnostics, module_loader, report_external_error, report_json, usage_error};
 
 const COMMAND: &str = "context";
@@ -19,6 +20,8 @@ struct Request {
     root: PathBuf,
     query: DeclarationQuery,
     budget: usize,
+    format: Format,
+    max_response: Option<usize>,
 }
 
 pub(crate) fn run(arguments: &[OsString]) -> ExitCode {
@@ -36,10 +39,25 @@ pub(crate) fn run(arguments: &[OsString]) -> ExitCode {
     .map_err(ContextError::Query)
     .and_then(|snapshot| select(&snapshot, &request.query, request.budget));
     match answer {
-        Ok(context) => {
-            println!("{}", render(&context, request.budget));
-            ExitCode::SUCCESS
-        }
+        Ok(context) => match respond(&context, &request) {
+            Ok(text) => {
+                response::print(&text);
+                ExitCode::SUCCESS
+            }
+            Err(needed) => {
+                report_external_error(
+                    &request.root,
+                    COMMAND,
+                    true,
+                    "context.response_budget_too_small",
+                    format!(
+                        "the smallest response takes {needed} bytes and `--max-response` is {}",
+                        request.max_response.unwrap_or_default()
+                    ),
+                );
+                ExitCode::FAILURE
+            }
+        },
         Err(ContextError::BudgetTooSmall { needed }) => {
             report_external_error(
                 &request.root,
@@ -96,6 +114,7 @@ fn report(root: &Path, error: QueryError) {
 fn parse(arguments: &[OsString]) -> Option<Request> {
     let (mut root, mut format, mut symbol) = (None, None, None);
     let (mut file, mut offset, mut budget) = (None, None, None);
+    let mut max_response = None;
     let mut rest = arguments.iter();
     while let Some(argument) = rest.next() {
         let slot = match argument.to_str() {
@@ -104,6 +123,7 @@ fn parse(arguments: &[OsString]) -> Option<Request> {
             Some("--file") => &mut file,
             Some("--offset") => &mut offset,
             Some("--budget") => &mut budget,
+            Some("--max-response") => &mut max_response,
             Some(flag) if flag.starts_with("--") => return None,
             _ if root.is_none() => {
                 root = Some(PathBuf::from(argument));
@@ -115,9 +135,11 @@ fn parse(arguments: &[OsString]) -> Option<Request> {
             return None;
         }
     }
-    if format.as_deref() != Some("json") {
-        return None;
-    }
+    let format = Format::parse(format.as_deref()?)?;
+    let max_response = match max_response {
+        Some(bytes) => Some(bytes.parse().ok()?),
+        None => None,
+    };
     let query = match (symbol, file, offset) {
         (Some(id), None, None) => DeclarationQuery::Symbol(id),
         (None, Some(file), Some(offset)) => DeclarationQuery::Position {
@@ -130,82 +152,114 @@ fn parse(arguments: &[OsString]) -> Option<Request> {
         root: root?,
         query,
         budget: budget?.parse().ok()?,
+        format,
+        max_response,
     })
 }
 
-/// The document, printed one element of `items` and `omitted` at a time so a
-/// declaration with many users is never held as one JSON tree. The result is
-/// what printing the whole document at once gives.
-fn render(context: &Context, budget: usize) -> String {
-    let range = |span: &ashe_context::Span| json!({ "start": span.start, "end": span.end });
-    let document = json!({
-        "schemaVersion": 1,
-        "command": COMMAND,
-        "success": true,
-        "budget": { "unit": "utf8CodeBytes", "limit": budget, "used": context.used },
-        "target": context.target,
-        "truncated": !context.omitted.is_empty(),
-        "items": [],
-        "omitted": [],
-        "files": context
-            .files
-            .iter()
-            .map(|(file, sha256)| json!({ "file": file, "sha256": sha256 }))
-            .collect::<Vec<_>>(),
-    });
-    let out = serde_json::to_string_pretty(&document).expect("context document serializes");
-    let out = fill(
-        &out,
-        "items",
-        context.items.iter().map(|item| {
-            json!({
-                "id": item.id,
-                "tier": item.tier.number(),
-                "form": item.form.as_str(),
-                "text": item.text,
-                "file": item.file,
-                "range": range(&item.range),
-                "origin": item.origin.as_str(),
-                "visibility": item.visibility.map(visibility_text),
-                "uses": item.uses.iter().map(range).collect::<Vec<_>>(),
-            })
-        }),
-    );
-    fill(
-        &out,
-        "omitted",
-        context.omitted.iter().map(|omitted| {
-            json!({
-                "id": omitted.id,
-                "tier": omitted.tier.number(),
-                "bytes": omitted.bytes,
-            })
-        }),
-    )
+/// What one response holds: the whole selection, or its start under
+/// `--max-response`.
+struct View<'a> {
+    context: &'a Context,
+    budget: usize,
+    /// Items returned; the rest of the selected ones count as omitted.
+    items: usize,
+    /// Omitted declarations named; `omittedCount` counts them all.
+    listed: usize,
+    max_response: Option<usize>,
 }
 
-/// Fills the empty top-level array `key` of a pretty-printed document.
-fn fill(document: &str, key: &str, elements: impl Iterator<Item = Value>) -> String {
-    // The quotes of a string are escaped, so only the key can match.
-    let empty = format!("\n  \"{key}\": []");
-    let (head, tail) = document
-        .split_once(&empty)
-        .expect("the document has the empty array");
-    let mut out = format!("{head}\n  \"{key}\": [");
-    let mut separator = "";
-    for element in elements {
-        let text = serde_json::to_string_pretty(&element).expect("an element serializes");
-        out.push_str(separator);
-        for line in text.lines() {
-            out.push_str("\n    ");
-            out.push_str(line);
+impl View<'_> {
+    fn omitted_count(&self) -> usize {
+        self.context.items.len() - self.items + self.context.omitted.len()
+    }
+
+    fn render(&self) -> String {
+        let context = self.context;
+        let items = &context.items[..self.items];
+        let used: usize = items.iter().map(|item| item.text.len()).sum();
+        let mut document = json!({
+            "schemaVersion": 1,
+            "command": COMMAND,
+            "success": true,
+            "budget": { "unit": "utf8CodeBytes", "limit": self.budget, "used": used },
+            "target": context.target,
+            "truncated": self.omitted_count() > 0,
+            "items": [],
+            "omitted": [],
+            "files": context
+                .files
+                .iter()
+                .filter(|(file, _)| items.iter().any(|item| item.file == *file))
+                .map(|(file, sha256)| json!({ "file": file, "sha256": sha256 }))
+                .collect::<Vec<_>>(),
+        });
+        if let Some(limit) = self.max_response {
+            document["responseBudget"] = json!({ "unit": RESPONSE_UNIT, "limit": limit });
+            document["omittedCount"] = self.omitted_count().into();
         }
-        separator = ",";
+        let out = fill(
+            &pretty(&document),
+            "items",
+            items.iter().map(|item| pretty(&item_value(item))),
+        );
+        let dropped = context.items[self.items..]
+            .iter()
+            .map(|item| (&item.id, item.tier, item.text.len()));
+        let left_out = context
+            .omitted
+            .iter()
+            .map(|omitted| (&omitted.id, omitted.tier, omitted.bytes));
+        fill(
+            &out,
+            "omitted",
+            dropped
+                .chain(left_out)
+                .take(self.listed)
+                .map(|(id, tier, bytes)| {
+                    pretty(&json!({ "id": id, "tier": tier.number(), "bytes": bytes }))
+                }),
+        )
     }
-    if !separator.is_empty() {
-        out.push_str("\n  ");
-    }
-    out.push(']');
-    out.push_str(tail);
-    out
+}
+
+fn item_value(item: &Item) -> Value {
+    let range = |span: &ashe_context::Span| json!({ "start": span.start, "end": span.end });
+    json!({
+        "id": item.id,
+        "tier": item.tier.number(),
+        "form": item.form.as_str(),
+        "text": item.text,
+        "file": item.file,
+        "range": range(&item.range),
+        "origin": item.origin.as_str(),
+        "visibility": item.visibility.map(visibility_text),
+        "uses": item.uses.iter().map(range).collect::<Vec<_>>(),
+    })
+}
+
+/// The response, or the bytes the smallest one needs.
+fn respond(context: &Context, request: &Request) -> Result<String, usize> {
+    let view = |items, listed, max_response| View {
+        context,
+        budget: request.budget,
+        items,
+        listed,
+        max_response,
+    };
+    let format = request.format;
+    let render = |items, listed, limit| format.apply(view(items, listed, limit).render());
+    let all = context.items.len();
+    let Some(limit) = request.max_response else {
+        return Ok(render(all, context.omitted.len(), None));
+    };
+    // Items first, then as many of the omitted ids as still fit.
+    let Some(items) = response::largest_fitting(1, all, limit, |n| render(n, 0, Some(limit)))
+    else {
+        return Err(response::needed(|limit| render(1, 0, Some(limit))));
+    };
+    let count = view(items, 0, None).omitted_count();
+    let listed = response::largest_fitting(0, count, limit, |n| render(items, n, Some(limit)))
+        .expect("none listed fits");
+    Ok(render(items, listed, Some(limit)))
 }
