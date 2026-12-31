@@ -11,12 +11,13 @@ use std::process::ExitCode;
 use ashe_query::{Place, QueryError, ReferenceQuery, References};
 use serde_json::{Value, json};
 
+use crate::response::{self, Format};
 use crate::{diagnostics, module_loader, report_external_error, report_json, usage_error};
 
 const COMMAND: &str = "references";
 
 pub(crate) fn run(arguments: &[OsString]) -> ExitCode {
-    let Some((root, query)) = parse(arguments) else {
+    let Some((root, query, format)) = parse(arguments) else {
         return usage_error();
     };
     if !root.join("Package.ashe").is_file() {
@@ -25,7 +26,7 @@ pub(crate) fn run(arguments: &[OsString]) -> ExitCode {
     let generated = &module_loader::discover_generated_modules;
     match ashe_query::package_references(&root, generated, &query) {
         Ok(found) => {
-            println!("{}", render(&found));
+            response::print(&format.apply(render(&found)));
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -80,7 +81,7 @@ fn report(root: &std::path::Path, error: QueryError) {
 }
 
 /// `--format json`, the root and one selector, with flags in any order.
-fn parse(arguments: &[OsString]) -> Option<(PathBuf, ReferenceQuery)> {
+fn parse(arguments: &[OsString]) -> Option<(PathBuf, ReferenceQuery, Format)> {
     let (mut root, mut format, mut symbol, mut file, mut offset) = (None, None, None, None, None);
     let mut rest = arguments.iter();
     while let Some(argument) = rest.next() {
@@ -100,9 +101,7 @@ fn parse(arguments: &[OsString]) -> Option<(PathBuf, ReferenceQuery)> {
             return None;
         }
     }
-    if format.as_deref() != Some("json") {
-        return None;
-    }
+    let format = Format::parse(format.as_deref()?)?;
     let query = match (symbol, file, offset) {
         (Some(id), None, None) => ReferenceQuery::Symbol(id),
         (None, Some(file), Some(offset)) => ReferenceQuery::Position {
@@ -111,7 +110,7 @@ fn parse(arguments: &[OsString]) -> Option<(PathBuf, ReferenceQuery)> {
         },
         _ => return None,
     };
-    Some((root?, query))
+    Some((root?, query, format))
 }
 
 fn render(found: &References) -> String {
@@ -251,7 +250,7 @@ mod tests {
     #[test]
     fn accepts_one_selector_and_rejects_the_rest() {
         let parse = |line: &str| {
-            parse(&line.split(' ').map(OsString::from).collect::<Vec<_>>()).map(|(_, q)| q)
+            parse(&line.split(' ').map(OsString::from).collect::<Vec<_>>()).map(|(_, q, _)| q)
         };
         assert_eq!(
             parse("--format json pkg --symbol a.b#struct:C"),
