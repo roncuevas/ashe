@@ -10,6 +10,7 @@ mod index;
 mod positions;
 mod statements;
 
+pub use ashe_ast::NodeKind;
 pub use index::{Comment, CommentOwner, Node, NodeId, NodeIndex, NodeText};
 pub use positions::{Name, NameRole};
 

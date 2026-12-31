@@ -10,10 +10,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use ashe_ast::Span;
-use ashe_lexer::{Token, lex};
 use ashe_loader::{GeneratedModules, PolicyGeneratedModules};
 use ashe_modules::{DeclarationKind, ModuleId, ModuleSource};
 use ashe_package::AccessPolicy;
+use ashe_parser::{NameRole, NodeIndex, NodeKind};
 use sha2::{Digest, Sha256};
 
 use crate::collect::push_module;
@@ -330,7 +330,9 @@ pub(crate) struct Index<'a> {
     pub(crate) root: &'a str,
     pub(crate) modules: HashMap<&'a ModuleId, &'a ModuleSource>,
     pub(crate) files: HashMap<&'a str, &'a ModuleSource>,
-    tokens: HashMap<&'a str, Vec<Token>>,
+    /// The node index of a file, built the first time one of its names is
+    /// placed.
+    syntax: HashMap<&'a str, OnceCell<NodeIndex<'a>>>,
     /// Built for a file the first time one of its names is placed.
     positions: HashMap<&'a str, OnceCell<Positions>>,
     /// Declarations of every loaded module, keyed as the resolver names them.
@@ -366,96 +368,93 @@ impl<'a> Index<'a> {
                 .iter()
                 .map(|module| (module.display_path.as_str(), module))
                 .collect(),
-            // The compiler's own lexer: these modules have already lexed once.
-            tokens: modules
+            syntax: modules
                 .iter()
-                .map(|module| {
-                    let tokens = lex(&module.source).expect("a resolved module lexes");
-                    (module.display_path.as_str(), tokens)
-                })
+                .map(|module| (module.display_path.as_str(), OnceCell::new()))
                 .collect(),
             positions,
             records,
         }
     }
 
-    /// The name a reference's span points at. A span may open with parentheses
-    /// and comments, as in `(f)()`, so the name is the first such token in it.
-    /// Conformances report the declaration and constraints the type parameter;
-    /// there the name follows the next `:`.
+    /// The node index of one module's own source: never of a bundle, whose
+    /// positions are shifted and whose names are rewritten.
+    fn syntax(&self, module: &'a ModuleSource) -> &NodeIndex<'a> {
+        self.syntax[module.display_path.as_str()].get_or_init(|| {
+            NodeIndex::parse(&module.source)
+                .expect("a resolved module parses")
+                .1
+        })
+    }
+
+    /// The name a reference's span points at. A conformance reports the whole
+    /// declaration and a constraint the type parameter it follows.
     pub(crate) fn name_range(
         &self,
-        module: &ModuleSource,
+        module: &'a ModuleSource,
         span: Span,
         name: &str,
         kind: DeclarationKind,
     ) -> Span {
-        if kind == DeclarationKind::Protocol {
-            return self.token_named(module, span, name, true);
+        if kind != DeclarationKind::Protocol {
+            return self.spelled_name(module, span, name);
         }
-        self.spelled_name(module, span, name)
+        let syntax = self.syntax(module);
+        let constraint = syntax
+            .nodes()
+            .iter()
+            .any(|node| node.kind == NodeKind::TypeParameter && node.span == span);
+        let role = if constraint {
+            NameRole::Constraint
+        } else {
+            NameRole::Conformance
+        };
+        syntax
+            .names_from(span.start)
+            .iter()
+            .find(|found| found.role == role && syntax.text(found.span) == name)
+            .expect("a conformance or a constraint spells its protocol")
+            .span
     }
 
-    /// The first token spelled `name` in the text of `span`.
-    pub(crate) fn spelled_name(&self, module: &ModuleSource, span: Span, name: &str) -> Span {
-        // The span alone is lexed: inside a string interpolation the file's
-        // tokens stop at the whole literal.
-        let text = &module.source[span.start..span.end];
-        let token = lex(text)
-            .expect("a resolved syntax node lexes")
-            .into_iter()
-            .find(|token| &text[token.span.start..token.span.end] == name)
-            .expect("a reference spells its name");
-        Span {
-            start: span.start + token.span.start,
-            end: span.start + token.span.end,
-        }
+    /// The first name spelled `name` inside `span`, which need not be a node:
+    /// some records give the stretch of source that holds the name.
+    pub(crate) fn spelled_name(&self, module: &'a ModuleSource, span: Span, name: &str) -> Span {
+        self.name_in(module, span, name, None)
     }
 
-    /// The last token spelled `name` before the first `:` of `span`.
-    pub(crate) fn name_before_colon(&self, module: &ModuleSource, span: Span, name: &str) -> Span {
-        let text = &module.source[span.start..span.end];
-        let token = lex(text)
-            .expect("a resolved syntax node lexes")
-            .into_iter()
-            .take_while(|token| &text[token.span.start..token.span.end] != ":")
-            .filter(|token| &text[token.span.start..token.span.end] == name)
-            .last()
-            .expect("a parameter spells its name");
-        Span {
-            start: span.start + token.span.start,
-            end: span.start + token.span.end,
-        }
+    /// The name a parameter has inside its function, not its call label.
+    pub(crate) fn parameter_name(&self, module: &'a ModuleSource, span: Span, name: &str) -> Span {
+        self.name_in(module, span, name, Some(NameRole::Parameter))
+    }
+
+    fn name_in(
+        &self,
+        module: &'a ModuleSource,
+        span: Span,
+        name: &str,
+        role: Option<NameRole>,
+    ) -> Span {
+        let syntax = self.syntax(module);
+        syntax
+            .names_from(span.start)
+            .iter()
+            .take_while(|found| found.span.end <= span.end)
+            .find(|found| {
+                role.is_none_or(|role| found.role == role) && syntax.text(found.span) == name
+            })
+            .expect("a syntax node spells its name")
+            .span
     }
 
     fn definition_range(&self, record: &SymbolRecord) -> Span {
         let module = self.files[record.file.as_str()];
-        self.token_named(module, record.range, &record.id.name, false)
-    }
-
-    /// The first token spelled `name` in `span`, optionally after the first `:`.
-    fn token_named(
-        &self,
-        module: &ModuleSource,
-        span: Span,
-        name: &str,
-        after_colon: bool,
-    ) -> Span {
-        let text = |token: &Token| &module.source[token.span.start..token.span.end];
-        let tokens = &self.tokens[module.display_path.as_str()];
-        let first = tokens.partition_point(|token| token.span.start < span.start);
-        tokens[first..]
-            .iter()
-            // A constraint follows the span of its type parameter.
-            .take_while(|token| after_colon || token.span.end <= span.end)
-            .skip_while(|token| after_colon && text(token) != ":")
-            .skip(usize::from(after_colon))
-            .find(|token| text(token) == name)
-            .map(|token| Span {
-                start: token.span.start,
-                end: token.span.end,
-            })
-            .expect("a declaration or conformance spells its name")
+        self.name_in(
+            module,
+            record.range,
+            &record.id.name,
+            Some(NameRole::Declaration),
+        )
     }
 
     pub(crate) fn origin(&self, file: &str) -> Origin {
