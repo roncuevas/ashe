@@ -96,6 +96,7 @@ UBSan in Debug and Release, with releases traced and allocations checked:
   through a moved handle;
 - a consumed child that can fail: success, a caught sibling error, and a sibling
   failing at the join;
+- a consumed child that fails, caught inside the group or propagating out;
 - consumption on one path and in one loop iteration only;
 - `break`, `continue`, `return`, `throw` and `try` after consuming, with a child
   declared after the failing `try`;
@@ -103,7 +104,7 @@ UBSan in Debug and Release, with releases traced and allocations checked:
 - real external wakes: consume a suspended child, with a second suspended
   child, with a failing sibling, and cancel while the `await` is suspended.
 
-With `main`'s backend and these tests, four of the six new tests fail. The other
+With `main`'s backend and these tests, five of the seven new tests fail. The other
 two (early exits, and stopping the frame) already passed and guard them.
 
 ## How others treat a finished child
