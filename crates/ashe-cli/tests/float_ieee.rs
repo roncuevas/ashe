@@ -937,3 +937,27 @@ fn main() {{\n\
         );
     }
 }
+
+// CORE-3c-3.1: a literal contextualized through a generic function call keeps CORE-2's direct
+// Float32 rounding. The value is parsed to Float32 directly, not through Float64 (the same
+// expected output as the non-generic literal in sanitizers_float_text.rs).
+#[test]
+fn generic_call_float32_literal_rounds_directly_in_debug_and_release() {
+    let directory = TempDirectory::new();
+    let source = directory.0.join("generic_float32_literal.ashe");
+    fs::write(
+        &source,
+        "fn identity<T>(value: T) -> T {\n    return value\n}\nfn main() {\n    const direct: Float32 = identity(1.000000059604644775400625)\n    print(direct)\n    const sum: Float32 = identity(0.1)\n    print(sum)\n}\n",
+    )
+    .expect("write generic Float32 program");
+    for release in [false, true] {
+        let output = run_ashe(&directory.0, "run", &source, release);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "release={release}: {stderr}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "1.0000001\n0.1\n",
+            "release={release}"
+        );
+    }
+}

@@ -802,7 +802,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 }
             }
             ExpressionKind::Call { callee, arguments } => {
-                self.call_type(callee, arguments, None, None, expression.span, symbols)
+                self.call_type(callee, arguments, None, expression.span, symbols, expected)
             }
             ExpressionKind::LabeledCall { callee, arguments } => {
                 let labels = arguments
@@ -820,10 +820,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 self.call_type(
                     callee,
                     &values,
-                    Some(&labels),
-                    Some(&label_spans),
+                    Some((&labels, &label_spans)),
                     expression.span,
                     symbols,
+                    expected,
                 )
             }
         };
@@ -844,7 +844,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
 /// Whether an expression's integer type comes from its context: an integer
 /// literal, or arithmetic and unary signs applied only to such literals.
-fn is_literal_like(expression: &Expression) -> bool {
+pub(super) fn is_literal_like(expression: &Expression) -> bool {
     match &expression.kind {
         ExpressionKind::IntegerLiteral(_) | ExpressionKind::FloatLiteral(_) => true,
         ExpressionKind::Unary {
