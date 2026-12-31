@@ -242,6 +242,22 @@ fn a_future_captured_by_a_task_is_not_given_back_to_a_catch() {
 }
 
 #[test]
+fn a_task_that_cannot_fail_adds_no_way_into_the_catch() {
+    // The move comes after the task, and nothing can reach the catch after it.
+    for task in [
+        "task { print(s)\n const n = await ready() }",
+        "task { print(s)\n do { const n = try await failing() } catch e {} }",
+    ] {
+        runs(
+            &format!(
+                "async fn run() -> Int {{\n const s = \"o\\(1)\"\n do {{ taskgroup {{ {task}\n print(take(s)) }} }} catch e {{ print(s) }}\n return 0\n}}\n{HELPERS}"
+            ),
+            &["drop '1'", "o1", "drop 'o1'", "1", "0"],
+        );
+    }
+}
+
+#[test]
 fn a_task_error_does_not_hide_the_surrounding_bindings_from_a_catch() {
     runs(
         "async fn run() -> Int {\n const s = \"o\\(1)\"\n do { taskgroup { task { const n = try await failing() } } } catch e { print(s) }\n return 0\n}",
