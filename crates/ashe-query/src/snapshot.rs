@@ -8,6 +8,7 @@
 //! It is not a sandbox: it reads whatever the loader reads for the package.
 
 use std::path::Path;
+use std::sync::OnceLock;
 
 use ashe_ast::Span;
 use ashe_loader::{
@@ -64,6 +65,7 @@ pub struct Snapshot {
     /// Maps the analyzer's spans back to modules. Empty when nothing was
     /// recorded.
     pub(crate) files: Vec<SourceFile>,
+    module_order: OnceLock<Vec<usize>>,
 }
 
 impl Snapshot {
@@ -119,12 +121,12 @@ impl Snapshot {
             references,
             recorded,
             analysis,
-            // Only answers about analyzed spans need the bundled sources.
             files: if facts == Facts::default() {
                 Vec::new()
             } else {
                 resolved.files
             },
+            module_order: OnceLock::new(),
         })
     }
 
@@ -146,10 +148,20 @@ impl Snapshot {
     }
 
     pub(crate) fn module(&self, file: &str) -> Option<&ModuleSource> {
-        self.project
-            .modules()
-            .iter()
-            .find(|module| module.display_path == file)
+        let modules = self.project.modules();
+        let order = self.module_order.get_or_init(|| {
+            let mut order = (0..modules.len()).collect::<Vec<_>>();
+            order.sort_unstable_by(|left, right| {
+                modules[*left]
+                    .display_path
+                    .cmp(&modules[*right].display_path)
+                    .then_with(|| left.cmp(right))
+            });
+            order
+        });
+        let position = order.partition_point(|index| modules[*index].display_path.as_str() < file);
+        let index = *order.get(position)?;
+        (modules[index].display_path == file).then(|| &modules[index])
     }
 }
 
@@ -187,5 +199,86 @@ pub(crate) fn check(
             errors,
             files: resolved.files,
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn no_generated(
+        _root: &Path,
+        _package: &str,
+    ) -> Result<Vec<ModuleSource>, ashe_loader::LoadError> {
+        Ok(Vec::new())
+    }
+
+    #[test]
+    fn lazy_module_index_matches_display_path_lookup() {
+        let root = std::env::temp_dir().join(format!(
+            "ashe-query-snapshot-module-index-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Sources")).expect("create source directory");
+        std::fs::create_dir_all(root.join("deps/Z/Sources"))
+            .expect("create dependency source directory");
+        std::fs::write(
+            root.join("Package.ashe"),
+            "package \"A\" {\n    version \"0.1.0\"\n    dependencies { package \"Z\" path \"deps/Z\" }\n}\n",
+        )
+        .expect("write manifest");
+        std::fs::write(
+            root.join("deps/Z/Package.ashe"),
+            "package \"Z\" {\n    version \"0.1.0\"\n}\n",
+        )
+        .expect("write dependency manifest");
+        let root_source = "fn main() {}\n";
+        let dependency_source = "public fn value() -> Int { return 3 }\n";
+        std::fs::write(root.join("Sources/main.ashe"), root_source).expect("write root source");
+        std::fs::write(root.join("deps/Z/Sources/Lib.ashe"), dependency_source)
+            .expect("write dependency source");
+
+        let snapshot = Snapshot::load(&root, &no_generated, Facts::ALL)
+            .unwrap_or_else(|_| panic!("analyze package"));
+        assert_eq!(
+            snapshot.text(
+                "Sources/main.ashe",
+                Span {
+                    start: 0,
+                    end: root_source.len()
+                }
+            ),
+            Some(root_source)
+        );
+        assert_eq!(
+            snapshot.text(
+                "Dependencies/Z/Sources/Lib.ashe",
+                Span {
+                    start: 0,
+                    end: dependency_source.len()
+                }
+            ),
+            Some(dependency_source)
+        );
+        assert_eq!(
+            snapshot.text("Sources/absent.ashe", Span { start: 0, end: 0 }),
+            None
+        );
+
+        for module in snapshot.project.modules() {
+            let expected = snapshot
+                .project
+                .modules()
+                .iter()
+                .find(|candidate| candidate.display_path == module.display_path)
+                .expect("the module is present in the original scan");
+            let actual = snapshot
+                .module(&module.display_path)
+                .expect("indexed lookup finds each loaded module");
+            assert!(std::ptr::eq(actual, expected));
+        }
+
+        std::fs::remove_dir_all(root).expect("remove fixture");
     }
 }
