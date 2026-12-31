@@ -1,0 +1,16 @@
+[package]
+name = "ashe-fmt"
+version = "0.1.0"
+description = "Source formatter for the Ashe programming language"
+repository.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "ashe_fmt"
+path = "src/lib.rs"
+
+[dependencies]
+ashe-ast = { path = "../ashe-ast", version = "0.1.0" }
+ashe-lexer = { path = "../ashe-lexer", version = "0.1.0" }
+ashe-parser = { path = "../ashe-parser", version = "0.1.0" }
