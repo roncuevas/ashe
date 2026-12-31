@@ -105,10 +105,15 @@ states of the outer binding and its later moves, over a `String` and a
 (1020 rejected, 132 accepted). It compares diagnostics only, so it guards
 ownership decisions, availability and transfers, not what a binary does.
 
-**Sanitizer campaign, run once.** The 132 accepted pairs were also executed
-under ASan and UBSan with the allocation registry: all clean, with identical
-output and release order. This was a single campaign over the final code, not a
-repeated measurement, and it is not part of the suite.
+**Sanitizer campaign.** The 132 accepted pairs were also executed under ASan
+and UBSan with the allocation registry, in Debug only: all clean, with identical
+output and release order. The probe stops at the first profile, so it never ran
+them in Release. It is not part of the suite.
+
+It was run twice, and only the second run describes the final move analysis:
+first at `12edc69`, then at `5acd718`, after the fix for tasks that cannot fail.
+Both runs predate the later merges of `main`; neither was repeated on a merged
+head.
 
 ## Diagnostic limitation: "moved" and "may have been moved"
 
