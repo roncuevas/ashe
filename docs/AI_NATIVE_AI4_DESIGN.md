@@ -260,3 +260,59 @@ Fixed on 2026-12-30, before the runs it judges. The corpus, repeats, samples per
 
 The probe binary of the sessions that gave ×12.24 and ×14.62 is byte for byte the same (`16c3f99015d3…`), so the code does not explain that difference. Both ran without recording the power state.
 
+
+### No session under the protocol
+
+The runner waited eight hours for AC power without low power mode and a 1-minute load under 4. Neither came, so no attempt ran: P4 has no valid verdict. A two-round smoke test of the harness, on battery and marked invalid by it (`ai4b-p234-fmt-smoke-2026-12-30.json`), gave ×12.41 by size and ×12.15 by line length. It is not a session.
+
+### Per-phase diagnosis (exploratory)
+
+Made after that, to look for superlinear work with measures that barely depend on the load. Procedure and limits: [`benchmarks/ai-native/fmt-phases/`](../benchmarks/ai-native/fmt-phases/README.md); raw data `ai4b-diag-phases-*`, two sessions on battery, low power mode on, 1-minute load about 8 to 13. **Times here are not results for any budget.** The figures are from the second session (the committed procedure), medians of five warm iterations.
+
+Growth per phase for ten times the input, by size:
+
+| Phase | Share of instructions, 2 MB | Instructions, 200 kB to 2 MB | Cycles | Instructions, 2 MB to 20 MB | Cycles |
+|---|---|---|---|---|---|
+| Lossless lexing | 10.7 % | ×10.22 | ×10.88 | ×9.96 | ×10.03 |
+| First parse | 22.2 % | ×10.09 | ×11.10 | ×10.05 | ×10.19 |
+| Sizing the output | 13.8 % | ×10.53 | ×11.37 | ×10.38 | ×11.37 |
+| Writing the text | 6.6 % | ×9.75 | ×9.67 | ×9.77 | ×9.67 |
+| Lexical check | 14.6 % | ×10.28 | ×11.15 | ×9.88 | ×9.78 |
+| Second parse | 22.3 % | ×10.08 | ×10.57 | ×9.98 | ×10.36 |
+| Comparing the ASTs | 2.0 % | ×9.82 | ×16.19 | ×12.33 | ×13.35 |
+| Freeing the AST | 7.7 % | ×9.74 | ×10.30 | ×9.81 | ×10.40 |
+| **All** | | **×10.16** | **×10.91** | **×9.99** | **×10.55** |
+
+(The shares are from the first session.)
+
+- **Scaling up to 20 MB.** Total instructions grow ×9.8 to ×10.5 per decade by size (20 kB to 20 MB) and by line length (2k to 2m items). Quadratic work would give about ×100.
+- **One phase is not flat.** Comparing the ASTs reaches ×12.3 to ×14.9 in instructions in the last decade (first and second sessions, both series), where page faults first appear in that phase. The code visits each node a fixed number of times; why the counter grows more was not established.
+- **Allocations.** Only the two parses allocate in proportion to the input, about 487,000 each at 2 MB; the other phases make two or none. Over all phases 116 to 137 bytes are requested per input byte in the size series and 294 to 413 on one long line.
+- **Copies by reallocation** (first session): 14 to 34 bytes per input byte by size, up to 114 on the short line inputs, not growing with size.
+- **Traversals**, read from the code, not counted: the text is lexed four times (twice the source, twice the output), laid out twice (sizing and writing) and parsed twice; both ASTs have their spans cleared, are compared once and are freed.
+- **Sizes.** `Token` and `Piece` 24 bytes, the formatter's `Code` 32, `Expression` 64, `Statement` 232; the 2 MB input has 445,000 tokens and 869,000 pieces.
+
+**Expected complexity:** O(n log n) in the input plus O(output). The logarithm comes from sorting and binary searches over roles and struct names. This is what the code reads as and what these inputs show; it is not a proof for every program.
+
+**Cold against warm.** The P4 harness times the 2 MB input as one formatting in a new process (`repeats` 1) and the 200 kB input as the median of 20 in one process. In the first diagnostic session, warm against warm gave ×9.42 in time and cold 2 MB against warm 200 kB ×11.10. That may inflate the judged ratio; it was not tested under valid conditions, and the metric was not changed.
+
+**Limits.** One host, macOS ARM64, not quiet. The corpus does not exercise every shape (no token pair that needs `would_merge` to allocate, for one). Cycles and times grow more than instructions in several phases; no cache or memory counters were read, so no cause is assigned. Between repeats, total time varied up to 49 % and instructions up to 5.5 %.
+
+No algorithmic defect was identified, and no code was changed.
+
+### Memory use
+
+Three different measures, one formatting:
+
+| Input | Peak live heap | Peak process RSS |
+|---|---|---|
+| 200 kB | 16 MiB | 20 MiB |
+| 2 MB | 152 MiB | 207 MiB |
+| 20 MB | 1,532 MiB | 1,692 MiB |
+| 4 MB, one line of 2m items | 732 MiB | 1,038 MiB |
+
+Peak live heap is the most bytes allocated and not yet freed, the source included; it is not the sum of all bytes requested, which is larger. RSS is what the process kept resident. **The 64 MiB limit bounds the output of one file, not memory:** the 20 MB input needs over 1.5 GiB and stays under it. Recorded as separate technical debt in [#194](https://github.com/roncuevas/ashe/issues/194).
+
+### Closing decision
+
+Accepted by the user on 2026-12-30, on the diagnosis above: P1 latency inconclusive; P1 memory on large ×10 inconclusive; **P4 not met in the measurements available and without a valid final verdict**. The exception is for this phase. The budgets are unchanged and P4 is not reclassified as met. P2 and P3 keep their reported results, with the same experimental limits. Warm-up equivalence and instruction and allocation counts as complementary evidence are recorded in [#133](https://github.com/roncuevas/ashe/issues/133).
