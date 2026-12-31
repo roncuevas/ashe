@@ -1,7 +1,7 @@
 use ashe_ast::*;
 use ashe_lexer::TokenKind;
 
-use super::{ParseError, ParseErrorKind, Parser, ast_span};
+use super::{NameRole, ParseError, ParseErrorKind, Parser, ast_span};
 
 impl Parser<'_, '_> {
     pub(super) fn statement(&mut self) -> Result<Statement, ParseError> {
@@ -132,7 +132,8 @@ impl Parser<'_, '_> {
     fn if_statement(&mut self) -> Result<Statement, ParseError> {
         let if_token = self.expect(TokenKind::If, "`if`")?;
         if self.take(TokenKind::Const) {
-            let (name, target_start, target_end) = self.identifier("optional binding name")?;
+            let (name, target_start, target_end) =
+                self.name(NameRole::Binding, "optional binding name")?;
             self.expect(TokenKind::Equal, "`=` in optional binding")?;
             let value = self.expression(0)?;
             let then_block = self.block()?;
@@ -197,7 +198,7 @@ impl Parser<'_, '_> {
 
     fn for_in_statement(&mut self) -> Result<Statement, ParseError> {
         let for_token = self.expect(TokenKind::For, "`for`")?;
-        let name = self.expect_identifier("loop variable")?;
+        let name = self.name(NameRole::Binding, "loop variable")?.0;
         self.expect(TokenKind::In, "`in` after loop variable")?;
         let start = self.expression(0)?;
         let range = if self.take(TokenKind::RangeHalfOpen) {
@@ -253,7 +254,7 @@ impl Parser<'_, '_> {
             });
         }
         self.expect(TokenKind::Catch, "`catch` after `do` block")?;
-        let (error_name, _, _) = self.identifier("catch binding")?;
+        let (error_name, _, _) = self.name(NameRole::Binding, "catch binding")?;
         let catch_body = self.block()?;
         Ok(Statement::DoCatch {
             span: Span {
@@ -273,7 +274,8 @@ impl Parser<'_, '_> {
         let mut cases = Vec::new();
         while self.check(TokenKind::Case) || self.is_default_branch() {
             let is_default = self.is_default_branch();
-            self.note_switch_label(self.current_token().span.start);
+            let label_start = self.current_token().span.start;
+            self.note_switch_label(label_start);
             let (case_name, case_start, case_end) = if is_default {
                 let default = self.advance();
                 (None, default.span.start, default.span.end)
@@ -284,7 +286,7 @@ impl Parser<'_, '_> {
                     (None, wildcard.span.start, wildcard.span.end)
                 } else {
                     self.expect(TokenKind::Dot, "`.` before switch case")?;
-                    let (name, start, end) = self.identifier("switch case name")?;
+                    let (name, start, end) = self.name(NameRole::Member, "switch case name")?;
                     (Some(name), start, end)
                 }
             };
@@ -329,6 +331,18 @@ impl Parser<'_, '_> {
                     end: body_end,
                 },
             };
+            // Both ranges are ones the AST does not keep: the case with its
+            // body, and the body up to its last token rather than the next one.
+            let last = self.previous_token().span.end;
+            self.note_extent(
+                Span {
+                    start: case_start,
+                    end,
+                },
+                label_start,
+                last,
+            );
+            self.note_extent(body.span, body_start, last);
             cases.push(SwitchCase {
                 case_name,
                 payload_bindings,
@@ -396,7 +410,7 @@ impl Parser<'_, '_> {
     fn async_const_binding(&mut self) -> Result<BindingDecl, ParseError> {
         let async_token = self.expect(TokenKind::Async, "`async`")?;
         self.expect(TokenKind::Const, "`const` after `async`")?;
-        let (name, start, end) = self.identifier("async child binding name")?;
+        let (name, start, end) = self.name(NameRole::Binding, "async child binding name")?;
         self.expect(TokenKind::Equal, "`=` in async child binding")?;
         let initializer = self.expression(0)?;
         if !matches!(
@@ -432,6 +446,7 @@ impl Parser<'_, '_> {
                     span: Span { start, end },
                 });
             }
+            self.note_name(NameRole::Binding, start, end);
             return Ok(BindingPattern::Name {
                 name,
                 span: Span { start, end },
