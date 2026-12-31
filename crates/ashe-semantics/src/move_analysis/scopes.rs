@@ -44,8 +44,8 @@ impl MoveAnalyzer<'_> {
     }
 
     /// Analyzes a `task` body. It runs in its own frame with its own bindings,
-    /// so none of its states describe the surrounding ones. Returns whether an
-    /// error can leave it.
+    /// so none of its states describe the surrounding ones. Returns whether it
+    /// recorded any, which a `try` or `await` does even when it cannot fail.
     pub(super) fn task_body(&mut self, body: &Block, locals: &mut HashMap<String, Local>) -> bool {
         let errors = std::mem::replace(&mut self.error_states, vec![Vec::new()]);
         let loops = std::mem::take(&mut self.loop_flows);

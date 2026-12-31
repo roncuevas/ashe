@@ -61,7 +61,9 @@ struct MoveAnalyzer<'source> {
     task_captures: HashMap<Span, Vec<super::TaskCapture>>,
     ownership_transfers: HashSet<Span>,
     error_states: Vec<Vec<HashMap<String, Local>>>,
-    /// Whether a `task` of the current `taskgroup` can raise an error.
+    /// `task` blocks an error can escape, as the type checker found them.
+    failing_tasks: HashSet<Span>,
+    /// Whether the current `taskgroup` has one of them.
     failing_task: bool,
     loop_flows: Vec<LoopFlow>,
     active_borrows: Vec<ActiveBorrow>,
@@ -74,6 +76,7 @@ pub(super) fn analyze(
     single_use_futures: HashSet<Span>,
     future_values: HashSet<Span>,
     task_captures: &HashMap<Span, Vec<super::TaskCapture>>,
+    failing_tasks: HashSet<Span>,
 ) -> (HashSet<Span>, Vec<SemanticError>) {
     let mut analyzer = MoveAnalyzer {
         source,
@@ -97,6 +100,7 @@ pub(super) fn analyze(
         task_captures: task_captures.clone(),
         ownership_transfers: HashSet::new(),
         error_states: Vec::new(),
+        failing_tasks,
         failing_task: false,
         loop_flows: Vec::new(),
         active_borrows: Vec::new(),
@@ -418,12 +422,14 @@ impl MoveAnalyzer<'_> {
                     .iter()
                     .map(|capture| (capture.name.clone(), Local::new(false, true)))
                     .collect();
-                if self.task_body(body, &mut task_locals) {
-                    self.failing_task = true;
-                    // So a `catch` around the task alone is still analyzed.
-                    if let Some(states) = self.error_states.last_mut() {
-                        states.push(locals.clone());
-                    }
+                let awaits = self.task_body(body, &mut task_locals);
+                let fails = self.failing_tasks.contains(span);
+                self.failing_task |= fails;
+                // So a `catch` around the task alone is still analyzed.
+                if (awaits || fails)
+                    && let Some(states) = self.error_states.last_mut()
+                {
+                    states.push(locals.clone());
                 }
             }
             Statement::Continue { .. } => {
