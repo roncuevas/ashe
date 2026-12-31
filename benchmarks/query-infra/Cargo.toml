@@ -10,3 +10,4 @@ ashe-loader = { path = "../../crates/ashe-loader" }
 ashe-modules = { path = "../../crates/ashe-modules" }
 ashe-package = { path = "../../crates/ashe-package" }
 ashe-query = { path = "../../crates/ashe-query" }
+ashe-semantics = { path = "../../crates/ashe-semantics" }

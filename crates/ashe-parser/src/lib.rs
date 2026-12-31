@@ -6,13 +6,40 @@ use std::time::Instant;
 mod declarations;
 mod expression_strings;
 mod expressions;
+mod index;
+mod positions;
 mod statements;
+
+pub use ashe_ast::NodeKind;
+pub use index::{Comment, CommentOwner, Node, NodeId, NodeIndex, NodeText};
+pub use positions::{Name, NameRole};
 
 use ashe_ast::{Block, Program, Span};
 use ashe_lexer::{LexError, Token, TokenKind, lex};
 
 /// Parses source text into the initial backend-independent AST.
 pub fn parse(source: &str) -> Result<Program, FrontendError> {
+    parse_profiled(source, None).map(|(program, _)| program)
+}
+
+/// [`parse`], also returning every name in the source with its place and role,
+/// in source order. It costs one entry per name: no tree, no lossless tokens.
+pub fn parse_with_names(source: &str) -> Result<(Program, Vec<Name>), FrontendError> {
+    let record = positions::Positions {
+        names_only: true,
+        ..positions::Positions::default()
+    };
+    let (program, positions) = parse_profiled(source, Some(record))?;
+    let mut names = positions.map_or_else(Vec::new, |found| found.names);
+    // A parameter's label is noted after the name that follows it.
+    names.sort_by_key(|name| name.span.start);
+    Ok((program, names))
+}
+
+fn parse_profiled(
+    source: &str,
+    positions: Option<positions::Positions>,
+) -> Result<(Program, Option<positions::Positions>), FrontendError> {
     let profile = std::env::var_os("ASHE_PROFILE_TIMINGS").is_some();
     let lex_started = profile.then(Instant::now);
     let tokens = lex(source);
@@ -23,14 +50,17 @@ pub fn parse(source: &str) -> Result<Program, FrontendError> {
 
     let parse_started = profile.then(Instant::now);
     let names = struct_names(source, &tokens);
-    let program = Parser::new(source, &tokens, &names).program();
+    let mut parser = Parser::new(source, &tokens, &names);
+    parser.positions = positions;
+    let program = parser.program();
     if let Some(started) = parse_started {
         eprintln!(
             "ASHE_PROFILE_STAGE\tparse\t{}",
             started.elapsed().as_nanos()
         );
     }
-    program.map_err(FrontendError::Syntax)
+    let program = program.map_err(FrontendError::Syntax)?;
+    Ok((program, parser.positions.take()))
 }
 
 /// What the parser knows about some tokens and a formatter cannot tell from the
@@ -189,6 +219,8 @@ struct Parser<'source, 'tokens> {
     interpolation_depth: usize,
     /// Recorded only for [`parse_with_roles`].
     roles: Option<TokenRoles>,
+    /// Recorded only for [`NodeIndex::parse`] and [`parse_with_names`].
+    positions: Option<positions::Positions>,
 }
 
 impl<'source, 'tokens> Parser<'source, 'tokens> {
@@ -205,6 +237,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             split_closer: None,
             interpolation_depth: 0,
             roles: None,
+            positions: None,
         }
     }
 
@@ -225,6 +258,8 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 imports.push(self.import_declaration()?);
             } else {
                 saw_declaration = true;
+                // Where the declaration's text starts, modifiers included.
+                let first = self.current_token().span.start;
                 if self.check(TokenKind::Foreign) {
                     foreign_blocks.push(self.foreign_block()?);
                     continue;
@@ -243,16 +278,24 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                     return Err(self.error(ParseErrorKind::VisibilityWithoutDeclaration));
                 }
                 if self.check(TokenKind::TypeAlias) {
-                    type_aliases.push(self.type_alias_declaration(visibility)?);
+                    let declaration = self.type_alias_declaration(visibility)?;
+                    self.note_extent(declaration.span, first, declaration.span.end);
+                    type_aliases.push(declaration);
                     continue;
                 } else if self.check(TokenKind::Protocol) {
-                    protocols.push(self.protocol_declaration(visibility)?);
+                    let declaration = self.protocol_declaration(visibility)?;
+                    self.note_extent(declaration.span, first, declaration.span.end);
+                    protocols.push(declaration);
                     continue;
                 } else if self.check(TokenKind::Enum) {
-                    enums.push(self.enum_declaration(visibility)?);
+                    let declaration = self.enum_declaration(visibility)?;
+                    self.note_extent(declaration.span, first, declaration.span.end);
+                    enums.push(declaration);
                     continue;
                 } else if self.check(TokenKind::Struct) {
-                    structs.push(self.struct_declaration(visibility)?);
+                    let declaration = self.struct_declaration(visibility)?;
+                    self.note_extent(declaration.span, first, declaration.span.end);
+                    structs.push(declaration);
                     continue;
                 }
                 let async_span = self.take(TokenKind::Async).then(|| {
@@ -265,7 +308,9 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 if !self.check(TokenKind::Fn) {
                     return Err(self.unexpected("a declaration"));
                 }
-                functions.push(self.function(visibility, async_span, export)?);
+                let function = self.function(visibility, async_span, export)?;
+                self.note_extent(function.span, first, function.span.end);
+                functions.push(function);
             }
         }
         let end = self.current_token().span.end;
@@ -304,10 +349,6 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             statements,
             span: Span { start, end },
         })
-    }
-
-    fn expect_identifier(&mut self, expected: &'static str) -> Result<String, ParseError> {
-        self.identifier(expected).map(|(name, _, _)| name)
     }
 
     fn identifier(&mut self, expected: &'static str) -> Result<(String, usize, usize), ParseError> {

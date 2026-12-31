@@ -181,7 +181,7 @@ impl Parser<'_, '_> {
     }
 
     fn parse_interpolation_expression(
-        &self,
+        &mut self,
         start: usize,
         end: usize,
     ) -> Result<Expression, ParseError> {
@@ -202,11 +202,14 @@ impl Parser<'_, '_> {
             interpolation_depth: self.interpolation_depth + 1,
             // The inside of a literal is never formatted.
             roles: None,
+            positions: self.positions.take(),
         };
         let expression = parser.expression(0)?;
         if !parser.check(TokenKind::Eof) {
             return Err(parser.unexpected("end of interpolation expression"));
         }
+        self.positions = parser.positions.take();
+        self.note_interpolation(start, end);
         Ok(expression)
     }
 }
