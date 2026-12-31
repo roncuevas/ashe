@@ -25,6 +25,15 @@ def percentile(values: list[float], fraction: float) -> float:
     return ordered[max(0, min(len(ordered) - 1, round((len(ordered) - 1) * fraction)))]
 
 
+def paired_bootstrap_ci(values: list[float], seed: int, iterations: int = 20_000) -> list[float]:
+    randomizer = random.Random(seed)
+    medians = [
+        percentile([randomizer.choice(values) for _ in values], 0.50)
+        for _ in range(iterations)
+    ]
+    return [percentile(medians, 0.025), percentile(medians, 0.975)]
+
+
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -128,6 +137,10 @@ def compare_size(
         },
         "paired_delta_candidate_minus_baseline_ms": deltas,
         "paired_delta_median_ms": percentile(deltas, 0.50),
+        "paired_delta_median_95pct_bootstrap_ci_ms": paired_bootstrap_ci(
+            deltas, seed + files
+        ),
+        "bootstrap": {"iterations": 20_000, "seed": seed + files},
         "raw_runs": raw,
     }
 

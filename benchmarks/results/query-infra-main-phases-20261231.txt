@@ -1,3 +1,8 @@
+# baseline_commit=d8343bace10e941c046d03d6792d62eab547e811
+# baseline_query_source_sha256=d76d5312fcf1b31ad8aad385209e9f67109e7b6e96b02503ee6dabf993e34d8a
+# phase_harness_source_sha256=aef9440db10f23d1c982d66d857c6826dde508e5fb9d629bdf2e768852de16f4
+# benchmark_binary_sha256=61505a0cee40f442625043f89e08993a743f7180742e850af44ae06e1f9bab45
+# rustc=1.99.1 cargo=1.99.1 clang=22.1.8 (not invoked by this benchmark)
 host_os=macos arch=aarch64 mode=restrictive workload=references warmups=0 samples=1 questions=10 fresh_requests=0 phase_samples=5
 files=100 roots=3 mode=restrictive workload=references
 snapshot_load_ms p50=21.610 p95=21.610
