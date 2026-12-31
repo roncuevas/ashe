@@ -368,9 +368,11 @@ workspace command had 85 executable groups plus 12 doctest groups. This is a
 target-selection/reporting difference, not missing test cases. The final
 locked workspace run is the authoritative coverage check for this PR.
 
-On final synchronized code HEAD `3f1352c710958fac0971f009e77da016b797aff2` (the
-subsequent normal merge of documentation-only `origin/main` is
-`53989a64964b09422a064b06f54cf74afe090f01`),
+The full workspace run used the code working tree later committed as
+`7623e6af18bd68d9f82f795d81dd0f64f0a026de`, after normal merge
+`53989a64964b09422a064b06f54cf74afe090f01`. The published HEAD
+`bb39f0adeb3443287236e956690b17c64597077e` adds only the evidence document
+and raw benchmark artifacts on top of that tested code. The command was
 `PATH=/opt/homebrew/opt/llvm@22/bin:$PATH cargo +1.100.1 test --workspace
 --locked --quiet` completed with 1,460 passed, 5 ignored, and 0 failed. The
 matching `cargo test --workspace --locked -- --list` inventory has 1,465
