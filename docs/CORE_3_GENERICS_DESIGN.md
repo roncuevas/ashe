@@ -322,7 +322,7 @@ Rules:
 
 ## 11. CORE-3 plan (revised)
 
-Each stage is a separate PR, validated on `main` before the next starts. CORE-3a is integrated. CORE-3b is integrated (PR #170, merge `acd6fc5`, §11.4). CORE-3c is approved as a design (decisions D1–D7 and the measurement protocol, see [`CORE_3C_GENERICS_DESIGN.md`](CORE_3C_GENERICS_DESIGN.md)); only CORE-3c-1 (representation and identity) and CORE-3c-2 (opaque validation, substitution and instance registry) are authorized, and the temporary rejection of generic `struct` stays. CORE-3c-3 onward and CORE-3d to CORE-3g are not authorized.
+Each stage is a separate PR, validated on `main` before the next starts. CORE-3a is integrated. CORE-3b is integrated (PR #170, merge `acd6fc5`, §11.4). CORE-3c-1 (representation and identity) and CORE-3c-2 (opaque validation, substitution and instance registry) are integrated (PR #177, merge `97fc48f`, with iterative expansion and the measurements in [`research/core-3/CORE_3C_MEASUREMENTS.md`](research/core-3/CORE_3C_MEASUREMENTS.md)). CORE-3c-3 is authorized in a separate PR after that integration; CORE-3c-4, CORE-3c-5 and CORE-3d to CORE-3g are not authorized. The temporary rejection of generic `struct` stays until CORE-3c-4 and its gates pass.
 
 ### 11.1 Order change and reason
 
