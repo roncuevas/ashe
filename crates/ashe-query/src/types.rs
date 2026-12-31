@@ -200,9 +200,10 @@ mod tests {
 
     use ashe_loader::LoadError;
     use ashe_modules::ModuleSource;
+    use ashe_package::{AccessGrant, AccessPolicy, FileClass, FileOperation};
 
     use super::{TYPE_INDEX_AFTER_QUERIES, TypeSelection};
-    use crate::{Facts, Snapshot};
+    use crate::{Facts, QueryError, Snapshot};
 
     fn no_generated(_root: &Path, _package: &str) -> Result<Vec<ModuleSource>, LoadError> {
         Ok(Vec::new())
@@ -214,13 +215,25 @@ mod tests {
             std::env::temp_dir().join(format!("ashe-query-types-index-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("Sources")).expect("create source directory");
+        std::fs::create_dir_all(root.join("deps/Helper/Sources"))
+            .expect("create dependency source directory");
         std::fs::write(
             root.join("Package.ashe"),
-            "package \"Demo\" {\n    version \"0.1.0\"\n}\n",
+            "package \"Demo\" {\n    version \"0.1.0\"\n    dependencies { package \"Helper\" path \"deps/Helper\" }\n}\n",
         )
         .expect("write manifest");
+        std::fs::write(
+            root.join("deps/Helper/Package.ashe"),
+            "package \"Helper\" {\n    version \"0.1.0\"\n}\n",
+        )
+        .expect("write dependency manifest");
         let source = "fn compute() -> Int { const value = 2\nreturn value }\n";
         std::fs::write(root.join("Sources/main.ashe"), source).expect("write source");
+        std::fs::write(
+            root.join("deps/Helper/Sources/main.ashe"),
+            "fn compute() -> String { const value = \"dependency\"\nreturn value }\n",
+        )
+        .expect("write homonymous dependency source");
         std::fs::write(
             root.join("Sources/other.ashe"),
             "fn other() -> Int { const value = 3\nreturn value }\n",
@@ -262,6 +275,14 @@ mod tests {
                 )
             })
             .collect::<Vec<_>>();
+        assert!(expected[0].1.types.iter().any(|ty| ty.type_text == "Int"));
+        assert!(
+            expected[0]
+                .1
+                .types
+                .iter()
+                .all(|ty| ty.type_text != "String")
+        );
         let expected_at = expected
             .iter()
             .map(|(file, result)| {
@@ -325,6 +346,51 @@ mod tests {
             .types(files[0], selection)
             .unwrap_or_else(|_| panic!("query independent snapshot"));
         assert!(fresh_snapshot.type_span_order.get().is_none());
+
+        let operations = [
+            FileOperation::ReadContent,
+            FileOperation::EnumerateDirectory,
+            FileOperation::QueryMetadata,
+            FileOperation::ResolveSymlink,
+            FileOperation::CheckExistence,
+            FileOperation::DiscoverEntry,
+        ];
+        let grants = [FileClass::Manifest, FileClass::Source]
+            .into_iter()
+            .flat_map(|class| {
+                operations
+                    .iter()
+                    .copied()
+                    .map(move |operation| AccessGrant::new(class, operation))
+            })
+            .collect::<Vec<_>>();
+        let canonical_root = root.canonicalize().expect("canonical restrictive root");
+        let policy = AccessPolicy::restrictive([canonical_root.clone()], grants)
+            .expect("valid restrictive policy");
+        let restricted_generated =
+            |_root: &Path, _package: &str, _policy: &AccessPolicy| Ok(Vec::new());
+        let restricted_snapshot = Snapshot::load_with_policy(
+            &canonical_root,
+            &restricted_generated,
+            Facts {
+                types: true,
+                ..Facts::default()
+            },
+            &policy,
+        )
+        .unwrap_or_else(|error| match error {
+            QueryError::Load(LoadError::AccessDenied) => {
+                panic!("load restrictive type snapshot: access denied")
+            }
+            QueryError::Load(_) => panic!("load restrictive type snapshot: other load error"),
+            QueryError::Semantic { .. } => panic!("analyze restrictive type snapshot failed"),
+            _ => panic!("unexpected restrictive type snapshot error"),
+        });
+        assert!(restricted_snapshot.type_span_order.get().is_none());
+        let _ = restricted_snapshot
+            .types(files[0], selection)
+            .unwrap_or_else(|_| panic!("query restrictive snapshot"));
+        assert!(restricted_snapshot.type_span_order.get().is_none());
 
         std::fs::remove_dir_all(root).expect("remove fixture");
     }
