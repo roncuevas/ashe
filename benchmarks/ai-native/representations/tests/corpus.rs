@@ -51,6 +51,23 @@ fn every_source_converts_both_ways() {
         // The layout of the input does not matter.
         let from_small = print(&small).unwrap_or_else(|e| fail("print compact", e));
         assert_eq!(from_small, printed, "{path}: layout dependent");
+        // Every token apart. Comments are tied to their line, so without any.
+        let (_, index) = NodeIndex::parse(&text).unwrap();
+        if index.comments().is_empty() {
+            let apart: Vec<&str> = lex(&text)
+                .unwrap()
+                .iter()
+                .map(|token| &text[token.span.start..token.span.end])
+                .collect();
+            let apart = apart.join(" ");
+            let spread = print(&apart).unwrap_or_else(|e| fail("print apart", e));
+            assert_eq!(spread, printed, "{path}: depends on spacing");
+            assert_eq!(
+                compact(&apart).unwrap(),
+                small,
+                "{path}: depends on spacing"
+            );
+        }
         assert_eq!(print(&printed).unwrap(), printed, "{path}: not idempotent");
         assert_eq!(print(&text).unwrap(), printed, "{path}: not deterministic");
         assert_eq!(

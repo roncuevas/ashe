@@ -134,3 +134,30 @@ fn deep_nesting_is_refused_before_the_parser_reads_it() {
     );
     print(&ok).unwrap();
 }
+
+/// `3 . 5` is three tokens and `3.5` is one; after a dot, `0.1` is three.
+#[test]
+fn a_number_a_dot_and_a_number_stay_three_tokens() {
+    for (access, written) in [
+        ("1 .0", "1. 0"),
+        ("1. 0", "1. 0"),
+        ("1 . 0", "1. 0"),
+        ("pair.1.0", "pair.1.0"),
+        ("pair . 1 . 0", "pair.1.0"),
+        ("1 .0 .1", "1. 0.1"),
+    ] {
+        let source = format!("fn main() {{ print({access}) }}");
+        let small = compact(&source).unwrap();
+        assert_eq!(
+            small,
+            format!("fn main(){{print({written})}}\n"),
+            "{access}"
+        );
+        let printed = print(&source).unwrap();
+        assert!(
+            printed.contains(&format!("print({written})")),
+            "{access}: {printed}"
+        );
+        assert_eq!(compact(&printed).unwrap(), small, "{access}");
+    }
+}

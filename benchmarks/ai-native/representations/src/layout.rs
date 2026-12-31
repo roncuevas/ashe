@@ -45,6 +45,19 @@ impl Text {
     }
 }
 
+/// Whether the `at`-th token, on the line of `left`, needs a space before it
+/// to stay itself. It depends on the tokens only, not on how they were spaced.
+fn needs_space(tokens: &[Token<'_>], at: usize, left: &Token<'_>) -> bool {
+    let kind = |back: usize| at.checked_sub(back).map(|i| tokens[i].kind);
+    // `1 . 0` written together is one float; after a dot, as in `pair.0.1`,
+    // the lexer reads three tokens.
+    let float = tokens[at].kind == TokenKind::IntegerLiteral
+        && kind(1) == Some(TokenKind::Dot)
+        && kind(2) == Some(TokenKind::IntegerLiteral)
+        && kind(3) != Some(TokenKind::Dot);
+    float || !joins(left, tokens[at].text, tokens[at].kind)
+}
+
 /// Human layout: see [`crate::print`].
 pub(crate) fn human(source: &Source<'_>) -> String {
     let mut starts = HashSet::new();
@@ -104,9 +117,8 @@ pub(crate) fn human(source: &Source<'_>) -> String {
             text.blank_line();
         } else if breaks || !token.comments.is_empty() {
             text.new_line();
-        } else if previous.is_some_and(|previous| previous.span.end != start) {
-            // `ashe fmt` decides the space. Tokens written together stay so:
-            // `pair.0.1` is not `pair . 0 . 1`.
+        } else if previous.is_some_and(|left| needs_space(&source.tokens, at, left)) {
+            // Only where needed: `ashe fmt` adds the rest.
             text.0.push(' ');
         }
         text.0.push_str(token.text);
@@ -133,8 +145,6 @@ pub(crate) fn compact(source: &Source<'_>) -> String {
     let tokens = &source.tokens;
     let mut text = Text::default();
     let mut previous: Option<&Token<'_>> = None;
-    // Whether the token before `previous` is an integer: `3 . 5` is not `3.5`.
-    let mut number_before = false;
     for (at, token) in tokens.iter().enumerate() {
         // A comment written before the comma keeps it.
         if token.comments.is_empty() && optional_comma(tokens, at) {
@@ -144,19 +154,10 @@ pub(crate) fn compact(source: &Source<'_>) -> String {
         if token.blank_after_comments {
             text.blank_line();
         }
-        if token.comments.is_empty()
-            && let Some(left) = previous
-        {
-            let float = number_before
-                && left.kind == TokenKind::Dot
-                && token.kind == TokenKind::IntegerLiteral
-                && left.span.end != token.span.start;
-            if float || !joins(left, token.text, token.kind) {
-                text.0.push(' ');
-            }
+        if token.comments.is_empty() && previous.is_some_and(|left| needs_space(tokens, at, left)) {
+            text.0.push(' ');
         }
         text.0.push_str(token.text);
-        number_before = previous.is_some_and(|left| left.kind == TokenKind::IntegerLiteral);
         previous = Some(token);
     }
     text.comments(&source.rest, false);
