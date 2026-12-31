@@ -38,6 +38,7 @@ impl MoveAnalyzer<'_> {
             if let Some(scoped_local) = scoped.get(name) {
                 local.availability = scoped_local.availability;
                 local.handle_moved_at = scoped_local.handle_moved_at;
+                local.error_pending = scoped_local.error_pending;
             }
         }
     }
