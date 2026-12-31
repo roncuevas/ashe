@@ -1,6 +1,6 @@
 # AI-5 research and design: the agent representation of Ashe
 
-**Status:** proposal for review. Research and design only; nothing here is implemented, no grammar is selected, and merging this document approves none of its decisions (section 14). Measured on `main` after #210. It continues [`AI_NATIVE_ROADMAP.md`](AI_NATIVE_ROADMAP.md) (AI-5), ADR-001 and ADR-002, and the architecture proposal in [`COMPILER_ARCHITECTURE.md`](COMPILER_ARCHITECTURE.md#syntax-representations-and-a-shared-semantic-frontend--design-proposal). Full examples, raw results and the measuring scripts are in [`research/AI5_EVIDENCE.md`](research/AI5_EVIDENCE.md).
+**Status:** general design approved by the user on 2026-12-31, with the decisions of section 14. Research and design only; nothing here is implemented and no grammar is selected. Only phase 5.1 is authorized to be implemented, in a separate pull request. Measured on `main` after #210. It continues [`AI_NATIVE_ROADMAP.md`](AI_NATIVE_ROADMAP.md) (AI-5), ADR-001 and ADR-002, and the architecture proposal in [`COMPILER_ARCHITECTURE.md`](COMPILER_ARCHITECTURE.md#syntax-representations-and-a-shared-semantic-frontend--design-proposal). Full examples, raw results and the measuring scripts are in [`research/AI5_EVIDENCE.md`](research/AI5_EVIDENCE.md).
 
 Claims are marked **[M]** measured here, **[V]** read in the cited primary source (abstract, README or documentation page), **[I]** inferred from those, **[H]** hypothesis not tested.
 
@@ -208,7 +208,7 @@ Ambiguities found by inspection [I], none tested by a parser:
 
 Opportunities: keep the words that are already one token and spend the grammar on removing structure and repetition instead; add explicit statement boundaries; choose symbols with no operator meaning; reserve nothing that is an identifier. Strengths: far from the human form only in words, so conversion is a token-level mapping plus a parser for the result. Weakness: the gain measured so far is small and the notation is unknown to models. **It stays a candidate for the trials with real agents**, in its original form and, if approved, a corrected one (G1.1), reported separately.
 
-Extension to the rest of the language (proposed, untested) is in 6.5.
+Extension to the rest of the language (proposed, untested) is in 6.7.
 
 ### 6.3 Other candidates
 
@@ -234,7 +234,47 @@ Measured [M]:
 
 C2 to C4 aim at precision rather than size: naming the node to change instead of quoting text avoids ambiguous anchors [H].
 
-### 6.4 Criteria
+### 6.4 What each candidate is
+
+ADR-005 requires a **complete** representation: any Ashe program can be written in it, and converted to and from the human form with the same meaning. **A partial view does not satisfy it by itself**, however useful.
+
+| Candidate | Kind | Can carry a whole program | Role |
+|---|---|---|---|
+| G1 | Representation | Intended; only the constructs of one example have rules | Candidate for ADR-005, and the unmodified experimental baseline |
+| G1.1 | Representation | Required of its design (6.5) | Candidate for ADR-005 |
+| C2 | Addressing on the human grammar | Yes: it is the human tokens | Navigation; with C4, an edit protocol. As a second representation it is weak: it differs only in layout and handles |
+| C4 | Edit protocol | No: it changes an existing program | Editing; needs a representation for the code fragments it carries |
+| C3 | Partial view | No | Navigation |
+| C5 | Representation (tree notation) | Yes, if every node is covered | Candidate if a structured form proves justified |
+| C6 | Partial view | No | Analysis facts |
+| C7 | Encoding between tools | Yes | Not a form for a model |
+
+Further structured forms may join if the research justifies them.
+
+### 6.5 G1.1: a structural grammar to research
+
+G1 shortens words. G1.1 asks what can be **removed**, without selecting a grammar yet. All of the following are hypotheses [H], to be measured on the corpus before any parser exists.
+
+| Source of repetition or redundancy | Mechanism to evaluate | What it must not lose |
+|---|---|---|
+| Keywords and braces implied by position | A common outer structure per declaration kind, whose slots say what each part is | Declaration order across kinds; unambiguous end of each construct |
+| Delimiters | One boundary rule for statements and blocks instead of several | No dependence on layout the agent can easily break |
+| Repeated names: `ParseError.negative`, a type qualifying its cases, one receiver many times | A declaration table with local indexes, or a scoped default | The human name must be recoverable; errors must point at it |
+| Repeated types in signatures | Local type aliases scoped to the unit | They must not become `typealias` declarations of the program |
+| Repeated relations: conformances, constraints, `throws` of a group | State once for a group of declarations | The group must expand to the same AST, in the same order |
+| Information the compiler already infers | Omit only what the human language also lets an author omit | Ownership, visibility and effects stay explicit where the language requires them |
+
+**Whole programs, not summaries.** Each mechanism is evaluated for generation and modification as well as reading:
+
+- an agent writes a complete unit (a declaration or a file) that decodes on its own;
+- local indexes and aliases are declared inside that unit, so writing it needs no earlier response;
+- replacing one declaration does not renumber the others;
+- a decode error names the construct and position;
+- decoding yields the shared AST, and section 7 checks it.
+
+Method: (1) count, over the corpus, how many tokens each source of repetition costs, which bounds what removing it could save; (2) write the programs of the evidence document by hand in each surviving design; (3) propose a grammar only for designs whose bound justifies a parser. G1 stays unchanged for comparison.
+
+### 6.6 Criteria
 
 | Criterion | C1 | C2 | C3 | C4 | C5 | C6 |
 |---|---|---|---|---|---|---|
@@ -248,7 +288,7 @@ C2 to C4 aim at precision rather than size: naming the node to change instead of
 | Build | Parser, printer, diagnostics, fuzzers | Printer | Printer over query facts | Applier and validation (AI-6) | Schema, printer, decoder | Exposure of analysis facts |
 | Upkeep per language change | **Every construct, twice** | None | Signatures | Low | Schema entry | Per fact |
 
-### 6.5 Coverage of the language
+### 6.7 Coverage of the language
 
 The AST is small enough to enumerate. Every representation that claims completeness covers this list; four verified programs and a package exercise most of it in the evidence document (not `@export`, `concurrent` or triple-quoted strings).
 
@@ -316,14 +356,14 @@ Costs [M, AI-4C]: index build 1.6 to 2.3 times a parse, peak memory 1.8 to 2.0 t
 
 1. **Pursue the three lines in parallel as designs; deliver T1 first**: it is the largest measured cost, needs no grammar and carries no semantic risk. Start with `symbols` and the digests and indentation of `context`.
 2. **T2** as a read-only view, only if the pilot shows agents read it as well as the original.
-3. **T3**: take three candidates to the trials and select none before: **C1/G1** (and G1.1) as the textual grammar; **C2 with C4**, handles on request and edit operations, as the precision-oriented form on the existing parser; **C3** as the navigation form. My hypothesis, to be falsified: the second wins on edits and the third on large-project tasks, and the gain of a grammar that only renames words is too small to pay for a parser. A grammar that removes structure or repetition has not been designed or measured yet, and designing it is the first open work of T3.
+3. **T3**: research G1.1 (6.5), take these candidates to the trials and select none before: **C1/G1** unchanged and **G1.1** as textual grammars; **C2 with C4**, handles on request and edit operations, as the precision-oriented form on the existing parser; **C3** as the navigation form. My hypothesis, to be falsified: the second wins on edits and the third on large-project tasks, and the gain of a grammar that only renames words is too small to pay for a parser. A grammar that removes structure or repetition has not been designed or measured yet, and designing it is the first open work of T3.
 4. Do not pursue minified JSON ASTs as a form for models to write.
 
 ## 10. Evaluation with real agents
 
 Designed, not run. No paid campaign without authorization.
 
-**Arms:** A original human syntax; B compacted human syntax; C abbreviated syntax G1; D other candidates (C2+C4, C3); E current JSON context; F compact context; G agent representation with compact context. Not the full product: E against F holds the source fixed; A to D hold the context fixed; G combines the best of each.
+**Arms:** A original human syntax; B compacted human syntax; C abbreviated syntax G1; D other candidates (G1.1, C2+C4, C3); E current JSON context; F compact context; G agent representation with compact context. Not the full product: E against F holds the source fixed; A to D hold the context fixed; G combines the best of each.
 
 **Tasks**, each with hidden tests or an exact oracle, held out from any example shown: comprehension across modules; writing a program; fixing a diagnostic, ownership and concurrency included; refactoring with behaviour preserved; changing an existing function and its callers; navigating a project to locate behaviour; structured edits. The 15-program corpus is too small: it grows to multi-module packages that do not fit in one read. #116 limits packages and is noted per task.
 
@@ -337,9 +377,9 @@ Designed, not run. No paid campaign without authorization.
 
 | Phase | Content | Needs |
 |---|---|---|
-| 5.0 | This design | Review |
-| 5.1 | Compact responses (R1, R2), opt-in; a budget that counts the response | D2, D4 |
-| 5.2 | Experimental printers and the equivalence check of section 7 for C2, C3 and G1, outside the compiler; study of the human layout printer | D3 |
+| 5.0 | This design | Approved |
+| 5.1 | Compact responses (R1, R2), opt-in; a budget that counts the response | Authorized, separate pull request |
+| 5.2 | Experimental printers and the equivalence check of section 7 for C2, C3, G1 and any surviving G1.1 design, outside the compiler; study of the human layout printer | D3 |
 | 5.3 | Decoders only for candidates that need one, with fuzzing | D3 |
 | 5.4 | Pilot, then the campaign | D5, D6 |
 | 5.5 | Selection, with the evidence | D7 |
@@ -375,17 +415,19 @@ This differs from the roadmap's AI-5 gate in one point: views (T1, T2, C3) are n
 | #206 argument subtrees copied | Parse cost of generated code |
 | #218 comments in interpolations | Equivalence checks would accept a mis-scanned program |
 
-## 14. Decisions that need approval
+## 14. Decisions
 
-| # | Decision | Proposal |
+Taken by the user on 2026-12-31.
+
+| # | Decision | Outcome |
 |---|---|---|
-| D1 | Candidates to prototype | C1/G1, C2+C4, C3 |
-| D2 | Format and option of compact responses | Minified JSON and compact text, both opt-in; JSON default unchanged |
-| D3 | Prototype printers and, for G1, an experimental decoder outside the compiler (a second parser) | Yes for printers; decoder only when the trial needs generation |
-| D4 | A budget that counts the response | A new option; the existing one keeps its meaning |
-| D5 | Pilot size, margin, amounts | After a dry run |
-| D6 | Paid model calls: which, limit | Before 5.4 |
-| D7 | Selection of the representation | After 5.4 |
-| D8 | Design a G1.1 / structural grammar as separate research | Yes |
+| D1 | Candidates | **Approved, extended:** G1 original, G1.1 (new structural grammar), C2+C4, C3, and other structured forms the research justifies. Partial views, navigation and edit protocols are told apart from complete representations (6.4) |
+| D2 | Compact responses | **Approved:** minified JSON and compact text, additional and optional. Current JSON stays the default with its contract |
+| D3 | Prototypes outside the compiler | **Direction approved.** Printers and decoders need authorization in their phases |
+| D4 | Response budget | **Approved:** an additional budget over the whole response; the existing budget keeps its meaning |
+| D5 | Pilot size, margin, success criteria | **Pending**, fixed before any agent runs |
+| D6 | Paid model calls | **Pending. Not authorized** |
+| D7 | Selection of the representation | **Approved:** after experimental evidence |
+| D8 | G1.1 as a distinct structural candidate | **Approved** |
 
-Implementation of any phase needs its own authorization.
+Implementation of 5.2 and later needs its own authorization. #139 blocks untrusted input; #218 is a risk for equivalence between representations.
