@@ -1,6 +1,6 @@
 # AI-4 design: lossless syntax, formatter and source maps
 
-**Status:** approved by the user on 2026-12-28 with decisions F1-F7 (section 9). **AI-4A**, the lossless lexical layer, is closed (#165, section 11), with the accepted exceptions listed there. **AI-4B**, the formatter, is closed (#172, sections 12 and 13), with the exceptions of its closing decision. **AI-4C**, the node index of its [design](AI_NATIVE_AI4C_DESIGN.md), is implemented and awaits review (section 12 of that document). AI-4 stays open until it is resolved. It adds no dependency and changes no grammar. It follows [ADR-004](AI_NATIVE_ROADMAP.md) (re-evaluate a concrete tree at AI-4) and the AI-4 gate of the roadmap.
+**Status:** approved by the user on 2026-12-28 with decisions F1-F7 (section 9). **AI-4A**, the lossless lexical layer, is closed (#165, section 11), with the accepted exceptions listed there. **AI-4B**, the formatter, is closed (#172, sections 12 and 13), with the exceptions of its closing decision. **AI-4C**, the node index of its [design](AI_NATIVE_AI4C_DESIGN.md), is closed (#210), with the accepted exceptions of its section 13. **AI-4 is closed.** The concrete tree stays deferred (F7, C1), and refusing edits that would lose a comment is left to AI-6. It adds no dependency and changes no grammar. It follows [ADR-004](AI_NATIVE_ROADMAP.md) (re-evaluate a concrete tree at AI-4) and the AI-4 gate of the roadmap.
 
 ## 1. What AI-4 has to give
 

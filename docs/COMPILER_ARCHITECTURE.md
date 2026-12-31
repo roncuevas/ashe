@@ -256,7 +256,7 @@ The following proposals overlap at boundaries but make different claims. Status 
 | #95 | Merged executor, scheduler and memory contracts audit (`66205ea`). | It treats syntax as out of scope. Runtime/provider and archive choice follow semantic/IR use, never frontend identity. It separates round-robin strategy from the semantic earliest-failure rule. |
 | #87 | Integrated IO3-B2 Bytes/HTTP documentation proposal; its official roadmap update is in `main`. | It does not accept public API details, implement `Bytes`/HTTP, authorize public streaming, define a source representation, or require a syntax-specific runtime. |
 
-The AI-Native sequence remains staged: AI-2 reuses the current human frontend and shared semantic index; AI-3 selects context from shared identities; AI-4 specifies lossless CST, formatters and source maps; AI-5 may prototype a measured agent syntax; AI-6 performs structured edits; AI-7 evaluates incremental identity/caches; AI-8 exposes the shared engine through MCP/LSP. This advances the boundaries, not AI-5 implementation or grammar approval.
+The AI-Native sequence remains staged: AI-2 reuses the current human frontend and shared semantic index; AI-3 selects context from shared identities; AI-4 (closed) gives lossless lexing, the formatter and an opt-in node index over the AST, without a concrete tree; AI-5 may prototype a measured agent syntax; AI-6 performs structured edits; AI-7 evaluates incremental identity/caches; AI-8 exposes the shared engine through MCP/LSP. This advances the boundaries, not AI-5 implementation or grammar approval.
 
 ## Source organization
 
