@@ -423,6 +423,7 @@ mod generic_call_context;
 mod generic_declarations;
 mod generic_expansion;
 mod generic_struct_constructors;
+mod generic_struct_identity;
 #[path = "generics_protocols.rs"]
 mod generics_protocols;
 mod integer_kinds;
