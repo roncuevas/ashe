@@ -178,26 +178,28 @@ Literal arguments are **not** evidence in step 1. They are contextualized in ste
 
 ### 4.3 Algorithm (no global solver)
 
-This is the algorithm implemented for generic **function** calls in CORE-3c-3.1 (PR #202). The constructor version (3c-3.2) reuses it with field order; it is not yet implemented or measured.
+**Status.** This algorithm is **implemented only on the 3c-3.1 branch `impl/core-3c-3-1` (PR #202)** for generic **function** calls. This design branch contains documentation only; `crates/ashe-semantics/src/analyzer/generic_calls.rs` and the test module `generic_call_context.rs` cited below exist on #202, not here. Until #202 is merged, treat the description as a proposal anchored to that branch. The constructor version (3c-3.2) is a **proposal**: it reuses the algorithm with field declaration order and is neither implemented nor measured.
 
 Phases, per call, in a single analysis:
 
-1. **Non-contextual arguments.** Each argument whose type does not depend on context (not a literal-like expression, `nil`, an empty array, or a generic call) is typed **once**, in source order. Its result is exact evidence, unified with the parameter (`infer_type_arguments`). A failed argument is recorded; no further evidence is taken from it.
+1. **Non-contextual arguments.** Each argument whose type does not depend on context (not a literal-like expression, `nil`, an empty array, a generic function call, or, in 3c-3.2, a generic struct constructor) is typed **once**, in source order. Its result is exact evidence, unified with the parameter (`infer_type_arguments`). A failed argument is recorded; no further evidence is taken from it.
 2. **Hints.** The call's expected type is matched structurally against the declared return type (`bind_expected_shape`: plain parameter, optional, array, tuple). This produces **hints**, which are used only for pending arguments. Hints never replace evidence.
-3. **Pending rounds.** A pending argument (literal-like, `nil`, empty array, or generic call) waits without being typed while its parameter's expected type still contains an unresolved parameter. In each round every ready argument is typed once with that expected type and unified. Rounds repeat while at least one argument progresses.
+3. **Pending rounds.** A pending argument (literal-like, `nil`, empty array, generic call, or generic constructor) waits without being typed while its parameter's expected type still contains an unresolved parameter. In each round every ready argument is typed once with that expected type and unified. Rounds repeat while at least one argument progresses.
 4. **Stall.** If a round makes no progress, exactly one pending argument is typed without context, chosen by the minimum of `(default_rank, index)`:
    - rank 0: its type comes from its own values (for example `identity(xs)` with `xs` established);
    - rank 1: it contains a literal, whose type would be a default;
-   - rank 2: `nil` or an empty array, which cannot be typed without context.
-   Rank 0 goes first so that a literal default cannot fix a parameter that an established value would fix (`pair(1, identity(xs))` with `xs: Int8` infers `Int8`; the same program is rejected when the literal is chosen first, which was checked with the CLI).
-5. **Completion.** Parameters without evidence are `semantic.cannot_infer_type_parameter`, unless a pending argument has already failed (its own diagnostic is the report). Each argument is checked for assignability against the substituted parameter (`semantic.type_mismatch`). Only a complete, successful substitution reaches instance registration or template recording.
+   - rank 2: a generic call whose arguments need context. It is typed **without** the declared context, because its own siblings can resolve its parameters, and its result is evidence (for example `first([], 1)` gives `Int`);
+   - rank 3: a bare `nil` or empty array, which has no type of its own and keeps the declared context.
+   Rank 0 goes first so that a literal default cannot fix a parameter that an established value would fix (`pair(1, identity(xs))` with `xs: Int8` infers `Int8`; the same program is rejected when the literal is chosen first, which was checked with the CLI). A bare `nil` ranks after a nested call, so `keep(nil, first([], 1))` lets the call supply `T` first (Codex P2 on #202).
+   The same rule must apply to a generic struct constructor in 3c-3.2: it is a candidate for rank 2, and its parameters are resolved from its own fields first, so an annotated `Box<Box<Int8>>` nest can supply its inner type before the default. This is a **proposal**, to be demonstrated by its own tests.
+5. **Completion.** A parameter that no argument determines takes its value from the expected-type hint, if one exists. This is the approved use of the expected type: it resolves a parameter the annotation determines, without overriding any evidence. Example: `struct Phantom<T> { n: Int }` with `const p: Phantom<Int> = Phantom(n: 1)` completes `T = Int` from the annotation, and the phantom case of §3.4 is valid only with this step. Parameters still without evidence are `semantic.cannot_infer_type_parameter`, unless a pending argument has already failed (its own diagnostic is the report). The lifting of an optional expected type is applied only to the outer binding: `const values: Array<Int8>? = wrap([])` infers `T = Int8`, because the array element is not an optional wrapper. Each argument is checked for assignability against the substituted parameter (`semantic.type_mismatch`). Only a complete, successful substitution reaches instance registration or template recording.
 
 **Guarantees, as implemented and tested:**
 
 - Each argument is typed at most once per call analysis. A waiting argument is not typed; a stalled round types exactly one argument. The number of rounds is bounded by the number of pending arguments, so the work is polynomial and there is no backtracking.
 - An established argument type is never overridden by a hint or by the expected type (tested).
 - No implicit conversion is introduced: a value of an established type is only compared (tested for `Int` against `Int8`, `Float64` against `Int`, and the converse).
-- Moves and borrow diagnostics are not duplicated, because an argument is not re-analyzed (the move test in `generic_call_context.rs`).
+- Moves and borrow diagnostics are not duplicated, because an argument is not re-analyzed (the move test in `generic_call_context.rs`, on #202).
 
 **Order independence, stated precisely.** Independence of the result from ordering is **not** demonstrated in general. What is demonstrated:
 
