@@ -336,6 +336,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             .iter()
             .zip(self.function_signatures.clone())
         {
+            self.generic_structs.begin_function_context();
             self.check_function(function, &signature);
         }
 

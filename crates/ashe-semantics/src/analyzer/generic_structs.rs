@@ -76,7 +76,12 @@ pub(super) struct GenericStructs {
     pub(super) declarations: HashMap<String, GenericStructDeclaration>,
     /// Shared with the expansion stack, so an instance does not copy its fields.
     pub(super) fields: HashMap<String, Rc<Vec<(String, Type)>>>,
+    /// Every instance known to the analysis. Shared by all contexts, so deduplication and
+    /// failed states persist across functions.
     pub(super) instances: HashMap<Vec<u8>, InstanceState>,
+    /// New instances registered by the current context (a declaration or a function
+    /// body). The unique-instance limit counts these, not the shared registry.
+    pub(super) context_instances: usize,
     pub(super) substitution_budget: usize,
     /// Set by the first exceeded budget of the declaration being checked. Later
     /// work is skipped, so one exceeded limit produces one diagnostic and no
@@ -95,6 +100,7 @@ impl Default for GenericStructs {
             declarations: HashMap::new(),
             fields: HashMap::new(),
             instances: HashMap::new(),
+            context_instances: 0,
             substitution_budget: MAX_SUBSTITUTION_WORK,
             exhausted: false,
             failures: 0,
@@ -104,9 +110,21 @@ impl Default for GenericStructs {
 }
 
 impl GenericStructs {
-    /// Starts a new declaration: clears its registry and restores its budget.
+    /// Starts a new declaration: clears its registry, then restores its budget.
     pub(super) fn begin_declaration(&mut self) {
         self.instances.clear();
+        self.begin_context();
+    }
+
+    /// Starts a new function body. Its budget is its own, so exhausting it does not
+    /// refuse the next body. The registry is kept: `Complete` instances are reused,
+    /// and a `Failed` instance stays failed instead of becoming valid again.
+    pub(super) fn begin_function_context(&mut self) {
+        self.begin_context();
+    }
+
+    fn begin_context(&mut self) {
+        self.context_instances = 0;
         self.substitution_budget = MAX_SUBSTITUTION_WORK;
         self.exhausted = false;
     }
