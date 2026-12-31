@@ -508,3 +508,12 @@ fn nil_into_an_optional_binding_through_a_bare_parameter_keeps_the_optional() {
         "fn identity<T>(value: T) -> T {\n    return value\n}\nfn main() {\n    const value: Int8? = identity(nil)\n}\n",
     );
 }
+
+// Codex P2 (PR #202): an empty array argument of a generic call takes the element type of an
+// optional context. The non-generic form stays rejected, which is recorded as a language decision.
+#[test]
+fn an_empty_array_argument_takes_the_element_of_an_optional_context() {
+    accepts(
+        "fn identity<T>(value: T) -> T {\n    return value\n}\nfn main() {\n    const values: Array<Int8>? = identity([])\n}\n",
+    );
+}

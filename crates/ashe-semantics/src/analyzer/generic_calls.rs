@@ -93,7 +93,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 let actual = self.expression_type_expected(
                     &arguments[index],
                     symbols,
-                    argument_expected.as_ref(),
+                    argument_context(&arguments[index], argument_expected).as_ref(),
                 );
                 if let (Some(declared), Some(actual)) = (declared, actual.as_ref()) {
                     self.infer_argument(&arguments[index], declared, actual, &mut substitutions);
@@ -133,8 +133,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                         substitute_type(declared, &with_hints(&substitutions, &hints))
                     })
                 };
-                let actual =
-                    self.expression_type_expected(&arguments[index], symbols, context.as_ref());
+                let actual = self.expression_type_expected(
+                    &arguments[index],
+                    symbols,
+                    argument_context(&arguments[index], context).as_ref(),
+                );
                 if own_type && let (Some(declared), Some(actual)) = (declared, actual.as_ref()) {
                     self.infer_argument(&arguments[index], declared, actual, &mut substitutions);
                 }
@@ -350,4 +353,19 @@ fn with_hints(
     let mut merged = hints.clone();
     merged.extend(substitutions.clone());
     merged
+}
+
+/// The context an argument is typed with. An empty array takes the element type of an optional
+/// context (`identity([])` into `Array<Int8>?`), because the call's parameter may itself be the
+/// optional. This is scoped to generic call arguments: the non-generic `const v: Array<Int8>? = []`
+/// is still rejected, and changing it is a language decision.
+fn argument_context(argument: &Expression, context: Option<Type>) -> Option<Type> {
+    match (&argument.kind, context) {
+        (ExpressionKind::ArrayLiteral(elements), Some(Type::Optional(inner)))
+            if elements.is_empty() && matches!(inner.as_ref(), Type::Array(_)) =>
+        {
+            Some(*inner)
+        }
+        (_, context) => context,
+    }
 }
