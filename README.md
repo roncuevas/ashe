@@ -346,14 +346,15 @@ See [`benchmarks/README.md`](benchmarks/README.md), [`docs/performance.md`](docs
 
 ### Requirements and verified platforms
 
-Building Ashe from source requires Rust/Cargo (the repository pins the supported toolchain in `rust-toolchain.toml`) and system Clang with LLVM IR support. Current backend policy uses Clang 22.1.8 on macOS and in Ubuntu 24.04/Fedora 44 CI; native Fedora 45 evidence uses Clang 23.1.6. macOS ARM64 and the documented Linux environments have verification evidence. Linux CI is Ubuntu 24.04 x86_64 for pull requests and pushes to `main`; Fedora 44 runs on pushes to `main` and manual dispatch. No macOS hosted CI runner is configured. Consult [`PLATFORMS.md`](docs/PLATFORMS.md) before treating an OS or architecture as verified.
+Building Ashe from source requires Rust/Cargo 1.100.1 and system Clang 22.1.8 with LLVM IR support. The repository's validation scripts install and select Rust explicitly; there is no automatic `rust-toolchain.toml` override. Native Fedora 45 evidence uses Clang 23.1.6. macOS ARM64 and the documented Linux environments have verification evidence. Linux CI is Ubuntu 24.04 x86_64 for pull requests and pushes to `main`; Fedora 44 runs on pushes to `main` and manual dispatch. No macOS hosted CI runner is configured. Consult [`PLATFORMS.md`](docs/PLATFORMS.md) before treating an OS or architecture as verified.
 
 ### Build from source
 
 ```bash
 git clone https://github.com/roncuevas/Ashe.git
 cd Ashe
-cargo build --locked --release
+rustup toolchain install 1.100.1 --profile minimal
+cargo +1.100.1 build --locked --release
 ```
 
 The CLI binary is `target/release/ashe`. To run a standalone file, save the first example as `main.ashe` and use:
@@ -366,7 +367,7 @@ target/release/ashe run main.ashe
 
 Create a package with `ashe init`, place source files under `Sources/`, then run `ashe check`, `ashe build`, `ashe run`, or `ashe test` from its root. `--locked` makes package commands require a current `Package.lock`.
 
-For contributor validation, the project uses `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace --locked`; use the bounded fuzz commands in [`fuzz/README.md`](fuzz/README.md) when changing the frontend. Structured diagnostics are available with `--diagnostics json` on supported checking/build commands; see [`CLI.md`](docs/CLI.md).
+For contributor validation, select the same toolchain explicitly: `cargo +1.100.1 fmt --all -- --check`, `cargo +1.100.1 clippy --workspace --all-targets --locked -- -D warnings`, and `cargo +1.100.1 test --workspace --locked`. Use the bounded fuzz commands in [`fuzz/README.md`](fuzz/README.md) when changing the frontend. Structured diagnostics are available with `--diagnostics json` on supported checking/build commands; see [`CLI.md`](docs/CLI.md).
 
 ## Project status and roadmap
 
