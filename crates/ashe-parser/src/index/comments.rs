@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use ashe_ast::{NodeKind, Span};
-use ashe_lexer::{PieceKind, TokenKind};
+use ashe_lexer::{Piece, PieceKind, TokenKind, lex_lossless};
 
 use super::{NodeId, NodeIndex};
 
@@ -72,7 +72,7 @@ impl NodeIndex<'_> {
         // The end of the last token of this line, commas aside.
         let mut code = None;
         let mut blank_line = true;
-        for piece in self.view().pieces() {
+        for piece in self.pieces_with_interpolations() {
             match piece.kind {
                 PieceKind::Whitespace | PieceKind::Error => {}
                 PieceKind::LineBreak => {
@@ -127,5 +127,35 @@ impl NodeIndex<'_> {
             }
         }
         comments
+    }
+
+    /// The pieces of the file, with every interpolating string literal opened
+    /// up: the lexer keeps it whole, comments of its expressions included.
+    fn pieces_with_interpolations(&self) -> Vec<Piece> {
+        let mut fragments = self.interpolations.iter().peekable();
+        let mut pieces = Vec::with_capacity(self.view().pieces().len());
+        for &piece in self.view().pieces() {
+            let mut rest = piece;
+            while let Some(fragment) = fragments.next_if(|fragment| fragment.end <= piece.span.end)
+            {
+                let mut before = rest;
+                before.span.end = fragment.start;
+                pieces.push(before);
+                pieces.extend(
+                    lex_lossless(self.text(*fragment))
+                        .pieces()
+                        .iter()
+                        .map(|&inner| {
+                            let mut inner = inner;
+                            inner.span.start += fragment.start;
+                            inner.span.end += fragment.start;
+                            inner
+                        }),
+                );
+                rest.span.start = fragment.end;
+            }
+            pieces.push(rest);
+        }
+        pieces
     }
 }

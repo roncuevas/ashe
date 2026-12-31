@@ -203,6 +203,7 @@ Built as sections 4 to 6 describe: `NodeIndex` and `parse_with_names` in `ashe-p
 
 - `ashe-query` places names from a list the parser records during the loader's parse (`ModuleSource::names`), not from the node index. Modules that are not read from disk (bundled, generated) are parsed for their names on demand.
 - [#204](https://github.com/roncuevas/ashe/pull/204) made the query tokenize a module only when it needs it. Nothing tokenizes now; its test checks the same property for the modules parsed on demand.
+- The lexer keeps a string literal whole, comments of its interpolations included, so the parser also records where each interpolated expression is and `comments()` applies the same rules inside it.
 - A comment trails the statement, member or declaration that ends right before it (section 5, rule 1, as worded there).
 
 **Decisions of section 11.**

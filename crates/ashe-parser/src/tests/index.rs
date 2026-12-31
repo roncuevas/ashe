@@ -350,6 +350,21 @@ fn a_comment_belongs_to_what_it_is_plainly_written_with() {
 }
 
 #[test]
+fn a_comment_inside_an_interpolation_is_reported() {
+    let source = "fn f() {\n    print(\"\"\"é \\(unsafe { // open\n        // above\n        const a = 1 // after\n        a }) // not a comment\n\\(g(1) // last\n    )\"\"\") // whole\n}";
+    assert_eq!(
+        owners(source),
+        [
+            ("// open", "in", "{ // open"),
+            ("// above", "above", "const a = 1"),
+            ("// after", "after", "const a = 1"),
+            ("// last", "in", "{"),
+            ("// whole", "after", "print(\"\"\"é \\(unsafe { // open"),
+        ]
+    );
+}
+
+#[test]
 fn a_comment_after_a_closing_brace_is_the_outermost_nodes() {
     let source = "fn f() { g() } // whole\nfn h() {\n    const a = 1 const b = (2, // open\n 3)\n}";
     assert_eq!(

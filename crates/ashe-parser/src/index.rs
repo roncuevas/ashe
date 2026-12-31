@@ -63,6 +63,8 @@ pub struct NodeIndex<'source> {
     nodes: Vec<Node>,
     /// In source order.
     names: Vec<Name>,
+    /// The expression text of each string interpolation, in source order.
+    interpolations: Vec<Span>,
 }
 
 impl<'source> NodeIndex<'source> {
@@ -133,7 +135,12 @@ impl<'source> NodeIndex<'source> {
         }
         let mut names = positions.names;
         names.sort_by_key(|name| name.span.start);
-        Self { view, nodes, names }
+        Self {
+            view,
+            nodes,
+            names,
+            interpolations: positions.interpolations,
+        }
     }
 
     pub fn source(&self) -> &'source str {

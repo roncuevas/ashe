@@ -48,6 +48,8 @@ pub(crate) struct Positions {
     pub(crate) extents: HashMap<Span, Span>,
     /// AST spans that take in parentheses no node stands for.
     pub(crate) parenthesized: HashSet<Span>,
+    /// The expression text of each string interpolation, in source order.
+    pub(crate) interpolations: Vec<Span>,
 }
 
 impl Parser<'_, '_> {
@@ -74,6 +76,14 @@ impl Parser<'_, '_> {
             && !positions.names_only
         {
             positions.parenthesized.insert(span);
+        }
+    }
+
+    pub(super) fn note_interpolation(&mut self, start: usize, end: usize) {
+        if let Some(positions) = &mut self.positions
+            && !positions.names_only
+        {
+            positions.interpolations.push(Span { start, end });
         }
     }
 

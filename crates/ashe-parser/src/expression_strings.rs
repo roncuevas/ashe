@@ -209,6 +209,7 @@ impl Parser<'_, '_> {
             return Err(parser.unexpected("end of interpolation expression"));
         }
         self.positions = parser.positions.take();
+        self.note_interpolation(start, end);
         Ok(expression)
     }
 }
