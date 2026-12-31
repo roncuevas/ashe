@@ -1,0 +1,46 @@
+check-10x-aa                 large  base   165.01 ms  p50  -0.56%  paired  -0.86% CI[ -2.98, +1.21] rss 112.55->112.40
+check-10x-ab                 large  base   211.13 ms  p50  -4.23%  paired  -0.41% CI[ -5.92, +2.54] rss 112.75->113.38
+check-aa                     small  base     4.32 ms  p50  -1.64%  paired  -1.23% CI[ -2.32, +0.71] rss 3.62->3.62
+check-aa                     medium base     4.61 ms  p50  +3.51%  paired  +2.36% CI[ +0.39, +4.73] rss 4.09->4.09
+check-aa                     large  base    16.84 ms  p50  +0.02%  paired  -0.05% CI[ -2.17, +0.90] rss 15.88->15.86
+check-ab                     small  base     4.51 ms  p50  +1.85%  paired  +2.57% CI[ +1.31, +4.08] rss 3.62->3.64
+check-ab                     medium base     4.92 ms  p50  +2.10%  paired  +2.87% CI[ -0.89, +5.40] rss 4.09->4.08
+check-ab                     large  base    17.70 ms  p50  +0.85%  paired  +1.79% CI[ -0.56, +3.23] rss 15.86->16.01
+context-aa                   small  base     6.66 ms  p50  -3.92%  paired  +0.30% CI[ -4.25, +5.12] rss 3.45->3.45
+context-aa                   medium base     6.14 ms  p50 +13.45%  paired  +1.27% CI[ -4.24,+14.23] rss 3.59->3.59
+context-aa                   large  base    19.14 ms  p50  +3.39%  paired  +1.86% CI[ -1.19, +8.29] rss 15.23->15.27
+context-ab                   small  base     5.06 ms  p50  +4.01%  paired  +3.35% CI[ -1.01, +6.64] rss 3.45->3.55
+context-ab                   medium base     5.18 ms  p50  +4.38%  paired  +2.81% CI[ -1.18, +6.58] rss 3.59->3.77
+context-ab                   large  base    16.65 ms  p50  -2.46%  paired  +1.03% CI[ -2.97, +6.29] rss 15.28->14.83
+context-hub-aa               hub    base    45.57 ms  p50  +0.61%  paired  -0.67% CI[ -3.58, +1.44] rss 37.17->36.64
+context-hub-ab               hub    base    43.28 ms  p50 +12.99%  paired +12.96% CI[+12.11,+14.09] rss 37.62->42.93
+references-aa                small  base     4.57 ms  p50  +1.27%  paired  +2.14% CI[ -1.71, +4.00] rss 3.47->3.47
+references-aa                medium base     4.71 ms  p50  +2.38%  paired  +2.78% CI[ +1.15, +4.12] rss 3.62->3.61
+references-aa                large  base    14.97 ms  p50  +1.33%  paired  +1.15% CI[ -0.40, +3.17] rss 15.22->15.22
+references-ab                small  base     5.12 ms  p50  -4.02%  paired  -0.04% CI[ -2.97, +3.95] rss 3.47->3.53
+references-ab                medium base     5.14 ms  p50  +1.64%  paired  +2.29% CI[ +1.19, +4.80] rss 3.61->3.70
+references-ab                large  base    16.10 ms  p50  -0.50%  paired  +0.13% CI[ -2.30, +2.27] rss 15.25->14.90
+references-hub-aa            hub    base    29.17 ms  p50  +0.13%  paired  +0.60% CI[ -0.32, +1.79] rss 31.48->31.49
+references-hub-ab            hub    base    43.66 ms  p50 +23.24%  paired +14.86% CI[+10.38,+26.98] rss 31.12->39.28
+references-position-aa       small  base     4.95 ms  p50  +0.13%  paired  +0.68% CI[ -2.12, +2.97] rss 3.48->3.48
+references-position-aa       medium base     5.10 ms  p50  +1.08%  paired  +0.75% CI[ -3.63, +3.16] rss 3.64->3.64
+references-position-aa       large  base    16.83 ms  p50  +0.91%  paired  -0.37% CI[ -4.05, +2.58] rss 15.98->15.95
+references-position-ab       small  base     4.71 ms  p50  +3.66%  paired  +4.20% CI[ +2.03, +6.10] rss 3.48->3.55
+references-position-ab       medium base     4.89 ms  p50  +3.47%  paired  +4.06% CI[ +2.09, +6.55] rss 3.62->3.78
+references-position-ab       large  base    16.67 ms  p50 +12.55%  paired +13.23% CI[+10.06,+16.04] rss 15.95->17.66
+references-position-hub-aa   hub    base    31.29 ms  p50  +2.28%  paired  +2.97% CI[ -0.98, +6.62] rss 31.11->31.02
+references-position-hub-ab   hub    base    29.08 ms  p50 +20.99%  paired +21.04% CI[+19.76,+22.21] rss 31.07->38.65
+
+check-large-10x               113.312-> 112.195 -1.117 MiB (-0.99%) base copies [111.312,114.375] cand [109.531,114.312]
+check-large                    16.188->  16.125 -0.062 MiB (-0.39%) base copies [15.984,16.281] cand [15.703,16.281]
+check-medium                    4.094->   4.125 +0.031 MiB (+0.76%) base copies [4.078,4.125] cand [4.094,4.141]
+check-small                     3.625->   3.641 +0.016 MiB (+0.43%) base copies [3.625,3.641] cand [3.641,3.656]
+context-hub                    35.156->  39.984 +4.828 MiB (+13.73%) base copies [34.422,35.312] cand [39.188,40.578]
+context-large                  15.195->  14.844 -0.352 MiB (-2.31%) base copies [15.031,15.344] cand [14.484,15.016]
+context-medium                  3.594->   3.734 +0.141 MiB (+3.91%) base copies [3.562,3.625] cand [3.719,3.766]
+references-hub                 29.609->  35.688 +6.078 MiB (+20.53%) base copies [28.422,29.875] cand [34.641,36.453]
+references-large               15.164->  14.859 -0.305 MiB (-2.01%) base copies [14.984,15.344] cand [14.516,15.062]
+references-medium               3.594->   3.719 +0.125 MiB (+3.48%) base copies [3.578,3.625] cand [3.703,3.766]
+references-position-hub        29.625->  35.805 +6.180 MiB (+20.86%) base copies [29.312,29.969] cand [34.734,36.500]
+references-position-large      15.812->  17.625 +1.812 MiB (+11.46%) base copies [15.672,15.969] cand [17.156,17.875]
+references-position-medium      3.625->   3.750 +0.125 MiB (+3.45%) base copies [3.609,3.656] cand [3.734,3.781]

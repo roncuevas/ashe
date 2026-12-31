@@ -1,7 +1,7 @@
 use ashe_ast::{BinaryOperator, Expression, ExpressionKind, Span, StructFieldValue, UnaryOperator};
 use ashe_lexer::TokenKind;
 
-use super::{ParseError, ParseErrorKind, Parser, ast_span};
+use super::{NameRole, ParseError, ParseErrorKind, Parser, ast_span};
 
 /// Binding powers, from loosest to tightest. A left-associative infix operator
 /// at power `p` takes `p` on its left and `p + 1` on its right, so a right side
@@ -59,10 +59,11 @@ impl Parser<'_, '_> {
             if minimum_binding_power <= POSTFIX && self.take(TokenKind::Dot) {
                 let (member, end) = if self.check(TokenKind::IntegerLiteral) {
                     let token = self.advance();
+                    self.note_name(NameRole::Member, token.span.start, token.span.end);
                     (self.token_text(token.span).to_owned(), token.span.end)
                 } else {
                     let (member, _, end) =
-                        self.identifier("member name or tuple index after `.`")?;
+                        self.name(NameRole::Member, "member name or tuple index after `.`")?;
                     (member, end)
                 };
                 left = Expression {
@@ -129,6 +130,7 @@ impl Parser<'_, '_> {
             TokenKind::Identifier => {
                 let text = self.token_text(token.span).to_owned();
                 self.advance();
+                self.note_name(NameRole::Reference, token.span.start, token.span.end);
                 Ok(Expression {
                     kind: ExpressionKind::Identifier(text),
                     span: ast_span(token.span),
@@ -213,6 +215,7 @@ impl Parser<'_, '_> {
                     let end = self.expect(TokenKind::RightParen, "`)`")?.span.end;
                     let mut expression = elements.pop().expect("parenthesized expression exists");
                     expression.span = Span { start, end };
+                    self.note_parentheses(expression.span);
                     Ok(expression)
                 }
             }
@@ -289,7 +292,7 @@ impl Parser<'_, '_> {
         {
             let mut fields = Vec::new();
             loop {
-                let (field_name, field_start, _) = self.identifier("field name")?;
+                let (field_name, field_start, _) = self.name(NameRole::Member, "field name")?;
                 self.expect(TokenKind::Colon, "`:` after field name")?;
                 let value = self.expression(0)?;
                 fields.push(StructFieldValue {
@@ -324,7 +327,10 @@ impl Parser<'_, '_> {
             loop {
                 let (label, argument_start) =
                     if self.check(TokenKind::Identifier) && self.check_next(TokenKind::Colon) {
-                        let (label, label_start, _) = self.identifier("argument label")?;
+                        let (label, label_start, label_end) = self.identifier("argument label")?;
+                        if label != "_" {
+                            self.note_name(NameRole::Label, label_start, label_end);
+                        }
                         self.expect(TokenKind::Colon, "`:` after argument label")?;
                         has_labels = true;
                         ((label != "_").then_some(label), label_start)

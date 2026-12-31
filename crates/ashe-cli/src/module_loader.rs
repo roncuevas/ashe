@@ -112,6 +112,7 @@ fn generated_module(
         display_path,
         source,
         program,
+        names: None,
     })
 }
 

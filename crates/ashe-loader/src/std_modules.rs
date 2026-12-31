@@ -30,6 +30,7 @@ pub(crate) fn bundled_standard_modules(
             display_path: format!("Std/{name}.ashe"),
             source: source.to_owned(),
             program,
+            names: None,
         })
     })
     .collect()

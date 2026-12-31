@@ -68,8 +68,8 @@ pub(crate) fn locals<'a>(
             continue;
         };
         let name = if definition.parameter {
-            // `label name: Type`: the internal name is the last one before `:`.
-            index.name_before_colon(module, span, &definition.name)
+            // `label name: Type`: the internal name, not the label.
+            index.parameter_name(module, span, &definition.name)
         } else {
             index.spelled_name(module, span, &definition.name)
         };
