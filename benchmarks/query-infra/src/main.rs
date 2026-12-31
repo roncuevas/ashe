@@ -21,11 +21,12 @@ fn main() {
     let samples = env_count("ASHE_QUERY_BENCH_SAMPLES", 30);
     let fresh_requests = env_count("ASHE_QUERY_BENCH_FRESH_REQUESTS", 3);
     let phase_samples = env_count("ASHE_QUERY_BENCH_PHASE_SAMPLES", 0);
+    let source_padding = env_count("ASHE_QUERY_BENCH_SOURCE_PADDING_BYTES", 0);
     let mode = std::env::var("ASHE_QUERY_BENCH_MODE").unwrap_or_else(|_| "restrictive".into());
     let workload = std::env::var("ASHE_QUERY_BENCH_WORKLOAD").unwrap_or_else(|_| "symbols".into());
     assert!(matches!(workload.as_str(), "symbols" | "references" | "missing"));
     println!(
-        "host_os={} arch={} mode={mode} workload={workload} warmups={warmups} samples={samples} questions={QUESTIONS} fresh_requests={fresh_requests} phase_samples={phase_samples}",
+        "host_os={} arch={} mode={mode} workload={workload} warmups={warmups} samples={samples} questions={QUESTIONS} fresh_requests={fresh_requests} phase_samples={phase_samples} source_padding_bytes={source_padding}",
         std::env::consts::OS,
         std::env::consts::ARCH,
     );
@@ -38,6 +39,7 @@ fn main() {
             samples,
             fresh_requests,
             phase_samples,
+            source_padding,
         );
     }
 }
@@ -50,8 +52,9 @@ fn measure(
     samples: usize,
     fresh_request_count: usize,
     phase_samples: usize,
+    source_padding: usize,
 ) {
-    let fixture = fixture(files, workload);
+    let fixture = fixture(files, workload, source_padding);
     let policy = match mode {
         "permissive" => AccessPolicy::permissive(),
         "restrictive" => policy(&fixture.roots),
@@ -146,8 +149,9 @@ fn measure(
 }
 
 fn measure_phases(root: &Path, policy: &AccessPolicy, files: usize, samples: usize) {
-    let (mut graph_ms, mut loader_ms, mut resolver_ms, mut semantic_ms, mut snapshot_ms) =
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut graph_ms, mut loader_ms, mut project_clone_ms, mut resolver_ms, mut semantic_ms, mut snapshot_ms) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut loaded_source_bytes = 0usize;
     for _ in 0..samples {
         let started = Instant::now();
         let graph = resolve_graph_with_policy(root, policy)
@@ -159,6 +163,12 @@ fn measure_phases(root: &Path, policy: &AccessPolicy, files: usize, samples: usi
         let loaded = load_project_sources_with_policy(root, LockPolicy::Ignore, &no_generated, policy)
             .unwrap_or_else(|_| panic!("source loading failed for {files} files"));
         loader_ms.push(elapsed_ms(started));
+
+        loaded_source_bytes = loaded.modules().iter().map(|module| module.source.len()).sum();
+        let started = Instant::now();
+        let cloned = loaded.clone();
+        project_clone_ms.push(elapsed_ms(started));
+        drop(cloned);
 
         let started = Instant::now();
         let (resolved, _) = loaded
@@ -180,10 +190,12 @@ fn measure_phases(root: &Path, policy: &AccessPolicy, files: usize, samples: usi
     }
     stats("package_graph_resolution_ms", &graph_ms);
     stats("loader_discovery_read_lex_parse_ms", &loader_ms);
+    stats("loaded_project_clone_ms", &project_clone_ms);
     stats("module_resolver_ms", &resolver_ms);
     stats("semantic_analysis_recording_ms", &semantic_ms);
     stats("snapshot_end_to_end_ms", &snapshot_ms);
-    println!("phase_samples={{graph:{graph_ms:?},loader:{loader_ms:?},resolver:{resolver_ms:?},semantic:{semantic_ms:?},snapshot:{snapshot_ms:?}}}");
+    println!("loaded_project_source_bytes={loaded_source_bytes} cloned_source_payload_bytes={loaded_source_bytes}");
+    println!("phase_samples={{graph:{graph_ms:?},loader:{loader_ms:?},project_clone:{project_clone_ms:?},resolver:{resolver_ms:?},semantic:{semantic_ms:?},snapshot:{snapshot_ms:?}}}");
 }
 
 fn load(root: &Path, policy: &AccessPolicy, files: usize) -> Snapshot {
@@ -312,7 +324,7 @@ struct Fixture {
     roots: Vec<PathBuf>,
 }
 
-fn fixture(files: usize, workload: &str) -> Fixture {
+fn fixture(files: usize, workload: &str, source_padding: usize) -> Fixture {
     let base =
         std::env::temp_dir().join(format!("ashe-query-infra-{}-{files}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
@@ -337,7 +349,7 @@ fn fixture(files: usize, workload: &str) -> Fixture {
         let package = index % roots.len();
         let local = index / roots.len();
         let name = format!("symbol{package}_{local:05}");
-        let source = if workload == "references" {
+        let mut source = if workload == "references" {
             format!(
                 "import Shared\nfn {name}() -> Int {{ return shared{:02}() }}\n",
                 local % QUESTIONS
@@ -345,6 +357,11 @@ fn fixture(files: usize, workload: &str) -> Fixture {
         } else {
             format!("fn {name}() -> Int {{ return {index} }}\n")
         };
+        if source_padding > 0 {
+            source.push_str("// ");
+            source.extend(std::iter::repeat_n('x', source_padding));
+            source.push('\n');
+        }
         fs::write(
             roots[package]
                 .join("Sources")

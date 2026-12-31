@@ -1,0 +1,18 @@
+host_os=macos arch=aarch64 mode=permissive workload=references warmups=0 samples=1 questions=10 fresh_requests=0 phase_samples=5 source_padding_bytes=0
+files=10000 roots=3 mode=permissive workload=references
+snapshot_load_ms p50=332.677 p95=332.677
+one_snapshot_one_reference_question_ms p50=4.352 p95=4.352
+one_snapshot_10_queries_ms p50=33.949 p95=33.949
+snapshot_drop_ms p50=5.812 p95=5.812
+snapshot_load_samples_ms=[332.676792]
+one_question_samples_ms=[4.351540999999999]
+one_snapshot_questions_samples_ms=[33.94925]
+snapshot_drop_samples_ms=[5.812208]
+package_graph_resolution_ms p50=0.272 p95=0.294
+loader_discovery_read_lex_parse_ms p50=233.221 p95=244.335
+loaded_project_clone_ms p50=4.053 p95=4.510
+module_resolver_ms p50=54.175 p95=64.846
+semantic_analysis_recording_ms p50=9.627 p95=10.916
+snapshot_end_to_end_ms p50=290.526 p95=308.269
+loaded_project_source_bytes=621230 cloned_source_payload_bytes=621230
+phase_samples={graph:[0.275708, 0.272459, 0.27108299999999996, 0.29375, 0.25549999999999995],loader:[244.335291, 220.70895800000002, 234.97, 233.22104199999998, 221.941584],project_clone:[4.510458, 4.057875, 3.8640839999999996, 4.053292, 3.497292],resolver:[64.846166, 53.316500000000005, 58.236042000000005, 54.175042, 53.447916],semantic:[10.915958, 9.626959, 10.495458, 9.544083, 9.430584000000001],snapshot:[300.601291, 283.106375, 308.26929199999995, 290.52604199999996, 284.603958]}
