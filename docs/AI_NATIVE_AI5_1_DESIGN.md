@@ -98,13 +98,15 @@ macOS ARM64, release builds; base `ef12b34`. `generated-4x` is the 82-file packa
 | S1 `json-min` tokens, at least -25 % | Met | -26 % (`context`, 82 files, Qwen) |
 | S2 `text` tokens, at least -40 % | Met | -46 % (the same) |
 | T1 default time, at most 1.05 | Met | 1.01 |
-| T2 new formats' time, at most 1.05 | **Inconclusive** | `symbols --format json-min` at 16x: 1.025 in the first run, 1.053 in the second. Every other case within |
+| T2 new formats' time, at most 1.05 | **Inconclusive, accepted as an exception** | `symbols --format json-min` at 16x: 1.025 in the first run, 1.053 in the second. Every other case within |
 | T3 with a response budget, at most 1.5 | Met | 1.23 |
 | T4 16x against 1x, at most 20 | Met | 7.9 |
 | M1 peak RSS, at most 1.05 | Met | 1.04 |
 | M2 default allocations, at most 1.02 | Met | 1.000 |
 
 The first run missed T2 on `symbols --format text` at 16x (1.15): it printed the JSON, parsed it back and then wrote the text. `symbols` text is now written from the records, with byte-identical output; it takes 0.85 of the JSON time. That was the one change between the two runs.
+
+**T2 exception.** The user accepted this inconclusive result on 2026-12-31. The limit of 1.05 is unchanged, both measurements are kept, and no further campaign is run to obtain a favourable one.
 
 ### Tokens saved against the current output
 
