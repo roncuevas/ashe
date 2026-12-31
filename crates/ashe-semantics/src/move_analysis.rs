@@ -49,6 +49,8 @@ struct LoopFlow {
     continues: Vec<HashMap<String, Local>>,
 }
 
+mod unsafe_block;
+
 struct MoveAnalyzer<'source> {
     source: &'source str,
     signatures: HashMap<String, Vec<ParameterOwnership>>,
@@ -716,21 +718,7 @@ impl MoveAnalyzer<'_> {
                 self.expression(index, locals);
             }
             ExpressionKind::MemberAccess { target, .. } => self.expression(target, locals),
-            ExpressionKind::UnsafeBlock(block) => {
-                let mut scoped = locals.clone();
-                // A nested block for child handles too: its bindings die with it.
-                self.block_depth += 1;
-                for statement in &block.statements {
-                    self.statement(statement, &mut scoped);
-                }
-                self.block_depth -= 1;
-                for (name, local) in locals.iter_mut() {
-                    if let Some(scoped_local) = scoped.get(name) {
-                        local.availability = scoped_local.availability;
-                        local.handle_moved_at = scoped_local.handle_moved_at;
-                    }
-                }
-            }
+            ExpressionKind::UnsafeBlock(block) => self.unsafe_block(block, false, locals),
             ExpressionKind::IntegerLiteral(_)
             | ExpressionKind::FloatLiteral(_)
             | ExpressionKind::CharacterLiteral(_)
@@ -824,7 +812,11 @@ impl MoveAnalyzer<'_> {
 
     fn return_value(&mut self, value: &Expression, locals: &mut HashMap<String, Local>) {
         let ExpressionKind::Identifier(name) = &value.kind else {
-            self.expression(value, locals);
+            if let ExpressionKind::UnsafeBlock(block) = &value.kind {
+                self.unsafe_block(block, true, locals);
+            } else {
+                self.expression(value, locals);
+            }
             return;
         };
         let Some(local) = locals.get(name) else {
@@ -900,6 +892,7 @@ impl MoveAnalyzer<'_> {
                     self.expression(argument, locals);
                 }
             }
+            ExpressionKind::UnsafeBlock(block) => self.unsafe_block(block, true, locals),
             _ => self.expression(argument, locals),
         }
     }
