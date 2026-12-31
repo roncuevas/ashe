@@ -1,6 +1,6 @@
 # AI-4C design: syntax nodes, positions and correspondence
 
-**Status:** direction approved by the user on 2026-12-30 with decisions C1-C6 (section 11); implementation of AI-4C authorized as a separate pull request, which needs its own approval to merge. Studied at `bbd2eaa`. It does not select an agent grammar (AI-5), design edit operations (AI-6) or authorize either. It continues [`AI_NATIVE_AI4_DESIGN.md`](AI_NATIVE_AI4_DESIGN.md), whose sections 3 to 5 compare formatter approaches and defer the concrete tree until a consumer needs it.
+**Status:** closed. Direction approved by the user on 2026-12-30 with decisions C1-C6 (section 11); integrated through [#210](https://github.com/roncuevas/ashe/pull/210) (merge `3cbe7f9`, head `f172d89`) with the exceptions the user accepted (section 13). Studied at `bbd2eaa`. It does not select an agent grammar (AI-5), design edit operations (AI-6) or authorize either. It continues [`AI_NATIVE_AI4_DESIGN.md`](AI_NATIVE_AI4_DESIGN.md), whose sections 3 to 5 compare formatter approaches and defer the concrete tree until a consumer needs it.
 
 **Decision in one line:** no concrete tree yet. Add an opt-in **node index** over the existing AST and lossless tokens, in `ashe-parser`, with the few positions the AST does not keep.
 
@@ -212,8 +212,8 @@ Built as sections 4 to 6 describe: `NodeIndex` and `parse_with_names` in `ashe-p
 |---|---|
 | C1 | Met: opt-in index over the AST and lossless tokens; no concrete tree |
 | C2 | Met: optional side table; no field was added to the AST. `ModuleSource` gained one, filled only for queries |
-| C3 | Ownership met and tested. **Refusing** an edit that would lose a comment is not implemented: there are no edit operations yet (AI-6). Such comments are reported as `Free` |
-| C4 | Met: `ashe-query` consumes the parser's positions. The node index itself has no consumer in the CLI; `Snapshot::nodes` is its library entry point |
+| C3 | Ownership met and tested. **Refusing** an edit that would lose a comment is **deferred to AI-6**, accepted by the user: there are no edit operations yet. Such comments are reported as `Free` |
+| C4 | Met as amended at closure: `ashe-query` consumes the parser's **positions table** and does not build the index to place names; the three text searches are removed. The **full index** is available through `Snapshot::nodes` and has **no consumer in the CLI**. AI-5 has to validate that it is useful |
 | C5 | Met: a file that does not parse has no index; no recovery was added |
 | C6 | Met: recorded in section 10; the branch was neither merged nor deleted |
 
@@ -300,3 +300,21 @@ Nine more runs of `check` per binary span 184 to 210 million instructions with m
 | 2 MB | 307,285 | 487,473, 62.77 MB | +18, 1.10 times | 487,531, 123.59 MB | 7.4 B | 31, 62 |
 
 A peak is the highest live heap above what was live before the run, with the source already read; memory retained after building was not measured separately. The node array is nodes times 48 bytes, without its spare capacity.
+
+## 13. Closure
+
+The user accepted, on merging [#210](https://github.com/roncuevas/ashe/pull/210):
+
+| Exception | What stays on record |
+|---|---|
+| B5, time of the second tenfold step | 12.09 times against a budget of 12: **over the limit**, accepted |
+| B2, peak RSS at 800 modules | **Inconclusive**, not met |
+| B2 and B4 | **No time or RSS measurement of the merged code** |
+| Size | 48 bytes per node, and the memory measured in section 12 |
+| C3, refusing an edit | Deferred to AI-6 |
+
+After the merge, the run of `main` at `3cbe7f9` passed: [CI](https://github.com/roncuevas/ashe/actions/runs/52981533264) (Ubuntu 24.04 and Fedora 44) and [fuzzing](https://github.com/roncuevas/ashe/actions/runs/52981533227) (four targets).
+
+No budget was changed. The split between the parser's positions table and the full index is approved; the size of the index is not to be optimized before a consumer shows a need.
+
+A defect in how the parser finds the end of an interpolation, present before AI-4C, is tracked in [#218](https://github.com/roncuevas/ashe/issues/218) and matters to any equivalence check of AI-5.

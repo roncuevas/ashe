@@ -17,7 +17,10 @@ import subprocess
 import tempfile
 
 
-QUERY = re.compile(r"one_snapshot_10_queries_ms p50=([0-9.]+) p95=([0-9.]+)")
+MEASUREMENTS = {
+    "snapshot-load": re.compile(r"snapshot_load_ms p50=([0-9.]+) p95=([0-9.]+)"),
+    "query-batch": re.compile(r"one_snapshot_10_queries_ms p50=([0-9.]+) p95=([0-9.]+)"),
+}
 
 
 def percentile(values: list[float], fraction: float) -> float:
@@ -43,7 +46,9 @@ def tool_version(command: str) -> str:
     return result.stdout.strip().splitlines()[0]
 
 
-def sample(binary: Path, files: int, mode: str, workload: str) -> tuple[float, str, int]:
+def sample(
+    binary: Path, files: int, mode: str, workload: str, metric: str, padding: int
+) -> tuple[float, str, int]:
     environment = os.environ.copy()
     environment.update(
         {
@@ -53,6 +58,7 @@ def sample(binary: Path, files: int, mode: str, workload: str) -> tuple[float, s
             "ASHE_QUERY_BENCH_FRESH_REQUESTS": "0",
             "ASHE_QUERY_BENCH_MODE": mode,
             "ASHE_QUERY_BENCH_WORKLOAD": workload,
+            "ASHE_QUERY_BENCH_SOURCE_PADDING_BYTES": str(padding),
         }
     )
     with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as stdout_file, tempfile.TemporaryFile(
@@ -68,9 +74,9 @@ def sample(binary: Path, files: int, mode: str, workload: str) -> tuple[float, s
         stdout, stderr = stdout_file.read(), stderr_file.read()
     if process.returncode or stderr:
         raise RuntimeError(f"{binary} failed for {files} files: {stderr[-1000:]}")
-    match = QUERY.search(stdout)
+    match = MEASUREMENTS[metric].search(stdout)
     if not match:
-        raise RuntimeError(f"missing query measurement in output from {binary}: {stdout!r}")
+        raise RuntimeError(f"missing {metric} measurement in output from {binary}: {stdout!r}")
     rss_bytes = usage.ru_maxrss if platform.system() == "Darwin" else usage.ru_maxrss * 1024
     return float(match.group(1)), stdout, rss_bytes
 
@@ -81,6 +87,8 @@ def compare_size(
     files: int,
     mode: str,
     workload: str,
+    metric: str,
+    padding: int,
     pairs: int,
     seed: int,
 ) -> dict:
@@ -91,7 +99,7 @@ def compare_size(
         randomizer.shuffle(order)
         results = {}
         for name, binary in order:
-            elapsed, stdout, rss_bytes = sample(binary, files, mode, workload)
+            elapsed, stdout, rss_bytes = sample(binary, files, mode, workload, metric, padding)
             results[name] = elapsed
             if name == "baseline":
                 baseline_rss.append(rss_bytes)
@@ -113,6 +121,8 @@ def compare_size(
         "files": files,
         "mode": mode,
         "workload": workload,
+        "metric": metric,
+        "source_padding_bytes_per_file": padding,
         "questions_per_sample": 10,
         "pairs": pairs,
         "baseline_ms": {
@@ -156,11 +166,16 @@ def main() -> int:
     parser.add_argument(
         "--workload", choices=("symbols", "references", "missing"), default="symbols"
     )
+    parser.add_argument("--metric", choices=tuple(MEASUREMENTS), default="query-batch")
+    parser.add_argument("--source-padding-bytes", type=int, default=0)
     parser.add_argument("--pairs", type=int, default=30)
     parser.add_argument("--seed", type=int, default=20261230)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     baseline, candidate = args.baseline.resolve(), args.candidate.resolve()
+    source_root = Path(__file__).resolve().parents[2]
+    benchmark_main = source_root / "benchmarks/query-infra/src/main.rs"
+    benchmark_manifest = source_root / "benchmarks/query-infra/Cargo.toml"
     if not baseline.is_file() or not candidate.is_file() or args.pairs < 1:
         parser.error("baseline/candidate binaries must exist and --pairs must be positive")
     sizes = [int(value) for value in args.sizes.split(",")]
@@ -174,7 +189,11 @@ def main() -> int:
             "cargo": tool_version("cargo"),
         },
         "warmups": 0,
-        "filesystem_state": "fixture rewritten and loaded before each timed query batch; OS cache state not cold",
+        "filesystem_state": (
+            "fixture recreated per child process before the measured snapshot load; OS cache state not cold"
+            if args.metric == "snapshot-load"
+            else "fixture recreated and snapshot loaded before each timed query batch; OS cache state not cold"
+        ),
         "fixture": (
             "three-package transitive graph with one small function per source; three authorized roots"
             if args.workload != "references"
@@ -182,6 +201,8 @@ def main() -> int:
         ),
         "mode": args.mode,
         "workload": args.workload,
+        "metric": args.metric,
+        "source_padding_bytes_per_file": args.source_padding_bytes,
         "correctness": (
             "each binary independently asserts UnknownSymbol for ten absent targets"
             if args.workload == "missing"
@@ -190,6 +211,11 @@ def main() -> int:
         ),
         "baseline": {"revision": args.baseline_revision, "sha256": sha256(baseline)},
         "candidate": {"revision": args.candidate_revision, "sha256": sha256(candidate)},
+        "source_hashes": {
+            "comparison_script_sha256": sha256(Path(__file__).resolve()),
+            "benchmark_main_sha256": sha256(benchmark_main),
+            "benchmark_manifest_sha256": sha256(benchmark_manifest),
+        },
         "seed": args.seed,
         "results": [
             compare_size(
@@ -198,18 +224,22 @@ def main() -> int:
                 size,
                 args.mode,
                 args.workload,
+                args.metric,
+                args.source_padding_bytes,
                 args.pairs,
                 args.seed,
             )
             for size in sizes
         ],
         "limitations": [
-            "benchmarks reference queries on one already-loaded snapshot, not snapshot loading",
-            "timings exclude process startup, fixture creation, loading, resolution, and analysis",
-            "RSS, allocation counts, and filesystem syscall counts are not collected",
+            (
+                "snapshot-load includes package load, resolution, and semantic analysis, but excludes process startup and fixture creation"
+                if args.metric == "snapshot-load"
+                else "timings exclude process startup, fixture creation, loading, resolution, and analysis"
+            ),
+            "allocation counts and filesystem syscall counts are not collected",
             "single macOS ARM64 host; p95 is exploratory at this sample count",
             "maximum RSS is per child process and includes fixture generation and snapshot loading",
-            "allocation counts and filesystem syscall counts are unavailable on this host",
         ],
     }
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
