@@ -185,7 +185,20 @@ The reference model is unchanged: a struct instance is a **value** with nominal 
 
 **Technical debt (not measured):** the cumulative memory and CPU of programs with many contexts has not been evaluated. It is deferred to a later stage and must be measured before any claim about cost.
 
-**Not demonstrated:** a failed instance caused by a real expansion error, which must not become valid after a reset. I did not find a constructible program for it in this stage. A budget-refused instance is not failed (it is never registered), and the test `a_budget_refused_instance_is_checked_fresh_in_the_next_function` covers that case.
+**Not demonstrated:** a failed instance caused by a real expansion error, which must not become valid after a reset. I did not find a constructible program for it in this stage. A budget-refused instance is not failed (it is never registered), and the test `a_budget_refused_instance_is_checked_fresh_in_the_next_function` covers that case. This limitation is accepted for CORE-3c-3.2 and is not blocking; it is documented here and must not be read as a proof.
+
+**Provisional protections.** The values 1024 (instances), 64 (depth) and 250 000 (substitution work) are provisional compiler protections. They are not permanent language restrictions. Replacing them is future work, and no change to them is proposed here.
+
+**Future research (not implemented):**
+
+- Budgets based on effective work, instead of counting instances.
+- Detection of pathological expansions.
+- Scalability with thousands of valid instances.
+- Cumulative memory and CPU consumption across contexts.
+- Comparison with the strategies of Rust, Swift, Zig, Goose, Blood, Rattle, C, Ruby, Nim and Mojo.
+- A possible future replacement of the hard instance limit by mechanisms that represent the real cost more faithfully.
+
+None of these blocks #216.
 
 ## 4. Contextual inference
 
