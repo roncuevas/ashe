@@ -56,19 +56,27 @@ previous owner may not use a moved value). So, for a value holding a future:
 
 Every program affected was rejected before, by one stage or the other.
 
-## Open decision: uses that only read
+## Uses that only read: decided, not implemented
 
 `await unsafe { f }` where `f` is a repeatable future, and reading an array of
 futures through a block (`unsafe { a }.count`), are left as they were: the
-backend refuses them. Two rules fit the current documents:
+backend refuses them. The owner has since decided that a block is a value
+(Rust, below): one that produces a value that is not `Copyable` transfers it, so
+`await unsafe { f }` moves `f` while `await (f)` does not. The decision is
+recorded in #207 and is not part of this change.
+`a_reading_use_of_a_block_is_still_refused` pins the current behaviour.
 
-1. **The block is a value** (Rust, below): it moves `f`, and `f` cannot be used
-   afterwards.
-2. **The block is transparent**: the use reads `f` in place, and `f` stays
-   usable.
+## Interaction with shadowing scopes (#208)
 
-This needs an owner decision. `a_reading_use_of_a_block_is_still_refused` pins
-the current behaviour.
+A block analyzes its statements on a copy of the state and copies availability
+back by name. That is only right if, when the block ends, each name means the
+surrounding binding again. A scope that binds the name again restores it through
+`with_binding`, both in the current state and in the states recorded for
+`break`, `continue` and errors. Without that, a shadow after
+`unsafe { f }`, inside another block, gave the moved `f` back.
+
+A move by a block inside a shadowing scope still reaches the surrounding binding
+on every way out, and moving a shadow leaves that binding alone.
 
 ## Other limits
 
@@ -85,7 +93,9 @@ the current behaviour.
 and Release, with no live allocations at exit: the moving forms above, use after
 the move, a move in a branch and in a loop, child handles, `Copyable` values,
 errors and returns, cancellation and destruction, and synchronous functions.
-With `main`'s move analysis, 8 of the 13 tests fail; the rest are guards.
+Three of the 16 tests combine a block's move with a shadowing scope; one of them
+fails without the #208 fix and the other two are guards. With the move analysis
+of `main` at `825fe62`, 12 of the 16 fail; the rest are guards.
 
 ## How others treat a block's value
 
