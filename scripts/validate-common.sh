@@ -59,6 +59,12 @@ cargo +1.100.1 test -p ashe-cli --test async_io1_benchmark --locked -- --exact m
 printf '\n==> Clippy\n'
 cargo +1.100.1 clippy --workspace --all-targets --locked -- -D warnings
 
+printf '\n==> Experimental representations (outside the workspace)\n'
+representations=benchmarks/ai-native/representations/Cargo.toml
+cargo +1.100.1 fmt --manifest-path "$representations" -- --check
+cargo +1.100.1 test --manifest-path "$representations" --locked
+cargo +1.100.1 clippy --manifest-path "$representations" --all-targets --locked -- -D warnings
+
 printf '\n==> Package workspace crates\n'
 cargo +1.100.1 package --workspace --no-verify --offline --allow-dirty
 python3 scripts/verify-crate-archives.py
