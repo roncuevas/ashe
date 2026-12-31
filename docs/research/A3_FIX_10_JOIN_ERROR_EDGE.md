@@ -38,8 +38,8 @@ The group's join is a way into the enclosing `catch`, with the state the group
 ends in, when the group reaches its end and a child still owes the observation
 or a `task` can fail. A group left by `return`, `break`, `continue` or `throw`
 cancels its children and drops their errors, so it has no such edge. That also
-removes a false rejection #213 had: a `task` in a group left by `return` still
-added one.
+accepts a program #213 rejected: a move after creating a `task`, in a group left
+by `return`.
 
 `await` meets the obligation before its own error state is recorded, so a
 `catch` inside the group sees the child as observed, and a sibling still owing
@@ -82,10 +82,10 @@ this edge. No new comparison was made.
 
 ## Proof
 
-`crates/ashe-cli/tests/join_error_edge.rs`, 9 tests. Accepted programs run under
+`crates/ashe-cli/tests/join_error_edge.rs`, 10 tests. Accepted programs run under
 ASan and UBSan at `-O0` and `-O2` with no live allocation at exit, including a
 temporary held across a failing join, cancellation and destruction. With the
-semantics of `main`, 4 fail; 5 are guards.
+semantics of `main`, 5 fail; the rest are guards.
 
 ## Found and not fixed
 
@@ -98,4 +98,12 @@ while i < 1 { i = i + 1
  break } }  // rejected: `s` was moved
 ```
 
-It rejects a valid program on `main` `4ea114a` and is not an error edge.
+It rejects a valid program on `main` `4ea114a` and is not an error edge (#226).
+
+Creating a `task` also reaches the enclosing `catch` with the state at that
+point, apart from the join. In a group left early, a value moved before the
+`task` is therefore still rejected in the `catch`, as on `main`, although no
+error arrives there. Removing that edge leaves such a `catch` unanalyzed, and an
+unanalyzed `catch` that moves a future does not compile: a program accepted today
+would stop building. It already happens with `async const` on `main`. Fixing both
+means deciding how a `catch` nothing reaches is analyzed.
