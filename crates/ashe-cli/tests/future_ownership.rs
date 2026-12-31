@@ -143,6 +143,19 @@ async fn external(_ values: own Array<Int>) -> Int {{
     return values[0] + seven
 }}
 async fn fail() throws Failure -> Int {{ throw Failure.failed() }}
+async fn elements() -> Int {{
+    var a = [external([1])]
+    a[0] = external([70])
+    return await a[0]
+}}
+async fn slow<T>(_ v: own T) -> T {{
+    const seven = await external([7])
+    return v
+}}
+async fn awaits_a_temporary() -> Int {{
+    const a = await slow([external([1])])
+    return a.count
+}}
 async fn holder() -> Int {{
     const f = external([70])
     const h = f
@@ -208,6 +221,24 @@ fn cancellation_releases_a_suspended_moved_future_once() {
     with_external_wake(
         "async const c = holder()\n async const broken = fail()",
         "drop 70\ncancelled\n1\n",
+    );
+}
+
+#[test]
+fn cancellation_releases_a_suspended_element_written_into_an_array() {
+    with_external_wake(
+        "async const c = elements()\n async const broken = fail()",
+        "drop 1\ndrop 70\ndrop array\ncancelled\n1\n",
+    );
+}
+
+/// The temporary is cancelled before it moves its result out, so it still owns
+/// the array and the future inside it.
+#[test]
+fn a_cancelled_await_of_a_temporary_releases_its_argument() {
+    with_external_wake(
+        "async const c = awaits_a_temporary()\n async const broken = fail()",
+        "drop 7\ndrop array\ndrop 1\ncancelled\n1\n",
     );
 }
 
