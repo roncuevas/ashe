@@ -12,7 +12,7 @@ use std::path::Path;
 use ashe_ast::Span;
 use ashe_loader::{
     GeneratedModules, LoadedProject, LockPolicy, PolicyGeneratedModules, load_project_sources,
-    load_project_sources_with_policy,
+    load_project_sources_with_names, load_project_sources_with_policy,
 };
 use ashe_modules::{ModuleSource, Reference, ResolvedModules, SourceFile};
 use ashe_package::AccessPolicy;
@@ -78,7 +78,12 @@ impl Snapshot {
         generated: GeneratedModules<'_>,
         facts: Facts,
     ) -> Result<Self, QueryError> {
-        Self::analyze(read(root, generated)?, facts)
+        if !places_names(facts) {
+            return Self::analyze(read(root, generated)?, facts);
+        }
+        let policy = AccessPolicy::permissive();
+        let generated = |root: &Path, name: &str, _: &AccessPolicy| generated(root, name);
+        Self::load_with_policy(root, &generated, facts, &policy)
     }
 
     /// Loads and analyzes one request under an immutable access policy.
@@ -94,8 +99,13 @@ impl Snapshot {
         facts: Facts,
         policy: &AccessPolicy,
     ) -> Result<Self, QueryError> {
-        let project = load_project_sources_with_policy(root, LockPolicy::Ignore, generated, policy)
-            .map_err(QueryError::Load)?;
+        let load = if places_names(facts) {
+            load_project_sources_with_names
+        } else {
+            load_project_sources_with_policy
+        };
+        let project =
+            load(root, LockPolicy::Ignore, generated, policy).map_err(QueryError::Load)?;
         Self::analyze(project, facts)
     }
 
@@ -151,6 +161,12 @@ impl Snapshot {
             .iter()
             .find(|module| module.display_path == file)
     }
+}
+
+/// Whether answers from these facts place names, so that the load should
+/// keep where they stand.
+fn places_names(facts: Facts) -> bool {
+    facts.references || facts.bindings
 }
 
 /// Reads a package for any query: same discovery as `check`, lockfile ignored.

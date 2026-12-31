@@ -1,7 +1,7 @@
 use ashe_ast::*;
 use ashe_lexer::TokenKind;
 
-use super::{ParseError, ParseErrorKind, Parser, ast_span};
+use super::{NameRole, ParseError, ParseErrorKind, Parser, ast_span};
 
 impl Parser<'_, '_> {
     pub(super) fn foreign_block(&mut self) -> Result<ashe_ast::ForeignBlockDecl, ParseError> {
@@ -113,9 +113,12 @@ impl Parser<'_, '_> {
 
     pub(super) fn import_declaration(&mut self) -> Result<ImportDecl, ParseError> {
         let start = self.expect(TokenKind::Import, "`import`")?.span.start;
-        let mut path = vec![self.expect_identifier("module path")?];
+        let mut path = vec![self.name(NameRole::Path, "module path")?.0];
         while self.take(TokenKind::Dot) {
-            path.push(self.expect_identifier("module path component after `.`")?);
+            path.push(
+                self.name(NameRole::Path, "module path component after `.`")?
+                    .0,
+            );
         }
         let end = self.previous_token().span.end;
         Ok(ImportDecl {
@@ -129,7 +132,7 @@ impl Parser<'_, '_> {
         visibility: Visibility,
     ) -> Result<TypeAliasDecl, ParseError> {
         let start = self.expect(TokenKind::TypeAlias, "`typealias`")?.span.start;
-        let (name, _, _) = self.identifier("type alias name")?;
+        let (name, _, _) = self.name(NameRole::Declaration, "type alias name")?;
         self.expect(TokenKind::Equal, "`=` after type alias name")?;
         let type_name = self.type_name()?;
         Ok(TypeAliasDecl {
@@ -148,7 +151,7 @@ impl Parser<'_, '_> {
         visibility: Visibility,
     ) -> Result<ProtocolDecl, ParseError> {
         let start = self.expect(TokenKind::Protocol, "`protocol`")?.span.start;
-        let (name, _, _) = self.identifier("protocol name")?;
+        let (name, _, _) = self.name(NameRole::Declaration, "protocol name")?;
         self.expect(TokenKind::LeftBrace, "`{` after protocol name")?;
         let mut properties = Vec::new();
         while !self.check(TokenKind::RightBrace) {
@@ -156,7 +159,8 @@ impl Parser<'_, '_> {
                 .expect(TokenKind::Var, "`var` property requirement")?
                 .span
                 .start;
-            let (property_name, _, _) = self.identifier("property requirement name")?;
+            let (property_name, _, _) =
+                self.name(NameRole::Declaration, "property requirement name")?;
             self.expect(TokenKind::Colon, "`:` after property requirement name")?;
             let type_name = self.type_name()?;
             self.expect(TokenKind::LeftBrace, "`{ get }` after property type")?;
@@ -203,13 +207,14 @@ impl Parser<'_, '_> {
         visibility: Visibility,
     ) -> Result<StructDecl, ParseError> {
         let start = self.expect(TokenKind::Struct, "`struct`")?.span.start;
-        let (name, _, _) = self.identifier("struct name")?;
+        let (name, _, _) = self.name(NameRole::Declaration, "struct name")?;
         let type_parameters = self.generic_type_parameters()?;
         let conformances = self.type_conformances()?;
         self.expect(TokenKind::LeftBrace, "`{` after struct name")?;
         let mut fields = Vec::new();
         while !self.check(TokenKind::RightBrace) {
-            let (field_name, field_start, _) = self.identifier("stored field name")?;
+            let (field_name, field_start, _) =
+                self.name(NameRole::Declaration, "stored field name")?;
             self.expect(TokenKind::Colon, "`:` after stored field name")?;
             let type_name = self.type_name()?;
             let field_end = type_name.span.end;
@@ -257,13 +262,16 @@ impl Parser<'_, '_> {
         visibility: Visibility,
     ) -> Result<EnumDecl, ParseError> {
         let start = self.expect(TokenKind::Enum, "`enum`")?.span.start;
-        let (name, _, _) = self.identifier("enum name")?;
+        let (name, _, _) = self.name(NameRole::Declaration, "enum name")?;
         let type_parameters = self.generic_type_parameters()?;
         let conformances = self.type_conformances()?;
         self.expect(TokenKind::LeftBrace, "`{` after enum name")?;
         let mut cases = Vec::new();
-        while self.take(TokenKind::Case) {
-            let (case_name, case_start, case_end) = self.identifier("enum case name")?;
+        while self.check(TokenKind::Case) {
+            let keyword_start = self.current_token().span.start;
+            self.advance();
+            let (case_name, case_start, case_end) =
+                self.name(NameRole::Declaration, "enum case name")?;
             let mut payload_types = Vec::new();
             let mut end = case_end;
             if self.take(TokenKind::LeftParen) {
@@ -284,6 +292,14 @@ impl Parser<'_, '_> {
                     .span
                     .end;
             }
+            self.note_extent(
+                Span {
+                    start: case_start,
+                    end,
+                },
+                keyword_start,
+                end,
+            );
             cases.push(EnumCaseDecl {
                 name: case_name,
                 payload_types,
@@ -323,7 +339,7 @@ impl Parser<'_, '_> {
         let mut conformances = Vec::new();
         if self.take(TokenKind::Colon) {
             loop {
-                conformances.push(self.identifier("protocol name")?.0);
+                conformances.push(self.name(NameRole::Conformance, "protocol name")?.0);
                 if !self.take(TokenKind::Comma) {
                     break;
                 }
@@ -383,16 +399,23 @@ impl Parser<'_, '_> {
         if self.take(TokenKind::Less) {
             self.note_generic_angle(self.previous_token().span.start);
             loop {
-                let (name, start, end) = self.identifier("generic type parameter")?;
+                let (name, start, end) =
+                    self.name(NameRole::Declaration, "generic type parameter")?;
                 let constraints = if self.take(TokenKind::Colon) {
-                    let mut constraints = vec![self.identifier("protocol constraint")?.0];
+                    let mut constraints =
+                        vec![self.name(NameRole::Constraint, "protocol constraint")?.0];
                     while self.take(TokenKind::Ampersand) {
-                        constraints.push(self.identifier("protocol constraint after `&`")?.0);
+                        constraints.push(
+                            self.name(NameRole::Constraint, "protocol constraint after `&`")?
+                                .0,
+                        );
                     }
                     constraints
                 } else {
                     Vec::new()
                 };
+                // The constraints follow the parameter's span.
+                self.note_extent(Span { start, end }, start, self.previous_token().span.end);
                 type_parameters.push(ashe_ast::TypeParameter {
                     name,
                     constraints,
@@ -413,7 +436,7 @@ impl Parser<'_, '_> {
     ) -> Result<ashe_ast::ForeignFunctionDecl, ParseError> {
         let function_start = self.expect(TokenKind::Fn, "`fn`")?.span.start;
         let start = async_span.map_or(function_start, |span| span.start);
-        let name = self.expect_identifier("function name")?;
+        let name = self.name(NameRole::Declaration, "function name")?.0;
         let type_parameters = self.generic_type_parameters()?;
         self.expect(TokenKind::LeftParen, "`(`")?;
 
@@ -458,10 +481,14 @@ impl Parser<'_, '_> {
     fn parameter(&mut self) -> Result<Parameter, ParseError> {
         let (first_name, start, first_end) = self.identifier("parameter name")?;
         let (external_label, name, end) = if self.check(TokenKind::Identifier) {
-            let (name, _, end) = self.identifier("internal parameter name")?;
+            let (name, _, end) = self.name(NameRole::Parameter, "internal parameter name")?;
+            if first_name != "_" {
+                self.note_name(NameRole::Label, start, first_end);
+            }
             let label = (first_name != "_").then_some(first_name);
             (label, name, end)
         } else {
+            self.note_name(NameRole::Parameter, start, first_end);
             (None, first_name, first_end)
         };
         self.expect(TokenKind::Colon, "`:` after parameter name")?;
@@ -499,7 +526,7 @@ impl Parser<'_, '_> {
         if self.check(TokenKind::LeftParen) {
             return self.tuple_type_name();
         }
-        let (name, start, mut end) = self.identifier("type name")?;
+        let (name, start, mut end) = self.name(NameRole::Reference, "type name")?;
         let mut arguments = Vec::new();
         if self.take(TokenKind::Less) {
             self.note_generic_angle(self.previous_token().span.start);
@@ -580,6 +607,7 @@ impl Parser<'_, '_> {
                 ));
             }
             grouped.span = Span { start, end };
+            self.note_parentheses(grouped.span);
             if optional {
                 grouped.optional = true;
             }

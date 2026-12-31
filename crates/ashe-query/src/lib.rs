@@ -8,6 +8,7 @@ mod collect;
 mod locals;
 mod members;
 mod neighborhood;
+mod nodes;
 mod positions;
 mod references;
 mod signature;
@@ -24,7 +25,12 @@ use ashe_modules::SourceFile;
 use ashe_package::AccessPolicy;
 use ashe_semantics::SemanticError;
 
+pub use ashe_parser::{
+    Comment, CommentOwner, Name, NameRole, Node, NodeId, NodeIndex, NodeKind, NodeText,
+};
+
 pub use neighborhood::{DeclarationQuery, Declared, Neighborhood, User};
+pub use nodes::{FileNodes, HandleError, NodeHandle};
 pub use references::{
     Origin, Place, ReferenceQuery, References, Related, Target, package_references,
     package_references_with_policy,

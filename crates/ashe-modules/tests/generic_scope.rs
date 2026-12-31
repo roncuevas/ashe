@@ -15,6 +15,7 @@ fn resolve(source: &str) -> Result<Program, Vec<ashe_modules::ModuleError>> {
         display_path: "app/main".to_owned(),
         source: source.to_owned(),
         program: ashe_parser::parse(source).expect("test module should parse"),
+        names: None,
     };
     let dependencies = BTreeMap::from([("app".to_owned(), Vec::new())]);
     resolve_package(vec![module], &dependencies, "app").map(|resolved| resolved.program)

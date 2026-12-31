@@ -25,6 +25,7 @@ version = "0.1.0"
 dependencies = [
  "ashe-ast",
  "ashe-lexer",
+ "ashe-parser",
 ]
 
 [[package]]
@@ -47,10 +48,10 @@ name = "ashe-query"
 version = "0.1.0"
 dependencies = [
  "ashe-ast",
- "ashe-lexer",
  "ashe-loader",
  "ashe-modules",
  "ashe-package",
+ "ashe-parser",
  "ashe-semantics",
  "sha2",
 ]
