@@ -143,10 +143,10 @@ The current function-parameter forms are:
 
 | Form | Meaning in the implemented subset |
 | --- | --- |
-| `borrow value: T` or plain `value: T` | Read through a borrow; plain parameters default to the immutable-borrow form where supported. |
-| `borrow mutable value: T` | Mutate an eligible whole mutable local binding through an exclusive borrow. |
-| `own value: T` | Transfer ownership into the callee; whole-binding moves are checked. |
-| `copy value: T` | Copy only when the value satisfies structural `Copyable`; managed values may still need retain/release. |
+| `value: T` or `value: borrow T` | Read through an immutable borrow; plain parameters default to this form. |
+| `value: borrow mutable T` | Mutate an eligible whole mutable local binding through an exclusive borrow. |
+| `value: own T` | Transfer ownership into the callee; whole-binding moves are checked. |
+| `value: copy T` | Copy only when the value satisfies structural `Copyable`; managed values may still need retain/release. |
 
 ```ashe fragment
 fn inspect(text: borrow String) { print(text) }
