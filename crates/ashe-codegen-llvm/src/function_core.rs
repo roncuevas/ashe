@@ -567,7 +567,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     }
 }
 
-fn holds_future(type_: &Type) -> bool {
+pub(super) fn holds_future(type_: &Type) -> bool {
     match type_ {
         Type::Future(..) => true,
         Type::Optional(inner) | Type::Array(inner) => holds_future(inner),

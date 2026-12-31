@@ -290,7 +290,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             self.output,
             "  store {element_llvm} {copied_value}, ptr {destination_slot}"
         );
-        if let Some(retain) = self.module.retain_glue_for(&element_type) {
+        if let Some(retain) = self.module.copied_element_retain(&element_type) {
             let shared = self.temp();
             let _ = writeln!(self.output, "  {shared} = icmp ugt i64 {references}, 1");
             let _ = writeln!(
