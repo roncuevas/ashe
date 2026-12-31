@@ -100,10 +100,22 @@ while i < 1 { i = i + 1
 
 It rejects a valid program on `main` `4ea114a` and is not an error edge (#226).
 
-Creating a `task` also reaches the enclosing `catch` with the state at that
-point, apart from the join. In a group left early, a value moved before the
-`task` is therefore still rejected in the `catch`, as on `main`, although no
-error arrives there. Removing that edge leaves such a `catch` unanalyzed, and an
-unanalyzed `catch` that moves a future does not compile: a program accepted today
-would stop building. It already happens with `async const` on `main`. Fixing both
-means deciding how a `catch` nothing reaches is analyzed.
+## Inherited approximation: the edge at `task` creation (#228)
+
+Creating a `task` that can fail, or whose body awaits, also reaches the
+enclosing `catch` with the state at that point, apart from the join. This change
+keeps it, provisionally.
+
+- It is an inherited, conservative approximation.
+- It does not necessarily stand for an error that can be observed.
+- It can reject valid programs: in a group left early, a value moved before the
+  `task` is still rejected in the `catch`, as on `main`.
+- It is not Ashe's definitive semantics.
+
+Removing it alone leaves such a `catch` unanalyzed, and an unanalyzed `catch`
+that moves a future does not compile, so a program accepted today would stop
+building. That already happens with `async const` on `main`.
+
+**Requirement for A4:** tell apart reachability for semantic analysis, error
+edges that can actually execute, the ownership state on each edge, and the
+observation of errors at the join.
