@@ -261,6 +261,28 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             if self.async_group_children.contains(&(name.clone(), *span)))
     }
 
+    /// A consuming `await` moves a child's handle out of its binding. That
+    /// task has finished and the `await` owns its frame, so the join owes it
+    /// nothing. The binding's ownership flag records this per path, as it does
+    /// for the drops on every other exit.
+    fn skip_moved_out_child(&mut self, child: &(String, Span), moved_out_label: &str) {
+        if !self.moved_out_bindings.contains(child) {
+            return;
+        }
+        let Some(flag) = self.owned_flags.get(child).cloned() else {
+            return;
+        };
+        let owned = self.temp();
+        let owned_label = self.label("taskgroup.child.owned");
+        let _ = writeln!(self.output, "  {owned} = load i1, ptr {flag}");
+        let _ = writeln!(
+            self.output,
+            "  br i1 {owned}, label %{owned_label}, label %{moved_out_label}"
+        );
+        self.terminated = true;
+        self.start_block(&owned_label);
+    }
+
     fn emit_taskgroup_join(
         &mut self,
         children: &[(String, Span)],
@@ -320,6 +342,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             let done = self.temp();
             let error_check_label = self.label("taskgroup.error.check");
             let next_error_label = self.label("taskgroup.error.next");
+            self.skip_moved_out_child(&(name.clone(), *span), &next_error_label);
             let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
             let _ = writeln!(
                 self.output,
@@ -444,6 +467,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 self.terminated = true;
                 continue;
             };
+            self.skip_moved_out_child(&(name.clone(), *span), &poll_label);
             let frame = self.temp();
             let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
             let _ = writeln!(
@@ -467,6 +491,14 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             let Some(local) = self.binding_locals.get(&(name.clone(), *span)).cloned() else {
                 continue;
             };
+            let child = (name.clone(), *span);
+            let next_label = self
+                .moved_out_bindings
+                .contains(&child)
+                .then(|| self.label("taskgroup.cancel.next"));
+            if let Some(next_label) = &next_label {
+                self.skip_moved_out_child(&child, next_label);
+            }
             let frame = self.temp();
             let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
             let _ = writeln!(
@@ -475,6 +507,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 index + 1
             );
             self.emit_cancel_future_frame(&frame, &local.type_, *span);
+            if let Some(next_label) = next_label {
+                let _ = writeln!(self.output, "  br label %{next_label}");
+                self.terminated = true;
+                self.start_block(&next_label);
+            }
         }
         let _ = writeln!(self.output, "  br label %{joined_label}");
         self.terminated = true;
@@ -548,6 +585,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 self.terminated = true;
                 continue;
             };
+            self.skip_moved_out_child(&(name.clone(), *span), &poll_label);
             let frame = self.temp();
             let _ = writeln!(self.output, "  {frame} = load ptr, ptr {}", local.pointer);
             let _ = writeln!(
