@@ -156,6 +156,13 @@ async fn awaits_a_temporary() -> Int {{
     const a = await slow([external([1])])
     return a.count
 }}
+async fn holds_and_awaits() -> Int {{
+    taskgroup {{
+        async const c = slow(external([1]))
+        const inner = await c
+    }}
+    return 0
+}}
 async fn holder() -> Int {{
     const f = external([70])
     const h = f
@@ -432,4 +439,147 @@ fn a_conditional_move_releases_on_both_paths() {
             &["drop 70", "5"],
         );
     }
+}
+
+/// `wrap` returns its argument, so awaiting it consumes the child: its result
+/// is a future, which has one owner (#181).
+const WRAP: &str = "async fn wrap<T>(_ v: own T) -> T { return v }\nasync fn twrap<T>(_ v: own T) throws Failure -> T { return v }";
+
+/// Runs `body` in a taskgroup of a throwing child and reports how it ended.
+fn consuming(body: &str) -> String {
+    format!(
+        "{WRAP}\nasync fn work() throws Failure -> Int {{\n {body}\n return 5\n}}\nasync fn run() -> Int {{\n do {{\n taskgroup {{\n async const w = work()\n return try await w\n }}\n }} catch error {{\n print(\"failed\")\n }}\n return 0\n}}"
+    )
+}
+
+#[test]
+fn the_join_skips_a_child_that_await_consumed() {
+    for body in [
+        // The join itself, without and with fallible children.
+        "const inner = await c",
+        "const d = c\n const inner = await d",
+        // A sibling that fails makes the join cancel what remains.
+        "const inner = await c\n async const s = failing()",
+        "const d = c\n const inner = await d\n async const s = failing()",
+        "async const s = failing()\n const inner = await c",
+    ] {
+        let source = consuming(&format!(
+            "taskgroup {{\n async const c = wrap(sink([70]))\n {body}\n }}"
+        ));
+        let trace: &[&str] = if body.contains("failing") {
+            &["drop 70", "failed", "0"]
+        } else {
+            &["drop 70", "5"]
+        };
+        runs(&source, trace);
+    }
+}
+
+#[test]
+fn the_join_skips_a_consumed_child_that_can_fail() {
+    for (body, trace) in [
+        (
+            "const inner = try await c\n print(await inner)",
+            &["drop 70", "70", "5"][..],
+        ),
+        (
+            "do { const inner = try await c\n print(try await failing()) } catch error {}",
+            &["drop 70", "5"],
+        ),
+        (
+            "const inner = try await c\n async const s = failing()",
+            &["drop 70", "failed", "0"],
+        ),
+    ] {
+        runs(
+            &consuming(&format!(
+                "taskgroup {{\n async const c = twrap(sink([70]))\n {body}\n }}"
+            )),
+            trace,
+        );
+    }
+}
+
+/// The child fails, so the `await` destroys its frame before the error reaches
+/// the `catch`, inside the group or around it.
+#[test]
+fn the_join_skips_a_consumed_child_that_failed() {
+    const BROKEN: &str =
+        "async fn broken<T>(_ v: own T) throws Failure -> T { throw Failure.failed() }";
+    for (body, trace) in [
+        (
+            "taskgroup {\n async const c = broken(sink([70]))\n do { const inner = try await c } catch error { print(\"caught\") }\n }",
+            &["drop 70", "caught", "5"][..],
+        ),
+        (
+            "taskgroup {\n async const c = broken(sink([70]))\n do { const inner = try await c } catch error {}\n async const s = failing()\n }",
+            &["drop 70", "failed", "0"],
+        ),
+        (
+            "taskgroup {\n async const c = broken(sink([70]))\n const inner = try await c\n }",
+            &["drop 70", "failed", "0"],
+        ),
+    ] {
+        runs(&format!("{BROKEN}\n{}", consuming(body)), trace);
+    }
+}
+
+/// Only the path that awaited the child has nothing left to join, and each
+/// iteration starts again with an owned child.
+#[test]
+fn a_child_consumed_on_one_path_is_still_joined_on_the_other() {
+    for spawn in ["wrap(sink([70]))", "twrap(sink([70]))"] {
+        let body = format!(
+            "var i = 0\n while i < 3 {{\n taskgroup {{\n async const c = {spawn}\n if i == 1 {{ const inner = {} c }}\n }}\n i = i + 1\n }}",
+            if spawn.starts_with('t') {
+                "try await"
+            } else {
+                "await"
+            }
+        );
+        runs(&consuming(&body), &["drop 70", "drop 70", "drop 70", "5"]);
+    }
+}
+
+#[test]
+fn leaving_a_group_after_consuming_a_child() {
+    for body in [
+        "while true {\n taskgroup {\n async const c = wrap(sink([70]))\n const inner = await c\n break\n }\n }",
+        "var i = 0\n while i < 1 {\n i = i + 1\n taskgroup {\n async const c = wrap(sink([70]))\n const inner = await c\n continue\n }\n }",
+        "taskgroup {\n async const c = wrap(sink([70]))\n const inner = await c\n return 5\n }",
+        "do {\n taskgroup {\n async const c = wrap(sink([70]))\n const inner = await c\n throw Failure.failed()\n }\n } catch error {}",
+        "do {\n taskgroup {\n async const c = wrap(sink([70]))\n const inner = await c\n print(try await failing())\n async const later = wrap(sink([70]))\n }\n } catch error {}",
+    ] {
+        runs(&consuming(body), &["drop 70", "5"]);
+    }
+}
+
+/// The parent suspends after consuming one child, then before joining the
+/// other, so cancellation and destruction see one empty and one owned binding.
+#[test]
+fn stopping_a_frame_after_consuming_a_child() {
+    let work = format!(
+        "{WRAP}\nasync fn work() -> Int {{\n taskgroup {{\n async const c = wrap(sink([70]))\n async const d = numbers()\n const inner = await c\n const s = await ready()\n }}\n return 0\n}}"
+    );
+    completes(&work, &["drop 70", "drop 70"]);
+    stops(&work, 0, &[], &["drop 70", "drop 70"]);
+}
+
+#[test]
+fn the_join_skips_a_consumed_child_after_an_external_wake() {
+    const SLOW: &str = "async const c = slow(external([1]))\n const inner = await c";
+    with_external_wake(SLOW, "drop 7\ndrop 1\n0\n1\n");
+    with_external_wake(
+        &format!("{SLOW}\n async const other = external([70])"),
+        "drop 7\ndrop 1\ndrop 70\n0\n1\n",
+    );
+    with_external_wake(
+        &format!("{SLOW}\n async const broken = fail()"),
+        "drop 7\ndrop 1\ncancelled\n1\n",
+    );
+    // Stopped while the await is suspended, before it consumed anything.
+    with_external_wake(
+        "async const c = holds_and_awaits()\n async const broken = fail()",
+        "drop 7\ndrop 1\ncancelled\n1\n",
+    );
 }
