@@ -1,0 +1,2480 @@
+{
+ "binaries": {
+  "base": "fe212a90ffe2a2ed0cf68376ea870709afb2975e42cff6b030d033ed8b1ba35f",
+  "candidate": "86bd858d2ee70605db577a98817c7264a54b72c57b774a432a1ecf9fc88183f3"
+ },
+ "comparisons": {
+  "M1 generated-16x context json / context base": {
+   "delta": -450560.0,
+   "delta_ci95": [
+    -1015808.0,
+    -147456.0
+   ],
+   "ratio": 0.9910117289024147,
+   "ratio_ci95": [
+    0.9795380829689646,
+    0.9970818534065224
+   ]
+  },
+  "M1 generated-16x context json-min / context json": {
+   "delta": 155648.0,
+   "delta_ci95": [
+    -131072.0,
+    737280.0
+   ],
+   "ratio": 1.003153733055063,
+   "ratio_ci95": [
+    0.9973343313373253,
+    1.0152335815842926
+   ]
+  },
+  "M1 generated-16x context text / context json": {
+   "delta": -557056.0,
+   "delta_ci95": [
+    -868352.0,
+    319488.0
+   ],
+   "ratio": 0.9888209992704078,
+   "ratio_ci95": [
+    0.9826343381389253,
+    1.0064518207366397
+   ]
+  },
+  "M1 generated-16x references json / references base": {
+   "delta": -327680.0,
+   "delta_ci95": [
+    -1236992.0,
+    368640.0
+   ],
+   "ratio": 0.99296367448314,
+   "ratio_ci95": [
+    0.9738921332875301,
+    1.0080071174377223
+   ]
+  },
+  "M1 generated-16x references json-min / references json": {
+   "delta": 221184.0,
+   "delta_ci95": [
+    -237568.0,
+    745472.0
+   ],
+   "ratio": 1.004767455473717,
+   "ratio_ci95": [
+    0.9949068697036176,
+    1.0161178274453522
+   ]
+  },
+  "M1 generated-16x references text / references json": {
+   "delta": -24576.0,
+   "delta_ci95": [
+    -589824.0,
+    704512.0
+   ],
+   "ratio": 0.999476721485848,
+   "ratio_ci95": [
+    0.9873078627473129,
+    1.0155604028808765
+   ]
+  },
+  "M1 generated-16x symbols json / symbols base": {
+   "delta": -1490944.0,
+   "delta_ci95": [
+    -2170880.0,
+    -851968.0
+   ],
+   "ratio": 0.9792577320831524,
+   "ratio_ci95": [
+    0.969952428152787,
+    0.9881235746641267
+   ]
+  },
+  "M1 generated-16x symbols json-min / symbols json": {
+   "delta": 180224.0,
+   "delta_ci95": [
+    -360448.0,
+    851968.0
+   ],
+   "ratio": 1.0025758935936453,
+   "ratio_ci95": [
+    0.9948876895913089,
+    1.0120593692022264
+   ]
+  },
+  "M1 generated-16x symbols text / symbols json": {
+   "delta": 1277952.0,
+   "delta_ci95": [
+    712704.0,
+    1949696.0
+   ],
+   "ratio": 1.0184354239807316,
+   "ratio_ci95": [
+    1.010107698169102,
+    1.027823240589198
+   ]
+  },
+  "M1 generated-16x types json / types base": {
+   "delta": -1015808.0,
+   "delta_ci95": [
+    -2088960.0,
+    -483328.0
+   ],
+   "ratio": 0.9775686554189925,
+   "ratio_ci95": [
+    0.9535679862564235,
+    0.9892305840387821
+   ]
+  },
+  "M1 generated-16x types json-min / types json": {
+   "delta": 598016.0,
+   "delta_ci95": [
+    -131072.0,
+    1228800.0
+   ],
+   "ratio": 1.0133250352765268,
+   "ratio_ci95": [
+    0.9970722707679922,
+    1.0284255875705606
+   ]
+  },
+  "M1 generated-16x types text / types json": {
+   "delta": 196608.0,
+   "delta_ci95": [
+    -376832.0,
+    1302528.0
+   ],
+   "ratio": 1.0044650562922053,
+   "ratio_ci95": [
+    0.991631327993906,
+    1.0306345643715886
+   ]
+  },
+  "M1 generated-1x context json / context base": {
+   "delta": -8192.0,
+   "delta_ci95": [
+    -81920.0,
+    16384.0
+   ],
+   "ratio": 0.9989270386266094,
+   "ratio_ci95": [
+    0.9893276292530024,
+    1.0021645021645023
+   ]
+  },
+  "M1 generated-1x context json-min / context json": {
+   "delta": 8192.0,
+   "delta_ci95": [
+    -49152.0,
+    49152.0
+   ],
+   "ratio": 1.001068376068376,
+   "ratio_ci95": [
+    0.9935483870967742,
+    1.0064935064935066
+   ]
+  },
+  "M1 generated-1x context text / context json": {
+   "delta": 65536.0,
+   "delta_ci95": [
+    32768.0,
+    131072.0
+   ],
+   "ratio": 1.0086025086025086,
+   "ratio_ci95": [
+    1.0043010951605744,
+    1.0172601591956432
+   ]
+  },
+  "M1 generated-1x references json / references base": {
+   "delta": 40960.0,
+   "delta_ci95": [
+    -57344.0,
+    73728.0
+   ],
+   "ratio": 1.0056433408577878,
+   "ratio_ci95": [
+    0.9921194084241853,
+    1.0102272727272728
+   ]
+  },
+  "M1 generated-1x references json-min / references json": {
+   "delta": -8192.0,
+   "delta_ci95": [
+    -49152.0,
+    65536.0
+   ],
+   "ratio": 0.9988789237668161,
+   "ratio_ci95": [
+    0.993235548324775,
+    1.0089788456779836
+   ]
+  },
+  "M1 generated-1x references text / references json": {
+   "delta": 49152.0,
+   "delta_ci95": [
+    -16384.0,
+    98304.0
+   ],
+   "ratio": 1.0067214413980599,
+   "ratio_ci95": [
+    0.9977528089887641,
+    1.0137614678899083
+   ]
+  },
+  "M1 generated-1x symbols json / symbols base": {
+   "delta": 65536.0,
+   "delta_ci95": [
+    16384.0,
+    90112.0
+   ],
+   "ratio": 1.0074418669048064,
+   "ratio_ci95": [
+    1.0018484288354899,
+    1.0102578561185136
+   ]
+  },
+  "M1 generated-1x symbols json-min / symbols json": {
+   "delta": 32768.0,
+   "delta_ci95": [
+    -49152.0,
+    98304.0
+   ],
+   "ratio": 1.0036730976794388,
+   "ratio_ci95": [
+    0.994510406621665,
+    1.0112153059227995
+   ]
+  },
+  "M1 generated-1x symbols text / symbols json": {
+   "delta": 188416.0,
+   "delta_ci95": [
+    131072.0,
+    237568.0
+   ],
+   "ratio": 1.0212512599730066,
+   "ratio_ci95": [
+    1.0148837338096128,
+    1.0269193626267503
+   ]
+  },
+  "M1 generated-1x types json / types base": {
+   "delta": -40960.0,
+   "delta_ci95": [
+    -90112.0,
+    -8192.0
+   ],
+   "ratio": 0.9941913291796469,
+   "ratio_ci95": [
+    0.9873613393862204,
+    0.9988262910798122
+   ]
+  },
+  "M1 generated-1x types json-min / types json": {
+   "delta": 32768.0,
+   "delta_ci95": [
+    0.0,
+    106496.0
+   ],
+   "ratio": 1.0047114317425083,
+   "ratio_ci95": [
+    1.0,
+    1.0152186761229314
+   ]
+  },
+  "M1 generated-1x types text / types json": {
+   "delta": 98304.0,
+   "delta_ci95": [
+    65536.0,
+    180224.0
+   ],
+   "ratio": 1.0140518305224187,
+   "ratio_ci95": [
+    1.0093023255813953,
+    1.025732718994878
+   ]
+  },
+  "M1 generated-4x context json / context base": {
+   "delta": -163840.0,
+   "delta_ci95": [
+    -286720.0,
+    32768.0
+   ],
+   "ratio": 0.9899596774193549,
+   "ratio_ci95": [
+    0.9824834142788005,
+    1.0019990609109164
+   ]
+  },
+  "M1 generated-4x context json-min / context json": {
+   "delta": -106496.0,
+   "delta_ci95": [
+    -237568.0,
+    16384.0
+   ],
+   "ratio": 0.9933777169404348,
+   "ratio_ci95": [
+    0.9852487043200371,
+    1.001004016064257
+   ]
+  },
+  "M1 generated-4x context text / context json": {
+   "delta": 49152.0,
+   "delta_ci95": [
+    -32768.0,
+    180224.0
+   ],
+   "ratio": 1.0029821191424777,
+   "ratio_ci95": [
+    0.9980119284294234,
+    1.011270080321285
+   ]
+  },
+  "M1 generated-4x references json / references base": {
+   "delta": -114688.0,
+   "delta_ci95": [
+    -278528.0,
+    131072.0
+   ],
+   "ratio": 0.9924938704350266,
+   "ratio_ci95": [
+    0.9816810344827587,
+    1.0084983470421645
+   ]
+  },
+  "M1 generated-4x references json-min / references json": {
+   "delta": 0.0,
+   "delta_ci95": [
+    -204800.0,
+    229376.0
+   ],
+   "ratio": 1.0,
+   "ratio_ci95": [
+    0.9865666674451736,
+    1.0152011553538272
+   ]
+  },
+  "M1 generated-4x references text / references json": {
+   "delta": 16384.0,
+   "delta_ci95": [
+    -122880.0,
+    106496.0
+   ],
+   "ratio": 1.0010810861350996,
+   "ratio_ci95": [
+    0.9918748396426655,
+    1.0070036399964848
+   ]
+  },
+  "M1 generated-4x symbols json / symbols base": {
+   "delta": -163840.0,
+   "delta_ci95": [
+    -352256.0,
+    163840.0
+   ],
+   "ratio": 0.9925898470746506,
+   "ratio_ci95": [
+    0.9837877436616129,
+    1.0074914875833711
+   ]
+  },
+  "M1 generated-4x symbols json-min / symbols json": {
+   "delta": 221184.0,
+   "delta_ci95": [
+    -57344.0,
+    434176.0
+   ],
+   "ratio": 1.0102699421751056,
+   "ratio_ci95": [
+    0.9973262032085561,
+    1.019939029227439
+   ]
+  },
+  "M1 generated-4x symbols text / symbols json": {
+   "delta": 172032.0,
+   "delta_ci95": [
+    -49152.0,
+    475136.0
+   ],
+   "ratio": 1.0080478548757315,
+   "ratio_ci95": [
+    0.9977636895871118,
+    1.0218564140339388
+   ]
+  },
+  "M1 generated-4x types json / types base": {
+   "delta": -245760.0,
+   "delta_ci95": [
+    -393216.0,
+    -49152.0
+   ],
+   "ratio": 0.9833978919824773,
+   "ratio_ci95": [
+    0.9735391400220507,
+    0.9966740576496674
+   ]
+  },
+  "M1 generated-4x types json-min / types json": {
+   "delta": 49152.0,
+   "delta_ci95": [
+    -180224.0,
+    319488.0
+   ],
+   "ratio": 1.003357836184462,
+   "ratio_ci95": [
+    0.9878092894035166,
+    1.0220186414708885
+   ]
+  },
+  "M1 generated-4x types text / types json": {
+   "delta": 163840.0,
+   "delta_ci95": [
+    49152.0,
+    294912.0
+   ],
+   "ratio": 1.0110935013998694,
+   "ratio_ci95": [
+    1.0033249580005306,
+    1.0206061115018423
+   ]
+  },
+  "M1 modules_basic context json / context base": {
+   "delta": 98304.0,
+   "delta_ci95": [
+    90112.0,
+    114688.0
+   ],
+   "ratio": 1.0262008733624455,
+   "ratio_ci95": [
+    1.0238887523397175,
+    1.0301724137931034
+   ]
+  },
+  "M1 modules_basic context json-min / context json": {
+   "delta": 16384.0,
+   "delta_ci95": [
+    0.0,
+    32768.0
+   ],
+   "ratio": 1.0042826748835334,
+   "ratio_ci95": [
+    1.0,
+    1.0085106382978724
+   ]
+  },
+  "M1 modules_basic context text / context json": {
+   "delta": 139264.0,
+   "delta_ci95": [
+    114688.0,
+    155648.0
+   ],
+   "ratio": 1.0360086183678967,
+   "ratio_ci95": [
+    1.0297241254958527,
+    1.0404103511345322
+   ]
+  },
+  "M1 modules_basic references json / references base": {
+   "delta": 81920.0,
+   "delta_ci95": [
+    65536.0,
+    81920.0
+   ],
+   "ratio": 1.0223218734429498,
+   "ratio_ci95": [
+    1.0177777777777777,
+    1.0224215246636772
+   ]
+  },
+  "M1 modules_basic references json-min / references json": {
+   "delta": 16384.0,
+   "delta_ci95": [
+    0.0,
+    16384.0
+   ],
+   "ratio": 1.0043573191570152,
+   "ratio_ci95": [
+    1.0,
+    1.0043859649122806
+   ]
+  },
+  "M1 modules_basic references text / references json": {
+   "delta": 65536.0,
+   "delta_ci95": [
+    49152.0,
+    65536.0
+   ],
+   "ratio": 1.01750555427871,
+   "ratio_ci95": [
+    1.0131291657090324,
+    1.0175438596491229
+   ]
+  },
+  "M1 modules_basic symbols json / symbols base": {
+   "delta": 163840.0,
+   "delta_ci95": [
+    131072.0,
+    180224.0
+   ],
+   "ratio": 1.0458715596330275,
+   "ratio_ci95": [
+    1.0365296803652968,
+    1.0503435130493068
+   ]
+  },
+  "M1 modules_basic symbols json-min / symbols json": {
+   "delta": 8192.0,
+   "delta_ci95": [
+    0.0,
+    16384.0
+   ],
+   "ratio": 1.002183406113537,
+   "ratio_ci95": [
+    1.0,
+    1.0043859649122806
+   ]
+  },
+  "M1 modules_basic symbols text / symbols json": {
+   "delta": 131072.0,
+   "delta_ci95": [
+    114688.0,
+    147456.0
+   ],
+   "ratio": 1.0350111085574198,
+   "ratio_ci95": [
+    1.030701754385965,
+    1.0394736842105263
+   ]
+  },
+  "M1 modules_basic types json / types base": {
+   "delta": 81920.0,
+   "delta_ci95": [
+    65536.0,
+    98304.0
+   ],
+   "ratio": 1.0226758535582063,
+   "ratio_ci95": [
+    1.0181406828465651,
+    1.0272727272727273
+   ]
+  },
+  "M1 modules_basic types json-min / types json": {
+   "delta": 0.0,
+   "delta_ci95": [
+    -16384.0,
+    16384.0
+   ],
+   "ratio": 1.0,
+   "ratio_ci95": [
+    0.9955849674476629,
+    1.0044346116027532
+   ]
+  },
+  "M1 modules_basic types text / types json": {
+   "delta": 131072.0,
+   "delta_ci95": [
+    98304.0,
+    147456.0
+   ],
+   "ratio": 1.0354768928220257,
+   "ratio_ci95": [
+    1.0267261904761904,
+    1.04
+   ]
+  },
+  "T1 generated-16x context json / context base": {
+   "delta": -119812.5,
+   "delta_ci95": [
+    -1302979.5,
+    819438.0
+   ],
+   "ratio": 0.9974505522561652,
+   "ratio_ci95": [
+    0.9737233158239089,
+    1.0166901259973957
+   ]
+  },
+  "T1 generated-16x references json / references base": {
+   "delta": -10583.5,
+   "delta_ci95": [
+    -567166.5,
+    713999.5
+   ],
+   "ratio": 0.9997305067489601,
+   "ratio_ci95": [
+    0.9861505141518281,
+    1.0176543961851343
+   ]
+  },
+  "T1 generated-16x symbols json / symbols base": {
+   "delta": -1791020.5,
+   "delta_ci95": [
+    -4022042.0,
+    101416.0
+   ],
+   "ratio": 0.9702191149077994,
+   "ratio_ci95": [
+    0.935502653130627,
+    1.0015736473589651
+   ]
+  },
+  "T1 generated-16x types json / types base": {
+   "delta": -346333.5,
+   "delta_ci95": [
+    -1014082.5,
+    611395.0
+   ],
+   "ratio": 0.9915175907936306,
+   "ratio_ci95": [
+    0.9752548271505006,
+    1.015552750526998
+   ]
+  },
+  "T1 generated-1x context json / context base": {
+   "delta": -41187.0,
+   "delta_ci95": [
+    -141417.0,
+    74792.0
+   ],
+   "ratio": 0.9947887028489242,
+   "ratio_ci95": [
+    0.9816512709792109,
+    1.0087227822005629
+   ]
+  },
+  "T1 generated-1x references json / references base": {
+   "delta": 30479.0,
+   "delta_ci95": [
+    -88000.5,
+    67958.0
+   ],
+   "ratio": 1.004131278275579,
+   "ratio_ci95": [
+    0.9877938197770999,
+    1.0093669724728254
+   ]
+  },
+  "T1 generated-1x symbols json / symbols base": {
+   "delta": 86270.5,
+   "delta_ci95": [
+    -25250.5,
+    178458.0
+   ],
+   "ratio": 1.0100949677677007,
+   "ratio_ci95": [
+    0.9970808756595004,
+    1.021194579698833
+   ]
+  },
+  "T1 generated-1x types json / types base": {
+   "delta": -14979.0,
+   "delta_ci95": [
+    -52479.5,
+    156624.5
+   ],
+   "ratio": 0.9979356075001056,
+   "ratio_ci95": [
+    0.9927521515866617,
+    1.021290247380536
+   ]
+  },
+  "T1 generated-4x context json / context base": {
+   "delta": -245417.0,
+   "delta_ci95": [
+    -633374.0,
+    -60646.0
+   ],
+   "ratio": 0.9844235970871895,
+   "ratio_ci95": [
+    0.9635317773956026,
+    0.996520227227826
+   ]
+  },
+  "T1 generated-4x references json / references base": {
+   "delta": -21250.0,
+   "delta_ci95": [
+    -139562.5,
+    267270.5
+   ],
+   "ratio": 0.9985620743536219,
+   "ratio_ci95": [
+    0.989575500017746,
+    1.018978507079244
+   ]
+  },
+  "T1 generated-4x symbols json / symbols base": {
+   "delta": -256625.5,
+   "delta_ci95": [
+    -456437.0,
+    186896.0
+   ],
+   "ratio": 0.9862342785967438,
+   "ratio_ci95": [
+    0.9766474618733894,
+    1.009553500971769
+   ]
+  },
+  "T1 generated-4x types json / types base": {
+   "delta": -160520.5,
+   "delta_ci95": [
+    -416771.0,
+    59375.0
+   ],
+   "ratio": 0.9905855174232001,
+   "ratio_ci95": [
+    0.9704189008897077,
+    1.0043591879735883
+   ]
+  },
+  "T1 modules_basic context json / context base": {
+   "delta": -116687.5,
+   "delta_ci95": [
+    -222083.0,
+    -7500.0
+   ],
+   "ratio": 0.9803846429284275,
+   "ratio_ci95": [
+    0.9667703022152714,
+    0.9988311840105972
+   ]
+  },
+  "T1 modules_basic references json / references base": {
+   "delta": -125979.0,
+   "delta_ci95": [
+    -418792.0,
+    -7104.0
+   ],
+   "ratio": 0.9777605775029264,
+   "ratio_ci95": [
+    0.9321266138931938,
+    0.9988515927518751
+   ]
+  },
+  "T1 modules_basic symbols json / symbols base": {
+   "delta": -44687.5,
+   "delta_ci95": [
+    -148396.0,
+    128083.5
+   ],
+   "ratio": 0.9920027058240338,
+   "ratio_ci95": [
+    0.9752736149613574,
+    1.0201974454646565
+   ]
+  },
+  "T1 modules_basic types json / types base": {
+   "delta": -81125.0,
+   "delta_ci95": [
+    -187667.0,
+    20979.0
+   ],
+   "ratio": 0.9870120167027352,
+   "ratio_ci95": [
+    0.969105583343099,
+    1.0031528584495857
+   ]
+  },
+  "T2 generated-16x context json-min / context json": {
+   "delta": 271333.0,
+   "delta_ci95": [
+    -372645.5,
+    1127104.0
+   ],
+   "ratio": 1.0056912911064404,
+   "ratio_ci95": [
+    0.992501647566491,
+    1.0240651981130227
+   ]
+  },
+  "T2 generated-16x context text / context json": {
+   "delta": 1130938.0,
+   "delta_ci95": [
+    421583.0,
+    1733917.0
+   ],
+   "ratio": 1.0241050366306996,
+   "ratio_ci95": [
+    1.0086709676909769,
+    1.0367844326938886
+   ]
+  },
+  "T2 generated-16x references json-min / references json": {
+   "delta": -255604.0,
+   "delta_ci95": [
+    -960520.5,
+    414708.0
+   ],
+   "ratio": 0.9937340311796552,
+   "ratio_ci95": [
+    0.976065880742004,
+    1.0102959665212
+   ]
+  },
+  "T2 generated-16x references text / references json": {
+   "delta": -253417.0,
+   "delta_ci95": [
+    -969229.0,
+    229083.0
+   ],
+   "ratio": 0.9936154482112005,
+   "ratio_ci95": [
+    0.976348507409443,
+    1.0056346920082433
+   ]
+  },
+  "T2 generated-16x symbols json-min / symbols json": {
+   "delta": 1104353.5,
+   "delta_ci95": [
+    277353.5,
+    3119458.5
+   ],
+   "ratio": 1.0189851896863538,
+   "ratio_ci95": [
+    1.0045161523035964,
+    1.0503304202215373
+   ]
+  },
+  "T2 generated-16x symbols text / symbols json": {
+   "delta": 9024937.5,
+   "delta_ci95": [
+    7545854.0,
+    10567417.0
+   ],
+   "ratio": 1.1550274660295865,
+   "ratio_ci95": [
+    1.1216354921834017,
+    1.1750533608413747
+   ]
+  },
+  "T2 generated-16x types json-min / types json": {
+   "delta": 621063.0,
+   "delta_ci95": [
+    -529083.5,
+    1343500.0
+   ],
+   "ratio": 1.0152224893647506,
+   "ratio_ci95": [
+    0.9876335494046268,
+    1.0342662061336996
+   ]
+  },
+  "T2 generated-16x types text / types json": {
+   "delta": 592562.5,
+   "delta_ci95": [
+    -50729.5,
+    1059229.5
+   ],
+   "ratio": 1.01470203207437,
+   "ratio_ci95": [
+    0.9987765846270849,
+    1.027116000281183
+   ]
+  },
+  "T2 generated-1x context json-min / context json": {
+   "delta": -125000.0,
+   "delta_ci95": [
+    -305958.0,
+    -55813.0
+   ],
+   "ratio": 0.9838852969008203,
+   "ratio_ci95": [
+    0.9612436169322309,
+    0.9927003558396497
+   ]
+  },
+  "T2 generated-1x context text / context json": {
+   "delta": -101688.0,
+   "delta_ci95": [
+    -243853.5,
+    26729.0
+   ],
+   "ratio": 0.9867440161731337,
+   "ratio_ci95": [
+    0.9690324387078662,
+    1.0034673838774384
+   ]
+  },
+  "T2 generated-1x references json-min / references json": {
+   "delta": -176645.5,
+   "delta_ci95": [
+    -343791.5,
+    -67687.5
+   ],
+   "ratio": 0.9760345154289475,
+   "ratio_ci95": [
+    0.9536448545235847,
+    0.9905615479534987
+   ]
+  },
+  "T2 generated-1x references text / references json": {
+   "delta": -229812.5,
+   "delta_ci95": [
+    -385625.0,
+    -36916.0
+   ],
+   "ratio": 0.9685467378881278,
+   "ratio_ci95": [
+    0.9485318917009777,
+    0.9950620126386499
+   ]
+  },
+  "T2 generated-1x symbols json-min / symbols json": {
+   "delta": -124104.0,
+   "delta_ci95": [
+    -232437.0,
+    -7625.0
+   ],
+   "ratio": 0.9852069236063578,
+   "ratio_ci95": [
+    0.9728656183068778,
+    0.9990823534655164
+   ]
+  },
+  "T2 generated-1x symbols text / symbols json": {
+   "delta": 308895.5,
+   "delta_ci95": [
+    219146.5,
+    378896.5
+   ],
+   "ratio": 1.0362648243205808,
+   "ratio_ci95": [
+    1.025682929889434,
+    1.045004507255567
+   ]
+  },
+  "T2 generated-1x types json-min / types json": {
+   "delta": -191042.0,
+   "delta_ci95": [
+    -338917.0,
+    -27187.5
+   ],
+   "ratio": 0.9739671781427652,
+   "ratio_ci95": [
+    0.956173682412485,
+    0.9962870010422789
+   ]
+  },
+  "T2 generated-1x types text / types json": {
+   "delta": -163791.5,
+   "delta_ci95": [
+    -238000.0,
+    2812.5
+   ],
+   "ratio": 0.9775622484335169,
+   "ratio_ci95": [
+    0.9675485905316604,
+    1.000388242376482
+   ]
+  },
+  "T2 generated-4x context json-min / context json": {
+   "delta": 31562.0,
+   "delta_ci95": [
+    -279624.0,
+    181937.0
+   ],
+   "ratio": 1.0021021503989216,
+   "ratio_ci95": [
+    0.9824577615578278,
+    1.011548050288952
+   ]
+  },
+  "T2 generated-4x context text / context json": {
+   "delta": 217792.0,
+   "delta_ci95": [
+    -187354.0,
+    600812.5
+   ],
+   "ratio": 1.014211259162812,
+   "ratio_ci95": [
+    0.9889607569325111,
+    1.0376793700817006
+   ]
+  },
+  "T2 generated-4x references json-min / references json": {
+   "delta": -44770.5,
+   "delta_ci95": [
+    -397709.0,
+    320854.0
+   ],
+   "ratio": 0.9969339482580275,
+   "ratio_ci95": [
+    0.9715047789674554,
+    1.0235825997518306
+   ]
+  },
+  "T2 generated-4x references text / references json": {
+   "delta": -9750.0,
+   "delta_ci95": [
+    -330646.0,
+    365500.5
+   ],
+   "ratio": 0.9994102550568494,
+   "ratio_ci95": [
+    0.9772785493097773,
+    1.0245145708982792
+   ]
+  },
+  "T2 generated-4x symbols json-min / symbols json": {
+   "delta": 464979.0,
+   "delta_ci95": [
+    -4563.0,
+    623250.0
+   ],
+   "ratio": 1.0249721681416464,
+   "ratio_ci95": [
+    0.9998009746119401,
+    1.0327202867056968
+   ]
+  },
+  "T2 generated-4x symbols text / symbols json": {
+   "delta": 1913895.5,
+   "delta_ci95": [
+    1466104.5,
+    2257457.0
+   ],
+   "ratio": 1.101728845776203,
+   "ratio_ci95": [
+    1.0759290328069357,
+    1.1212890420476151
+   ]
+  },
+  "T2 generated-4x types json-min / types json": {
+   "delta": -62499.5,
+   "delta_ci95": [
+    -300521.5,
+    263625.0
+   ],
+   "ratio": 0.9952539405362739,
+   "ratio_ci95": [
+    0.9774628190663984,
+    1.0183621217963794
+   ]
+  },
+  "T2 generated-4x types text / types json": {
+   "delta": 142521.0,
+   "delta_ci95": [
+    -168916.5,
+    439166.0
+   ],
+   "ratio": 1.0101635175852404,
+   "ratio_ci95": [
+    0.9879854355925773,
+    1.0304246577411325
+   ]
+  },
+  "T2 modules_basic context json-min / context json": {
+   "delta": 58479.0,
+   "delta_ci95": [
+    -117875.0,
+    140625.0
+   ],
+   "ratio": 1.010020226917546,
+   "ratio_ci95": [
+    0.981074080297682,
+    1.0225982381985297
+   ]
+  },
+  "T2 modules_basic context text / context json": {
+   "delta": 117437.0,
+   "delta_ci95": [
+    -6542.0,
+    332646.0
+   ],
+   "ratio": 1.0199404653746726,
+   "ratio_ci95": [
+    0.9989818970369397,
+    1.0551856170893712
+   ]
+  },
+  "T2 modules_basic references json-min / references json": {
+   "delta": 53458.0,
+   "delta_ci95": [
+    -54041.5,
+    231083.0
+   ],
+   "ratio": 1.0093816841713603,
+   "ratio_ci95": [
+    0.990930114344406,
+    1.0367259668665376
+   ]
+  },
+  "T2 modules_basic references text / references json": {
+   "delta": 43604.0,
+   "delta_ci95": [
+    -80854.0,
+    412937.0
+   ],
+   "ratio": 1.0079513175440222,
+   "ratio_ci95": [
+    0.9864657177208458,
+    1.0728270007999212
+   ]
+  },
+  "T2 modules_basic symbols json-min / symbols json": {
+   "delta": 64791.5,
+   "delta_ci95": [
+    -235749.5,
+    324667.5
+   ],
+   "ratio": 1.010886429884951,
+   "ratio_ci95": [
+    0.963154870083256,
+    1.054875452953667
+   ]
+  },
+  "T2 modules_basic symbols text / symbols json": {
+   "delta": -125167.0,
+   "delta_ci95": [
+    -281376.0,
+    32604.5
+   ],
+   "ratio": 0.9783491995720585,
+   "ratio_ci95": [
+    0.9529831548068803,
+    1.0055543694822544
+   ]
+  },
+  "T2 modules_basic types json-min / types json": {
+   "delta": 93125.0,
+   "delta_ci95": [
+    -88459.0,
+    224708.5
+   ],
+   "ratio": 1.0163528681384313,
+   "ratio_ci95": [
+    0.9846097838386761,
+    1.0358696888928476
+   ]
+  },
+  "T2 modules_basic types text / types json": {
+   "delta": -40208.5,
+   "delta_ci95": [
+    -208126.0,
+    109771.0
+   ],
+   "ratio": 0.9931644627439025,
+   "ratio_ci95": [
+    0.9634010572449556,
+    1.0183306715423912
+   ]
+  },
+  "T3 generated-16x context json-budget / context json": {
+   "delta": 5600396.0,
+   "delta_ci95": [
+    4933646.0,
+    6024250.0
+   ],
+   "ratio": 1.1168049915071139,
+   "ratio_ci95": [
+    1.100202908727016,
+    1.1253729419149745
+   ]
+  },
+  "T3 generated-16x context json-min-budget / context json-min": {
+   "delta": 7157208.5,
+   "delta_ci95": [
+    6381791.5,
+    7742437.0
+   ],
+   "ratio": 1.1462596234634446,
+   "ratio_ci95": [
+    1.134293557483928,
+    1.1607598733823994
+   ]
+  },
+  "T3 generated-16x context text-budget / context text": {
+   "delta": 11254896.5,
+   "delta_ci95": [
+    10543958.0,
+    11793230.0
+   ],
+   "ratio": 1.2333044886883942,
+   "ratio_ci95": [
+    1.2165506045098873,
+    1.2382303832848065
+   ]
+  },
+  "T3 generated-16x symbols json-budget / symbols json": {
+   "delta": -1673875.5,
+   "delta_ci95": [
+    -2702250.5,
+    -509437.5
+   ],
+   "ratio": 0.972023637072648,
+   "ratio_ci95": [
+    0.9547483322343839,
+    0.9918182330615752
+   ]
+  },
+  "T3 generated-16x symbols json-min-budget / symbols json-min": {
+   "delta": 9700750.5,
+   "delta_ci95": [
+    8682833.0,
+    10364124.5
+   ],
+   "ratio": 1.1577637340416271,
+   "ratio_ci95": [
+    1.1354056824469605,
+    1.1705583627497107
+   ]
+  },
+  "T3 generated-16x symbols text-budget / symbols text": {
+   "delta": -6509312.5,
+   "delta_ci95": [
+    -7965042.0,
+    -5854062.5
+   ],
+   "ratio": 0.9047307606545363,
+   "ratio_ci95": [
+    0.8868141879669363,
+    0.9140020162247583
+   ]
+  },
+  "T3 generated-1x context json-budget / context json": {
+   "delta": 89729.5,
+   "delta_ci95": [
+    10042.0,
+    177353.5
+   ],
+   "ratio": 1.0116933289023646,
+   "ratio_ci95": [
+    1.0012642645221088,
+    1.0223098542776854
+   ]
+  },
+  "T3 generated-1x context json-min-budget / context json-min": {
+   "delta": 300396.0,
+   "delta_ci95": [
+    178958.0,
+    491125.0
+   ],
+   "ratio": 1.0401803327010393,
+   "ratio_ci95": [
+    1.023106727669605,
+    1.064748798125461
+   ]
+  },
+  "T3 generated-1x context text-budget / context text": {
+   "delta": 430771.0,
+   "delta_ci95": [
+    309083.0,
+    505854.5
+   ],
+   "ratio": 1.057238838774224,
+   "ratio_ci95": [
+    1.040999008859775,
+    1.0672923084923147
+   ]
+  },
+  "T3 generated-1x symbols json-budget / symbols json": {
+   "delta": -255479.5,
+   "delta_ci95": [
+    -389271.0,
+    -144125.0
+   ],
+   "ratio": 0.9695234914554949,
+   "ratio_ci95": [
+    0.9544898939621539,
+    0.9826081432727296
+   ]
+  },
+  "T3 generated-1x symbols json-min-budget / symbols json-min": {
+   "delta": 350458.5,
+   "delta_ci95": [
+    297958.0,
+    418708.0
+   ],
+   "ratio": 1.0419924605021094,
+   "ratio_ci95": [
+    1.0348797188671373,
+    1.0509943215552544
+   ]
+  },
+  "T3 generated-1x symbols text-budget / symbols text": {
+   "delta": -405312.5,
+   "delta_ci95": [
+    -498126.0,
+    -263937.5
+   ],
+   "ratio": 0.9545767629816575,
+   "ratio_ci95": [
+    0.9426156540179945,
+    0.9692952282879275
+   ]
+  },
+  "T3 generated-4x context json-budget / context json": {
+   "delta": 764812.5,
+   "delta_ci95": [
+    560124.0,
+    1044771.0
+   ],
+   "ratio": 1.0477077798556858,
+   "ratio_ci95": [
+    1.0351132001932448,
+    1.0662554414449883
+   ]
+  },
+  "T3 generated-4x context json-min-budget / context json-min": {
+   "delta": 972709.0,
+   "delta_ci95": [
+    635103.5,
+    1300291.5
+   ],
+   "ratio": 1.0620510740402866,
+   "ratio_ci95": [
+    1.0392213943426891,
+    1.0826954629405758
+   ]
+  },
+  "T3 generated-4x context text-budget / context text": {
+   "delta": 1982937.5,
+   "delta_ci95": [
+    1625354.0,
+    2184021.0
+   ],
+   "ratio": 1.1210621517878647,
+   "ratio_ci95": [
+    1.0962210303868785,
+    1.1346606659961382
+   ]
+  },
+  "T3 generated-4x symbols json-budget / symbols json": {
+   "delta": -388459.0,
+   "delta_ci95": [
+    -696791.5,
+    -132708.5
+   ],
+   "ratio": 0.9792438839636309,
+   "ratio_ci95": [
+    0.9642216547359832,
+    0.9923912359851605
+   ]
+  },
+  "T3 generated-4x symbols json-min-budget / symbols json-min": {
+   "delta": 1624854.0,
+   "delta_ci95": [
+    1302916.5,
+    2343291.0
+   ],
+   "ratio": 1.0814050941786943,
+   "ratio_ci95": [
+    1.0666578516965242,
+    1.1179619781342884
+   ]
+  },
+  "T3 generated-4x symbols text-budget / symbols text": {
+   "delta": -1795396.0,
+   "delta_ci95": [
+    -2152374.0,
+    -1479187.5
+   ],
+   "ratio": 0.9200615953191273,
+   "ratio_ci95": [
+    0.8961308995277524,
+    0.9303508997580701
+   ]
+  },
+  "T3 modules_basic context json-budget / context json": {
+   "delta": -75812.5,
+   "delta_ci95": [
+    -148645.0,
+    75021.0
+   ],
+   "ratio": 0.9876593407453096,
+   "ratio_ci95": [
+    0.9749691276935406,
+    1.0129368577225568
+   ]
+  },
+  "T3 modules_basic context json-min-budget / context json-min": {
+   "delta": 88437.0,
+   "delta_ci95": [
+    34437.5,
+    195499.0
+   ],
+   "ratio": 1.0146094955449816,
+   "ratio_ci95": [
+    1.0058835425022719,
+    1.0309817461191506
+   ]
+  },
+  "T3 modules_basic context text-budget / context text": {
+   "delta": -18208.0,
+   "delta_ci95": [
+    -127250.0,
+    206291.5
+   ],
+   "ratio": 0.9971343138398356,
+   "ratio_ci95": [
+    0.9788198301658484,
+    1.0350447821879216
+   ]
+  },
+  "T3 modules_basic symbols json-budget / symbols json": {
+   "delta": -150353.5,
+   "delta_ci95": [
+    -252958.0,
+    21396.5
+   ],
+   "ratio": 0.9748438458174227,
+   "ratio_ci95": [
+    0.9594473764577167,
+    1.003187573864435
+   ]
+  },
+  "T3 modules_basic symbols json-min-budget / symbols json-min": {
+   "delta": -93104.0,
+   "delta_ci95": [
+    -433208.5,
+    167500.5
+   ],
+   "ratio": 0.9863077257274184,
+   "ratio_ci95": [
+    0.9328448380531976,
+    1.0302279744258112
+   ]
+  },
+  "T3 modules_basic symbols text-budget / symbols text": {
+   "delta": -33500.0,
+   "delta_ci95": [
+    -174437.0,
+    150646.5
+   ],
+   "ratio": 0.994445440176984,
+   "ratio_ci95": [
+    0.9708649103856126,
+    1.0270186222487923
+   ]
+  }
+ },
+ "distributions": {
+  "generated-16x": {
+   "context base": {
+    "peak_rss": {
+     "p50": 49725440.0,
+     "p95": 51183616
+    },
+    "wall_ns": {
+     "p50": 48329166.5,
+     "p95": 53632000
+    }
+   },
+   "context json": {
+    "peak_rss": {
+     "p50": 49184768.0,
+     "p95": 50577408
+    },
+    "wall_ns": {
+     "p50": 48037791.5,
+     "p95": 52938083
+    }
+   },
+   "context json-budget": {
+    "peak_rss": {
+     "p50": 49152000.0,
+     "p95": 51167232
+    },
+    "wall_ns": {
+     "p50": 53896729.0,
+     "p95": 76049250
+    }
+   },
+   "context json-min": {
+    "peak_rss": {
+     "p50": 49176576.0,
+     "p95": 50642944
+    },
+    "wall_ns": {
+     "p50": 48374333.5,
+     "p95": 54959125
+    }
+   },
+   "context json-min-budget": {
+    "peak_rss": {
+     "p50": 49029120.0,
+     "p95": 51232768
+    },
+    "wall_ns": {
+     "p50": 55779395.5,
+     "p95": 59728792
+    }
+   },
+   "context text": {
+    "peak_rss": {
+     "p50": 48971776.0,
+     "p95": 50216960
+    },
+    "wall_ns": {
+     "p50": 49225041.5,
+     "p95": 54789083
+    }
+   },
+   "context text-budget": {
+    "peak_rss": {
+     "p50": 49184768.0,
+     "p95": 51986432
+    },
+    "wall_ns": {
+     "p50": 60476500.0,
+     "p95": 66994666
+    }
+   },
+   "references base": {
+    "peak_rss": {
+     "p50": 46522368.0,
+     "p95": 48939008
+    },
+    "wall_ns": {
+     "p50": 40359750.5,
+     "p95": 43717917
+    }
+   },
+   "references json": {
+    "peak_rss": {
+     "p50": 46432256.0,
+     "p95": 47939584
+    },
+    "wall_ns": {
+     "p50": 40391687.5,
+     "p95": 44662083
+    }
+   },
+   "references json-min": {
+    "peak_rss": {
+     "p50": 46473216.0,
+     "p95": 48168960
+    },
+    "wall_ns": {
+     "p50": 40490917.0,
+     "p95": 43441042
+    }
+   },
+   "references text": {
+    "peak_rss": {
+     "p50": 46391296.0,
+     "p95": 48005120
+    },
+    "wall_ns": {
+     "p50": 40430646.0,
+     "p95": 44776125
+    }
+   },
+   "symbols base": {
+    "peak_rss": {
+     "p50": 71917568.0,
+     "p95": 73629696
+    },
+    "wall_ns": {
+     "p50": 62328562.5,
+     "p95": 84940125
+    }
+   },
+   "symbols json": {
+    "peak_rss": {
+     "p50": 70361088.0,
+     "p95": 73498624
+    },
+    "wall_ns": {
+     "p50": 60888000.5,
+     "p95": 72135208
+    }
+   },
+   "symbols json-budget": {
+    "peak_rss": {
+     "p50": 59203584.0,
+     "p95": 63258624
+    },
+    "wall_ns": {
+     "p50": 59675603.5,
+     "p95": 63238334
+    }
+   },
+   "symbols json-min": {
+    "peak_rss": {
+     "p50": 70574080.0,
+     "p95": 73728000
+    },
+    "wall_ns": {
+     "p50": 62435770.5,
+     "p95": 68499792
+    }
+   },
+   "symbols json-min-budget": {
+    "peak_rss": {
+     "p50": 59465728.0,
+     "p95": 61915136
+    },
+    "wall_ns": {
+     "p50": 71267937.0,
+     "p95": 75761500
+    }
+   },
+   "symbols text": {
+    "peak_rss": {
+     "p50": 71663616.0,
+     "p95": 73465856
+    },
+    "wall_ns": {
+     "p50": 69893500.0,
+     "p95": 85514709
+    }
+   },
+   "symbols text-budget": {
+    "peak_rss": {
+     "p50": 56705024.0,
+     "p95": 58982400
+    },
+    "wall_ns": {
+     "p50": 62953187.0,
+     "p95": 95315000
+    }
+   },
+   "types base": {
+    "peak_rss": {
+     "p50": 45129728.0,
+     "p95": 46120960
+    },
+    "wall_ns": {
+     "p50": 41175771.0,
+     "p95": 46682333
+    }
+   },
+   "types json": {
+    "peak_rss": {
+     "p50": 43966464.0,
+     "p95": 46104576
+    },
+    "wall_ns": {
+     "p50": 40769874.5,
+     "p95": 65631292
+    }
+   },
+   "types json-min": {
+    "peak_rss": {
+     "p50": 44597248.0,
+     "p95": 46088192
+    },
+    "wall_ns": {
+     "p50": 41414854.0,
+     "p95": 107930625
+    }
+   },
+   "types text": {
+    "peak_rss": {
+     "p50": 44670976.0,
+     "p95": 45498368
+    },
+    "wall_ns": {
+     "p50": 41178625.0,
+     "p95": 45545792
+    }
+   }
+  },
+  "generated-1x": {
+   "context base": {
+    "peak_rss": {
+     "p50": 7618560.0,
+     "p95": 7684096
+    },
+    "wall_ns": {
+     "p50": 7786375.0,
+     "p95": 8289333
+    }
+   },
+   "context json": {
+    "peak_rss": {
+     "p50": 7618560.0,
+     "p95": 7700480
+    },
+    "wall_ns": {
+     "p50": 7790437.5,
+     "p95": 8892542
+    }
+   },
+   "context json-budget": {
+    "peak_rss": {
+     "p50": 7700480.0,
+     "p95": 7798784
+    },
+    "wall_ns": {
+     "p50": 7916229.0,
+     "p95": 8499125
+    }
+   },
+   "context json-min": {
+    "peak_rss": {
+     "p50": 7610368.0,
+     "p95": 7684096
+    },
+    "wall_ns": {
+     "p50": 7655604.0,
+     "p95": 8427750
+    }
+   },
+   "context json-min-budget": {
+    "peak_rss": {
+     "p50": 7716864.0,
+     "p95": 7847936
+    },
+    "wall_ns": {
+     "p50": 8044624.5,
+     "p95": 8978292
+    }
+   },
+   "context text": {
+    "peak_rss": {
+     "p50": 7708672.0,
+     "p95": 7815168
+    },
+    "wall_ns": {
+     "p50": 7669666.5,
+     "p95": 8690709
+    }
+   },
+   "context text-budget": {
+    "peak_rss": {
+     "p50": 7872512.0,
+     "p95": 7995392
+    },
+    "wall_ns": {
+     "p50": 8080479.5,
+     "p95": 9172417
+    }
+   },
+   "references base": {
+    "peak_rss": {
+     "p50": 7241728.0,
+     "p95": 7323648
+    },
+    "wall_ns": {
+     "p50": 7378562.5,
+     "p95": 8082416
+    }
+   },
+   "references json": {
+    "peak_rss": {
+     "p50": 7266304.0,
+     "p95": 7372800
+    },
+    "wall_ns": {
+     "p50": 7409729.0,
+     "p95": 8172375
+    }
+   },
+   "references json-min": {
+    "peak_rss": {
+     "p50": 7249920.0,
+     "p95": 7372800
+    },
+    "wall_ns": {
+     "p50": 7233854.5,
+     "p95": 8186708
+    }
+   },
+   "references text": {
+    "peak_rss": {
+     "p50": 7307264.0,
+     "p95": 7438336
+    },
+    "wall_ns": {
+     "p50": 7258895.5,
+     "p95": 8225416
+    }
+   },
+   "symbols base": {
+    "peak_rss": {
+     "p50": 8814592.0,
+     "p95": 8929280
+    },
+    "wall_ns": {
+     "p50": 8361167.0,
+     "p95": 9419750
+    }
+   },
+   "symbols json": {
+    "peak_rss": {
+     "p50": 8863744.0,
+     "p95": 9076736
+    },
+    "wall_ns": {
+     "p50": 8450729.0,
+     "p95": 9315125
+    }
+   },
+   "symbols json-budget": {
+    "peak_rss": {
+     "p50": 8224768.0,
+     "p95": 8273920
+    },
+    "wall_ns": {
+     "p50": 8233063.0,
+     "p95": 9270375
+    }
+   },
+   "symbols json-min": {
+    "peak_rss": {
+     "p50": 8871936.0,
+     "p95": 9158656
+    },
+    "wall_ns": {
+     "p50": 8301229.5,
+     "p95": 9075250
+    }
+   },
+   "symbols json-min-budget": {
+    "peak_rss": {
+     "p50": 8323072.0,
+     "p95": 8486912
+    },
+    "wall_ns": {
+     "p50": 8704750.0,
+     "p95": 9674833
+    }
+   },
+   "symbols text": {
+    "peak_rss": {
+     "p50": 9019392.0,
+     "p95": 9322496
+    },
+    "wall_ns": {
+     "p50": 8784000.0,
+     "p95": 9332000
+    }
+   },
+   "symbols text-budget": {
+    "peak_rss": {
+     "p50": 8052736.0,
+     "p95": 8273920
+    },
+    "wall_ns": {
+     "p50": 8340792.0,
+     "p95": 9888333
+    }
+   },
+   "types base": {
+    "peak_rss": {
+     "p50": 7028736.0,
+     "p95": 7143424
+    },
+    "wall_ns": {
+     "p50": 7316396.0,
+     "p95": 7633917
+    }
+   },
+   "types json": {
+    "peak_rss": {
+     "p50": 7012352.0,
+     "p95": 7110656
+    },
+    "wall_ns": {
+     "p50": 7339271.0,
+     "p95": 8354625
+    }
+   },
+   "types json-min": {
+    "peak_rss": {
+     "p50": 7028736.0,
+     "p95": 7176192
+    },
+    "wall_ns": {
+     "p50": 7181354.0,
+     "p95": 8304625
+    }
+   },
+   "types text": {
+    "peak_rss": {
+     "p50": 7102464.0,
+     "p95": 7340032
+    },
+    "wall_ns": {
+     "p50": 7163999.5,
+     "p95": 7875042
+    }
+   }
+  },
+  "generated-4x": {
+   "context base": {
+    "peak_rss": {
+     "p50": 16359424.0,
+     "p95": 16678912
+    },
+    "wall_ns": {
+     "p50": 16511917.0,
+     "p95": 18422792
+    }
+   },
+   "context json": {
+    "peak_rss": {
+     "p50": 16269312.0,
+     "p95": 16596992
+    },
+    "wall_ns": {
+     "p50": 16107291.5,
+     "p95": 18292209
+    }
+   },
+   "context json-budget": {
+    "peak_rss": {
+     "p50": 16334848.0,
+     "p95": 16580608
+    },
+    "wall_ns": {
+     "p50": 16967875.0,
+     "p95": 18849625
+    }
+   },
+   "context json-min": {
+    "peak_rss": {
+     "p50": 16056320.0,
+     "p95": 16433152
+    },
+    "wall_ns": {
+     "p50": 16085500.0,
+     "p95": 17999584
+    }
+   },
+   "context json-min-budget": {
+    "peak_rss": {
+     "p50": 16367616.0,
+     "p95": 16662528
+    },
+    "wall_ns": {
+     "p50": 17056250.0,
+     "p95": 18693667
+    }
+   },
+   "context text": {
+    "peak_rss": {
+     "p50": 16457728.0,
+     "p95": 16859136
+    },
+    "wall_ns": {
+     "p50": 16432354.0,
+     "p95": 18605833
+    }
+   },
+   "context text-budget": {
+    "peak_rss": {
+     "p50": 16474112.0,
+     "p95": 16809984
+    },
+    "wall_ns": {
+     "p50": 18292583.5,
+     "p95": 21363959
+    }
+   },
+   "references base": {
+    "peak_rss": {
+     "p50": 15269888.0,
+     "p95": 15761408
+    },
+    "wall_ns": {
+     "p50": 14138333.0,
+     "p95": 17154333
+    }
+   },
+   "references json": {
+    "peak_rss": {
+     "p50": 15179776.0,
+     "p95": 15499264
+    },
+    "wall_ns": {
+     "p50": 14330708.0,
+     "p95": 16414625
+    }
+   },
+   "references json-min": {
+    "peak_rss": {
+     "p50": 15204352.0,
+     "p95": 15548416
+    },
+    "wall_ns": {
+     "p50": 14350583.0,
+     "p95": 16964792
+    }
+   },
+   "references text": {
+    "peak_rss": {
+     "p50": 15220736.0,
+     "p95": 15482880
+    },
+    "wall_ns": {
+     "p50": 14449770.5,
+     "p95": 23222667
+    }
+   },
+   "symbols base": {
+    "peak_rss": {
+     "p50": 21954560.0,
+     "p95": 22937600
+    },
+    "wall_ns": {
+     "p50": 19335250.0,
+     "p95": 21022000
+    }
+   },
+   "symbols json": {
+    "peak_rss": {
+     "p50": 21618688.0,
+     "p95": 22528000
+    },
+    "wall_ns": {
+     "p50": 18905333.5,
+     "p95": 20674250
+    }
+   },
+   "symbols json-budget": {
+    "peak_rss": {
+     "p50": 18710528.0,
+     "p95": 19333120
+    },
+    "wall_ns": {
+     "p50": 18499208.0,
+     "p95": 20913292
+    }
+   },
+   "symbols json-min": {
+    "peak_rss": {
+     "p50": 21807104.0,
+     "p95": 22462464
+    },
+    "wall_ns": {
+     "p50": 19605083.5,
+     "p95": 20807125
+    }
+   },
+   "symbols json-min-budget": {
+    "peak_rss": {
+     "p50": 18866176.0,
+     "p95": 19693568
+    },
+    "wall_ns": {
+     "p50": 21341895.5,
+     "p95": 23103166
+    }
+   },
+   "symbols text": {
+    "peak_rss": {
+     "p50": 21921792.0,
+     "p95": 22609920
+    },
+    "wall_ns": {
+     "p50": 21082812.5,
+     "p95": 26700083
+    }
+   },
+   "symbols text-budget": {
+    "peak_rss": {
+     "p50": 17973248.0,
+     "p95": 18743296
+    },
+    "wall_ns": {
+     "p50": 19308396.0,
+     "p95": 22473541
+    }
+   },
+   "types base": {
+    "peak_rss": {
+     "p50": 14901248.0,
+     "p95": 15335424
+    },
+    "wall_ns": {
+     "p50": 14233979.5,
+     "p95": 16246708
+    }
+   },
+   "types json": {
+    "peak_rss": {
+     "p50": 14581760.0,
+     "p95": 15024128
+    },
+    "wall_ns": {
+     "p50": 14277854.0,
+     "p95": 16581500
+    }
+   },
+   "types json-min": {
+    "peak_rss": {
+     "p50": 14802944.0,
+     "p95": 15155200
+    },
+    "wall_ns": {
+     "p50": 14570375.0,
+     "p95": 15656459
+    }
+   },
+   "types text": {
+    "peak_rss": {
+     "p50": 14909440.0,
+     "p95": 15122432
+    },
+    "wall_ns": {
+     "p50": 14684937.5,
+     "p95": 16015916
+    }
+   }
+  },
+  "modules_basic": {
+   "context base": {
+    "peak_rss": {
+     "p50": 3751936.0,
+     "p95": 3801088
+    },
+    "wall_ns": {
+     "p50": 6096021.0,
+     "p95": 7072667
+    }
+   },
+   "context json": {
+    "peak_rss": {
+     "p50": 3850240.0,
+     "p95": 3915776
+    },
+    "wall_ns": {
+     "p50": 6081562.5,
+     "p95": 7076917
+    }
+   },
+   "context json-budget": {
+    "peak_rss": {
+     "p50": 3981312.0,
+     "p95": 4030464
+    },
+    "wall_ns": {
+     "p50": 6061895.5,
+     "p95": 6989875
+    }
+   },
+   "context json-min": {
+    "peak_rss": {
+     "p50": 3883008.0,
+     "p95": 3899392
+    },
+    "wall_ns": {
+     "p50": 6037375.0,
+     "p95": 7369375
+    }
+   },
+   "context json-min-budget": {
+    "peak_rss": {
+     "p50": 3989504.0,
+     "p95": 4063232
+    },
+    "wall_ns": {
+     "p50": 6153750.5,
+     "p95": 7074083
+    }
+   },
+   "context text": {
+    "peak_rss": {
+     "p50": 3981312.0,
+     "p95": 4030464
+    },
+    "wall_ns": {
+     "p50": 6199125.0,
+     "p95": 7768417
+    }
+   },
+   "context text-budget": {
+    "peak_rss": {
+     "p50": 4177920.0,
+     "p95": 4210688
+    },
+    "wall_ns": {
+     "p50": 6267083.5,
+     "p95": 7432583
+    }
+   },
+   "references base": {
+    "peak_rss": {
+     "p50": 3678208.0,
+     "p95": 3702784
+    },
+    "wall_ns": {
+     "p50": 6240104.5,
+     "p95": 8002375
+    }
+   },
+   "references json": {
+    "peak_rss": {
+     "p50": 3751936.0,
+     "p95": 3784704
+    },
+    "wall_ns": {
+     "p50": 6157125.0,
+     "p95": 7045042
+    }
+   },
+   "references json-min": {
+    "peak_rss": {
+     "p50": 3751936.0,
+     "p95": 3784704
+    },
+    "wall_ns": {
+     "p50": 6044458.5,
+     "p95": 7922541
+    }
+   },
+   "references text": {
+    "peak_rss": {
+     "p50": 3809280.0,
+     "p95": 3850240
+    },
+    "wall_ns": {
+     "p50": 6110291.5,
+     "p95": 8324833
+    }
+   },
+   "symbols base": {
+    "peak_rss": {
+     "p50": 3588096.0,
+     "p95": 3620864
+    },
+    "wall_ns": {
+     "p50": 6089291.5,
+     "p95": 7111291
+    }
+   },
+   "symbols json": {
+    "peak_rss": {
+     "p50": 3735552.0,
+     "p95": 3768320
+    },
+    "wall_ns": {
+     "p50": 6167375.0,
+     "p95": 7163667
+    }
+   },
+   "symbols json-budget": {
+    "peak_rss": {
+     "p50": 3735552.0,
+     "p95": 3801088
+    },
+    "wall_ns": {
+     "p50": 6050354.0,
+     "p95": 7020667
+    }
+   },
+   "symbols json-min": {
+    "peak_rss": {
+     "p50": 3751936.0,
+     "p95": 3801088
+    },
+    "wall_ns": {
+     "p50": 6354229.5,
+     "p95": 7285875
+    }
+   },
+   "symbols json-min-budget": {
+    "peak_rss": {
+     "p50": 3751936.0,
+     "p95": 3801088
+    },
+    "wall_ns": {
+     "p50": 5842167.0,
+     "p95": 7217791
+    }
+   },
+   "symbols text": {
+    "peak_rss": {
+     "p50": 3883008.0,
+     "p95": 3915776
+    },
+    "wall_ns": {
+     "p50": 5967500.0,
+     "p95": 7319833
+    }
+   },
+   "symbols text-budget": {
+    "peak_rss": {
+     "p50": 3735552.0,
+     "p95": 3801088
+    },
+    "wall_ns": {
+     "p50": 5937542.0,
+     "p95": 7249750
+    }
+   },
+   "types base": {
+    "peak_rss": {
+     "p50": 3604480.0,
+     "p95": 3653632
+    },
+    "wall_ns": {
+     "p50": 6152437.5,
+     "p95": 7176750
+    }
+   },
+   "types json": {
+    "peak_rss": {
+     "p50": 3686400.0,
+     "p95": 3751936
+    },
+    "wall_ns": {
+     "p50": 6096958.5,
+     "p95": 7239417
+    }
+   },
+   "types json-min": {
+    "peak_rss": {
+     "p50": 3686400.0,
+     "p95": 3719168
+    },
+    "wall_ns": {
+     "p50": 6168771.0,
+     "p95": 7880333
+    }
+   },
+   "types text": {
+    "peak_rss": {
+     "p50": 3817472.0,
+     "p95": 3883008
+    },
+    "wall_ns": {
+     "p50": 6029500.0,
+     "p95": 7502833
+    }
+   }
+  }
+ },
+ "fixtures": {
+  "generated-16x": {
+   "ashe_files": 322,
+   "bytes": 276504,
+   "nonblank_lines": 12165,
+   "tree_sha256": "e7bb1931943a93ddd65d17d769ba8ae1f260a41802b5e6b39eee4f71012cc8e1"
+  },
+  "generated-1x": {
+   "ashe_files": 22,
+   "bytes": 17064,
+   "nonblank_lines": 765,
+   "tree_sha256": "f47c0b3301b2ffa02829dc1ebef7420e605b10a7d6115e454e0a1884dcf21c68"
+  },
+  "generated-4x": {
+   "ashe_files": 82,
+   "bytes": 68424,
+   "nonblank_lines": 3045,
+   "tree_sha256": "50847b9bad7b0db7a5789f2719ce94faf79639d6a6c21aad0bd6f5dfc140c273"
+  },
+  "modules_basic": {
+   "ashe_files": 4,
+   "bytes": 516,
+   "nonblank_lines": 24,
+   "tree_sha256": "f7d29dbae2a252b05489091579cd811941447ebdea58e7429f8900ab44425ba0"
+  }
+ },
+ "outputs_verified": 88,
+ "recorded_after_the_run": [
+  "fixtures",
+  "toolchain"
+ ],
+ "report": "ai5-1-responses-first-20261231.json",
+ "report_sha256": "79e067d353b6851bba5c9192c7caeeb47f6c0507d87549ccf8cfd06d52121ab7",
+ "toolchain": {
+  "build": "cargo build --release --locked -p ashe-cli",
+  "cargo": "cargo 1.99.1 (5f94df478 2026-08-27)",
+  "clang": "Homebrew clang version 22.1.8",
+  "python": "3.14.7",
+  "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "tiktoken": "0.14.0",
+  "tokenizers": "0.23.3"
+ },
+ "verdicts": {
+  "M1": {
+   "inconclusive": [
+    "modules_basic symbols json"
+   ],
+   "limit": 1.05,
+   "met": null,
+   "missed": [],
+   "where": "modules_basic symbols json",
+   "worst": 1.0458715596330275,
+   "worst_ci95": [
+    1.0365296803652968,
+    1.0503435130493068
+   ]
+  },
+  "M2": {
+   "inconclusive": [],
+   "limit": 1.02,
+   "met": true,
+   "missed": [],
+   "where": "generated-16x context bytes",
+   "worst": 1.0003267797488262,
+   "worst_ci95": [
+    1.0003267797488262,
+    1.0003267797488262
+   ]
+  },
+  "P1": {
+   "differing": [],
+   "met": true
+  },
+  "S1": {
+   "limit": 0.25,
+   "met": true,
+   "where": "generated-4x context huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+   "worst": 0.2615384615384615
+  },
+  "S2": {
+   "limit": 0.4,
+   "met": true,
+   "where": "generated-4x context huggingface:Qwen/Qwen2.5-Coder-7B-Instruct@c03e6d358207e414f1eca0bb1891e29f1db0e242:tokenizer.json:c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539:tokenizers-0.23.3",
+   "worst": 0.4553846153846154
+  },
+  "T1": {
+   "inconclusive": [],
+   "limit": 1.05,
+   "met": true,
+   "missed": [],
+   "where": "generated-1x symbols json",
+   "worst": 1.0100949677677007,
+   "worst_ci95": [
+    0.9970808756595004,
+    1.021194579698833
+   ]
+  },
+  "T2": {
+   "inconclusive": [
+    "generated-16x symbols json-min",
+    "modules_basic symbols json-min",
+    "modules_basic context text",
+    "modules_basic references text"
+   ],
+   "limit": 1.05,
+   "met": false,
+   "missed": [
+    "generated-16x symbols text",
+    "generated-4x symbols text"
+   ],
+   "where": "generated-16x symbols text",
+   "worst": 1.1550274660295865,
+   "worst_ci95": [
+    1.1216354921834017,
+    1.1750533608413747
+   ]
+  },
+  "T3": {
+   "inconclusive": [],
+   "limit": 1.5,
+   "met": true,
+   "missed": [],
+   "where": "generated-16x context text-budget",
+   "worst": 1.2333044886883942,
+   "worst_ci95": [
+    1.2165506045098873,
+    1.2382303832848065
+   ]
+  },
+  "T4": {
+   "inconclusive": [],
+   "limit": 20.0,
+   "met": true,
+   "missed": [],
+   "where": "symbols json-min-budget",
+   "worst": 8.187246847985296,
+   "worst_ci95": [
+    7.9924318229864,
+    8.398584712053957
+   ]
+  }
+ }
+}

@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use ashe_query::{QueryError, TypeSelection, Types};
 use serde_json::json;
 
+use crate::response::{self, Format};
 use crate::{diagnostics, module_loader, report_external_error, report_json, usage_error};
 
 const COMMAND: &str = "types";
@@ -18,6 +19,7 @@ struct Request {
     root: PathBuf,
     file: String,
     selection: TypeSelection,
+    format: Format,
 }
 
 pub(crate) fn run(arguments: &[OsString]) -> ExitCode {
@@ -31,7 +33,7 @@ pub(crate) fn run(arguments: &[OsString]) -> ExitCode {
     let generated = &module_loader::discover_generated_modules;
     match ashe_query::package_types(root, generated, &request.file, request.selection) {
         Ok(found) => {
-            println!("{}", render(&found));
+            response::print(&request.format.apply(render(&found)));
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -96,9 +98,7 @@ fn parse(arguments: &[OsString]) -> Option<Request> {
             return None;
         }
     }
-    if format.as_deref() != Some("json") {
-        return None;
-    }
+    let format = Format::parse(format.as_deref()?)?;
     let number = |text: Option<String>| match text {
         Some(text) => text.parse::<usize>().ok().map(Some),
         None => Some(None),
@@ -122,6 +122,7 @@ fn parse(arguments: &[OsString]) -> Option<Request> {
         root: root?,
         file: file?,
         selection,
+        format,
     })
 }
 
