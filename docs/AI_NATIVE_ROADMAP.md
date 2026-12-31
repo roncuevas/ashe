@@ -32,6 +32,11 @@ Authoritative sources that this roadmap references and does not duplicate: [`AI_
 - **Decision.** Do not adopt Rowan or Salsa now. Re-evaluate at AI-4 (formatter, trivia, source maps) and AI-7 (incremental checks) with measurements.
 - **Why.** The formatter and lossless-tree requirements are not yet specified for Ashe. Adopting either engine before the CORE grammar stabilizes would conflict with the coordination rule in the plan.
 
+### ADR-005: A second, agent-oriented representation is required
+
+- **Decision (user, 2026-12-31).** Ashe will have a representation designed for agents besides the human one. This is an architectural goal, not only a token optimization. The human representation stays official, the compiler builds and runs without any agent infrastructure, and both share one semantic authority, internal representation, backend and runtime. Where ADR-001 says Ashe *may* have more than one representation, this decides that it will; ADR-001's order of delivery and ADR-002 stand.
+- **Open.** Its format, grammar, architecture and processing. AI-5 determines them; see [`AI_NATIVE_AI5_DESIGN.md`](AI_NATIVE_AI5_DESIGN.md). Nothing is selected or implemented.
+
 ## Phases and authorization
 
 | Phase | Scope | Status |
@@ -41,7 +46,7 @@ Authoritative sources that this roadmap references and does not duplicate: [`AI_
 | AI-2 | Read-only semantic index and CLI queries | Phase 0a (#73), package collision rules (#79), slice 1 (#78), and generated-module listing (#104) are integrated; top-level references (2a) closed in #114 and documented in #117; parameters/locals (2b-1) integrated in #118; members and protocol requirements (2b-2) integrated in #126, with the design and authorization recorded in #120; 2c integrated in #136. **Functional scope closed** ([review](AI_NATIVE_AI2_REVIEW.md)); partial analysis stays unauthorized |
 | AI-3 | Budgeted context selection | [Design approved](AI_NATIVE_AI3_DESIGN.md) (I1-I6); **Closed**: 3a, snapshot (#150); 3b, `ashe context` (#155) |
 | AI-4 | Lossless syntax tree, formatter, source maps | [Design approved](AI_NATIVE_AI4_DESIGN.md): 4A lossless lexing closed (#165); 4B formatter closed (#172), with P4 accepted as not met for this phase and memory use in #194; 4C node index and positions closed (#210), with [accepted exceptions](AI_NATIVE_AI4C_DESIGN.md#13-closure). **Closed**; the concrete tree stays deferred |
-| AI-5 | Agent-oriented source representation, measured and reversible | Research and design documents authorized; no prototype or implementation. Same canonical AST/semantics, no grammar selected by this document |
+| AI-5 | Agent-oriented source representation, measured and reversible | Required (ADR-005). [Design approved](AI_NATIVE_AI5_DESIGN.md) (D1-D4, D7, D8; D5, D6 pending). Only 5.1, compact query responses, is authorized; no prototype or second frontend. Same canonical AST/semantics, no grammar selected |
 | AI-6 | Structured edits and refactors | After AI-2/AI-4 and a security review |
 | AI-7 | Incremental queries, caches, affected tests | After a measured baseline |
 | AI-8 | MCP, LSP and agent skills over one engine | After a stable CLI |
