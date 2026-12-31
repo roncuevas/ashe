@@ -49,6 +49,8 @@ struct LoopFlow {
     continues: Vec<HashMap<String, Local>>,
 }
 
+mod scopes;
+
 struct MoveAnalyzer<'source> {
     source: &'source str,
     signatures: HashMap<String, Vec<ParameterOwnership>>,
@@ -59,6 +61,8 @@ struct MoveAnalyzer<'source> {
     task_captures: HashMap<Span, Vec<super::TaskCapture>>,
     ownership_transfers: HashSet<Span>,
     error_states: Vec<Vec<HashMap<String, Local>>>,
+    /// Whether a `task` of the current `taskgroup` can raise an error.
+    failing_task: bool,
     loop_flows: Vec<LoopFlow>,
     active_borrows: Vec<ActiveBorrow>,
     errors: Vec<SemanticError>,
@@ -93,6 +97,7 @@ pub(super) fn analyze(
         task_captures: task_captures.clone(),
         ownership_transfers: HashSet::new(),
         error_states: Vec::new(),
+        failing_task: false,
         loop_flows: Vec::new(),
         active_borrows: Vec::new(),
         errors: Vec::new(),
@@ -197,10 +202,12 @@ impl MoveAnalyzer<'_> {
                 self.expression(value, locals);
                 let before = locals.clone();
                 let mut then_locals = before.clone();
-                then_locals.insert(name.clone(), Local::new(false, true));
-                let then_continues = self
-                    .without_shadowed_borrow(name, |this| this.block(then_block, &mut then_locals));
-                then_locals.retain(|local, _| before.contains_key(local));
+                let then_continues = self.with_binding(
+                    name,
+                    Local::new(false, true),
+                    &mut then_locals,
+                    |this, locals| this.block(then_block, locals),
+                );
                 let mut else_locals = before.clone();
                 let else_continues = else_block
                     .as_ref()
@@ -298,39 +305,7 @@ impl MoveAnalyzer<'_> {
             } => {
                 self.expression(start, locals);
                 self.expression(end, locals);
-                let before = locals.clone();
-                let mut loop_header = before.clone();
-                loop_header.insert(name.clone(), Local::new(false, false));
-                let mut exits = vec![before.clone()];
-                let mut header = loop_header.clone();
-                for _ in 0..=before.len() * 2 + 1 {
-                    let mut iteration = header.clone();
-                    let (body_continues, flow) = self.without_shadowed_borrow(name, |this| {
-                        this.analyze_loop_body(body, &mut iteration)
-                    });
-                    let mut back_edges = flow.continues;
-                    exits.extend(flow.breaks);
-                    if body_continues {
-                        back_edges.push(iteration.clone());
-                    }
-                    for state in &back_edges {
-                        let mut exit = state.clone();
-                        exit.retain(|local, _| before.contains_key(local));
-                        exits.push(exit);
-                    }
-                    if back_edges.is_empty() {
-                        break;
-                    }
-                    let next_header = Self::join(&loop_header, &back_edges);
-                    if next_header == header {
-                        break;
-                    }
-                    header = next_header;
-                }
-                for state in &mut exits {
-                    state.retain(|local, _| before.contains_key(local));
-                }
-                *locals = Self::join(&before, &exits);
+                self.for_loop(name, body, locals);
             }
             Statement::ForInCollection {
                 name,
@@ -343,39 +318,7 @@ impl MoveAnalyzer<'_> {
                     self.error(SemanticErrorKind::PartialMoveUnsupported, collection.span);
                 }
                 self.expression(collection, locals);
-                let before = locals.clone();
-                let mut loop_header = before.clone();
-                loop_header.insert(name.clone(), Local::new(false, false));
-                let mut exits = vec![before.clone()];
-                let mut header = loop_header.clone();
-                for _ in 0..=before.len() * 2 + 1 {
-                    let mut iteration = header.clone();
-                    let (body_continues, flow) = self.without_shadowed_borrow(name, |this| {
-                        this.analyze_loop_body(body, &mut iteration)
-                    });
-                    let mut back_edges = flow.continues;
-                    exits.extend(flow.breaks);
-                    if body_continues {
-                        back_edges.push(iteration.clone());
-                    }
-                    for state in &back_edges {
-                        let mut exit = state.clone();
-                        exit.retain(|local, _| before.contains_key(local));
-                        exits.push(exit);
-                    }
-                    if back_edges.is_empty() {
-                        break;
-                    }
-                    let next_header = Self::join(&loop_header, &back_edges);
-                    if next_header == header {
-                        break;
-                    }
-                    header = next_header;
-                }
-                for state in &mut exits {
-                    state.retain(|local, _| before.contains_key(local));
-                }
-                *locals = Self::join(&before, &exits);
+                self.for_loop(name, body, locals);
             }
             Statement::DoCatch {
                 body,
@@ -398,11 +341,12 @@ impl MoveAnalyzer<'_> {
                     }
                 } else {
                     let mut catch_locals = Self::join(&before, &error_states);
-                    catch_locals.insert(error_name.clone(), Local::new(false, true));
-                    let catch_continues = self.without_shadowed_borrow(error_name, |this| {
-                        this.block(catch_body, &mut catch_locals)
-                    });
-                    catch_locals.retain(|local, _| before.contains_key(local));
+                    let catch_continues = self.with_binding(
+                        error_name,
+                        Local::new(false, true),
+                        &mut catch_locals,
+                        |this, locals| this.block(catch_body, locals),
+                    );
                     let mut paths = Vec::new();
                     if body_continues {
                         paths.push(body_locals);
@@ -443,8 +387,15 @@ impl MoveAnalyzer<'_> {
                 return false;
             }
             Statement::TaskGroup { body, .. } => {
+                let enclosing = std::mem::take(&mut self.failing_task);
                 let mut child_locals = locals.clone();
                 self.block(body, &mut child_locals);
+                // A task's error arrives when its group joins.
+                if std::mem::replace(&mut self.failing_task, enclosing)
+                    && let Some(states) = self.error_states.last_mut()
+                {
+                    states.push(child_locals.clone());
+                }
                 *locals = child_locals;
             }
             Statement::Task { body, span } => {
@@ -467,9 +418,13 @@ impl MoveAnalyzer<'_> {
                     .iter()
                     .map(|capture| (capture.name.clone(), Local::new(false, true)))
                     .collect();
-                let enclosing_borrows = std::mem::take(&mut self.active_borrows);
-                self.block(body, &mut task_locals);
-                self.active_borrows = enclosing_borrows;
+                if self.task_body(body, &mut task_locals) {
+                    self.failing_task = true;
+                    // So a `catch` around the task alone is still analyzed.
+                    if let Some(states) = self.error_states.last_mut() {
+                        states.push(locals.clone());
+                    }
+                }
             }
             Statement::Continue { .. } => {
                 if let Some(flow) = self.loop_flows.last_mut() {
@@ -479,6 +434,34 @@ impl MoveAnalyzer<'_> {
             }
         }
         true
+    }
+
+    fn for_loop(&mut self, name: &str, body: &Block, locals: &mut HashMap<String, Local>) {
+        let variable = Local::new(false, false);
+        self.with_binding(name, variable, locals, |this, locals| {
+            let before = locals.clone();
+            let mut exits = vec![before.clone()];
+            let mut header = before.clone();
+            for _ in 0..=before.len() * 2 + 1 {
+                let mut iteration = header.clone();
+                let (body_continues, flow) = this.analyze_loop_body(body, &mut iteration);
+                let mut back_edges = flow.continues;
+                exits.extend(flow.breaks);
+                if body_continues {
+                    back_edges.push(iteration);
+                }
+                exits.extend(back_edges.iter().cloned());
+                if back_edges.is_empty() {
+                    break;
+                }
+                let next_header = Self::join(&before, &back_edges);
+                if next_header == header {
+                    break;
+                }
+                header = next_header;
+            }
+            *locals = Self::join(&before, &exits);
+        });
     }
 
     fn analyze_loop_body(
