@@ -53,7 +53,6 @@ fn a_moved_value_cannot_be_used_by_the_catch_a_join_reaches() {
         format!("{OWNED}\n print(take(s))\n {GROUP} {CATCH}\n return 0"),
         format!("{OWNED}\n {GROUP} {CATCH}\n return take(s)"),
         guarded("async const c = failing()\n print(take(s))"),
-        guarded("async const _ = failing()\n print(take(s))"),
         // The handle moving does not observe the error.
         guarded("async const c = failing()\n const d = c\n print(take(s))"),
         guarded("async const c = failing()\n const d = c\n var f = d\n print(take(s))"),
@@ -106,7 +105,6 @@ fn a_moved_value_cannot_be_used_by_the_catch_a_join_reaches() {
 fn a_move_inside_the_catch_is_recorded() {
     for (body, trace) in [
         (format!("{OWNED}\n {GROUP} {CATCH}\n return 0"), ONE_RELEASE),
-        (guarded("async const _ = failing()"), ONE_RELEASE),
         (
             format!("const a = [sink([70])]\n {GROUP} catch e {{ const n = take(a) }}\n return 5"),
             &["drop array", "drop 70", "5"],
@@ -192,6 +190,38 @@ fn a_group_left_early_delivers_no_child_error() {
             );
         }
     }
+    // With `s` already moved, a join edge here would reject the `catch`. A `task`
+    // is left out: its creation still reaches the `catch`, as on `main`.
+    for child in ["async const c = failing()", "async const _ = failing()"] {
+        for (exit, result) in [("break", "3"), ("continue", "3"), ("return 2", "2")] {
+            runs(
+                &program(&format!(
+                    "{OWNED}\n print(take(s))\n var i = 0\n do {{ while i < 1 {{ i = i + 1\n taskgroup {{ {child}\n {exit} }} }} }} {CATCH}\n return 3"
+                )),
+                &["drop '1'", "drop 'o1'", "1", result],
+            );
+        }
+    }
+}
+
+/// `async const _` has no handle, so nothing can observe its error before the
+/// join.
+#[test]
+fn a_discarded_child_always_owes_its_observation() {
+    for group in [
+        "async const _ = failing()\n print(take(s))",
+        "async const _ = failing()\n async const c = might(1)\n const v = try await c\n print(take(s))",
+        "async const c = might(1)\n const v = try await c\n async const _ = failing()\n print(take(s))",
+    ] {
+        assert_moved(&guarded(group));
+    }
+    // One that cannot fail owes nothing.
+    runs(
+        &program(&guarded("async const _ = ready()\n print(take(s))")),
+        ONE_RELEASE,
+    );
+    // Its `catch` runs, and the move there is recorded.
+    runs(&program(&guarded("async const _ = failing()")), ONE_RELEASE);
 }
 
 #[test]
