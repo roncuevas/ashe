@@ -178,7 +178,7 @@ Literal arguments are **not** evidence in step 1. They are contextualized in ste
 
 ### 4.3 Algorithm (no global solver)
 
-**Status.** This algorithm is **implemented only on the 3c-3.1 branch `impl/core-3c-3-1` (PR #202)** for generic **function** calls. This design branch contains documentation only; `crates/ashe-semantics/src/analyzer/generic_calls.rs` and the test module `generic_call_context.rs` cited below exist on #202, not here. Until #202 is merged, treat the description as a proposal anchored to that branch. The constructor version (3c-3.2) is a **proposal**: it reuses the algorithm with field declaration order and is neither implemented nor measured.
+**Status.** This algorithm is **Integrated for generic function calls** (CORE-3c-3.1, PR #202, merge `f6fc387fa2e49887323f71bbe30e055771260831` on `main`). The code is `crates/ashe-semantics/src/analyzer/generic_calls.rs`, and its tests are in `crates/ashe-semantics/src/tests/generic_call_context.rs`. The constructor version (3c-3.2) is still a proposal. Limitations of the integrated stage are listed in §10. The constructor version (3c-3.2) is a **proposal**: it reuses the algorithm with field declaration order and is neither implemented nor measured.
 
 Phases, per call, in a single analysis:
 
@@ -381,7 +381,7 @@ Legend: **Yes** (implemented and tested), **Planned** (3c-3), **No** (3c-4 or la
 | Application in concrete struct fields and enum payloads | Yes | Yes (3c-2) | No | No | No | No |
 | Application in array or future positions | Yes | Yes (3c-2: arity and constraints only) | No | No | No | No |
 | Constructor with concrete arguments (`Box(value: 42)`) | Yes | **Planned** (3c-3.2) | No | No | No | No |
-| Literal contextualization in generic calls (`const v: Int8 = identity(1)`) | Yes | **Planned** (3c-3.1, restores D-G3) | n/a | n/a | n/a | Yes (for functions) once fixed |
+| Literal contextualization in generic calls (`const v: Int8 = identity(1)`) | Yes | **Integrated** (3c-3.1, PR #202, restores D-G3) | n/a | n/a | n/a | Yes (for functions) once fixed |
 | Constructor in a generic body (template) | Yes | **Planned** (3c-3.4) | No | No | No | No |
 | Scalar field read on a concrete instance | Yes | **Planned** (3c-3.3) | No | n/a (scalar) | No | No |
 | Managed field read, nested field, field move, field mutation, field borrow | Yes | No, **blocked** with diagnostic (§6.2) | No | No | No | No |
@@ -473,6 +473,18 @@ Each stage is a separate PR, validated on `main` before the next starts, with th
 | **3c-3.3** | Scalar field reads on concrete instances; blocked diagnostics of §6.2 | `analyzer/expressions.rs` (member access), `diagnostics.rs` (`semantic.generic_field_unsupported`), `move_analysis.rs` | Tests of §6.2 rows; Copyable and move rules unchanged |
 | **3c-3.4** | Templates for constructions in generic bodies and validation of instance parameters/returns/locals in concrete functions (§7.1) | `analyzer/generics.rs`, `signatures.rs`, `statement_bindings.rs` | Tests of §7.1 rows; expansion validates without IR |
 | **3c-3.5** | Narrow the boundary to blocked uses only (§8.2); filter generic declaration templates out of concrete struct lowering (`lower.rs` struct loop and `lower/declarations.rs::type_name`, which today reports `UnsupportedType` for an unsubstituted `T`), so an unused generic declaration is accepted by `check` and `build` with a regression test; harden `lower.rs:674` into a `LoweringError`. Programs with no instance use report no boundary; a valid but blocked instance use reports the boundary at that use (this corrects an earlier wording that said valid programs without blocked uses still report it) | `analyzer/declarations.rs`, `ashe-ir/src/lower.rs`, `ashe-ir/src/lower/declarations.rs`, `ashe-cli/src/diagnostics.rs` (if a new code) | Valid programs with no blocked use still report the boundary; lowering error reachable only by test injection |
+
+**CORE-3c-3.1 status: Integrated.** PR #202 merged into `main` as `f6fc387fa2e49887323f71bbe30e055771260831`, from head `d6bcf40f0c5b069e5e01ca3abe56aed48128efb4`. The merge tree is identical to that head.
+
+- *Evidence at the integrated head:* Debug 1404 passed, 0 failed; Release 1404 passed, 0 failed; clippy `-D warnings` clean; `cargo fmt --check` clean; no `.rs` file above 1000 lines. CI on the head: Ubuntu, Fedora 44 (manual dispatch), the four fuzzers (`format`, `lexer`, `parser`, `package_manifest`) and GitGuardian green; Codex without findings on the head, zero open threads. Post-merge CI on `f6fc387`: Ubuntu, Fedora 44 and the four fuzzers green. GitGuardian runs on pull requests, not on pushes to `main`.
+- *Demonstrated:* literal contextualization for generic function calls over all integer widths at their limits, `Float32` and `Float64`, negative literals, out-of-range diagnostics, established-type conflicts, nested calls, return and parameter context, optional contexts, dependencies between pending arguments (a sibling or a nested call supplies the type), an empty array and `nil` with sufficient context, repeated parameters, completion of a return-only parameter from the annotation, and no implicit conversion. Tests are named in `generic_call_context.rs`. Direct rounding of a contextualized `Float32` literal is checked by a debug and release run test in `float_ieee.rs`.
+- *Known limitations (not demonstrated):*
+  - **Order independence in general is not demonstrated.** Only the permutations named in the tests are checked. For functions the arguments are positional, so the check covers callee declaration order and the rank of pending arguments. Constructors will need their own permutation tests in 3c-3.2.
+  - **Scalability is preliminary.** Nested calls at depths 50, 100 and 200 were checked once each with the release CLI (0.51, 0.04 and 0.03 s, the first including warm-up). This is a spot check, not an asymptotic result, and no complexity claim is made.
+  - **Indirect coverage of the specialization registry after errors.** The analysis returns `Err` without exposing instances when there are errors, so the absence of registered instances after a failure is not observed directly. It is covered only by tests that a failing nested call produces a single diagnostic.
+  - **Non-generic array literals under an optional binding** (`const v: Array<Int8>? = []`) are still rejected. This is a separate language decision tracked as issue #209 and is not changed by 3c-3.1.
+  - **ThreadSanitizer races** in the async runtime (`nested_group_await_completion_is_thread_sanitizer_clean`) are pre-existing and reproduce on `main` without the 3c-3.1 changes (issues #129 and #214). They are not caused by this stage, and they are not resolved by it.
+- *Not in 3c-3.1:* constructors of generic structs (CORE-3c-3.2), field access, layout, ownership, lowering, and any change to budgets or to the IR representation. **C3-7 remains deferred** until CORE-3c-4.
 
 CORE-3c-4 (layout, ownership, lowering, IR representation of §8.4) and CORE-3c-5 (query output) are **not** part of 3c-3.
 
