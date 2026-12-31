@@ -194,3 +194,39 @@ Approved by the user on 2026-12-30.
 | C6 | `docs/syntax-representation-architecture` is superseded by #93 (section 10) |
 
 **Risks.** The index may prove too weak for AI-6, and part of it would be rewritten; section 9 limits that. CORE-3 is changing the grammar in parallel, so the implementation starts from the `main` of its day. Deeply nested input still aborts the parser (#139): nothing here makes untrusted input safe.
+
+## 12. Implementation
+
+Built as sections 4 to 6 describe: `NodeIndex` and `parse_with_names` in `ashe-parser`, handles in `ashe-query` (`Snapshot::nodes`), and `ashe-query`'s three text searches replaced by the parser's names.
+
+**Where it differs from the plan above.**
+
+- `ashe-query` places names from a list the parser records, not from the whole node index. The first candidate built the index of each file that needed a name, which parsed that file a second time and failed B4. The loader now records the names during the parse it already does, only for queries that place names (`ModuleSource::names`). Bundled and generated modules are parsed for them on demand. `check`, `build`, `run` and `fmt` record nothing.
+- [#204](https://github.com/roncuevas/ashe/pull/204) landed meanwhile and made the query tokenize a module only when it needs it. No query tokenizes now; its test checks the same property for the modules parsed on demand.
+- A comment trails the statement, member or declaration that ends right before it (section 5, rule 1, as worded there).
+
+**Behaviour.** 4,186 `symbols`, `references` and `context` requests over 99 packages gave byte-identical output on `main` (`d8343ba`) and on this change. No wrong position of the old searches was found. One suspected case, a generic struct that is bounded by and conforms to the same protocol, cannot be reached: the analyzer rejects generic structs.
+
+**Recorded debt.** `Parser::call` copies every argument subtree ([#206](https://github.com/roncuevas/ashe/issues/206)). Deeply nested input still aborts the parser ([#139](https://github.com/roncuevas/ashe/issues/139)).
+
+### Measurements
+
+macOS ARM64, one host shared with other work. Raw results are in `benchmarks/ai-native/results/ai4c-*`; the probe and the session script in `benchmarks/ai-native/node-index/`.
+
+| Budget | Result |
+|---|---|
+| B1 | **Met.** `parse` asks for the same allocations and bytes as base on all 97 inputs, in both probe runs |
+| B3 | **Met.** On the three generated sizes: time 1.7 to 2.3 times `parse`, peak heap 1.8 to 2.0 times, 38 to 58 more allocations |
+| B5 | Nodes and bytes **met** (9.1 to 9.9 times per step). Time: met in run 1 (10.5 and 11.8 times). Run 2 gave 9.9 and **22.7**, at load 40 with the host swapping, where `parse` without the index also scaled 17 times |
+| B2, B4 | See below |
+
+**Session 1** (first candidate, base `6a32e29`), valid: A/A within margin.
+
+| B4 case | Latency | Peak RSS |
+|---|---|---|
+| `references`, one file with 4,000 users | +15 % to +23 % | +20.5 % |
+| `references` by position, same file | +21 % | +20.9 % |
+| `context`, same file | +13 % | +13.7 % |
+| `references` by position, 80 modules | +12.5 % | +11.5 % |
+
+**B4 was not met by that candidate.** The budget says a valid session over the limit is not rerun. The session that follows measures different code, against `main` at `d8343ba`; whether it may decide the budget is the reviewer's call.

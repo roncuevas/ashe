@@ -1,0 +1,2438 @@
+{
+ "host": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+ "base": "d8343bace10e941c046d03d6792d62eab547e811",
+ "candidate": "e72992166d748cf105dadc6e2a32821ddada5761",
+ "iterations": 15,
+ "load": [
+  40.048828125,
+  36.666015625,
+  30.40185546875
+ ],
+ "inputs": {
+  "benchmarks/ai-native/corpus/negative/async_await_outside_group.ashe": {
+   "bytes": 103,
+   "sha256": "7c64153fca2daf765b21fc6bf063127b3ac1867f50d1b0d51402dcb215d36a24",
+   "base_parse": {
+    "allocations": 23,
+    "bytes": 5676,
+    "peak": 5000,
+    "nodes": 0,
+    "median_ns": 2417
+   },
+   "parse": {
+    "allocations": 23,
+    "bytes": 5676,
+    "peak": 5000,
+    "nodes": 0,
+    "median_ns": 2542
+   },
+   "index": {
+    "allocations": 35,
+    "bytes": 10236,
+    "peak": 6991,
+    "nodes": 16,
+    "median_ns": 11417
+   }
+  },
+  "benchmarks/ai-native/corpus/negative/errors_missing_try.ashe": {
+   "bytes": 195,
+   "sha256": "fac4b20cfbf088a15d280023b3c5c5ca72bc325ff4792072e8ba81c865e59f28",
+   "base_parse": {
+    "allocations": 44,
+    "bytes": 10434,
+    "peak": 7830,
+    "nodes": 0,
+    "median_ns": 5083
+   },
+   "parse": {
+    "allocations": 44,
+    "bytes": 10434,
+    "peak": 7830,
+    "nodes": 0,
+    "median_ns": 4750
+   },
+   "index": {
+    "allocations": 59,
+    "bytes": 19218,
+    "peak": 11970,
+    "nodes": 26,
+    "median_ns": 7208
+   }
+  },
+  "benchmarks/ai-native/corpus/negative/names_unknown.ashe": {
+   "bytes": 38,
+   "sha256": "454389991e41a1e0e121141229f0de2778e20ea19584fa65d4ce0b06cad8530a",
+   "base_parse": {
+    "allocations": 13,
+    "bytes": 3845,
+    "peak": 3125,
+    "nodes": 0,
+    "median_ns": 1334
+   },
+   "parse": {
+    "allocations": 13,
+    "bytes": 3845,
+    "peak": 3125,
+    "nodes": 0,
+    "median_ns": 1334
+   },
+   "index": {
+    "allocations": 22,
+    "bytes": 5813,
+    "peak": 4197,
+    "nodes": 6,
+    "median_ns": 2667
+   }
+  },
+  "benchmarks/ai-native/corpus/negative/ownership_mutable_borrow_const.ashe": {
+   "bytes": 225,
+   "sha256": "5256d306c35ee5cd49d7dd38e217416b545fe304734453d4565d4f329b227ba4",
+   "base_parse": {
+    "allocations": 52,
+    "bytes": 10303,
+    "peak": 8424,
+    "nodes": 0,
+    "median_ns": 5167
+   },
+   "parse": {
+    "allocations": 52,
+    "bytes": 10303,
+    "peak": 8424,
+    "nodes": 0,
+    "median_ns": 5584
+   },
+   "index": {
+    "allocations": 68,
+    "bytes": 20287,
+    "peak": 12888,
+    "nodes": 29,
+    "median_ns": 7750
+   }
+  },
+  "benchmarks/ai-native/corpus/negative/ownership_use_after_move.ashe": {
+   "bytes": 182,
+   "sha256": "79b877d9668a5c2eb10e60a6a7c80865cf5d4e251ea45d2401add8bf9326f080",
+   "base_parse": {
+    "allocations": 59,
+    "bytes": 11673,
+    "peak": 8639,
+    "nodes": 0,
+    "median_ns": 5625
+   },
+   "parse": {
+    "allocations": 59,
+    "bytes": 11673,
+    "peak": 8639,
+    "nodes": 0,
+    "median_ns": 5333
+   },
+   "index": {
+    "allocations": 75,
+    "bytes": 21657,
+    "peak": 12849,
+    "nodes": 29,
+    "median_ns": 8333
+   }
+  },
+  "benchmarks/ai-native/corpus/project/json_bridge_serde/Sources/main.ashe": {
+   "bytes": 197,
+   "sha256": "f1bdc758245daf066911cb9d53dfbdb83bf21c9577b232355c157d91714c0236",
+   "base_parse": {
+    "allocations": 61,
+    "bytes": 12326,
+    "peak": 7538,
+    "nodes": 0,
+    "median_ns": 5458
+   },
+   "parse": {
+    "allocations": 61,
+    "bytes": 12326,
+    "peak": 7538,
+    "nodes": 0,
+    "median_ns": 5542
+   },
+   "index": {
+    "allocations": 77,
+    "bytes": 20806,
+    "peak": 11314,
+    "nodes": 23,
+    "median_ns": 7666
+   }
+  },
+  "benchmarks/ai-native/corpus/project/modules_basic/Sources/Geometry/Point.ashe": {
+   "bytes": 191,
+   "sha256": "d880240befd0eaa495b143c30edf47c9b97a93c87fa74080b9ce8b15109fb33e",
+   "base_parse": {
+    "allocations": 40,
+    "bytes": 8631,
+    "peak": 7177,
+    "nodes": 0,
+    "median_ns": 4708
+   },
+   "parse": {
+    "allocations": 40,
+    "bytes": 8631,
+    "peak": 7177,
+    "nodes": 0,
+    "median_ns": 4500
+   },
+   "index": {
+    "allocations": 57,
+    "bytes": 18755,
+    "peak": 12271,
+    "nodes": 26,
+    "median_ns": 7916
+   }
+  },
+  "benchmarks/ai-native/corpus/project/modules_basic/Sources/Text/Label.ashe": {
+   "bytes": 82,
+   "sha256": "00a8a0eff79866d59def95ebd428f51e30c7c7a2c20ade561bcbdaef55d65725",
+   "base_parse": {
+    "allocations": 16,
+    "bytes": 4065,
+    "peak": 3665,
+    "nodes": 0,
+    "median_ns": 1667
+   },
+   "parse": {
+    "allocations": 16,
+    "bytes": 4065,
+    "peak": 3665,
+    "nodes": 0,
+    "median_ns": 1708
+   },
+   "index": {
+    "allocations": 28,
+    "bytes": 7325,
+    "peak": 5549,
+    "nodes": 9,
+    "median_ns": 2833
+   }
+  },
+  "benchmarks/ai-native/corpus/project/modules_basic/Sources/main.ashe": {
+   "bytes": 196,
+   "sha256": "d53ee1b9b0837aace0417d045269ba66d1b6bb46d5ba77def6ddc8d2aedd9859",
+   "base_parse": {
+    "allocations": 82,
+    "bytes": 11958,
+    "peak": 6091,
+    "nodes": 0,
+    "median_ns": 6750
+   },
+   "parse": {
+    "allocations": 82,
+    "bytes": 11958,
+    "peak": 6091,
+    "nodes": 0,
+    "median_ns": 6000
+   },
+   "index": {
+    "allocations": 98,
+    "bytes": 21942,
+    "peak": 11051,
+    "nodes": 31,
+    "median_ns": 8542
+   }
+  },
+  "benchmarks/ai-native/corpus/project/modules_private_access/Sources/Geometry.ashe": {
+   "bytes": 36,
+   "sha256": "754218d0b32108e6fb2ea4d60a13218f070511d9cfbef2ad717e130d5e5b88fa",
+   "base_parse": {
+    "allocations": 9,
+    "bytes": 3088,
+    "peak": 2794,
+    "nodes": 0,
+    "median_ns": 1042
+   },
+   "parse": {
+    "allocations": 9,
+    "bytes": 3088,
+    "peak": 2794,
+    "nodes": 0,
+    "median_ns": 1042
+   },
+   "index": {
+    "allocations": 18,
+    "bytes": 5056,
+    "peak": 3866,
+    "nodes": 6,
+    "median_ns": 2166
+   }
+  },
+  "benchmarks/ai-native/corpus/project/modules_private_access/Sources/main.ashe": {
+   "bytes": 51,
+   "sha256": "02fc81a06f85bc595db6b34072a94b47206d10da3c046a7d4372e74cb6ac32a6",
+   "base_parse": {
+    "allocations": 18,
+    "bytes": 4153,
+    "peak": 3375,
+    "nodes": 0,
+    "median_ns": 1667
+   },
+   "parse": {
+    "allocations": 18,
+    "bytes": 4153,
+    "peak": 3375,
+    "nodes": 0,
+    "median_ns": 1708
+   },
+   "index": {
+    "allocations": 27,
+    "bytes": 6313,
+    "peak": 4639,
+    "nodes": 8,
+    "median_ns": 3125
+   }
+  },
+  "benchmarks/ai-native/corpus/single/async_taskgroup_await.ashe": {
+   "bytes": 285,
+   "sha256": "5c80278794c6ad3d2259f8b4863a62d9c2d46a0e06f709ad6acf1d6bb2684334",
+   "base_parse": {
+    "allocations": 60,
+    "bytes": 13229,
+    "peak": 9475,
+    "nodes": 0,
+    "median_ns": 6166
+   },
+   "parse": {
+    "allocations": 60,
+    "bytes": 13229,
+    "peak": 9475,
+    "nodes": 0,
+    "median_ns": 5583
+   },
+   "index": {
+    "allocations": 77,
+    "bytes": 26717,
+    "peak": 15975,
+    "nodes": 40,
+    "median_ns": 10042
+   }
+  },
+  "benchmarks/ai-native/corpus/single/errors_throws_do_catch.ashe": {
+   "bytes": 424,
+   "sha256": "91969c6eb00e33dccb9aeb12b41f6b58ae82a5c5ac07526657b0842b232f6b31",
+   "base_parse": {
+    "allocations": 97,
+    "bytes": 20819,
+    "peak": 14445,
+    "nodes": 0,
+    "median_ns": 8542
+   },
+   "parse": {
+    "allocations": 97,
+    "bytes": 20819,
+    "peak": 14445,
+    "nodes": 0,
+    "median_ns": 8875
+   },
+   "index": {
+    "allocations": 116,
+    "bytes": 38803,
+    "peak": 22729,
+    "nodes": 58,
+    "median_ns": 13125
+   }
+  },
+  "benchmarks/ai-native/corpus/single/ffi_libc_libm.ashe": {
+   "bytes": 201,
+   "sha256": "eb764735b4a29037b52ff78dc54d702069a1ee26a5a3a0b55c8d137a4d0062db",
+   "base_parse": {
+    "allocations": 65,
+    "bytes": 14970,
+    "peak": 9414,
+    "nodes": 0,
+    "median_ns": 6875
+   },
+   "parse": {
+    "allocations": 65,
+    "bytes": 14970,
+    "peak": 9414,
+    "nodes": 0,
+    "median_ns": 5250
+   },
+   "index": {
+    "allocations": 81,
+    "bytes": 24506,
+    "peak": 14042,
+    "nodes": 28,
+    "median_ns": 21917
+   }
+  },
+  "benchmarks/ai-native/corpus/single/ownership_borrow_mutable.ashe": {
+   "bytes": 326,
+   "sha256": "39c3e39c29d1821658b6db8002a40fe22a4d5e7c525f962d9d3f1f31cd77c857",
+   "base_parse": {
+    "allocations": 73,
+    "bytes": 16500,
+    "peak": 12230,
+    "nodes": 0,
+    "median_ns": 6875
+   },
+   "parse": {
+    "allocations": 73,
+    "bytes": 16500,
+    "peak": 12230,
+    "nodes": 0,
+    "median_ns": 6584
+   },
+   "index": {
+    "allocations": 91,
+    "bytes": 33636,
+    "peak": 18978,
+    "nodes": 41,
+    "median_ns": 28375
+   }
+  },
+  "benchmarks/ai-native/corpus/single/ownership_own_copy.ashe": {
+   "bytes": 276,
+   "sha256": "27857f9ab930211b6c45ab3c0419e70daf35e56557476dcf12e6a23a5f18d7e9",
+   "base_parse": {
+    "allocations": 74,
+    "bytes": 16427,
+    "peak": 11782,
+    "nodes": 0,
+    "median_ns": 6209
+   },
+   "parse": {
+    "allocations": 74,
+    "bytes": 16427,
+    "peak": 11782,
+    "nodes": 0,
+    "median_ns": 6166
+   },
+   "index": {
+    "allocations": 92,
+    "bytes": 33611,
+    "peak": 18907,
+    "nodes": 42,
+    "median_ns": 27833
+   }
+  },
+  "benchmarks/fixtures/ashe/async_await.ashe": {
+   "bytes": 226,
+   "sha256": "62cca7d4e93eeb2fd46bc7339486a8f6e0e91d30e4f1b33da4d198062dd953e6",
+   "base_parse": {
+    "allocations": 38,
+    "bytes": 8414,
+    "peak": 6954,
+    "nodes": 0,
+    "median_ns": 5667
+   },
+   "parse": {
+    "allocations": 38,
+    "bytes": 8414,
+    "peak": 6954,
+    "nodes": 0,
+    "median_ns": 4500
+   },
+   "index": {
+    "allocations": 53,
+    "bytes": 17534,
+    "peak": 10998,
+    "nodes": 30,
+    "median_ns": 18750
+   }
+  },
+  "benchmarks/fixtures/ashe/async_await_sync_baseline.ashe": {
+   "bytes": 179,
+   "sha256": "6c4c99a74b5a209457e0a3cbf99942e6c9c53daf451ab6a30fe4ec7b25570e7b",
+   "base_parse": {
+    "allocations": 35,
+    "bytes": 8335,
+    "peak": 6875,
+    "nodes": 0,
+    "median_ns": 4792
+   },
+   "parse": {
+    "allocations": 35,
+    "bytes": 8335,
+    "peak": 6875,
+    "nodes": 0,
+    "median_ns": 3833
+   },
+   "index": {
+    "allocations": 50,
+    "bytes": 17119,
+    "peak": 10583,
+    "nodes": 26,
+    "median_ns": 18083
+   }
+  },
+  "benchmarks/fixtures/ashe/async_caught_error.ashe": {
+   "bytes": 517,
+   "sha256": "0866c88ffd9d6f2e9feb1e22c90ceaab6e146f4c92dc3d703c8f01d6a5ee8c07",
+   "base_parse": {
+    "allocations": 87,
+    "bytes": 20562,
+    "peak": 14974,
+    "nodes": 0,
+    "median_ns": 8708
+   },
+   "parse": {
+    "allocations": 87,
+    "bytes": 20562,
+    "peak": 14974,
+    "nodes": 0,
+    "median_ns": 8708
+   },
+   "index": {
+    "allocations": 106,
+    "bytes": 39218,
+    "peak": 23930,
+    "nodes": 57,
+    "median_ns": 36750
+   }
+  },
+  "benchmarks/fixtures/ashe/async_caught_error_sync_baseline.ashe": {
+   "bytes": 107,
+   "sha256": "f5d6fec31a4718d49a67050192312362ceacb27472f28fd39cd15d4742d168e3",
+   "base_parse": {
+    "allocations": 35,
+    "bytes": 6940,
+    "peak": 4511,
+    "nodes": 0,
+    "median_ns": 3083
+   },
+   "parse": {
+    "allocations": 35,
+    "bytes": 6940,
+    "peak": 4511,
+    "nodes": 0,
+    "median_ns": 2917
+   },
+   "index": {
+    "allocations": 47,
+    "bytes": 11212,
+    "peak": 6639,
+    "nodes": 15,
+    "median_ns": 5083
+   }
+  },
+  "benchmarks/fixtures/ashe/async_cold.ashe": {
+   "bytes": 210,
+   "sha256": "333c96b812ae60c9904e7e42db3a9a37409b6f44f55370af08236a0e80ce6c72",
+   "base_parse": {
+    "allocations": 41,
+    "bytes": 9279,
+    "peak": 6952,
+    "nodes": 0,
+    "median_ns": 4000
+   },
+   "parse": {
+    "allocations": 41,
+    "bytes": 9279,
+    "peak": 6952,
+    "nodes": 0,
+    "median_ns": 3959
+   },
+   "index": {
+    "allocations": 56,
+    "bytes": 17871,
+    "peak": 10468,
+    "nodes": 24,
+    "median_ns": 19583
+   }
+  },
+  "benchmarks/fixtures/ashe/async_cold_sync_baseline.ashe": {
+   "bytes": 41,
+   "sha256": "a9f8c304640200d36c7c8bb13693b9bff2c16c7079664997a44b75c916aa1606",
+   "base_parse": {
+    "allocations": 14,
+    "bytes": 3858,
+    "peak": 3126,
+    "nodes": 0,
+    "median_ns": 1334
+   },
+   "parse": {
+    "allocations": 14,
+    "bytes": 3858,
+    "peak": 3126,
+    "nodes": 0,
+    "median_ns": 4167
+   },
+   "index": {
+    "allocations": 23,
+    "bytes": 5826,
+    "peak": 4198,
+    "nodes": 6,
+    "median_ns": 7750
+   }
+  },
+  "benchmarks/fixtures/ashe/async_group_break.ashe": {
+   "bytes": 225,
+   "sha256": "e47347dc7bc909bdeed8d694ec5ee59376969d482bbc3289d1a8e426d5292821",
+   "base_parse": {
+    "allocations": 42,
+    "bytes": 11767,
+    "peak": 9061,
+    "nodes": 0,
+    "median_ns": 4083
+   },
+   "parse": {
+    "allocations": 42,
+    "bytes": 11767,
+    "peak": 9061,
+    "nodes": 0,
+    "median_ns": 4667
+   },
+   "index": {
+    "allocations": 58,
+    "bytes": 20727,
+    "peak": 12889,
+    "nodes": 27,
+    "median_ns": 7458
+   }
+  },
+  "benchmarks/fixtures/ashe/async_group_break_sync_baseline.ashe": {
+   "bytes": 111,
+   "sha256": "42c895aae05c4d8acb4865c0c84a547cc70478d7b4a4f6d86ad35b804985fd2e",
+   "base_parse": {
+    "allocations": 27,
+    "bytes": 7028,
+    "peak": 5087,
+    "nodes": 0,
+    "median_ns": 2416
+   },
+   "parse": {
+    "allocations": 27,
+    "bytes": 7028,
+    "peak": 5087,
+    "nodes": 0,
+    "median_ns": 6125
+   },
+   "index": {
+    "allocations": 38,
+    "bytes": 11156,
+    "peak": 7167,
+    "nodes": 16,
+    "median_ns": 5084
+   }
+  },
+  "benchmarks/fixtures/ashe/async_group_continue.ashe": {
+   "bytes": 212,
+   "sha256": "8d68631a66aa36a4d54435505d615005ff2b879f38a403b47c40d9b24b36a419",
+   "base_parse": {
+    "allocations": 39,
+    "bytes": 11027,
+    "peak": 8741,
+    "nodes": 0,
+    "median_ns": 3917
+   },
+   "parse": {
+    "allocations": 39,
+    "bytes": 11027,
+    "peak": 8741,
+    "nodes": 0,
+    "median_ns": 4125
+   },
+   "index": {
+    "allocations": 55,
+    "bytes": 19987,
+    "peak": 12569,
+    "nodes": 25,
+    "median_ns": 19000
+   }
+  },
+  "benchmarks/fixtures/ashe/async_group_continue_sync_baseline.ashe": {
+   "bytes": 102,
+   "sha256": "18403f36aae656ebf700ddc524531372d331b684a4e7fdec51cbe3338c0c8973",
+   "base_parse": {
+    "allocations": 24,
+    "bytes": 6288,
+    "peak": 4767,
+    "nodes": 0,
+    "median_ns": 2250
+   },
+   "parse": {
+    "allocations": 24,
+    "bytes": 6288,
+    "peak": 4767,
+    "nodes": 0,
+    "median_ns": 2292
+   },
+   "index": {
+    "allocations": 36,
+    "bytes": 10608,
+    "peak": 6943,
+    "nodes": 14,
+    "median_ns": 3625
+   }
+  },
+  "benchmarks/fixtures/ashe/async_group_return.ashe": {
+   "bytes": 170,
+   "sha256": "05ebf85b014f423ab03a8c3b450b9a6ac319aaf61c40862f2eb4ebc5ef44a642",
+   "base_parse": {
+    "allocations": 30,
+    "bytes": 9839,
+    "peak": 7530,
+    "nodes": 0,
+    "median_ns": 3000
+   },
+   "parse": {
+    "allocations": 30,
+    "bytes": 9839,
+    "peak": 7530,
+    "nodes": 0,
+    "median_ns": 3042
+   },
+   "index": {
+    "allocations": 45,
+    "bytes": 17791,
+    "peak": 10966,
+    "nodes": 19,
+    "median_ns": 6000
+   }
+  },
+  "benchmarks/fixtures/ashe/async_group_return_sync_baseline.ashe": {
+   "bytes": 56,
+   "sha256": "3aaece7d8b7f26920b77312bb5f52e4bbf59edb90e201599983981c436349722",
+   "base_parse": {
+    "allocations": 20,
+    "bytes": 4608,
+    "peak": 3452,
+    "nodes": 0,
+    "median_ns": 1917
+   },
+   "parse": {
+    "allocations": 20,
+    "bytes": 4608,
+    "peak": 3452,
+    "nodes": 0,
+    "median_ns": 1875
+   },
+   "index": {
+    "allocations": 30,
+    "bytes": 7536,
+    "peak": 5100,
+    "nodes": 9,
+    "median_ns": 2833
+   }
+  },
+  "benchmarks/fixtures/ashe/async_group_throw.ashe": {
+   "bytes": 391,
+   "sha256": "92e38d1317e44d2d848aca5fa02e05a8625924a800c79237fc143a3b8b149710",
+   "base_parse": {
+    "allocations": 75,
+    "bytes": 19360,
+    "peak": 14178,
+    "nodes": 0,
+    "median_ns": 7708
+   },
+   "parse": {
+    "allocations": 75,
+    "bytes": 19360,
+    "peak": 14178,
+    "nodes": 0,
+    "median_ns": 7625
+   },
+   "index": {
+    "allocations": 94,
+    "bytes": 36816,
+    "peak": 21510,
+    "nodes": 43,
+    "median_ns": 12458
+   }
+  },
+  "benchmarks/fixtures/ashe/async_group_throw_sync_baseline.ashe": {
+   "bytes": 135,
+   "sha256": "9ce06098127ba8b744c62ca89c006fcc24aa52b5ac9c1675e4abc04c63ccffbc",
+   "base_parse": {
+    "allocations": 43,
+    "bytes": 9580,
+    "peak": 5776,
+    "nodes": 0,
+    "median_ns": 3667
+   },
+   "parse": {
+    "allocations": 43,
+    "bytes": 9580,
+    "peak": 5776,
+    "nodes": 0,
+    "median_ns": 3625
+   },
+   "index": {
+    "allocations": 56,
+    "bytes": 15580,
+    "peak": 8864,
+    "nodes": 18,
+    "median_ns": 5209
+   }
+  },
+  "benchmarks/fixtures/ashe/async_join_error.ashe": {
+   "bytes": 308,
+   "sha256": "14460761fc97349b1df3a1059fbeaa948b4a2b7842468f868b52f90906a46480",
+   "base_parse": {
+    "allocations": 55,
+    "bytes": 13636,
+    "peak": 10907,
+    "nodes": 0,
+    "median_ns": 5458
+   },
+   "parse": {
+    "allocations": 55,
+    "bytes": 13636,
+    "peak": 10907,
+    "nodes": 0,
+    "median_ns": 5375
+   },
+   "index": {
+    "allocations": 73,
+    "bytes": 27300,
+    "peak": 17519,
+    "nodes": 34,
+    "median_ns": 9209
+   }
+  },
+  "benchmarks/fixtures/ashe/async_join_error_sync_baseline.ashe": {
+   "bytes": 78,
+   "sha256": "ded3291ece12420fe58b37fcd07eb38241b23eace3c342db17c589ebec6e7271",
+   "base_parse": {
+    "allocations": 27,
+    "bytes": 6133,
+    "peak": 4169,
+    "nodes": 0,
+    "median_ns": 2250
+   },
+   "parse": {
+    "allocations": 27,
+    "bytes": 6133,
+    "peak": 4169,
+    "nodes": 0,
+    "median_ns": 2458
+   },
+   "index": {
+    "allocations": 38,
+    "bytes": 10021,
+    "peak": 6009,
+    "nodes": 12,
+    "median_ns": 3584
+   }
+  },
+  "benchmarks/fixtures/ashe/async_replay_failure.ashe": {
+   "bytes": 526,
+   "sha256": "4eb399b67eb6ddb5dd6402b9d92ca33ac4f4b651cd2f16a19b927d132fa82229",
+   "base_parse": {
+    "allocations": 81,
+    "bytes": 19911,
+    "peak": 14328,
+    "nodes": 0,
+    "median_ns": 8292
+   },
+   "parse": {
+    "allocations": 81,
+    "bytes": 19911,
+    "peak": 14328,
+    "nodes": 0,
+    "median_ns": 8125
+   },
+   "index": {
+    "allocations": 100,
+    "bytes": 37847,
+    "peak": 22564,
+    "nodes": 53,
+    "median_ns": 13667
+   }
+  },
+  "benchmarks/fixtures/ashe/async_replay_failure_sync_baseline.ashe": {
+   "bytes": 119,
+   "sha256": "a81d9531a8ca68e7cfe325708997b29f2e92532b7586c0035735f84773a7986e",
+   "base_parse": {
+    "allocations": 36,
+    "bytes": 6957,
+    "peak": 4521,
+    "nodes": 0,
+    "median_ns": 3166
+   },
+   "parse": {
+    "allocations": 36,
+    "bytes": 6957,
+    "peak": 4521,
+    "nodes": 0,
+    "median_ns": 3083
+   },
+   "index": {
+    "allocations": 48,
+    "bytes": 11229,
+    "peak": 6649,
+    "nodes": 15,
+    "median_ns": 4958
+   }
+  },
+  "benchmarks/fixtures/ashe/async_task.ashe": {
+   "bytes": 166,
+   "sha256": "857df0644564d7a33284719d2e61a19f3dbbbdf738d9c475edd02d589c20b1aa",
+   "base_parse": {
+    "allocations": 35,
+    "bytes": 10568,
+    "peak": 8276,
+    "nodes": 0,
+    "median_ns": 3333
+   },
+   "parse": {
+    "allocations": 35,
+    "bytes": 10568,
+    "peak": 8276,
+    "nodes": 0,
+    "median_ns": 3375
+   },
+   "index": {
+    "allocations": 50,
+    "bytes": 18664,
+    "peak": 11432,
+    "nodes": 21,
+    "median_ns": 6166
+   }
+  },
+  "benchmarks/fixtures/ashe/async_task_error.ashe": {
+   "bytes": 301,
+   "sha256": "dd68dc868d571bd88be073cf585183baa2aabf94a5919762f59edca89265861a",
+   "base_parse": {
+    "allocations": 52,
+    "bytes": 13936,
+    "peak": 11210,
+    "nodes": 0,
+    "median_ns": 5334
+   },
+   "parse": {
+    "allocations": 52,
+    "bytes": 13936,
+    "peak": 11210,
+    "nodes": 0,
+    "median_ns": 6125
+   },
+   "index": {
+    "allocations": 70,
+    "bytes": 27600,
+    "peak": 18246,
+    "nodes": 35,
+    "median_ns": 9084
+   }
+  },
+  "benchmarks/fixtures/ashe/async_task_error_sync_baseline.ashe": {
+   "bytes": 60,
+   "sha256": "7493922f5511d92633be1ab88d44248274242fc8cd52d5a4b07aba1b5f59bbc5",
+   "base_parse": {
+    "allocations": 20,
+    "bytes": 4612,
+    "peak": 3456,
+    "nodes": 0,
+    "median_ns": 1833
+   },
+   "parse": {
+    "allocations": 20,
+    "bytes": 4612,
+    "peak": 3456,
+    "nodes": 0,
+    "median_ns": 1958
+   },
+   "index": {
+    "allocations": 30,
+    "bytes": 7540,
+    "peak": 5104,
+    "nodes": 9,
+    "median_ns": 2875
+   }
+  },
+  "benchmarks/fixtures/ashe/async_task_sync_baseline.ashe": {
+   "bytes": 97,
+   "sha256": "3f6b061679ec1f9910557eb94e2662e55cd3e49ebee3e797d7bd17bf00228bd9",
+   "base_parse": {
+    "allocations": 31,
+    "bytes": 7115,
+    "peak": 5590,
+    "nodes": 0,
+    "median_ns": 2792
+   },
+   "parse": {
+    "allocations": 31,
+    "bytes": 7115,
+    "peak": 5590,
+    "nodes": 0,
+    "median_ns": 2833
+   },
+   "index": {
+    "allocations": 43,
+    "bytes": 11627,
+    "peak": 7530,
+    "nodes": 16,
+    "median_ns": 4083
+   }
+  },
+  "benchmarks/fixtures/ashe/async_taskgroup.ashe": {
+   "bytes": 155,
+   "sha256": "697ccea24538f76489046b8216cd1567c06135a7a12f267076b268a175ed71f6",
+   "base_parse": {
+    "allocations": 34,
+    "bytes": 9586,
+    "peak": 7293,
+    "nodes": 0,
+    "median_ns": 3208
+   },
+   "parse": {
+    "allocations": 34,
+    "bytes": 9586,
+    "peak": 7293,
+    "nodes": 0,
+    "median_ns": 3250
+   },
+   "index": {
+    "allocations": 48,
+    "bytes": 17554,
+    "peak": 10385,
+    "nodes": 20,
+    "median_ns": 5333
+   }
+  },
+  "benchmarks/fixtures/ashe/async_taskgroup_32.ashe": {
+   "bytes": 1250,
+   "sha256": "694be703bd89c2cd327782d4591ca11ae391fbac7a5b3b99bb6d3acd0104dcf9",
+   "base_parse": {
+    "allocations": 119,
+    "bytes": 31673,
+    "peak": 19125,
+    "nodes": 0,
+    "median_ns": 12542
+   },
+   "parse": {
+    "allocations": 119,
+    "bytes": 31673,
+    "peak": 19125,
+    "nodes": 0,
+    "median_ns": 12583
+   },
+   "index": {
+    "allocations": 143,
+    "bytes": 92777,
+    "peak": 52441,
+    "nodes": 138,
+    "median_ns": 24458
+   }
+  },
+  "benchmarks/fixtures/ashe/async_taskgroup_32_sync_baseline.ashe": {
+   "bytes": 95,
+   "sha256": "9a96e77e7014339e5996ba49b8daf93c13e380c49b5cb4238cf37f2a8838dbb6",
+   "base_parse": {
+    "allocations": 22,
+    "bytes": 5615,
+    "peak": 4939,
+    "nodes": 0,
+    "median_ns": 2334
+   },
+   "parse": {
+    "allocations": 22,
+    "bytes": 5615,
+    "peak": 4939,
+    "nodes": 0,
+    "median_ns": 2417
+   },
+   "index": {
+    "allocations": 34,
+    "bytes": 10127,
+    "peak": 6879,
+    "nodes": 14,
+    "median_ns": 4750
+   }
+  },
+  "benchmarks/fixtures/ashe/async_taskgroup_8.ashe": {
+   "bytes": 364,
+   "sha256": "e0cc49a555822d0e48f22cc86f7d88f3252bf22dd8affe512e456fbdfdec96de",
+   "base_parse": {
+    "allocations": 44,
+    "bytes": 12595,
+    "peak": 8687,
+    "nodes": 0,
+    "median_ns": 5792
+   },
+   "parse": {
+    "allocations": 44,
+    "bytes": 12595,
+    "peak": 8687,
+    "nodes": 0,
+    "median_ns": 5709
+   },
+   "index": {
+    "allocations": 62,
+    "bytes": 29827,
+    "peak": 15859,
+    "nodes": 42,
+    "median_ns": 9750
+   }
+  },
+  "benchmarks/fixtures/ashe/async_taskgroup_8_sync_baseline.ashe": {
+   "bytes": 94,
+   "sha256": "652755ce081ab48d2f092ef404670556fa5c3088858f2ada2915b8928f7eec34",
+   "base_parse": {
+    "allocations": 22,
+    "bytes": 5614,
+    "peak": 4938,
+    "nodes": 0,
+    "median_ns": 2334
+   },
+   "parse": {
+    "allocations": 22,
+    "bytes": 5614,
+    "peak": 4938,
+    "nodes": 0,
+    "median_ns": 2500
+   },
+   "index": {
+    "allocations": 34,
+    "bytes": 10126,
+    "peak": 6878,
+    "nodes": 14,
+    "median_ns": 3917
+   }
+  },
+  "benchmarks/fixtures/ashe/async_taskgroup_sync_baseline.ashe": {
+   "bytes": 97,
+   "sha256": "3f6b061679ec1f9910557eb94e2662e55cd3e49ebee3e797d7bd17bf00228bd9",
+   "base_parse": {
+    "allocations": 31,
+    "bytes": 7115,
+    "peak": 5590,
+    "nodes": 0,
+    "median_ns": 2791
+   },
+   "parse": {
+    "allocations": 31,
+    "bytes": 7115,
+    "peak": 5590,
+    "nodes": 0,
+    "median_ns": 2833
+   },
+   "index": {
+    "allocations": 43,
+    "bytes": 11627,
+    "peak": 7530,
+    "nodes": 16,
+    "median_ns": 3958
+   }
+  },
+  "benchmarks/fixtures/ashe/async_taskgroup_work.ashe": {
+   "bytes": 580,
+   "sha256": "bb6623456b6d90ef80fb1539c2333de47c9b7a3c6e7d2a75e8adb78e4b37066f",
+   "base_parse": {
+    "allocations": 116,
+    "bytes": 28968,
+    "peak": 18088,
+    "nodes": 0,
+    "median_ns": 8917
+   },
+   "parse": {
+    "allocations": 116,
+    "bytes": 28968,
+    "peak": 18088,
+    "nodes": 0,
+    "median_ns": 9584
+   },
+   "index": {
+    "allocations": 138,
+    "bytes": 62792,
+    "peak": 31804,
+    "nodes": 81,
+    "median_ns": 16375
+   }
+  },
+  "benchmarks/fixtures/ashe/async_taskgroup_work_sync_baseline.ashe": {
+   "bytes": 267,
+   "sha256": "2b194f3d558b0efbe48ce13cc1630ca1e88418bce78f8109345718316e781532",
+   "base_parse": {
+    "allocations": 98,
+    "bytes": 24465,
+    "peak": 14391,
+    "nodes": 0,
+    "median_ns": 7500
+   },
+   "parse": {
+    "allocations": 98,
+    "bytes": 24465,
+    "peak": 14391,
+    "nodes": 0,
+    "median_ns": 6958
+   },
+   "index": {
+    "allocations": 117,
+    "bytes": 41825,
+    "peak": 22051,
+    "nodes": 53,
+    "median_ns": 11334
+   }
+  },
+  "benchmarks/fixtures/ashe/collections.ashe": {
+   "bytes": 129,
+   "sha256": "d6379109f4c901683dd66667fed203b2ff3d499c8f616ed6a10e61848e08ac7e",
+   "base_parse": {
+    "allocations": 51,
+    "bytes": 7512,
+    "peak": 4866,
+    "nodes": 0,
+    "median_ns": 4750
+   },
+   "parse": {
+    "allocations": 51,
+    "bytes": 7512,
+    "peak": 4866,
+    "nodes": 0,
+    "median_ns": 5083
+   },
+   "index": {
+    "allocations": 65,
+    "bytes": 14136,
+    "peak": 8386,
+    "nodes": 23,
+    "median_ns": 6708
+   }
+  },
+  "benchmarks/fixtures/ashe/core.ashe": {
+   "bytes": 686,
+   "sha256": "b852e3497b84bd2d5754d5477519eb3f9c46216c6db86977502d741742a67ee9",
+   "base_parse": {
+    "allocations": 142,
+    "bytes": 34824,
+    "peak": 23916,
+    "nodes": 0,
+    "median_ns": 12708
+   },
+   "parse": {
+    "allocations": 142,
+    "bytes": 34824,
+    "peak": 23916,
+    "nodes": 0,
+    "median_ns": 13416
+   },
+   "index": {
+    "allocations": 169,
+    "bytes": 75316,
+    "peak": 43648,
+    "nodes": 87,
+    "median_ns": 22209
+   }
+  },
+  "benchmarks/fixtures/ashe/errors.ashe": {
+   "bytes": 263,
+   "sha256": "3b85fa4fed9bebda7ee35e4b66a560adbf51397230d2f3bf1dabd1bcf71c9328",
+   "base_parse": {
+    "allocations": 87,
+    "bytes": 18996,
+    "peak": 12804,
+    "nodes": 0,
+    "median_ns": 7750
+   },
+   "parse": {
+    "allocations": 87,
+    "bytes": 18996,
+    "peak": 12804,
+    "nodes": 0,
+    "median_ns": 18500
+   },
+   "index": {
+    "allocations": 108,
+    "bytes": 36192,
+    "peak": 19344,
+    "nodes": 37,
+    "median_ns": 10917
+   }
+  },
+  "benchmarks/fixtures/ashe/performance.ashe": {
+   "bytes": 209,
+   "sha256": "852c60d6a640ccd32fbb76378f52d04680cec5b543b30789961dc39660a4440a",
+   "base_parse": {
+    "allocations": 50,
+    "bytes": 9899,
+    "peak": 7289,
+    "nodes": 0,
+    "median_ns": 4500
+   },
+   "parse": {
+    "allocations": 50,
+    "bytes": 9899,
+    "peak": 7289,
+    "nodes": 0,
+    "median_ns": 4958
+   },
+   "index": {
+    "allocations": 67,
+    "bytes": 22811,
+    "peak": 13637,
+    "nodes": 36,
+    "median_ns": 8209
+   }
+  },
+  "benchmarks/fixtures/async-cleanup-dwarf-debug.ashe": {
+   "bytes": 384,
+   "sha256": "a085b26b2a2f155146869fa6a5b616c2cf207f3c8031aeb158da6c2272d9eaa3",
+   "base_parse": {
+    "allocations": 74,
+    "bytes": 17968,
+    "peak": 11883,
+    "nodes": 0,
+    "median_ns": 8000
+   },
+   "parse": {
+    "allocations": 74,
+    "bytes": 17968,
+    "peak": 11883,
+    "nodes": 0,
+    "median_ns": 7333
+   },
+   "index": {
+    "allocations": 92,
+    "bytes": 35632,
+    "peak": 19911,
+    "nodes": 54,
+    "median_ns": 11458
+   }
+  },
+  "benchmarks/fixtures/async-throws-cleanup-64.ashe": {
+   "bytes": 4548,
+   "sha256": "2092768dac999df1f1f3ef2edb6769cccddf9d97fe54bd5b10a4647f32625862",
+   "base_parse": {
+    "allocations": 1007,
+    "bytes": 198271,
+    "peak": 100799,
+    "nodes": 0,
+    "median_ns": 60167
+   },
+   "parse": {
+    "allocations": 1007,
+    "bytes": 198271,
+    "peak": 100799,
+    "nodes": 0,
+    "median_ns": 60958
+   },
+   "index": {
+    "allocations": 1042,
+    "bytes": 435231,
+    "peak": 224683,
+    "nodes": 605,
+    "median_ns": 100708
+   }
+  },
+  "benchmarks/fixtures/ffi/foreign_call.ashe": {
+   "bytes": 251,
+   "sha256": "03ddf73af7017639bd5e42b1f1fd689eaf3666c8cb6dea6e824b8630e472a572",
+   "base_parse": {
+    "allocations": 52,
+    "bytes": 11291,
+    "peak": 8993,
+    "nodes": 0,
+    "median_ns": 5917
+   },
+   "parse": {
+    "allocations": 52,
+    "bytes": 11291,
+    "peak": 8993,
+    "nodes": 0,
+    "median_ns": 5459
+   },
+   "index": {
+    "allocations": 69,
+    "bytes": 23803,
+    "peak": 15265,
+    "nodes": 36,
+    "median_ns": 8334
+   }
+  },
+  "benchmarks/fixtures/ffi/native_call.ashe": {
+   "bytes": 215,
+   "sha256": "498ecfcf8a20591be26ca434bd2f882f8dec130c16f7176c4979fab0b12107d0",
+   "base_parse": {
+    "allocations": 47,
+    "bytes": 9782,
+    "peak": 7913,
+    "nodes": 0,
+    "median_ns": 4875
+   },
+   "parse": {
+    "allocations": 47,
+    "bytes": 9782,
+    "peak": 7913,
+    "nodes": 0,
+    "median_ns": 5125
+   },
+   "index": {
+    "allocations": 65,
+    "bytes": 22822,
+    "peak": 13904,
+    "nodes": 36,
+    "median_ns": 7958
+   }
+  },
+  "benchmarks/fixtures/packages/v0.5-foundation/Sources/main.ashe": {
+   "bytes": 212,
+   "sha256": "f066e69f92a27dfc97292b0d947e97e8866958754c9deff0c4bf73e563a64050",
+   "base_parse": {
+    "allocations": 98,
+    "bytes": 12870,
+    "peak": 6547,
+    "nodes": 0,
+    "median_ns": 7041
+   },
+   "parse": {
+    "allocations": 98,
+    "bytes": 12870,
+    "peak": 6547,
+    "nodes": 0,
+    "median_ns": 8375
+   },
+   "index": {
+    "allocations": 115,
+    "bytes": 26214,
+    "peak": 13331,
+    "nodes": 34,
+    "median_ns": 9500
+   }
+  },
+  "benchmarks/fixtures/packages/v0.5-foundation/Tests/Arithmetic.ashe": {
+   "bytes": 31,
+   "sha256": "7391b3bfe307d83c1f5c20a03310e2bd5a91a44e248a220dfc5e45fb96b81979",
+   "base_parse": {
+    "allocations": 19,
+    "bytes": 4081,
+    "peak": 3243,
+    "nodes": 0,
+    "median_ns": 1625
+   },
+   "parse": {
+    "allocations": 19,
+    "bytes": 4081,
+    "peak": 3243,
+    "nodes": 0,
+    "median_ns": 1542
+   },
+   "index": {
+    "allocations": 28,
+    "bytes": 6145,
+    "peak": 4411,
+    "nodes": 8,
+    "median_ns": 3042
+   }
+  },
+  "benchmarks/fixtures/packages/v0.5-foundation/Tests/Text.ashe": {
+   "bytes": 45,
+   "sha256": "a08646a64cb129b24ce1730d2ae3782c966d68fbe59f1c9201858fa4f9872e21",
+   "base_parse": {
+    "allocations": 15,
+    "bytes": 3894,
+    "peak": 3130,
+    "nodes": 0,
+    "median_ns": 1458
+   },
+   "parse": {
+    "allocations": 15,
+    "bytes": 3894,
+    "peak": 3130,
+    "nodes": 0,
+    "median_ns": 1375
+   },
+   "index": {
+    "allocations": 24,
+    "bytes": 5862,
+    "peak": 4202,
+    "nodes": 6,
+    "median_ns": 2875
+   }
+  },
+  "benchmarks/fixtures/performance/ashe/checked_sum.ashe": {
+   "bytes": 212,
+   "sha256": "9b91771c58b2fe276b661868cac2c5b44f2d153c416c75d1210b59ea21e0b8f6",
+   "base_parse": {
+    "allocations": 50,
+    "bytes": 9908,
+    "peak": 7292,
+    "nodes": 0,
+    "median_ns": 5333
+   },
+   "parse": {
+    "allocations": 50,
+    "bytes": 9908,
+    "peak": 7292,
+    "nodes": 0,
+    "median_ns": 5166
+   },
+   "index": {
+    "allocations": 67,
+    "bytes": 22820,
+    "peak": 13640,
+    "nodes": 36,
+    "median_ns": 8041
+   }
+  },
+  "benchmarks/fixtures/rust_string_adapter/Bridge.ashe": {
+   "bytes": 240,
+   "sha256": "730fa2f811644ef1246293c039a0529897ffd8510646866c039872f905ee9171",
+   "base_parse": {
+    "allocations": 23,
+    "bytes": 5323,
+    "peak": 4618,
+    "nodes": 0,
+    "median_ns": 2708
+   },
+   "parse": {
+    "allocations": 23,
+    "bytes": 5323,
+    "peak": 4618,
+    "nodes": 0,
+    "median_ns": 2916
+   },
+   "index": {
+    "allocations": 37,
+    "bytes": 10503,
+    "peak": 7462,
+    "nodes": 14,
+    "median_ns": 6333
+   }
+  },
+  "benchmarks/fixtures/rust_string_adapter/main.ashe": {
+   "bytes": 777,
+   "sha256": "8c59ce919956ca109f6fe1e672510e948a2347488d590ad5c26f27f462261337",
+   "base_parse": {
+    "allocations": 103,
+    "bytes": 26553,
+    "peak": 19640,
+    "nodes": 0,
+    "median_ns": 11209
+   },
+   "parse": {
+    "allocations": 103,
+    "bytes": 26553,
+    "peak": 19640,
+    "nodes": 0,
+    "median_ns": 11666
+   },
+   "index": {
+    "allocations": 123,
+    "bytes": 52313,
+    "peak": 32632,
+    "nodes": 71,
+    "median_ns": 18042
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/array_copy.canonical-commented.ashe": {
+   "bytes": 208,
+   "sha256": "9cb3412de618de8a5de723232f83b2075a8e33b3da44209502d63e0e76b42478",
+   "base_parse": {
+    "allocations": 41,
+    "bytes": 6486,
+    "peak": 4466,
+    "nodes": 0,
+    "median_ns": 4625
+   },
+   "parse": {
+    "allocations": 41,
+    "bytes": 6486,
+    "peak": 4466,
+    "nodes": 0,
+    "median_ns": 4542
+   },
+   "index": {
+    "allocations": 55,
+    "bytes": 13062,
+    "peak": 7938,
+    "nodes": 21,
+    "median_ns": 6750
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/array_copy.canonical.ashe": {
+   "bytes": 147,
+   "sha256": "5238b356e4430efe28c0c8a09830bdbd7072a71c472a89ef1b194ec0de40ef3b",
+   "base_parse": {
+    "allocations": 41,
+    "bytes": 6486,
+    "peak": 4466,
+    "nodes": 0,
+    "median_ns": 4458
+   },
+   "parse": {
+    "allocations": 41,
+    "bytes": 6486,
+    "peak": 4466,
+    "nodes": 0,
+    "median_ns": 4417
+   },
+   "index": {
+    "allocations": 55,
+    "bytes": 13062,
+    "peak": 7938,
+    "nodes": 21,
+    "median_ns": 5459
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/array_copy.compact-commented.ashe": {
+   "bytes": 185,
+   "sha256": "f01da6620fa97fd8cbe90013897ddd75cc58bea03b3786e32bff096d99569369",
+   "base_parse": {
+    "allocations": 41,
+    "bytes": 6486,
+    "peak": 4466,
+    "nodes": 0,
+    "median_ns": 4208
+   },
+   "parse": {
+    "allocations": 41,
+    "bytes": 6486,
+    "peak": 4466,
+    "nodes": 0,
+    "median_ns": 4709
+   },
+   "index": {
+    "allocations": 55,
+    "bytes": 13062,
+    "peak": 7938,
+    "nodes": 21,
+    "median_ns": 6417
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/array_copy.compact.ashe": {
+   "bytes": 124,
+   "sha256": "61112819167b32512c99cb583ad58e3117cfec716e4a9c2e1439ff8215d68cd6",
+   "base_parse": {
+    "allocations": 41,
+    "bytes": 6486,
+    "peak": 4466,
+    "nodes": 0,
+    "median_ns": 4125
+   },
+   "parse": {
+    "allocations": 41,
+    "bytes": 6486,
+    "peak": 4466,
+    "nodes": 0,
+    "median_ns": 4625
+   },
+   "index": {
+    "allocations": 55,
+    "bytes": 13062,
+    "peak": 7938,
+    "nodes": 21,
+    "median_ns": 6541
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/generics.canonical-commented.ashe": {
+   "bytes": 512,
+   "sha256": "67bdf2b807f485322357c546f086b089caa5e878aab84a159b840316eeda0912",
+   "base_parse": {
+    "allocations": 98,
+    "bytes": 19888,
+    "peak": 12935,
+    "nodes": 0,
+    "median_ns": 9041
+   },
+   "parse": {
+    "allocations": 98,
+    "bytes": 19888,
+    "peak": 12935,
+    "nodes": 0,
+    "median_ns": 10167
+   },
+   "index": {
+    "allocations": 117,
+    "bytes": 37584,
+    "peak": 20931,
+    "nodes": 57,
+    "median_ns": 13958
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/generics.canonical.ashe": {
+   "bytes": 443,
+   "sha256": "2375178c390ed7743751a8f0ace4a19a98863a2e5ca126e38328531a778943cd",
+   "base_parse": {
+    "allocations": 98,
+    "bytes": 19888,
+    "peak": 12935,
+    "nodes": 0,
+    "median_ns": 9667
+   },
+   "parse": {
+    "allocations": 98,
+    "bytes": 19888,
+    "peak": 12935,
+    "nodes": 0,
+    "median_ns": 9500
+   },
+   "index": {
+    "allocations": 117,
+    "bytes": 37584,
+    "peak": 20931,
+    "nodes": 57,
+    "median_ns": 13542
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/generics.compact-commented.ashe": {
+   "bytes": 425,
+   "sha256": "d4613679c2d02beb236a81f49f88c752355c947e4b8155356f3ea31444cf1894",
+   "base_parse": {
+    "allocations": 98,
+    "bytes": 19888,
+    "peak": 12935,
+    "nodes": 0,
+    "median_ns": 9625
+   },
+   "parse": {
+    "allocations": 98,
+    "bytes": 19888,
+    "peak": 12935,
+    "nodes": 0,
+    "median_ns": 9083
+   },
+   "index": {
+    "allocations": 117,
+    "bytes": 37584,
+    "peak": 20931,
+    "nodes": 57,
+    "median_ns": 12334
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/generics.compact.ashe": {
+   "bytes": 356,
+   "sha256": "7f20425489ff10f4c29a384e4f0a9305c68bd1b03b1f81e16e6727b42be8e9aa",
+   "base_parse": {
+    "allocations": 98,
+    "bytes": 19888,
+    "peak": 12935,
+    "nodes": 0,
+    "median_ns": 9375
+   },
+   "parse": {
+    "allocations": 98,
+    "bytes": 19888,
+    "peak": 12935,
+    "nodes": 0,
+    "median_ns": 8291
+   },
+   "index": {
+    "allocations": 117,
+    "bytes": 37584,
+    "peak": 20931,
+    "nodes": 57,
+    "median_ns": 12417
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/invoice.canonical-commented.ashe": {
+   "bytes": 650,
+   "sha256": "47249c7ab23d761b1ff396f58809cfbf483a0bae8fbb8bfff1b6707110e44e4e",
+   "base_parse": {
+    "allocations": 128,
+    "bytes": 27415,
+    "peak": 18045,
+    "nodes": 0,
+    "median_ns": 12125
+   },
+   "parse": {
+    "allocations": 128,
+    "bytes": 27415,
+    "peak": 18045,
+    "nodes": 0,
+    "median_ns": 11833
+   },
+   "index": {
+    "allocations": 151,
+    "bytes": 61651,
+    "peak": 32597,
+    "nodes": 85,
+    "median_ns": 19375
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/invoice.canonical.ashe": {
+   "bytes": 597,
+   "sha256": "aaa2c4f85d2705b0ac24eeae8cc304664cbe0dafb188d259d1752b759b4c5ca4",
+   "base_parse": {
+    "allocations": 128,
+    "bytes": 27415,
+    "peak": 18045,
+    "nodes": 0,
+    "median_ns": 11500
+   },
+   "parse": {
+    "allocations": 128,
+    "bytes": 27415,
+    "peak": 18045,
+    "nodes": 0,
+    "median_ns": 11458
+   },
+   "index": {
+    "allocations": 151,
+    "bytes": 61651,
+    "peak": 32597,
+    "nodes": 85,
+    "median_ns": 19041
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/invoice.compact-commented.ashe": {
+   "bytes": 557,
+   "sha256": "f250aa2e736243050df12f935f1ba3b1cd6e8dc4b46e986ffe8946ff1e18e732",
+   "base_parse": {
+    "allocations": 128,
+    "bytes": 27415,
+    "peak": 18045,
+    "nodes": 0,
+    "median_ns": 10542
+   },
+   "parse": {
+    "allocations": 128,
+    "bytes": 27415,
+    "peak": 18045,
+    "nodes": 0,
+    "median_ns": 11250
+   },
+   "index": {
+    "allocations": 151,
+    "bytes": 61651,
+    "peak": 32597,
+    "nodes": 85,
+    "median_ns": 18042
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/invoice.compact.ashe": {
+   "bytes": 504,
+   "sha256": "407a00aa87875ed3db90206d7434d33df7cd4b186ed19e34c03981aa6a3cc8b9",
+   "base_parse": {
+    "allocations": 128,
+    "bytes": 27415,
+    "peak": 18045,
+    "nodes": 0,
+    "median_ns": 11292
+   },
+   "parse": {
+    "allocations": 128,
+    "bytes": 27415,
+    "peak": 18045,
+    "nodes": 0,
+    "median_ns": 10667
+   },
+   "index": {
+    "allocations": 151,
+    "bytes": 61651,
+    "peak": 32597,
+    "nodes": 85,
+    "median_ns": 17417
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/protocols.canonical-commented.ashe": {
+   "bytes": 316,
+   "sha256": "b88759359a249229837df003cebd00e8db125d3ae36c2ebfefa5161a7cd7e8ce",
+   "base_parse": {
+    "allocations": 63,
+    "bytes": 11901,
+    "peak": 9736,
+    "nodes": 0,
+    "median_ns": 6666
+   },
+   "parse": {
+    "allocations": 63,
+    "bytes": 11901,
+    "peak": 9736,
+    "nodes": 0,
+    "median_ns": 6458
+   },
+   "index": {
+    "allocations": 80,
+    "bytes": 22313,
+    "peak": 14106,
+    "nodes": 29,
+    "median_ns": 9709
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/protocols.canonical.ashe": {
+   "bytes": 246,
+   "sha256": "862fb4a881aa392e0f5e9c518492658edc468da390a4c7f3d13af29cdf20cf72",
+   "base_parse": {
+    "allocations": 63,
+    "bytes": 11901,
+    "peak": 9736,
+    "nodes": 0,
+    "median_ns": 6375
+   },
+   "parse": {
+    "allocations": 63,
+    "bytes": 11901,
+    "peak": 9736,
+    "nodes": 0,
+    "median_ns": 5958
+   },
+   "index": {
+    "allocations": 80,
+    "bytes": 22313,
+    "peak": 14106,
+    "nodes": 29,
+    "median_ns": 9083
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/protocols.compact-commented.ashe": {
+   "bytes": 274,
+   "sha256": "3e60d64e67836791d2ec6c0394fb877e317678fd27884bb78fedafa17c2c03d3",
+   "base_parse": {
+    "allocations": 63,
+    "bytes": 11901,
+    "peak": 9736,
+    "nodes": 0,
+    "median_ns": 6459
+   },
+   "parse": {
+    "allocations": 63,
+    "bytes": 11901,
+    "peak": 9736,
+    "nodes": 0,
+    "median_ns": 5916
+   },
+   "index": {
+    "allocations": 80,
+    "bytes": 22313,
+    "peak": 14106,
+    "nodes": 29,
+    "median_ns": 9167
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/protocols.compact.ashe": {
+   "bytes": 204,
+   "sha256": "786a6fb18179fb03ce7c7dd0ed8c9891c85d83184d27e7edccaf5401dc2e6b05",
+   "base_parse": {
+    "allocations": 63,
+    "bytes": 11901,
+    "peak": 9736,
+    "nodes": 0,
+    "median_ns": 6459
+   },
+   "parse": {
+    "allocations": 63,
+    "bytes": 11901,
+    "peak": 9736,
+    "nodes": 0,
+    "median_ns": 5583
+   },
+   "index": {
+    "allocations": 80,
+    "bytes": 22313,
+    "peak": 14106,
+    "nodes": 29,
+    "median_ns": 8583
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/summary.canonical-commented.ashe": {
+   "bytes": 268,
+   "sha256": "70b306ffe76a4b3ea9d8cdb84f738cee5018a4c07375f74f3a0538464d4b7d33",
+   "base_parse": {
+    "allocations": 57,
+    "bytes": 10730,
+    "peak": 7918,
+    "nodes": 0,
+    "median_ns": 5666
+   },
+   "parse": {
+    "allocations": 57,
+    "bytes": 10730,
+    "peak": 7918,
+    "nodes": 0,
+    "median_ns": 5667
+   },
+   "index": {
+    "allocations": 72,
+    "bytes": 19706,
+    "peak": 11565,
+    "nodes": 31,
+    "median_ns": 8250
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/summary.canonical.ashe": {
+   "bytes": 210,
+   "sha256": "c59a6ab37bd92a1d1a20df3dfb8fac8a713bf1575bc0430fe393112b902bae9d",
+   "base_parse": {
+    "allocations": 57,
+    "bytes": 10730,
+    "peak": 7918,
+    "nodes": 0,
+    "median_ns": 5709
+   },
+   "parse": {
+    "allocations": 57,
+    "bytes": 10730,
+    "peak": 7918,
+    "nodes": 0,
+    "median_ns": 5417
+   },
+   "index": {
+    "allocations": 72,
+    "bytes": 19706,
+    "peak": 11565,
+    "nodes": 31,
+    "median_ns": 7292
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/summary.compact-commented.ashe": {
+   "bytes": 236,
+   "sha256": "6eb40591d0028f9b7c7c1da881ebea3828d590d954c2f65047b53a9a2f10df4b",
+   "base_parse": {
+    "allocations": 57,
+    "bytes": 10730,
+    "peak": 7918,
+    "nodes": 0,
+    "median_ns": 6333
+   },
+   "parse": {
+    "allocations": 57,
+    "bytes": 10730,
+    "peak": 7918,
+    "nodes": 0,
+    "median_ns": 5667
+   },
+   "index": {
+    "allocations": 72,
+    "bytes": 19706,
+    "peak": 11565,
+    "nodes": 31,
+    "median_ns": 8000
+   }
+  },
+  "benchmarks/fixtures/tokenizer/ashe/summary.compact.ashe": {
+   "bytes": 178,
+   "sha256": "830bcb589dab3da6692dc719b8d7e633b6a63582ef81b6219142baf411591666",
+   "base_parse": {
+    "allocations": 57,
+    "bytes": 10730,
+    "peak": 7918,
+    "nodes": 0,
+    "median_ns": 5667
+   },
+   "parse": {
+    "allocations": 57,
+    "bytes": 10730,
+    "peak": 7918,
+    "nodes": 0,
+    "median_ns": 5917
+   },
+   "index": {
+    "allocations": 72,
+    "bytes": 19706,
+    "peak": 11565,
+    "nodes": 31,
+    "median_ns": 7667
+   }
+  },
+  "crates/ashe-cli/tests/fixtures/exactly_matrix.ashe": {
+   "bytes": 19326,
+   "sha256": "65d7c82ac170e0ddd95314d949dcf61bcd729a817120ebd1eb155356dc780e4f",
+   "base_parse": {
+    "allocations": 8610,
+    "bytes": 1756627,
+    "peak": 705711,
+    "nodes": 0,
+    "median_ns": 415458
+   },
+   "parse": {
+    "allocations": 8610,
+    "bytes": 1756627,
+    "peak": 705711,
+    "nodes": 0,
+    "median_ns": 412042
+   },
+   "index": {
+    "allocations": 8649,
+    "bytes": 3064179,
+    "peak": 1335615,
+    "nodes": 3229,
+    "median_ns": 604292
+   }
+  },
+  "crates/ashe-loader/std/Collections.ashe": {
+   "bytes": 211,
+   "sha256": "593fcfdcb510d067afc7ab519baf2f0968353f1c067c0793a500b59500a6e80c",
+   "base_parse": {
+    "allocations": 47,
+    "bytes": 10102,
+    "peak": 8655,
+    "nodes": 0,
+    "median_ns": 4917
+   },
+   "parse": {
+    "allocations": 47,
+    "bytes": 10102,
+    "peak": 8655,
+    "nodes": 0,
+    "median_ns": 5000
+   },
+   "index": {
+    "allocations": 64,
+    "bytes": 20562,
+    "peak": 14086,
+    "nodes": 32,
+    "median_ns": 8166
+   }
+  },
+  "crates/ashe-loader/std/Math.ashe": {
+   "bytes": 341,
+   "sha256": "dba3a660799a47ed818e340349a56dbe7c82522a8488b85134559a90013ff185",
+   "base_parse": {
+    "allocations": 56,
+    "bytes": 15464,
+    "peak": 12476,
+    "nodes": 0,
+    "median_ns": 5500
+   },
+   "parse": {
+    "allocations": 56,
+    "bytes": 15464,
+    "peak": 12476,
+    "nodes": 0,
+    "median_ns": 7125
+   },
+   "index": {
+    "allocations": 75,
+    "bytes": 32836,
+    "peak": 20210,
+    "nodes": 49,
+    "median_ns": 26417
+   }
+  },
+  "crates/ashe-loader/std/Text.ashe": {
+   "bytes": 317,
+   "sha256": "3fff4b2b5da9473d101433a71aeea3c69088de6f4a4e6c099ca72fba74fc25c6",
+   "base_parse": {
+    "allocations": 41,
+    "bytes": 10631,
+    "peak": 9180,
+    "nodes": 0,
+    "median_ns": 4625
+   },
+   "parse": {
+    "allocations": 41,
+    "bytes": 10631,
+    "peak": 9180,
+    "nodes": 0,
+    "median_ns": 11875
+   },
+   "index": {
+    "allocations": 60,
+    "bytes": 24339,
+    "peak": 16256,
+    "nodes": 38,
+    "median_ns": 24792
+   }
+  },
+  "docs/research/experiments/programs/fib.ashe": {
+   "bytes": 109,
+   "sha256": "9471c008c124f0bf83a40ea7ce8b88e80b086aed43abcc4b4c6fc279018f1906",
+   "base_parse": {
+    "allocations": 62,
+    "bytes": 11703,
+    "peak": 8009,
+    "nodes": 0,
+    "median_ns": 5292
+   },
+   "parse": {
+    "allocations": 62,
+    "bytes": 11703,
+    "peak": 8009,
+    "nodes": 0,
+    "median_ns": 4791
+   },
+   "index": {
+    "allocations": 77,
+    "bytes": 20583,
+    "peak": 12245,
+    "nodes": 32,
+    "median_ns": 6709
+   }
+  },
+  "docs/research/experiments/programs/for_in.ashe": {
+   "bytes": 211,
+   "sha256": "acb91d2e03402b49e02112674412089c85817bc3310c7355e35bb68d095bce4f",
+   "base_parse": {
+    "allocations": 71,
+    "bytes": 17875,
+    "peak": 12716,
+    "nodes": 0,
+    "median_ns": 6500
+   },
+   "parse": {
+    "allocations": 71,
+    "bytes": 17875,
+    "peak": 12716,
+    "nodes": 0,
+    "median_ns": 5708
+   },
+   "index": {
+    "allocations": 90,
+    "bytes": 35571,
+    "peak": 20712,
+    "nodes": 53,
+    "median_ns": 10333
+   }
+  },
+  "docs/research/experiments/programs/sieve.ashe": {
+   "bytes": 244,
+   "sha256": "9a921b3775920d5e77a7e2fab1fddd7805e952c2d4e5d2a5dcf1806bcdb6ce25",
+   "base_parse": {
+    "allocations": 66,
+    "bytes": 16666,
+    "peak": 11921,
+    "nodes": 0,
+    "median_ns": 6666
+   },
+   "parse": {
+    "allocations": 66,
+    "bytes": 16666,
+    "peak": 11921,
+    "nodes": 0,
+    "median_ns": 6625
+   },
+   "index": {
+    "allocations": 85,
+    "bytes": 34266,
+    "peak": 19825,
+    "nodes": 58,
+    "median_ns": 26375
+   }
+  },
+  "docs/research/experiments/programs/strings.ashe": {
+   "bytes": 224,
+   "sha256": "f323b1c343e14cdef97d5cdfdcab1e06d09608cecbcfccddce4015039296fc17",
+   "base_parse": {
+    "allocations": 81,
+    "bytes": 17898,
+    "peak": 12370,
+    "nodes": 0,
+    "median_ns": 7500
+   },
+   "parse": {
+    "allocations": 81,
+    "bytes": 17898,
+    "peak": 12370,
+    "nodes": 0,
+    "median_ns": 19250
+   },
+   "index": {
+    "allocations": 100,
+    "bytes": 35642,
+    "peak": 20418,
+    "nodes": 50,
+    "median_ns": 11042
+   }
+  },
+  "docs/research/experiments/programs/strings_static.ashe": {
+   "bytes": 237,
+   "sha256": "a44ae787981dc5aea2b0caa66db8e4f99f9c28612a6dc0702681316c319a5738",
+   "base_parse": {
+    "allocations": 79,
+    "bytes": 17430,
+    "peak": 12254,
+    "nodes": 0,
+    "median_ns": 7500
+   },
+   "parse": {
+    "allocations": 79,
+    "bytes": 17430,
+    "peak": 12254,
+    "nodes": 0,
+    "median_ns": 18834
+   },
+   "index": {
+    "allocations": 98,
+    "bytes": 35366,
+    "peak": 20494,
+    "nodes": 52,
+    "median_ns": 10666
+   }
+  },
+  "docs/research/experiments/programs/sum.ashe": {
+   "bytes": 225,
+   "sha256": "dda1b266bfe72661508e5e26a9f2a953bed0213f9e95b7c92a48855fbbd5eea2",
+   "base_parse": {
+    "allocations": 77,
+    "bytes": 18075,
+    "peak": 12916,
+    "nodes": 0,
+    "median_ns": 6750
+   },
+   "parse": {
+    "allocations": 77,
+    "bytes": 18075,
+    "peak": 12916,
+    "nodes": 0,
+    "median_ns": 7166
+   },
+   "index": {
+    "allocations": 96,
+    "bytes": 36107,
+    "peak": 21248,
+    "nodes": 57,
+    "median_ns": 10292
+   }
+  },
+  "docs/research/experiments/programs/wide_struct.ashe": {
+   "bytes": 480,
+   "sha256": "35fa59f6e9add08ab5ad4a3835597b82f41c571e63c690028b94dddaf1e01285",
+   "base_parse": {
+    "allocations": 227,
+    "bytes": 47801,
+    "peak": 27758,
+    "nodes": 0,
+    "median_ns": 14125
+   },
+   "parse": {
+    "allocations": 227,
+    "bytes": 47801,
+    "peak": 27758,
+    "nodes": 0,
+    "median_ns": 13917
+   },
+   "index": {
+    "allocations": 253,
+    "bytes": 124057,
+    "peak": 64234,
+    "nodes": 152,
+    "median_ns": 22125
+   }
+  },
+  "examples/v0.2/core_language.ashe": {
+   "bytes": 1041,
+   "sha256": "cd8790f28969cd1d5efbe6e6141484961a0c0efc19e1bac032a689bab6be5220",
+   "base_parse": {
+    "allocations": 236,
+    "bytes": 46932,
+    "peak": 30905,
+    "nodes": 0,
+    "median_ns": 17542
+   },
+   "parse": {
+    "allocations": 236,
+    "bytes": 46932,
+    "peak": 30905,
+    "nodes": 0,
+    "median_ns": 18083
+   },
+   "index": {
+    "allocations": 267,
+    "bytes": 107668,
+    "peak": 64005,
+    "nodes": 133,
+    "median_ns": 31250
+   }
+  },
+  "fuzz/corpus/lexer/hello.ashe": {
+   "bytes": 73,
+   "sha256": "8a91ea9e8ed3c372ed8f374f76fddc8937c049d24cd79aa0c0b8eec7f591216d",
+   "base_parse": {
+    "allocations": 19,
+    "bytes": 4217,
+    "peak": 3405,
+    "nodes": 0,
+    "median_ns": 1958
+   },
+   "parse": {
+    "allocations": 19,
+    "bytes": 4217,
+    "peak": 3405,
+    "nodes": 0,
+    "median_ns": 2000
+   },
+   "index": {
+    "allocations": 30,
+    "bytes": 7337,
+    "peak": 5149,
+    "nodes": 10,
+    "median_ns": 3750
+   }
+  },
+  "fuzz/corpus/parser/hello.ashe": {
+   "bytes": 120,
+   "sha256": "f7e02166c5cfa141a10897deb6e705f36543ce22efdb492d48b8a506d03fd21a",
+   "base_parse": {
+    "allocations": 29,
+    "bytes": 5382,
+    "peak": 3811,
+    "nodes": 0,
+    "median_ns": 3500
+   },
+   "parse": {
+    "allocations": 29,
+    "bytes": 5382,
+    "peak": 3811,
+    "nodes": 0,
+    "median_ns": 2917
+   },
+   "index": {
+    "allocations": 41,
+    "bytes": 9558,
+    "peak": 5843,
+    "nodes": 15,
+    "median_ns": 5000
+   }
+  },
+  "size-20k": {
+   "bytes": 20058,
+   "sha256": "64ccdf979db82dcc2b87563625ac77ac92841d72fc3e3a4a2203f87d3fd1d9bd",
+   "base_parse": {
+    "allocations": 5182,
+    "bytes": 1065242,
+    "peak": 704106,
+    "nodes": 0,
+    "median_ns": 311542
+   },
+   "parse": {
+    "allocations": 5182,
+    "bytes": 1065242,
+    "peak": 704106,
+    "nodes": 0,
+    "median_ns": 305458
+   },
+   "index": {
+    "allocations": 5220,
+    "bytes": 2369114,
+    "peak": 1330968,
+    "nodes": 3249,
+    "median_ns": 526667
+   }
+  },
+  "size-200k": {
+   "bytes": 200082,
+   "sha256": "6000829c1151f685349f3bae7a0476032be75f8bc05e3dca567640440941b73a",
+   "base_parse": {
+    "allocations": 50093,
+    "bytes": 10508626,
+    "peak": 6906522,
+    "nodes": 0,
+    "median_ns": 3024042
+   },
+   "parse": {
+    "allocations": 50093,
+    "bytes": 10508626,
+    "peak": 6906522,
+    "nodes": 0,
+    "median_ns": 3007667
+   },
+   "index": {
+    "allocations": 50140,
+    "bytes": 21659794,
+    "peak": 12579912,
+    "nodes": 31553,
+    "median_ns": 5236250
+   }
+  },
+  "size-2m": {
+   "bytes": 2000074,
+   "sha256": "627004fda69fcd79f096e6b06377803486816cf3ae85d4333e0948bc3b5ec103",
+   "base_parse": {
+    "allocations": 487473,
+    "bytes": 93352906,
+    "peak": 62767454,
+    "nodes": 0,
+    "median_ns": 31753375
+   },
+   "parse": {
+    "allocations": 487473,
+    "bytes": 93352906,
+    "peak": 62767454,
+    "nodes": 0,
+    "median_ns": 51725458
+   },
+   "index": {
+    "allocations": 487531,
+    "bytes": 214354810,
+    "peak": 123585596,
+    "nodes": 307285,
+    "median_ns": 118999541
+   }
+  }
+ }
+}
