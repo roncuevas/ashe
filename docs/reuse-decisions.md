@@ -161,3 +161,11 @@ Ryu checks: `d2s_buffered` writes into a caller buffer and does no allocation. T
 For a direct top-level symbol query, retain Ashe's existing resolver records, `HashMap`/`BTreeMap` collections and source lexer. Build the declaration record only for the matched module and scan uses for only that target. For an absent top-level ID in an existing module, return the same `UnknownSymbol` error without building the project-wide reference index. Queries by source position and non-top-level IDs keep their existing general index path. The implementation is in `ashe-query`; it adds no external dependency, public API, persistent cache, or query-engine framework.
 
 The baseline and evidence are in [`QUERY_PERFORMANCE_ROUND_2.md`](research/QUERY_PERFORMANCE_ROUND_2.md) and its raw JSON. On 100/1,000/10,000-source fixtures with 15 interleaved pairs, ten direct symbol queries reduced p50 by 72–82%; dense-reference queries reduced p50 by 55–81%; missing-symbol queries reduced p50 by 93–99%. These are one-host query measurements, not universal service budgets. Process peak RSS is largely loader-dominated and did not show a general reduction at 10,000 files. No allocation or filesystem syscall count was available. No upstream implementation code or architecture was copied.
+
+### Compact query responses (AI-5.1) — 2026-12-31
+
+The text format is a small per-command writer over the JSON documents the commands already render; `json-min` removes their layout. No dependency is added and the compiler ships no reader (the tests have one).
+
+[TOON](https://github.com/toon-format/spec) (MIT, with [a Rust implementation](https://github.com/toon-format/toon-rust)) was considered: a general compact encoding of JSON values. Not adopted, because it needs a new dependency, encodes multi-line source as escaped strings, and does not leave out fields Ashe can derive. It remains a candidate if a general structured format is wanted later.
+
+The benchmark's allocation counter (`benchmarks/ai-native/malloc_count.c`, macOS only) is a few lines over dyld interposition; Heaptrack and DHAT are not available on the measuring host.

@@ -23,7 +23,14 @@ Errors keep the current JSON diagnostic envelope on stderr, whatever the format.
 
 Lossless: it carries every value of the JSON document, and a test decodes it back to the same value.
 
-- First line: `ashe-text 1 <command>`.
+- First line: `ashe-text 1 <command> <schemaVersion>`. Only successful responses are printed, so `success` is true.
+- With a response budget, a second line: `response <unit> <limit> <truncated> <omittedCount>`.
+- Lines by command (`F` is a file number, `s e` a byte range, `l c` a line and column):
+  - `symbols`: `@ <package> <module> <file>`, then `<kind> <name> <visibility> [<abi> <library>] s e l c <signature>`; `abi` and `library` only for `foreign_function`.
+  - `context`: `target <id>`, `budget <unit> <limit> <used> <truncated>`, `F<n> <sha256> <path>`, `item <tier> <form> F s e <origin> <visibility> <uses> <bytes> <id>` followed by the source, `omitted <tier> <bytes> <id>`. `uses` is `s-e,s-e` or `-`.
+  - `references`: `F<n> <sha256 or -> <path>`, `target <kind> <name> <place> <id>`, `relatedTo <count>` with that many `<relation> <kind> <name> <place> <id>`, `use <place>`, where `<place>` is `<origin> F s e l c`.
+  - `types`: `total <total> <truncated>`, `F<n> <sha256> <path>`, `s e l c <symbol count> <symbols…> <type>`.
+- The last field of a line runs to its end and may hold spaces; it is a JSON string only if it starts with `"`, is empty, is `-` or has control characters.
 - One record per line. Fields are separated by one space.
 - A string is written bare when it is not empty, holds no space, quote, backslash or control character and is not `-`; otherwise it is a JSON string literal. `null` is `-`.
 - Source text of a `context` item is not escaped: its record ends with its length in UTF-8 bytes, and exactly that many bytes follow, then one line break. Nothing inside it can be read as a delimiter.
