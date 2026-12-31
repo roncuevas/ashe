@@ -1,4 +1,5 @@
-//! Positions the AST does not keep, recorded only when an index is asked for.
+//! Positions the AST does not keep, recorded only when an index or the names
+//! are asked for.
 //! Nothing here is read by the compiler.
 
 use std::collections::{HashMap, HashSet};
@@ -40,6 +41,8 @@ pub struct Name {
 #[derive(Debug, Default)]
 pub(crate) struct Positions {
     pub(crate) names: Vec<Name>,
+    /// Record the names and nothing else.
+    pub(crate) names_only: bool,
     /// Full text range of the nodes whose AST span is not all of their text,
     /// keyed by that span.
     pub(crate) extents: HashMap<Span, Span>,
@@ -59,6 +62,7 @@ impl Parser<'_, '_> {
 
     pub(super) fn note_extent(&mut self, span: Span, start: usize, end: usize) {
         if let Some(positions) = &mut self.positions
+            && !positions.names_only
             && (span.start, span.end) != (start, end)
         {
             positions.extents.insert(span, Span { start, end });
@@ -66,7 +70,9 @@ impl Parser<'_, '_> {
     }
 
     pub(super) fn note_parentheses(&mut self, span: Span) {
-        if let Some(positions) = &mut self.positions {
+        if let Some(positions) = &mut self.positions
+            && !positions.names_only
+        {
             positions.parenthesized.insert(span);
         }
     }

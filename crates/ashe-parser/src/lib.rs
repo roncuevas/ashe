@@ -19,6 +19,27 @@ use ashe_lexer::{LexError, Token, TokenKind, lex};
 
 /// Parses source text into the initial backend-independent AST.
 pub fn parse(source: &str) -> Result<Program, FrontendError> {
+    parse_profiled(source, None).map(|(program, _)| program)
+}
+
+/// [`parse`], also returning every name in the source with its place and role,
+/// in source order. It costs one entry per name: no tree, no lossless tokens.
+pub fn parse_with_names(source: &str) -> Result<(Program, Vec<Name>), FrontendError> {
+    let record = positions::Positions {
+        names_only: true,
+        ..positions::Positions::default()
+    };
+    let (program, positions) = parse_profiled(source, Some(record))?;
+    let mut names = positions.map_or_else(Vec::new, |found| found.names);
+    // A parameter's label is noted after the name that follows it.
+    names.sort_by_key(|name| name.span.start);
+    Ok((program, names))
+}
+
+fn parse_profiled(
+    source: &str,
+    positions: Option<positions::Positions>,
+) -> Result<(Program, Option<positions::Positions>), FrontendError> {
     let profile = std::env::var_os("ASHE_PROFILE_TIMINGS").is_some();
     let lex_started = profile.then(Instant::now);
     let tokens = lex(source);
@@ -29,14 +50,17 @@ pub fn parse(source: &str) -> Result<Program, FrontendError> {
 
     let parse_started = profile.then(Instant::now);
     let names = struct_names(source, &tokens);
-    let program = Parser::new(source, &tokens, &names).program();
+    let mut parser = Parser::new(source, &tokens, &names);
+    parser.positions = positions;
+    let program = parser.program();
     if let Some(started) = parse_started {
         eprintln!(
             "ASHE_PROFILE_STAGE\tparse\t{}",
             started.elapsed().as_nanos()
         );
     }
-    program.map_err(FrontendError::Syntax)
+    let program = program.map_err(FrontendError::Syntax)?;
+    Ok((program, parser.positions.take()))
 }
 
 /// What the parser knows about some tokens and a formatter cannot tell from the
@@ -195,7 +219,7 @@ struct Parser<'source, 'tokens> {
     interpolation_depth: usize,
     /// Recorded only for [`parse_with_roles`].
     roles: Option<TokenRoles>,
-    /// Recorded only for [`NodeIndex::parse`].
+    /// Recorded only for [`NodeIndex::parse`] and [`parse_with_names`].
     positions: Option<positions::Positions>,
 }
 

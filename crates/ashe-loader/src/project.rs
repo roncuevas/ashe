@@ -12,7 +12,7 @@ use ashe_package::{
     AccessPolicy, FileClass, FileOperation, PackageGraph, resolve_graph_with_policy,
     update_lockfile,
 };
-use ashe_parser::parse;
+use ashe_parser::{parse, parse_with_names};
 
 use crate::access::{AccessDenied, authorize, authorize_lookup};
 use crate::error::LoadError;
@@ -304,6 +304,27 @@ pub fn load_project_sources_with_policy(
     generated: PolicyGeneratedModules<'_>,
     policy: &AccessPolicy,
 ) -> Result<LoadedProject, LoadError> {
+    load_sources(root, lock, generated, policy, false)
+}
+
+/// [`load_project_sources_with_policy`], also keeping where the names of each
+/// file stand ([`ModuleSource::names`]), for queries that report places.
+pub fn load_project_sources_with_names(
+    root: &Path,
+    lock: LockPolicy,
+    generated: PolicyGeneratedModules<'_>,
+    policy: &AccessPolicy,
+) -> Result<LoadedProject, LoadError> {
+    load_sources(root, lock, generated, policy, true)
+}
+
+fn load_sources(
+    root: &Path,
+    lock: LockPolicy,
+    generated: PolicyGeneratedModules<'_>,
+    policy: &AccessPolicy,
+    record_names: bool,
+) -> Result<LoadedProject, LoadError> {
     let graph = resolve_graph_with_policy(root, policy).map_err(|error| {
         if error.message == "package manifest access denied by request policy" {
             LoadError::AccessDenied
@@ -327,7 +348,7 @@ pub fn load_project_sources_with_policy(
             }
         })?;
     }
-    let mut modules = load_graph_sources(&graph, policy)?;
+    let mut modules = load_graph_sources(&graph, policy, record_names)?;
     modules.extend(generated(root, &graph.root_name, policy)?);
 
     let requested_standard_modules = modules
@@ -381,6 +402,7 @@ fn verify_lockfile(root: &Path, expected: &str, policy: &AccessPolicy) -> Result
 fn load_graph_sources(
     graph: &PackageGraph,
     policy: &AccessPolicy,
+    record_names: bool,
 ) -> Result<Vec<ModuleSource>, LoadError> {
     let mut modules = Vec::new();
     for package in &graph.packages {
@@ -438,7 +460,12 @@ fn load_graph_sources(
             } else {
                 format!("Dependencies/{}/{}", package.manifest.name, relative)
             };
-            let program = parse(&source).map_err(|error| LoadError::Frontend {
+            let (program, names) = if record_names {
+                parse_with_names(&source).map(|(program, names)| (program, Some(names)))
+            } else {
+                parse(&source).map(|program| (program, None))
+            }
+            .map_err(|error| LoadError::Frontend {
                 path: PathBuf::from(&display_path),
                 error,
             })?;
@@ -455,6 +482,7 @@ fn load_graph_sources(
                 display_path,
                 source,
                 program,
+                names,
             });
         }
     }

@@ -5,7 +5,7 @@ use ashe_ast::NodeKind;
 use ashe_lexer::{PieceKind, TokenKind, lex, lex_lossless};
 
 use super::*;
-use crate::{NameRole, parse};
+use crate::{NameRole, parse, parse_with_names};
 
 /// Words the parser reads as identifiers that are not names.
 const CONTEXTUAL: [&str; 10] = [
@@ -16,6 +16,10 @@ const CONTEXTUAL: [&str; 10] = [
 fn check(source: &str) -> usize {
     let (program, index) = NodeIndex::parse(source).expect("parses");
     assert_eq!(program, parse(source).expect("parses"), "another program");
+    // The names a load records are the index's, in the same order.
+    let (named, names) = parse_with_names(source).expect("parses");
+    assert_eq!(named, program, "another program");
+    assert_eq!(names, index.names(), "other names in {source:?}");
 
     let tokens = lex(source).expect("lexes");
     let starts: HashSet<usize> = tokens.iter().map(|token| token.span.start).collect();

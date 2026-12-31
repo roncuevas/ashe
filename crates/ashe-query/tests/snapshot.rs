@@ -7,7 +7,7 @@ use ashe_ast::Span;
 use ashe_loader::LoadError;
 use ashe_modules::ModuleSource;
 use ashe_query::{
-    Facts, QueryError, ReferenceQuery, References, Snapshot, TypeSelection, Types,
+    Facts, HandleError, QueryError, ReferenceQuery, References, Snapshot, TypeSelection, Types,
     package_references, package_symbols, package_types,
 };
 
@@ -265,4 +265,20 @@ fn arbitrary_positions_ids_and_ranges_are_answered() {
                 .is_err()
         );
     }
+}
+
+#[test]
+fn the_nodes_of_a_file_are_of_the_text_the_snapshot_read() {
+    let root = package("nodes", true);
+    let snapshot = ok(Snapshot::load(&root, &nothing, Facts::ALL));
+    fs::write(root.join(FILE), "fn other() {}\n").expect("edit");
+
+    let file = snapshot.nodes(FILE).expect("a loaded file");
+    assert_eq!(file.index().source(), SHAPES);
+    let (id, node) = file.index().iter().last().expect("nodes");
+    let handle = file.handle(id).expect("a node of this index");
+    assert_eq!(file.resolve(&handle), Ok(node));
+    let main = snapshot.nodes("Sources/main.ashe").expect("a loaded file");
+    assert_eq!(main.resolve(&handle), Err(HandleError::OtherFile));
+    assert!(snapshot.nodes("Sources/Missing.ashe").is_none());
 }

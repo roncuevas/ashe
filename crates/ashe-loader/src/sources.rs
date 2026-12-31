@@ -106,6 +106,7 @@ pub fn load_for_source_with_policy(
             display_path,
             source,
             program,
+            names: None,
         });
     }
 

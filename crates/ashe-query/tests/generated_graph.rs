@@ -46,6 +46,7 @@ fn generated_module(package: &str) -> ModuleSource {
         display_path: "Generated/Generated.ashe".to_owned(),
         program: ashe_parser::parse(&source).expect("generated source parses"),
         source,
+        names: None,
     }
 }
 

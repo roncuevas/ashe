@@ -1,6 +1,6 @@
 #![no_main]
 
-use ashe_parser::{NodeIndex, NodeKind, parse};
+use ashe_parser::{NodeIndex, NodeKind, parse, parse_with_names};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|bytes: &[u8]| {
@@ -16,7 +16,9 @@ fuzz_target!(|bytes: &[u8]| {
         (Err(error), Err(other)) => return assert_eq!(error, other),
         _ => panic!("parse and the node index disagree"),
     };
-    drop(program);
+    let (named, names) = parse_with_names(&source).expect("what parses, parses");
+    assert_eq!(named, program);
+    assert_eq!(names, index.names());
 
     // Nodes nest inside their parents, after their earlier siblings, on
     // character boundaries.

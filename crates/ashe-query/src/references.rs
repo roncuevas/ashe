@@ -13,7 +13,7 @@ use ashe_ast::Span;
 use ashe_loader::{GeneratedModules, PolicyGeneratedModules};
 use ashe_modules::{DeclarationKind, ModuleId, ModuleSource};
 use ashe_package::AccessPolicy;
-use ashe_parser::{NameRole, NodeIndex, NodeKind};
+use ashe_parser::{Name, NameRole, parse_with_names};
 use sha2::{Digest, Sha256};
 
 use crate::collect::push_module;
@@ -326,13 +326,17 @@ fn related_entry(index: &Index<'_>, relation: &'static str, found: Found<'_>) ->
     }
 }
 
+fn spells(module: &ModuleSource, found: &Name, name: &str) -> bool {
+    &module.source[found.span.start..found.span.end] == name
+}
+
 pub(crate) struct Index<'a> {
     pub(crate) root: &'a str,
     pub(crate) modules: HashMap<&'a ModuleId, &'a ModuleSource>,
     pub(crate) files: HashMap<&'a str, &'a ModuleSource>,
-    /// The node index of a file, built the first time one of its names is
-    /// placed.
-    syntax: HashMap<&'a str, OnceCell<NodeIndex<'a>>>,
+    /// The names of a file whose load did not keep them, such as a bundled or
+    /// generated module, parsed the first time one of them is placed.
+    parsed_names: HashMap<&'a str, OnceCell<Vec<Name>>>,
     /// Built for a file the first time one of its names is placed.
     positions: HashMap<&'a str, OnceCell<Positions>>,
     /// Declarations of every loaded module, keyed as the resolver names them.
@@ -368,7 +372,7 @@ impl<'a> Index<'a> {
                 .iter()
                 .map(|module| (module.display_path.as_str(), module))
                 .collect(),
-            syntax: modules
+            parsed_names: modules
                 .iter()
                 .map(|module| (module.display_path.as_str(), OnceCell::new()))
                 .collect(),
@@ -377,14 +381,22 @@ impl<'a> Index<'a> {
         }
     }
 
-    /// The node index of one module's own source: never of a bundle, whose
-    /// positions are shifted and whose names are rewritten.
-    fn syntax(&self, module: &'a ModuleSource) -> &NodeIndex<'a> {
-        self.syntax[module.display_path.as_str()].get_or_init(|| {
-            NodeIndex::parse(&module.source)
-                .expect("a resolved module parses")
-                .1
+    /// The names of one module's own source, in order: never of a bundle,
+    /// whose positions are shifted and whose names are rewritten.
+    fn names(&self, module: &'a ModuleSource) -> &[Name] {
+        module.names.as_deref().unwrap_or_else(|| {
+            self.parsed_names[module.display_path.as_str()].get_or_init(|| {
+                parse_with_names(&module.source)
+                    .expect("a resolved module parses")
+                    .1
+            })
         })
+    }
+
+    /// The names that start at or after `offset`.
+    fn names_from(&self, module: &'a ModuleSource, offset: usize) -> &[Name] {
+        let names = self.names(module);
+        &names[names.partition_point(|name| name.span.start < offset)..]
     }
 
     /// The name a reference's span points at. A conformance reports the whole
@@ -399,20 +411,20 @@ impl<'a> Index<'a> {
         if kind != DeclarationKind::Protocol {
             return self.spelled_name(module, span, name);
         }
-        let syntax = self.syntax(module);
-        let constraint = syntax
-            .nodes()
-            .iter()
-            .any(|node| node.kind == NodeKind::TypeParameter && node.span == span);
+        let names = self.names_from(module, span.start);
+        // A type parameter's span starts at its name; a declaration's starts
+        // at its keyword.
+        let constraint = names
+            .first()
+            .is_some_and(|first| first.span.start == span.start);
         let role = if constraint {
             NameRole::Constraint
         } else {
             NameRole::Conformance
         };
-        syntax
-            .names_from(span.start)
+        names
             .iter()
-            .find(|found| found.role == role && syntax.text(found.span) == name)
+            .find(|found| found.role == role && spells(module, found, name))
             .expect("a conformance or a constraint spells its protocol")
             .span
     }
@@ -435,14 +447,10 @@ impl<'a> Index<'a> {
         name: &str,
         role: Option<NameRole>,
     ) -> Span {
-        let syntax = self.syntax(module);
-        syntax
-            .names_from(span.start)
+        self.names_from(module, span.start)
             .iter()
             .take_while(|found| found.span.end <= span.end)
-            .find(|found| {
-                role.is_none_or(|role| found.role == role) && syntax.text(found.span) == name
-            })
+            .find(|found| role.is_none_or(|role| found.role == role) && spells(module, found, name))
             .expect("a syntax node spells its name")
             .span
     }
