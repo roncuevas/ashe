@@ -1,8 +1,8 @@
 # AI-4C design: syntax nodes, positions and correspondence
 
-**Status:** proposal, 2026-12-30, base `bbd2eaa`. Nothing here is implemented or approved. It does not select an agent grammar (AI-5), design edit operations (AI-6) or authorize either. It continues [`AI_NATIVE_AI4_DESIGN.md`](AI_NATIVE_AI4_DESIGN.md), whose sections 3 to 5 compare formatter approaches and defer the concrete tree until a consumer needs it.
+**Status:** direction approved by the user on 2026-12-30 with decisions C1-C6 (section 11); implementation of AI-4C authorized as a separate pull request, which needs its own approval to merge. Studied at `bbd2eaa`. It does not select an agent grammar (AI-5), design edit operations (AI-6) or authorize either. It continues [`AI_NATIVE_AI4_DESIGN.md`](AI_NATIVE_AI4_DESIGN.md), whose sections 3 to 5 compare formatter approaches and defer the concrete tree until a consumer needs it.
 
-**Recommendation in one line:** no concrete tree yet. Add an opt-in **node index** over the existing AST and lossless tokens, in `ashe-parser`, with the few positions the AST does not keep.
+**Decision in one line:** no concrete tree yet. Add an opt-in **node index** over the existing AST and lossless tokens, in `ashe-parser`, with the few positions the AST does not keep.
 
 ## 1. What AI-5 and AI-6 need from syntax
 
@@ -67,25 +67,42 @@ No option needs a second lexer or parser.
 
 `rowan` at `e3640be` is `0.18.0-alpha.2`, MIT OR Apache-2.0, and depends on `rustc-hash`, `hashbrown`, `text-size`, `memoffset` and `countme`. It gives cheap structural sharing between tree versions, which pays off when trees are kept and edited repeatedly. No measured Ashe workload does that. This is a deferral, not a rejection.
 
-## 4. Recommendation: the node index
+## 4. The node index
 
 **Contents.** For one file that parses:
 
-- `source`, its SHA-256 and the `Lossless` view (existing);
-- the `Program` (existing);
-- a list of nodes in preorder: `kind`, `range` (full extent, modifiers included), `name` range if any, `parent`.
+- the source and its `Lossless` view (existing);
+- nodes in source order: `kind`, the AST span, the full text range, `parent`, and how the node relates to the text;
+- every name the parser read, with its range and role (declaration, parameter, label, binding, reference, member, conformance, constraint).
 
-**Where.** A module of `ashe-parser`, which already depends on the lexer and the AST: no new crate or dependency. It is built only when asked. `lex`, `parse` and their results do not change.
+The `Program` is returned beside it.
 
-**One walker.** `for_each_span` is generalized to report the node's kind, and keeps serving its current users. A second hand-written walker would drift from it. No new recursion beyond that walker while [#139](https://github.com/roncuevas/ashe/issues/139), [#152](https://github.com/roncuevas/ashe/issues/152) and [#183](https://github.com/roncuevas/ashe/issues/183) are open.
+**Where.** A module of `ashe-parser`, which already depends on the lexer and the AST: no new crate or dependency. It is built only when asked, never by `check`, `build`, `run` or `fmt`. `lex`, `parse` and their results do not change.
 
-**Positions the AST lacks** (names, the start of modifiers, the `case` colon) are reported by the parser in a side table when asked, the way it reports token roles. Adding fields to the AST instead is simpler to read but costs memory in every compilation.
+**One walker.** `for_each_span` is generalized to report the node's kind and keeps serving its current users. Its matches stay exhaustive, so a new kind of statement or expression does not compile without a node kind. The index adds no recursion of its own, while [#139](https://github.com/roncuevas/ashe/issues/139), [#152](https://github.com/roncuevas/ashe/issues/152) and [#183](https://github.com/roncuevas/ashe/issues/183) are open.
 
-**Identity.** `(file digest, preorder index)`. It is valid for that exact text only. Any change to the file invalidates it, and a consumer must refuse it. It is not a symbol identity and does not replace `SymbolId`. Comparable mechanisms: swift-syntax identifies a node by tree and index in preorder ([`SyntaxIdentifier.swift`](https://github.com/swiftlang/swift-syntax/blob/54fe234b79/Sources/SwiftSyntax/SyntaxIdentifier.swift)); Prism gives each node a `node_id` deterministic for the source ([`ast.h.erb`](https://github.com/ruby/prism/blob/5880c66e58/templates/include/prism/ast.h.erb)); rust-analyzer points at a node by its location in a transient tree ([`ptr.rs`](https://github.com/rust-lang/rust-analyzer/blob/fbe7817207/crates/syntax/src/ptr.rs)) and keeps separate, more stable ids for items because incremental reuse needs them ([`ast_id.rs`](https://github.com/rust-lang/rust-analyzer/blob/fbe7817207/crates/span/src/ast_id.rs)). Ashe has no incremental engine (AI-7).
+**Positions the AST lacks** (names, the start of modifiers, constraints, the extent of a `switch` case, parentheses) are reported by the parser in a side table when asked, as token roles are. The AST does not grow.
 
-**Correspondence between representations (AI-5).** If two files give equal programs once spans are cleared, their preorder lists pair node by node. This needs no identifier shared between frontends and never compares offsets (ADR-002). Because of G6 the check must also compare declaration order. It pairs equivalent files only; matching a node across a change of meaning is edit tracking, not proposed here.
+**A span does not make a node replaceable.** Each node says which of these it is:
 
-**Edits (AI-6), as far as this layer goes.** Splice the new text into the node's range, parse again, and require that the nodes outside the edited one are unchanged apart from positions. That catches a replacement that changes precedence (`c + d` for `b` in `a * b`) or swallows a neighbor. The bytes outside the range are untouched by construction. Which operations exist, and their semantic checks, are AI-6.
+| Case | Meaning |
+|---|---|
+| Own text | Its range is its own syntax |
+| Synthetic | Made by the parser: the block and `return` of a `= expression` body. No text of its own |
+| Interpolated | Lies inside a string literal token |
+| Parenthesized | Its range includes parentheses that no node represents |
+
+Several nodes may share one range; kind and position in the tree tell them apart. Which of these an edit may replace is AI-6.
+
+**Order.** Nodes are sorted by where their text starts, so declarations keep the order of the file although `Program` groups them by kind. An equivalence check between representations must compare that order too.
+
+**Identity.** Local to one file of one snapshot: the file's identity, the digest of its text and the node's index. The file identity is part of it, so two files with the same content are distinct. A handle for another file or for other content is refused. Nothing persists across edits, and `SymbolId` is unchanged. The index inside one `NodeIndex` is a plain integer; `ashe-query`, which already names files and hashes their bytes, forms the handle, so the parser needs no hashing dependency.
+
+Comparable mechanisms: swift-syntax identifies a node by tree and index in preorder ([`SyntaxIdentifier.swift`](https://github.com/swiftlang/swift-syntax/blob/54fe234b79/Sources/SwiftSyntax/SyntaxIdentifier.swift)); Prism gives each node a `node_id` deterministic for the source ([`ast.h.erb`](https://github.com/ruby/prism/blob/5880c66e58/templates/include/prism/ast.h.erb)); rust-analyzer points at a node by its location in a transient tree ([`ptr.rs`](https://github.com/rust-lang/rust-analyzer/blob/fbe7817207/crates/syntax/src/ptr.rs)) and keeps separate, more stable ids for items because incremental reuse needs them ([`ast_id.rs`](https://github.com/rust-lang/rust-analyzer/blob/fbe7817207/crates/span/src/ast_id.rs)). Ashe has no incremental engine (AI-7).
+
+**Positions are of the original file.** The index is built from the file's own text, never from a bundle of `ashe-modules`, whose spans are shifted and whose names are rewritten.
+
+**Correspondence between representations (AI-5, not implemented).** If two files give equal programs once spans are cleared and declare in the same order, their nodes pair in order. No offsets are compared (ADR-002).
 
 ## 5. Comments
 
@@ -95,7 +112,7 @@ Ownership is a pure function of the tokens and the index, so nothing is stored:
 2. Comment lines directly above one, with no blank line between, belong to it.
 3. Any other comment belongs to the enclosing block or file and stays where it is.
 
-The rule is a proposal (decision C3). Its hard cases, a comment inside a list or between operands, fall under rule 3 and must be in the tests: an edit that would drop such a comment is refused, not silently applied.
+Approved as the first version (C3). Its hard cases, a comment inside a list or between operands, fall under rule 3 and must be in the tests: an edit that would drop such a comment is refused, not silently applied.
 
 ## 6. Reversibility
 
@@ -103,25 +120,37 @@ The rule is a proposal (decision C3). Its hard cases, a comment inside a list or
 - **Semantic, across representations:** equality of programs without spans, plus declaration order. Spellings such as `or` and `||`, and redundant parentheses, are not preserved by conversion, only by staying in one representation.
 - Neither is claimed for files that do not parse.
 
-## 7. Cost
+## 7. Cost and budgets
 
-**Not measured:** no option was prototyped, so there are no memory or latency figures for B to E.
+Nothing was measured when this was written. The estimate of 24 bytes per node and 3.6 times the source, from 0.65 spans per token in the probe's corpus, is arithmetic and is to be measured.
 
-Arithmetic only: the probe's corpus has 0.65 spans per token. A node of kind, two `u32` ranges and a `u32` parent is about 24 bytes, so B would add about 175 kB for these 48 kB of source, about 3.6 times the source, beside the AST and the lossless pieces. The ratio may differ for other code. Formatter memory is already tracked in [#194](https://github.com/roncuevas/ashe/issues/194); the index must not be built by `ashe fmt`.
+**Budgets, fixed before implementation and not changed after seeing results.** Base is the `main` the implementation starts from; release builds; one host; every run kept.
 
-Budgets to fix before implementation, with the method and the inconclusive rule of section 10 of the AI-4 design, taking [#133](https://github.com/roncuevas/ashe/issues/133) into account:
+| # | Subject | Budget |
+|---|---|---|
+| B1 | `parse` without the index | allocations and bytes requested equal to base, on every input |
+| B2 | `ashe check`, small, medium, large, large ×10 | latency ≤ +2 % of base's median; peak RSS ≤ +0.25 MiB |
+| B3 | Building the index, against `parse` of the same file, same process | time ≤ 4 times; peak live heap ≤ 4 times; allocations ≤ `parse`'s + 200 |
+| B4 | `ashe references` by symbol and by position, and `ashe context`, against base | latency and peak RSS ≤ +10 % |
+| B5 | 1×, 10× and 100× of one generated file (about 20 kB, 200 kB, 2 MB) | each tenfold step: time ≤ 12 times, nodes and bytes requested ≤ 11 times |
 
-- `check`, `build` and `run`: no added peak memory or time beyond A/A spread;
-- building the index, against `parse` of the same file;
-- ten times the input takes at most 12 times the time and nodes, with equal warm-up.
+Node counts, allocations and bytes requested are reported for every input.
 
-## 8. Delivery, if approved
+**Method** (from [#133](https://github.com/roncuevas/ashe/issues/133) and AI-4B).
 
-One pull request:
+- Counts and bytes come from a counting allocator and do not depend on load; B1 and the allocation limits are judged on them alone.
+- In-process times: one warm-up iteration, then the median of the same number of iterations for every size and variant, each in its own process.
+- Process times and memory: paired, interleaved rounds in shuffled order with an A/A control; memory is the median over eight `LC_UUID` copies.
+- **Valid and inconclusive.** A latency or RSS budget is judged only if the A/A difference, or its 95 % interval, is within the budget's margin. Otherwise it is **inconclusive**: not met, and not evidence of no regression. A wide A/A never widens the margin.
+- At most two sessions per budget, the second only if the first was inconclusive. A budget over its limit in a valid session is reported as not met and is not rerun.
 
-1. The walker reports kinds; the parser side table; the index.
-2. `ashe-query` takes name ranges from it and drops its three text searches, with its current outputs unchanged. This is the proof that the index serves a real consumer.
-3. Tests: over every repository file, each range starts and ends on a token outside interpolations, each name range spells the name, children lie inside parents; fixtures for G2 to G7 and for comment ownership; fuzzing of the index.
+## 8. Delivery
+
+One pull request, not merged without the user's approval:
+
+1. The walker reports kinds; the parser side table; the index; comment ownership.
+2. Handles local to a snapshot and file in `ashe-query`, and `ashe-query`'s three text searches replaced by the index's names. Current outputs are unchanged, except where a position was wrong: each such case is documented and tested as a correction.
+3. Tests: over every repository file and a wider corpus (nested interpolation, modifiers, repeated names, Unicode, CRLF, comments inside constructs, `switch`, generics, synthetic nodes, parentheses, identical files, interleaved declarations); invariants in the parser fuzz target; measurements for B1 to B5.
 
 ## 9. When to move to a tree (C, then compare E)
 
@@ -139,7 +168,7 @@ The index's kinds, ranges and identity carry over to a tree; consumers would not
 - Nothing of B to E was built. Costs are from reading and arithmetic.
 - The probe covers one small corpus on one host. It checks ranges, not names.
 - The survey of other languages is section 3 of the AI-4 design (2026-12-28); only the sources on node identity and `rowan` were added. Mojo, Goose, Blood, Rattle, Zig, Go and Nim were not re-read here.
-- The unmerged branch `docs/syntax-representation-architecture` (`b2e5d67`) compares correspondence alternatives in more detail. It predates 4A and 4B and is not an approved document. This proposal agrees with its advice to start snapshot-local and defer persistent ids.
+- The branch `docs/syntax-representation-architecture` (`b2e5d67`) is **superseded** (audit of 2026-12-30): [#93](https://github.com/roncuevas/ashe/pull/93) took in that commit and reconciled it with `main`. Its correspondence alternatives are in [`COMPILER_ARCHITECTURE.md`](COMPILER_ARCHITECTURE.md#correspondence-alternatives-and-span-migration), compatible with ADR-002; the lines of the branch that are not there verbatim are outdated statuses of pull requests. Nothing is left to recover, and it is not pending work. The branch was not merged or deleted.
 - Observed while reading, not measured: `Parser::call` clones every argument subtree once, so deeply nested calls do repeated work.
 
 ### Probe
@@ -151,15 +180,17 @@ Run with the file list `git ls-files '*.ashe'`, from a throwaway crate depending
 3. counts a span strictly inside a `StringLiteral` token as inside a string; otherwise one whose start is no token start or whose end is no token end as off boundaries; otherwise checks that `()[]{}` balance over its tokens;
 4. sorts the distinct ranges and counts any that overlaps another without containing it.
 
-## 11. Decisions needed
+## 11. Decisions
 
-| # | Question | Recommendation |
-|---|---|---|
-| C1 | Is AI-4C the node index (B), with the tree deferred behind section 9? | Yes |
-| C2 | Positions the AST lacks: parser side table, or AST fields? | Side table |
-| C3 | Comment ownership rule of section 5 | Approve as the first version |
-| C4 | Does AI-4C include moving `ashe-query` to the index? | Yes; without a consumer the index is speculative |
-| C5 | Does closing AI-4 require trees for files that do not parse? | No; decide at AI-8 |
-| C6 | `docs/syntax-representation-architecture`: integrate, rewrite or leave? | Owner's call; this work does not depend on it |
+Approved by the user on 2026-12-30.
 
-**Risks.** The kind list can fall behind the AST: the walker must match exhaustively so a new node does not compile without a kind. The index may prove too weak for AI-6, and part of it would be rewritten; section 9 limits that. CORE-3 is changing the grammar in parallel, so the implementation must start from the `main` of its day.
+| # | Decision |
+|---|---|
+| C1 | An opt-in node index over the AST and lossless tokens. A concrete tree waits for a demonstrated need |
+| C2 | The missing positions come from an optional parser side table; the AST of ordinary compilation does not grow |
+| C3 | The comment rules of section 5, deterministic and conservative; an ambiguous edit that could lose a comment is refused |
+| C4 | Moving `ashe-query` to the index is part of AI-4C |
+| C5 | Closing AI-4 does not require trees for files that do not parse; revisited when an approved consumer needs them, likely AI-8 |
+| C6 | `docs/syntax-representation-architecture` is superseded by #93 (section 10) |
+
+**Risks.** The index may prove too weak for AI-6, and part of it would be rewritten; section 9 limits that. CORE-3 is changing the grammar in parallel, so the implementation starts from the `main` of its day. Deeply nested input still aborts the parser (#139): nothing here makes untrusted input safe.
