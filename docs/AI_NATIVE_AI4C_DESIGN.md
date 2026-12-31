@@ -197,30 +197,62 @@ Approved by the user on 2026-12-30.
 
 ## 12. Implementation
 
-Built as sections 4 to 6 describe: `NodeIndex` and `parse_with_names` in `ashe-parser`, handles in `ashe-query` (`Snapshot::nodes`), and `ashe-query`'s three text searches replaced by the parser's names.
+Built as sections 4 to 6 describe: `NodeIndex` and `parse_with_names` in `ashe-parser`, handles in `ashe-query` (`Snapshot::nodes`), and `ashe-query`'s three text searches replaced by the positions the parser reports. No query tokenizes or searches source text for a name.
 
 **Where it differs from the plan above.**
 
-- `ashe-query` places names from a list the parser records, not from the whole node index. The first candidate built the index of each file that needed a name, which parsed that file a second time and failed B4. The loader now records the names during the parse it already does, only for queries that place names (`ModuleSource::names`). Bundled and generated modules are parsed for them on demand. `check`, `build`, `run` and `fmt` record nothing.
-- [#204](https://github.com/roncuevas/ashe/pull/204) landed meanwhile and made the query tokenize a module only when it needs it. No query tokenizes now; its test checks the same property for the modules parsed on demand.
+- `ashe-query` places names from a list the parser records during the loader's parse (`ModuleSource::names`), not from the node index. Modules that are not read from disk (bundled, generated) are parsed for their names on demand.
+- [#204](https://github.com/roncuevas/ashe/pull/204) made the query tokenize a module only when it needs it. Nothing tokenizes now; its test checks the same property for the modules parsed on demand.
 - A comment trails the statement, member or declaration that ends right before it (section 5, rule 1, as worded there).
 
-**Behaviour.** 4,186 `symbols`, `references` and `context` requests over 99 packages gave byte-identical output on `main` (`d8343ba`) and on this change. No wrong position of the old searches was found. One suspected case, a generic struct that is bounded by and conforms to the same protocol, cannot be reached: the analyzer rejects generic structs.
+**Decisions of section 11.**
 
-**Recorded debt.** `Parser::call` copies every argument subtree ([#206](https://github.com/roncuevas/ashe/issues/206)). Deeply nested input still aborts the parser ([#139](https://github.com/roncuevas/ashe/issues/139)).
+| # | State |
+|---|---|
+| C1 | Met: opt-in index over the AST and lossless tokens; no concrete tree |
+| C2 | Met: optional side table; no field was added to the AST. `ModuleSource` gained one, filled only for queries |
+| C3 | Ownership met and tested. **Refusing** an edit that would lose a comment is not implemented: there are no edit operations yet (AI-6). Such comments are reported as `Free` |
+| C4 | Met: `ashe-query` consumes the parser's positions. The node index itself has no consumer in the CLI; `Snapshot::nodes` is its library entry point |
+| C5 | Met: a file that does not parse has no index; no recovery was added |
+| C6 | Met: recorded in section 10; the branch was neither merged nor deleted |
+
+**What builds what.** With a temporary trace in `NodeIndex::parse` and `parse_with_names`, `check`, `build`, `run`, `fmt`, `fmt --check` (a package and a single file) and `symbols` called neither. `references` and `context` recorded names and built no index. The only caller of `NodeIndex::parse` outside the parser is `Snapshot::nodes`; calling it in a test fired the trace.
+
+**CORE-3.** `main` up to #211 (`d29a84a`) was merged. It changes no file of the lexer, AST, parser, module or loader crates, so the walker, the index and the positions are unaffected; the walker's matches are exhaustive, so a new kind of node would not compile without a kind. [#211](https://github.com/roncuevas/ashe/pull/211) does change `ashe-query`: a query by top-level symbol identifier no longer builds the global index. It merged without conflicts and places names from the same recorded list.
+
+**Behaviour.** 4,269 `symbols`, `references` and `context` requests over 102 packages gave byte-identical output from the merged head and from `d29a84a`. No wrong position of the old searches was found. One suspected case, a generic struct bounded by and conforming to the same protocol, cannot be reached: the analyzer rejects generic structs.
+
+**Recorded debt.** `Parser::call` copies every argument subtree ([#206](https://github.com/roncuevas/ashe/issues/206)). Deeply nested input still aborts the parser ([#139](https://github.com/roncuevas/ashe/issues/139)): nothing here makes untrusted input safe.
+
+### Correction after B4 failed
+
+| | First candidate | Second candidate (current code) |
+|---|---|---|
+| For each file where a query places a name | Lex, parse again, lossless lex, walk the AST, sort nodes: `O(n log n)` time and, at its peak, about twice the memory of a parse | Nothing extra: binary search in the recorded names, then a scan of the span |
+| During the load | Nothing | One entry per name, then one sort by position per file |
+| Retained | An index per placed file | 24 bytes per name of **every** project module, also the ones a query never touches |
+
+The base lexed each module it needed. The second candidate neither lexes nor parses again. The price is the last row: the load keeps names it may not use, which #204's laziness avoided for tokens. How that weighs on a large package where a query touches few files was measured only at 80 modules.
 
 ### Measurements
 
-macOS ARM64, one host shared with other work. Raw results are in `benchmarks/ai-native/results/ai4c-*`; the probe and the session script in `benchmarks/ai-native/node-index/`.
+macOS ARM64, one host shared with other work. Raw results are in `benchmarks/ai-native/results/ai4c-*`; the harness in `benchmarks/ai-native/node-index/`.
 
-| Budget | Result |
-|---|---|
-| B1 | **Met.** `parse` asks for the same allocations and bytes as base on all 97 inputs, in both probe runs |
-| B3 | **Met.** On the three generated sizes: time 1.7 to 2.3 times `parse`, peak heap 1.8 to 2.0 times, 38 to 58 more allocations |
-| B5 | Nodes and bytes **met** (9.1 to 9.9 times per step). Time: met in run 1 (10.5 and 11.8 times). Run 2 gave 9.9 and **22.7**, at load 40 with the host swapping, where `parse` without the index also scaled 17 times |
-| B2, B4 | See below |
+**Budgets (section 7, unchanged).**
 
-**Session 1** (first candidate, base `6a32e29`), valid: A/A within margin.
+| # | Budget | Result |
+|---|---|---|
+| B1 | `parse` without the index: allocations and bytes equal to base | **Met** on all 97 inputs, in every probe run |
+| B2 | `check`: latency at most +2 %, peak RSS at most +0.25 MiB | Latency **met** at the four sizes. RSS **met** at three; **inconclusive** at large ×10 (session 2, below). Not re-measured after merging #211 |
+| B3 | Index against `parse`: time and peak at most 4 times, at most 200 more allocations | **Met**: time 1.6 to 2.3, peak 1.8 to 2.0, 38 to 58 more allocations (generated sizes); allocations within 200 on every input |
+| B4 | `references`, `context`: latency and RSS at most +10 % | **Not met by the first candidate** (session 1). **Met** by the second (session 2). **Not evaluated on the merged head** |
+| B5 | Each tenfold step: time at most 12 times; nodes and bytes at most 11 | Nodes and bytes **met** (9.1 to 9.9). Time of the second step **not met in the quietest run**: 12.09 |
+
+Exceptions the reviewer has to decide: the B5 time step, the inconclusive RSS case of B2, and the lack of a B2 and B4 measurement of the merged head. Both sessions that B2 and B4 allow are used.
+
+B5 time, 20 kB to 200 kB and 200 kB to 2 MB, in four runs: 10.5 and 11.8 (load 13); 9.9 and 22.7 (load 40, host swapping, `parse` alone scaled 17 times); 10.7 and 13.1 (load 48); 10.4 and **12.09** (load 4.4 at the start, `parse` alone scaled 11.2 times). The budget declares no validity rule for in-process times. That load inflated the second and third run is a hypothesis.
+
+**Session 1**, first candidate against `6a32e29`, valid (A/A within margin). This failure stands for that candidate.
 
 | B4 case | Latency | Peak RSS |
 |---|---|---|
@@ -229,4 +261,41 @@ macOS ARM64, one host shared with other work. Raw results are in `benchmarks/ai-
 | `context`, same file | +13 % | +13.7 % |
 | `references` by position, 80 modules | +12.5 % | +11.5 % |
 
-**B4 was not met by that candidate.** The budget says a valid session over the limit is not rerun. The session that follows measures different code, against `main` at `d8343ba`; whether it may decide the budget is the reviewer's call.
+**Session 2**, second candidate against `f6fc387`, before #211. It started at a 1-minute load of 4.3 (5 and 15 minutes: 8.6 and 13.9) and ran at 4.0 to 5.9. Latency is the paired median delta over the base median; RSS is the paired peak delta of the latency harness.
+
+| Case | Latency | Peak RSS |
+|---|---|---|
+| `check`, one file | +0.6 % | +0.08 MiB |
+| `check`, fixture project | +0.5 % | +0.13 MiB |
+| `check`, 80 modules | +0.4 % | +0.03 MiB |
+| `check`, 800 modules | -0.1 % | +0.20 MiB, inconclusive: A/A was -0.51 MiB (the separate memory harness gave -0.06) |
+| `references`, one file / project / 80 modules / 4,000 users | +0.2 %, +1.3 %, +1.2 %, -2.1 % | +2.3 %, +3.6 %, +3.8 %, +2.9 % |
+| `references` by position, same four | -0.2 %, +0.4 %, +0.1 %, -2.9 % | +1.4 %, +2.6 %, +4.2 %, +2.5 % |
+| `context`, same four | +1.4 %, +1.3 %, +0.9 %, -0.1 % | +3.7 %, +4.0 %, +3.6 %, +3.0 % |
+
+The A/A controls of every judged case were within the margin of its budget. The 800-module run also repeats the fixture project, whose A/A there (+0.104 ms) slightly exceeded 2 %; B2 judges that project in the other run.
+
+**Instructions retired and peak memory footprint** (`/usr/bin/time -l`, median of 7). Supplementary: they judge no budget. Each candidate against its own base (`6a32e29`, then `f6fc387`).
+
+| Case | First: instructions | First: footprint | Second: instructions | Second: footprint |
+|---|---|---|---|---|
+| `check`, 80 modules | +6.5 % (noise, see below) | +2.3 % | +0.2 % | -1.0 % |
+| `check`, 4,000 users | -0.1 % | -3.7 % | -0.1 % | -2.3 % |
+| `references`, 80 modules | -11.9 % | -2.5 % | +0.7 % | +4.1 % |
+| `references` by position, 80 modules | +14.2 % | +13.7 % | -0.9 % | +3.1 % |
+| `context`, 80 modules | -2.7 % | -4.0 % | +0.6 % | +2.7 % |
+| `references`, 4,000 users | +18.0 % | +26.3 % | -3.9 % | +3.1 % |
+| `references` by position, 4,000 users | +18.3 % | +37.4 % | -4.1 % | -2.9 % |
+| `context`, 4,000 users | +10.4 % | +9.9 % | -0.6 % | -0.2 % |
+
+Nine more runs of `check` per binary span 184 to 210 million instructions with medians within 1 % of each other. On the merged head against `d29a84a`, instructions changed between -4.4 % and +0.8 % and the footprint between -7.6 % and +5.5 % (`ai4c-counters-merged-head.json`). That the merged head stays within B2 and B4 is an inference from this and from session 2, not a result.
+
+**Sizes and allocations (current parser).** A node is **48 bytes** and a name 24 (the estimate of section 7 was 24 per node).
+
+| Source | Nodes | `parse`: allocations, peak | Names only: extra allocations, peak | Index: allocations, peak | Node array, per source byte | Peak per source byte: `parse`, index |
+|---|---|---|---|---|---|---|
+| 20 kB | 3,249 | 5,182, 0.70 MB | +11, 1.07 times | 5,220, 1.33 MB | 7.8 B | 35, 66 |
+| 200 kB | 31,553 | 50,093, 6.91 MB | +14, 1.06 times | 50,140, 12.58 MB | 7.6 B | 35, 63 |
+| 2 MB | 307,285 | 487,473, 62.77 MB | +18, 1.10 times | 487,531, 123.59 MB | 7.4 B | 31, 62 |
+
+A peak is the highest live heap above what was live before the run, with the source already read; memory retained after building was not measured separately. The node array is nodes times 48 bytes, without its spare capacity.

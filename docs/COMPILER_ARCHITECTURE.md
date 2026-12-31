@@ -66,7 +66,7 @@ Dependencies run one way: `ashe-cli` → `ashe-query` → loader, resolver and a
 
 `ashe context` flows as: one `Snapshot` load and analysis (`ashe-query`), the declaration's direct relations from the resolver's records (`Snapshot::neighborhood`), ordering and byte budget (`ashe-context`), JSON (`ashe-cli`). There is no reference index or cache; each request starts again. Lossless lexing and a formatter are planned in the [AI-4 design](AI_NATIVE_AI4_DESIGN.md); a concrete syntax tree is deferred there.
 
-The node index ([AI-4C](AI_NATIVE_AI4C_DESIGN.md)) is built per file, only when something places a name or asks for nodes: `references` and `context` use it for name ranges, and `Snapshot::nodes` gives handles that are valid for one file and one text of it. `check`, `build`, `run` and `fmt` do not build it.
+`references` and `context` place names from a list the parser records while the loader parses each module (`ModuleSource::names`); they do not build the node index ([AI-4C](AI_NATIVE_AI4C_DESIGN.md)). The index is opt-in and built per file when `Snapshot::nodes` asks for nodes, whose handles are valid for one file and one text of it. `check`, `build`, `run`, `fmt` and `symbols` record no names and build no index.
 
 ## Responsibilities
 
