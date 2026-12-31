@@ -2,8 +2,15 @@
 
 ## Scope and base
 
-The base is the merge of #217, `6e545d7612cef3e50f33468ae95a383bb7e93d73`.
-The candidate code commit is `1c852f1e74a26da03a8ebf9ec30700aa67e293a8`.
+The initial implementation was based on the merge of #217,
+`6e545d7612cef3e50f33468ae95a383bb7e93d73`; its code commit is
+`1c852f1e74a26da03a8ebf9ec30700aa67e293a8`. The branch was then synchronized
+with `origin/main` twice. The final benchmark baseline is
+`3d8c27c6d634c589d46b15498a7e11399a5eb47a`, and the merged validation head is
+`3f1352c710958fac0971f009e77da016b797aff2`. The later main changes concern
+AI-5.1 query response formats and tests; they do not touch `ashe-query`,
+`ashe-loader`, `ashe-package`, or this benchmark harness.
+
 This round adds a lazy span index for repeated type queries. It does not change
 `ashe-package`, `ashe-loader`, access checks, semantic analysis, public APIs, or
 the snapshot's source data. A snapshot owns its index and drops it with the
@@ -24,7 +31,7 @@ decision, or result. It is a `OnceLock` on one immutable `Snapshot`, and its
 publication is safe for concurrent readers. Each new snapshot starts without
 an index, including one loaded from the same package under another request.
 
-## Reproducible query benchmark
+## Pre-sync benchmark record (historical)
 
 The baseline source is `6e545d7612cef3e50f33468ae95a383bb7e93d73`; the
 candidate binary was built from this round's working tree. The benchmark
@@ -56,7 +63,7 @@ workload, strongest at 1,000 and 10,000 files. p95 is descriptive only: there
 are ten pairs, and restrictive samples show substantial host noise. This is
 not an end-to-end editor latency claim or a general performance budget.
 
-### Threshold and initialization cost
+### Original threshold and initialization cost
 
 The harness measures one initial query separately, then the reported batch.
 That first query counts toward the 16-call index threshold. Ten paired runs at
@@ -81,7 +88,7 @@ back its initialization cost only after enough later queries. A batch that
 lands exactly on the threshold can be slower, as the 15-query sample shows.
 The threshold remains a small internal heuristic, not an API promise.
 
-### Memory and limits
+### Original memory and limits
 
 Peak RSS is measured with `wait4` for each child. It includes process startup,
 fixture creation, loading, semantic facts, and the query. Paired RSS deltas are
@@ -98,7 +105,7 @@ were not installed. This round did not rerun that failed profiler. Syscall
 counts for canonicalization, metadata, enumeration, open, and read remain
 unavailable, and no logical call count is presented as a syscall count.
 
-## Loader and phase findings
+## Original loader and phase findings (historical)
 
 Fresh five-sample phase probes used the current base and candidate harness at
 10,000 files. The table shows descriptive medians in milliseconds; each
@@ -241,6 +248,137 @@ separate approval. This round does not start either issue.
 5. Defer persistent caching, inter-request reuse, broad loader parallelism,
    interning, arenas, and incremental semantics until specific profiles
    justify their complexity and security model.
+
+## Refreshed measurements after syncing current main
+
+The final comparison uses baseline `3d8c27c6d634c589d46b15498a7e11399a5eb47a`
+and candidate `3f1352c710958fac0971f009e77da016b797aff2`, Rust/Cargo 1.100.1,
+macOS ARM64, ten randomized interleaved pairs, zero warmups, and a non-forced
+filesystem cache. Both binaries use the same candidate benchmark harness; the
+baseline harness source was copied into its temporary worktree before build.
+The harness fixture contains three packages, transitive dependencies, and ten
+generic typed initializers per source file. Every run validates the requested
+file and type-result consistency. The query excludes fixture creation and
+snapshot loading; process RSS still includes both.
+
+| Files | Mode | p50 baseline → candidate | p95 baseline → candidate | Paired median delta (95% bootstrap interval) |
+| ---: | --- | ---: | ---: | ---: |
+| 100 | permissive | 0.378 → 0.345 ms | 0.397 → 1.833 ms | -0.027 ms [-0.054, 0.102] |
+| 1,000 | permissive | 5.578 → 1.983 ms | 10.225 → 3.962 ms | -3.612 ms [-5.202, -3.527] |
+| 10,000 | permissive | 53.680 → 15.243 ms | 174.909 → 47.200 ms | -41.488 ms [-93.228, -32.951] |
+| 100 | restrictive | 0.382 → 0.333 ms | 1.572 → 0.543 ms | -0.052 ms [-0.065, -0.041] |
+| 1,000 | restrictive | 5.520 → 1.997 ms | 12.025 → 37.733 ms | -3.492 ms [-7.803, -1.100] |
+| 10,000 | restrictive | 49.352 → 14.732 ms | 142.109 → 20.120 ms | -34.149 ms [-102.436, -32.340] |
+
+The 1,000- and 10,000-file p50 reductions are repeatable in this synthetic
+100-query workload. At 100 permissive files the paired interval includes zero.
+Several p95 values are dominated by outliers and are descriptive only at ten
+pairs; the wide bootstrap intervals at 10,000 files also show substantial
+host noise.
+
+### Threshold probes
+
+At 1,000 restrictive files, one separately timed query precedes the batch, so
+14 batch questions finish at 15 calls and 15 batch questions cross the index
+threshold on call 16.
+
+| Batch questions | Calls on snapshot | p50 baseline → candidate | Paired median delta (95% interval) | Result |
+| ---: | ---: | ---: | ---: | --- |
+| 1 | 2 | 0.059 → 0.059 ms | -0.002 ms [-0.006, 0.003] | No measurable difference. |
+| 14 | 15 | 0.789 → 0.800 ms | +0.013 ms [-0.011, 0.043] | No measurable difference. |
+| 15 | 16 | 0.833 → 1.242 ms | +0.399 ms [+0.365, +0.444] | Initialization cost is visible on the threshold-crossing call. |
+
+The last row is a short-batch latency cost, not a general regression: batches
+that remain below the threshold do not build the index. The 100-query wins
+show payback on larger repeated workloads. The threshold is a heuristic, not
+an API promise.
+
+### Loader and construction phases
+
+The final 10,000-file phase probes collected five samples inside one child
+process per mode and variant. They were not interleaved or paired; the ranges
+are noisy and do not establish baseline-to-candidate changes.
+
+| Mode | Variant | Graph | Loader: discovery/read/lex/parse | Project clone | Resolver | Semantic | Snapshot load |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| permissive | baseline | 0.519 | 609.621 | 34.807 | 146.005 | 614.652 | 1,026.815 |
+| permissive | candidate | 0.513 | 452.326 | 26.000 | 119.164 | 682.128 | 1,423.220 |
+| restrictive | baseline | 0.615 | 986.466 | 18.300 | 84.971 | 441.729 | 1,582.495 |
+| restrictive | candidate | 0.634 | 1,997.408 | 58.354 | 117.121 | 711.827 | 2,157.792 |
+
+Times are medians in milliseconds from the five raw samples. The restrictive
+loader and snapshot samples vary by multiples between repetitions, so these
+figures only locate expensive combined phases. Discovery, metadata, content
+reads, authorization checks, lexing, and parsing are not individually timed.
+The phase path does not initialize the new type index: it creates and drops a
+fresh snapshot without type queries. No loader optimization is justified by
+these measurements.
+
+The current harness reports logical phase boundaries, not filesystem syscalls.
+`xctrace` lists the Allocations template but recording failed again with a
+`DTServiceHub` connection error and a kernel policy error. `heaptrack` and
+Valgrind are not installed. `heap`, `vmmap`, and `fs_usage` exist on this macOS
+host, but this run did not establish isolated per-process allocation or syscall
+counts with them. RSS below remains a whole-process high-water mark, not
+retained snapshot memory or allocated-byte counts.
+
+| Size and mode | RSS p50 baseline → candidate | Paired interpretation |
+| --- | ---: | --- |
+| 10,000 permissive | 410.1 → 406.4 MiB | -3.66 MiB; process-level noise, not an index-size estimate. |
+| 10,000 restrictive | 413.1 → 406.8 MiB | -6.28 MiB; process-level noise, not an index-size estimate. |
+
+### Raw artifacts and hashes
+
+| Artifact | SHA-256 |
+| --- | --- |
+| [permissive A/B](../../benchmarks/results/query-infra-round4-types-main-3d8c27c-permissive.json) | `1203d2d4a8290bde74bbaaf787ae46aed1b65e08800de3bc1f16a09e421ed13f` |
+| [restrictive A/B](../../benchmarks/results/query-infra-round4-types-main-3d8c27c-restrictive.json) | `7f125aa3f2759e0e242db075314564adf488c1aae60dd2763dc62bb3825e5b6e` |
+| [1,000 files, one question](../../benchmarks/results/query-infra-round4-types-main-3d8c27c-q1.json) | `5e9d10d73b49ec583a2e5f17b2ecbf990f3caa704d59057d1918b0dba5f30a0d` |
+| [1,000 files, 14 questions](../../benchmarks/results/query-infra-round4-types-main-3d8c27c-q14.json) | `33b76fac380d3efec5a6386717b3db5462abd01a4cd7a3e62f718c2d8b557dbf` |
+| [1,000 files, 15 questions](../../benchmarks/results/query-infra-round4-types-main-3d8c27c-q15.json) | `6597d5f61c180c95de8673e98e6f3cbba3da01415b1851041124170bba29c672` |
+| [permissive phase baseline](../../benchmarks/results/query-infra-round4-phase-main-3d8c27c-permissive-baseline.txt) | `f8841bb77b4f58c5a4e8409a6accd250e992185a8e977befa57647fd7ead6267` |
+| [permissive phase candidate](../../benchmarks/results/query-infra-round4-phase-main-3d8c27c-permissive-candidate.txt) | `943716e4fe2fcabacb8b220673a3e8af65f831993dccbb34684414961f7e1906` |
+| [restrictive phase baseline](../../benchmarks/results/query-infra-round4-phase-main-3d8c27c-restrictive-baseline.txt) | `85d2c72de86efe09db763326824ff2990a2ed8cd3d8e66ac639c1dbd0ac8248e` |
+| [restrictive phase candidate](../../benchmarks/results/query-infra-round4-phase-main-3d8c27c-restrictive-candidate.txt) | `baeb697f93d7a73787e03111e41122507d670de871e152cefdcd4363d2e18822` |
+
+### Test-count reconciliation
+
+These counts are not interchangeable. The recorded 811 passed, 4 ignored,
+57-suite local run has no retained exact command, toolchain, or commit log and
+was explicitly incomplete. The earlier local attempt in this session also
+reproduced an `llvm.coro.end` failure when Apple Clang 21 was selected; that
+attempt stopped early and is not evidence of complete workspace coverage. The
+failure disappeared when the supported Clang 22.1.8 was selected, without a
+backend change.
+
+The historical count is itself inconsistent: PR #204's body at
+`d72d252be600200ce9aac990fe9286f14c53ba2b` reports 1,355 passed and 5 ignored
+before its final merge of main; the later #217 reconciliation calls the older
+1,362/5/90 figure historical. The exact command and commit explaining those
+seven tests are not preserved in either report. After #217, the recorded full
+workspace result on `445835355a5b3da959d98b5d0d02df30beea5f94` was 1,433
+passed, 5 ignored, and 96 suites. Since that HEAD, main added AI-5.1 CLI
+response tests and the unsafe-block ownership regressions, so the final
+workspace count must be read from the exact command and final HEAD below.
+
+Both an all-target run and the default workspace test run were performed at
+the pre-final-sync base. They reported the same 1,451 passed and 5 ignored but
+different suite totals: `--all-targets` had 92 result groups and the default
+workspace command had 85 executable groups plus 12 doctest groups. This is a
+target-selection/reporting difference, not missing test cases. The final
+locked workspace run is the authoritative coverage check for this PR.
+
+On final synchronized code HEAD `3f1352c710958fac0971f009e77da016b797aff2` (the
+subsequent normal merge of documentation-only `origin/main` is
+`53989a64964b09422a064b06f54cf74afe090f01`),
+`PATH=/opt/homebrew/opt/llvm@22/bin:$PATH cargo +1.100.1 test --workspace
+--locked --quiet` completed with 1,460 passed, 5 ignored, and 0 failed. The
+matching `cargo test --workspace --locked -- --list` inventory has 1,465
+registered cases across 85 executable groups and 12 doc-test groups. The
+earlier 811/4/57 count therefore reflects an incomplete local invocation; it
+does not describe the current full workspace suite. The older 1,362/5/90
+count is from a different main revision and its exact invocation was not
+preserved, so it remains historical rather than a directly comparable gate.
 
 #102 remains open; AI-8 remains blocked; exposure to untrusted clients remains
 NO-GO. No MCP/LSP integration or follow-up issue implementation is included.
