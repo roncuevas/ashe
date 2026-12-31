@@ -1,0 +1,12 @@
+[package]
+name = "ashe-query-infra-bench"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+ashe-loader = { path = "../../crates/ashe-loader" }
+ashe-modules = { path = "../../crates/ashe-modules" }
+ashe-package = { path = "../../crates/ashe-package" }
+ashe-query = { path = "../../crates/ashe-query" }

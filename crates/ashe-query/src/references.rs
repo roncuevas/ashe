@@ -528,3 +528,61 @@ pub(crate) fn kind(kind: DeclarationKind) -> Kind {
         DeclarationKind::Protocol => Kind::Protocol,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use ashe_modules::{ModuleId, ModuleSource};
+    use ashe_parser::{parse, parse_with_names};
+
+    use super::Index;
+
+    fn module(name: &str, source: &str) -> ModuleSource {
+        ModuleSource {
+            id: ModuleId {
+                package: "Demo".into(),
+                logical_path: vec![name.into()],
+            },
+            display_path: format!("Sources/{name}.ashe"),
+            source: source.into(),
+            program: parse(source).expect("test module parses"),
+            names: None,
+        }
+    }
+
+    /// Nothing is parsed for names the load recorded, and a module whose load
+    /// did not record them is parsed only when one of its names is placed.
+    #[test]
+    fn reference_index_parses_only_files_used_for_name_locations() {
+        let recorded = ModuleSource {
+            names: Some(
+                parse_with_names("public fn kept() {}")
+                    .expect("test module parses")
+                    .1,
+            ),
+            ..module("recorded", "public fn kept() {}")
+        };
+        let modules = vec![
+            recorded,
+            module("queried", "public fn target() -> Int { return 1 }"),
+            module("unqueried", "public fn other() -> Int { return 2 }"),
+        ];
+        let index = Index::new(&modules, "Demo");
+        let parsed = |path: &str| index.parsed_names[path].get().is_some();
+        let start = |name: &str| {
+            let record = index
+                .records
+                .values()
+                .find(|record| record.id.name == name)
+                .expect("the record exists");
+            index.definition_range(record).start
+        };
+
+        assert_eq!(start("kept"), "public fn ".len());
+        assert!(!parsed("Sources/recorded.ashe"));
+        assert!(!parsed("Sources/queried.ashe"));
+
+        assert_eq!(start("target"), "public fn ".len());
+        assert!(parsed("Sources/queried.ashe"));
+        assert!(!parsed("Sources/unqueried.ashe"));
+    }
+}

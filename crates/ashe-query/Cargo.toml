@@ -8,7 +8,6 @@ license.workspace = true
 
 [dependencies]
 ashe-ast = { path = "../ashe-ast", version = "0.1.0" }
-ashe-lexer = { path = "../ashe-lexer", version = "0.1.0" }
 ashe-loader = { path = "../ashe-loader", version = "0.1.0" }
 ashe-package = { path = "../ashe-package", version = "0.1.0" }
 ashe-parser = { path = "../ashe-parser", version = "0.1.0" }
