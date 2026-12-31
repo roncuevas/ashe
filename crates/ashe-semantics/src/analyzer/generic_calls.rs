@@ -62,15 +62,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             span: call_span,
         };
         let argument_refs: Vec<&Expression> = arguments.iter().collect();
-        let Some(substitutions) = self.infer_generic_substitutions(
+        let substitutions = self.infer_generic_substitutions(
             &site,
             &argument_refs,
             symbols,
             expected,
             ConflictStyle::Arguments,
-        ) else {
-            return None;
-        };
+        )?;
         for (parameter, protocols) in &signature.protocol_constraints {
             if let Some(actual) = substitutions.get(parameter) {
                 for protocol in protocols {
@@ -199,7 +197,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         // and no conversion is implied.
         let mut hints = HashMap::new();
         if let (Some(expected), Some(return_type)) = (expected, site.return_type) {
-            bind_expected_shape(return_type, expected, &site.type_parameters, &mut hints);
+            bind_expected_shape(return_type, expected, site.type_parameters, &mut hints);
         }
 
         // Pending arguments are typed in declaration order, repeatedly, until no further
@@ -232,16 +230,16 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     symbols,
                     argument_context(arguments[index], argument_expected).as_ref(),
                 );
-                if let (Some(declared), Some(actual)) = (declared, actual.as_ref()) {
-                    if !self.infer_argument(
+                if let (Some(declared), Some(actual)) = (declared, actual.as_ref())
+                    && !self.infer_argument(
                         arguments[index],
                         declared,
                         actual,
                         &mut substitutions,
                         style.field(index),
-                    ) {
-                        conflicted[index] = true;
-                    }
+                    )
+                {
+                    conflicted[index] = true;
                 }
                 failed_pending |= actual.is_none();
                 actual_types[index] = actual;
@@ -280,16 +278,17 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     symbols,
                     argument_context(arguments[index], context).as_ref(),
                 );
-                if own_type && let (Some(declared), Some(actual)) = (declared, actual.as_ref()) {
-                    if !self.infer_argument(
+                if own_type
+                    && let (Some(declared), Some(actual)) = (declared, actual.as_ref())
+                    && !self.infer_argument(
                         arguments[index],
                         declared,
                         actual,
                         &mut substitutions,
                         style.field(index),
-                    ) {
-                        conflicted[index] = true;
-                    }
+                    )
+                {
+                    conflicted[index] = true;
                 }
                 failed_pending |= actual.is_none();
                 actual_types[index] = actual;
