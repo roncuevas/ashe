@@ -63,6 +63,7 @@ dependencies = [
  "ashe-modules",
  "ashe-package",
  "ashe-query",
+ "ashe-semantics",
 ]
 
 [[package]]
