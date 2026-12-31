@@ -105,6 +105,68 @@ fn one_snapshot_answers_like_the_separate_queries() {
 }
 
 #[test]
+fn top_level_reference_query_keeps_every_use_in_source_order() {
+    let root = package("multiple-uses", false);
+    fs::write(
+        root.join("Sources/Target.ashe"),
+        "public fn shared() -> Int { return 1 }\n",
+    )
+    .expect("target source");
+    fs::write(
+        root.join("Sources/First.ashe"),
+        "import Target\nfn first() -> Int { return shared() }\n",
+    )
+    .expect("first user");
+    fs::write(
+        root.join("Sources/Second.ashe"),
+        "import Target\nfn second() -> Int { return shared() }\n",
+    )
+    .expect("second user");
+
+    let snapshot = ok(Snapshot::load(
+        &root,
+        &nothing,
+        Facts {
+            references: true,
+            ..Facts::default()
+        },
+    ));
+    let answer = ok(snapshot.references(&ReferenceQuery::Symbol(
+        "Root.Target#function:shared".to_owned(),
+    )));
+
+    assert_eq!(answer.references.len(), 2);
+    assert_eq!(
+        answer
+            .references
+            .iter()
+            .map(|place| place.file.as_str())
+            .collect::<Vec<_>>(),
+        ["Sources/First.ashe", "Sources/Second.ashe"]
+    );
+    assert_eq!(
+        snapshot.text("Sources/First.ashe", answer.references[0].range),
+        Some("shared")
+    );
+    assert_eq!(
+        snapshot.text("Sources/Second.ashe", answer.references[1].range),
+        Some("shared")
+    );
+}
+
+#[test]
+fn missing_top_level_reference_still_reports_unknown_symbol() {
+    let root = package("missing-top-level", true);
+    let snapshot = ok(Snapshot::load(&root, &nothing, Facts::ALL));
+    let id = "Root.Shapes#function:absent";
+
+    assert!(matches!(
+        snapshot.references(&ReferenceQuery::Symbol(id.to_owned())),
+        Err(QueryError::UnknownSymbol(found)) if found == id
+    ));
+}
+
+#[test]
 fn a_later_edit_does_not_reach_a_loaded_snapshot() {
     let root = package("edited", true);
     let snapshot = ok(Snapshot::load(&root, &nothing, Facts::ALL));
