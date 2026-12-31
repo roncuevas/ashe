@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use ashe_ast::Span;
 use ashe_loader::{LoadError, PolicyGeneratedModules};
 use ashe_modules::ModuleSource;
 use ashe_package::{AccessGrant, AccessPolicy, FileClass, FileOperation};
@@ -143,6 +144,11 @@ fn policy_queries_match_permissive_answers_for_authorized_inputs() {
         &allowed,
     ));
     assert!(!snapshot.symbols().is_empty());
+    assert_eq!(
+        snapshot.text(FILE, Span { start: 0, end: 6 }),
+        Some("struct")
+    );
+    assert!(snapshot.digest(FILE).is_some());
 }
 
 #[test]
