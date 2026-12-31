@@ -98,7 +98,7 @@ macOS ARM64, release builds; base `ef12b34`. `generated-4x` is the 82-file packa
 | S1 `json-min` tokens, at least -25 % | Met | -26 % (`context`, 82 files, Qwen) |
 | S2 `text` tokens, at least -40 % | Met | -46 % (the same) |
 | T1 default time, at most 1.05 | Met | 1.01 |
-| T2 new formats' time, at most 1.05 | **Inconclusive, accepted as an exception** | `symbols --format json-min` at 16x: 1.025 in the first run, 1.053 in the second. Every other case within |
+| T2 new formats' time, at most 1.05 | **Inconclusive, accepted as an exception** | `symbols --format json-min` at 16x: 1.025 in the first run, 1.053 in the second. See the intervals below |
 | T3 with a response budget, at most 1.5 | Met | 1.23 |
 | T4 16x against 1x, at most 20 | Met | 7.9 |
 | M1 peak RSS, at most 1.05 | Met | 1.04 |
@@ -107,6 +107,26 @@ macOS ARM64, release builds; base `ef12b34`. `generated-4x` is the 82-file packa
 The first run missed T2 on `symbols --format text` at 16x (1.15): it printed the JSON, parsed it back and then wrote the text. `symbols` text is now written from the records, with byte-identical output; it takes 0.85 of the JSON time. That was the one change between the two runs.
 
 **T2 exception.** The user accepted this inconclusive result on 2026-12-31. The limit of 1.05 is unchanged, both measurements are kept, and no further campaign is run to obtain a favourable one.
+
+### Intervals (added after review)
+
+The table above reports paired median ratios, the statistic the budgets name. Review then required p50, p95 and a 95 % bootstrap interval. They are computed from the recorded samples, with no new timing, in [`ai5-1-responses-analysis-20261231.json`](../benchmarks/ai-native/results/ai5-1-responses-analysis-20261231.json) and [the first run's](../benchmarks/ai-native/results/ai5-1-responses-first-analysis-20261231.json). Read this way, a budget is met only when every interval is within the limit:
+
+- T2, second run: inconclusive in five cases, not one. The median is over 1.05 only in the accepted case.
+
+  | Case | Median ratio | 95 % interval |
+  |---|---|---|
+  | `symbols` `json-min`, 16x (accepted above) | 1.053 | 1.021 to 1.083 |
+  | `symbols` `json-min`, 4x | 1.031 | 1.012 to 1.064 |
+  | `context` `json-min`, 4x | 1.026 | 0.993 to 1.058 |
+  | `context` `text`, 4x | 1.035 | 1.010 to 1.052 |
+  | `context` `text`, 4 modules | 0.971 | 0.872 to 1.067 |
+
+- T2, first run: missed for `symbols` `text` at 4x and 16x (fixed, see above).
+- M1: within the limit in the second run; in the first, the interval of one case reaches the limit (median 1.046).
+- T1, T3 and T4: every interval is within the limit in both runs.
+
+The same step reproduces the 88 measured outputs of each run and compares them byte for byte with `response_oracle.py`, an independent implementation of the formats and the response limit that reads only the base binary's JSON. Fixture tree hashes and tool versions in the two analysis files were recorded after the runs, on the same host.
 
 ### Tokens saved against the current output
 

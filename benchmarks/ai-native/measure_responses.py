@@ -2,10 +2,9 @@
 """Measure the query formats and the response budget (AI-5.1).
 
 Compares a candidate binary with the base binary on the budgets of
-`docs/AI_NATIVE_AI5_1_DESIGN.md`, section 5. Every run must exit 0 with empty
-stderr and print what the first run of the same command printed; the default
-format must be byte-identical between the two binaries. That the other formats
-carry the same data is the subject of the tests, not of this script.
+`docs/AI_NATIVE_AI5_1_DESIGN.md`, section 5. Before anything is timed, each
+response must be byte for byte what `response_oracle.py` derives from the base
+binary's JSON; every timed run must exit 0 with empty stderr and print it.
 
 Variants are interleaved within each round and their order rotates. Peak RSS is
 per child (`wait4`). Allocations are counted on macOS by `malloc_count.c`,
@@ -14,12 +13,15 @@ interposed from outside the binary.
 Usage:
   measure_responses.py --base BASE --binary BIN --output OUT.json
       [--rounds 30] [--asset-cache DIR]
+  measure_responses.py --base BASE --binary BIN --output OUT.json
+      --reanalyze REPORT.json
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.metadata
 import json
 import os
 import platform
@@ -37,11 +39,13 @@ BENCH = HERE.parent
 sys.path.insert(0, str(BENCH))
 sys.path.insert(0, str(HERE))
 import measure_check_latency as mcl  # noqa: E402
+import response_analysis  # noqa: E402
+import response_oracle  # noqa: E402
 from count_tokens import DEFAULT_CACHE_ROOT, load_encoders  # noqa: E402
 
 FORMATS = ("json", "json-min", "text")
 SCALES = {"1x": 20, "4x": 80, "16x": 320}
-BUDGETED = ("symbols", "context")
+BUDGETED = response_analysis.BUDGETED
 
 
 def command(binary: Path, root: Path, name: str, arguments: list[str], fmt: str, limit: int | None) -> list[str]:
@@ -148,9 +152,10 @@ def variants(args, entry: dict) -> dict[tuple[str, str], list[str]]:
 def timings(args, loads: dict) -> dict:
     result = {}
     for label, entry in loads.items():
-        planned = variants(args, entry)
-        keys = list(planned)
-        expected = {key: run(argv)["stdout"] for key, argv in planned.items()}
+        verified = verified_outputs(args, entry)
+        keys = list(verified)
+        planned = {key: argv for key, (argv, _) in verified.items()}
+        expected = {key: output for key, (_, output) in verified.items()}
         samples = {key: [] for key in keys}
         for round_ in range(args.rounds):
             turn = round_ % len(keys)
@@ -188,54 +193,62 @@ def allocations(args, loads: dict, work: Path) -> dict | None:
     return result
 
 
-def ratio(timed: dict, key: str, of: str, field: str = "wall_ns") -> float:
-    """Median of the ratios of one round."""
-    return statistics.median(
-        a[field] / b[field] for a, b in zip(timed[key]["samples"], timed[of]["samples"]))
+def verified_outputs(args, entry: dict) -> dict[tuple[str, str], tuple[list[str], bytes]]:
+    """Every variant's argv and output, each checked against the base binary's JSON."""
+    full = {name: json.loads(run(command(args.base, entry["root"], name, arguments, "json", None))["stdout"])
+            for name, arguments in queries(entry).items()}
+    found = {}
+    for (name, variant), argv in variants(args, entry).items():
+        output = run(argv)["stdout"]
+        fmt = "json" if variant == "base" else variant.removesuffix("-budget")
+        limit = int(argv[-1]) if variant.endswith("-budget") else None
+        response_oracle.verify(fmt, full[name], output, limit)
+        found[name, variant] = argv, output
+    return found
 
 
-def verdicts(report: dict) -> dict:
-    """Each budget: whether it is met, and the worst value seen."""
-    timed, counted = report["timings"], report["allocations"]
-    worst: dict[str, tuple[float, str]] = {}
+def toolchain() -> dict:
+    version = lambda *argv: subprocess.run(argv, capture_output=True, text=True, check=True).stdout.splitlines()[0]
+    return {
+        "rustc": version("rustc", "-V"), "cargo": version("cargo", "-V"), "clang": version("clang", "--version"),
+        "python": platform.python_version(),
+        "tiktoken": importlib.metadata.version("tiktoken"), "tokenizers": importlib.metadata.version("tokenizers"),
+        "build": "cargo build --release --locked -p ashe-cli",
+    }
 
-    def note(budget: str, value: float, where: str) -> None:
-        if budget not in worst or value > worst[budget][0]:
-            worst[budget] = (value, where)
 
-    for label, rows in timed.items():
-        for name in ("symbols", "context", "references", "types"):
-            note("T1", ratio(rows, f"{name} json", f"{name} base"), f"{label} {name}")
-            note("M1", ratio(rows, f"{name} json", f"{name} base", "peak_rss"), f"{label} {name}")
-            for fmt in ("json-min", "text"):
-                note("T2", ratio(rows, f"{name} {fmt}", f"{name} json"), f"{label} {name} {fmt}")
-                note("M1", ratio(rows, f"{name} {fmt}", f"{name} json", "peak_rss"), f"{label} {name} {fmt}")
-            if name in BUDGETED:
-                for fmt in FORMATS:
-                    note("T3", ratio(rows, f"{name} {fmt}-budget", f"{name} {fmt}"), f"{label} {name} {fmt}")
-            if counted:
-                for field in ("allocations", "bytes"):
-                    note("M2", counted[label][f"{name} json"][field] / counted[label][f"{name} base"][field],
-                         f"{label} {name} {field}")
-    for key in timed["generated-1x"]:
-        small, large = (statistics.median(s["wall_ns"] for s in timed[f"generated-{n}"][key]["samples"])
-                        for n in ("1x", "16x"))
-        note("T4", large / small, key)
+def fixtures(loads: dict) -> dict:
+    return {label: dict(mcl.tree_metrics(entry["root"]), tree_sha256=mcl.tree_sha256(entry["root"]))
+            for label, entry in loads.items()}
 
-    limits = {"T1": 1.05, "T2": 1.05, "T3": 1.5, "T4": 20.0, "M1": 1.05, "M2": 1.02}
-    result = {budget: {"limit": limits[budget], "worst": value, "where": where, "met": value <= limits[budget]}
-              for budget, (value, where) in sorted(worst.items())}
-    for budget, fmt, limit in (("S1", "json-min", 0.25), ("S2", "text", 0.40)):
-        savings = [
-            (1 - counts[fmt] / counts["json"], f"{label} {name} {tokenizer}")
-            for label, commands in report["tokens"].items()
-            for name, per in commands.items() if name in BUDGETED
-            for tokenizer, counts in per.items() if tokenizer != "bytes"
-        ]
-        value, where = min(savings)
-        result[budget] = {"limit": limit, "worst": value, "where": where, "met": value >= limit}
-    result["P1"] = {"met": not report["differing_default"], "differing": report["differing_default"]}
-    return result
+
+def reanalyze(args) -> dict:
+    """Adds to a recorded report what it lacks, without timing anything again:
+    the recorded outputs are reproduced and checked against the oracle, and the
+    raw samples are summarized."""
+    report = json.loads(args.reanalyze.read_text(encoding="utf-8"))
+    for name, path in (("base", args.base), ("candidate", args.binary)):
+        if hashlib.sha256(path.read_bytes()).hexdigest() != report["binaries"][name]:
+            raise SystemExit(f"{path} is not the {name} binary of the report")
+    with tempfile.TemporaryDirectory() as temporary:
+        loads = workloads(Path(temporary))
+        checked = 0
+        for label, entry in loads.items():
+            for (name, variant), (_, output) in verified_outputs(args, entry).items():
+                recorded = report["timings"][label][f"{name} {variant}"]["stdout_sha256"]
+                if hashlib.sha256(output).hexdigest() != recorded:
+                    raise SystemExit(f"{label} {name} {variant}: not the measured output")
+                checked += 1
+        return {
+            "report": args.reanalyze.name,
+            "report_sha256": hashlib.sha256(args.reanalyze.read_bytes()).hexdigest(),
+            "binaries": report["binaries"],
+            "outputs_verified": checked,
+            "fixtures": fixtures(loads),
+            "toolchain": toolchain(),
+            "recorded_after_the_run": ["fixtures", "toolchain"],
+            **response_analysis.analyze(report),
+        }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -245,8 +258,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--rounds", type=int, default=30)
     parser.add_argument("--asset-cache", type=Path, default=DEFAULT_CACHE_ROOT)
+    parser.add_argument("--reanalyze", type=Path, help="a recorded report; nothing is timed")
     args = parser.parse_args(argv)
     args.base, args.binary = args.base.resolve(), args.binary.resolve()
+    if args.reanalyze:
+        result = reanalyze(args)
+        args.output.write_text(json.dumps(result, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        print(json.dumps(result["verdicts"], indent=1))
+        return 0
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
         loads = workloads(work)
@@ -257,13 +276,14 @@ def main(argv: list[str] | None = None) -> int:
             "binaries": {name: hashlib.sha256(path.read_bytes()).hexdigest()
                          for name, path in (("base", args.base), ("candidate", args.binary))},
             "rounds": args.rounds,
-            "workloads": {label: mcl.tree_metrics(entry["root"]) for label, entry in loads.items()},
+            "workloads": fixtures(loads),
+            "toolchain": toolchain(),
             "differing_default": identical_default(args, loads),
             "tokens": tokens(args, loads),
             "allocations": allocations(args, loads, work),
             "timings": timings(args, loads),
         }
-    report["verdicts"] = verdicts(report)
+    report.update(response_analysis.analyze(report))
     args.output.write_text(json.dumps(report, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(report["verdicts"], indent=1))
     return 0
