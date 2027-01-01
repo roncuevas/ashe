@@ -87,6 +87,31 @@ fn resolves_transitive_local_dependencies_and_renders_stable_lockfile() {
     );
 }
 
+#[test]
+fn graph_edge_collection_preserves_sorted_output() {
+    let directory = Directory::new();
+    directory.package("dep-a", "A", "1", "");
+    directory.package("dep-b", "B", "1", "");
+    directory.package(
+        ".",
+        "Root",
+        "1",
+        "dependencies { package \"B\" path \"dep-b\" package \"A\" path \"dep-a\" }",
+    );
+
+    let graph = resolve_graph(directory.root()).expect("resolve graph");
+    assert_eq!(graph.edges.len(), 2);
+    assert_eq!(
+        graph
+            .edges
+            .iter()
+            .map(|edge| edge.to.as_str())
+            .collect::<Vec<_>>(),
+        ["A", "B"]
+    );
+    assert_eq!(graph.direct_dependencies["Root"], ["A", "B"]);
+}
+
 fn manifest_policy(roots: &[&Path]) -> AccessPolicy {
     let roots = roots
         .iter()
@@ -442,5 +467,37 @@ fn rejects_absolute_missing_mismatched_and_cyclic_dependencies() {
             .unwrap_err()
             .message
             .contains("cycle")
+    );
+}
+
+#[test]
+fn reports_deep_cycle_path_without_truncation() {
+    const DEPTH: usize = 20;
+    let cycle = Directory::new();
+    for index in 0..DEPTH {
+        let next = (index + 1) % DEPTH;
+        cycle.package(
+            &format!("packages/p{index}"),
+            &format!("P{index}"),
+            "1",
+            &format!("dependencies {{ package \"P{next}\" path \"../p{next}\" }}"),
+        );
+    }
+    cycle.package(
+        ".",
+        "Root",
+        "1",
+        "dependencies { package \"P0\" path \"packages/p0\" }",
+    );
+
+    let error = resolve_graph(cycle.root()).expect_err("dependency cycle must be rejected");
+    let mut path = (0..DEPTH)
+        .map(|index| format!("P{index}"))
+        .collect::<Vec<_>>();
+    path.insert(0, "Root".to_owned());
+    path.push("P0".to_owned());
+    assert_eq!(
+        error.message,
+        format!("package dependency cycle: {}", path.join(" -> "))
     );
 }
