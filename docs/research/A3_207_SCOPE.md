@@ -1,13 +1,15 @@
 # #207: scope and validation requirements
 
-Not implemented. The semantics are approved in #207. The owner approved the whole scope
+The semantics are approved in #207. The owner approved the whole scope
 below, **steps 1 and 2**. They are delivered separately: step 2 starts only after step 1
 is merged and verified.
 
-**Step 1 is implemented**, with the block rule of "Semantic change" below. One existing
+**Step 1 is integrated** (#239), with the block rule of "Semantic change" below. One existing
 test pinned the earlier refusal of `await unsafe { f }` as undecided; it now pins the move.
-An element used as a discarded statement (`(ready(), 1).0` alone) is still refused. Step 2
-is not implemented. The owner limited this unit to
+An element used as a discarded statement (`(ready(), 1).0` alone) is still refused, by
+decision. **Step 2 is implemented**: the backend takes the element out of the temporary at
+the two places that used to retain it, and a module that takes an array element gets one
+extra helper, `ashe_array_take`. The owner limited this unit to
 values that hold a future in the concrete types supported today: `Future`, and
 `Optional`, `Array` or tuple containing one.
 
