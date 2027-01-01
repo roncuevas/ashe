@@ -26,6 +26,8 @@ Ranges are half-open UTF-8 byte offsets. Locations are one-based; columns count 
 
 Entry-point validation reports `semantic.missing_entry_point` when no `fn main()` is present and `semantic.invalid_entry_point` when `main` has parameters, generic parameters, a return value, or a `throws` declaration.
 
+Generic constructor diagnostics (CORE-3c-3.2): `semantic.conflicting_type_evidence` reports two fields that bind one type parameter to different types; it names the parameter, the field whose value disagrees, and the binding already established. The other diagnostics of a constructor are the existing field and inference codes.
+
 Protocol constraint diagnostics: `semantic.unsupported_type_parameter_constraint` reports constraints not yet implemented, `semantic.duplicate_protocol_constraint` reports repeated entries in a composed constraint, `semantic.duplicate_protocol_property` reports repeated declarations, `semantic.unknown_protocol_property` reports a generic read with no matching requirement, `semantic.conflicting_protocol_property` reports incompatible same-name requirements, and `semantic.type_does_not_conform` reports a concrete type that fails a supported constraint. The v0.3 mutable-borrow diagnostics distinguish immutable/non-`var` sources (`semantic.mutable_borrow_requires_mutable_binding`), unsupported non-binding places (`semantic.mutable_borrow_requires_whole_binding`), and overlapping call arguments (`semantic.overlapping_mutable_borrow`). `semantic.move_while_borrowed` and `semantic.mutation_while_borrowed` reject later argument evaluation that invalidates an earlier call-scoped borrow.
 
 ## Provisional diagnostic directions

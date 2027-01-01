@@ -161,6 +161,14 @@ pub enum SemanticErrorKind {
         protocol: String,
     },
     CannotInferTypeParameter(String),
+    /// Two fields bind the same type parameter to different types (CORE-3c-3.2). Names the
+    /// binding already established and the field whose value disagrees with it.
+    ConflictingTypeEvidence {
+        parameter: String,
+        field: String,
+        established: Type,
+        actual: Type,
+    },
     RecursiveGenericInstantiation(String),
     /// Internal: two different specialization keys produced the same name.
     /// Reported instead of merging the instances.
@@ -340,6 +348,14 @@ impl SemanticError {
             SemanticErrorKind::TypeMismatch { expected, actual } => {
                 format!("expected type {expected}, found {actual}")
             }
+            SemanticErrorKind::ConflictingTypeEvidence {
+                parameter,
+                field,
+                established,
+                actual,
+            } => format!(
+                "conflicting evidence for type parameter `{parameter}`: field `{field}` has type {actual}, but `{parameter}` is already {established}"
+            ),
             SemanticErrorKind::ImmutableAssignment(name) => {
                 format!("cannot assign to immutable binding `{name}`")
             }
