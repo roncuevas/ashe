@@ -1,4 +1,5 @@
 use super::*;
+use crate::function_lending::is_lendable_element;
 use ashe_ir::IntegerKind;
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
@@ -170,7 +171,16 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 self.subscript(expression, target, index)
             }
             ExpressionKind::MemberAccess { target, member } => {
-                let base = self.expression(target);
+                // A temporary reached through a lendable element stays whole
+                // until this member has been read from it.
+                let lent = is_lendable_element(target);
+                let (base, aggregate) = if lent {
+                    self.temporary_cleanup_scopes
+                        .push(TemporaryCleanupScope::default());
+                    self.lend(target)
+                } else {
+                    (self.expression(target), None)
+                };
                 match &base.type_ {
                     Type::Array(_) if member == "count" => {
                         let aggregate_type =
@@ -181,7 +191,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                             "  {count} = extractvalue {aggregate_type} {}, 1",
                             base.operand
                         );
-                        if target.ownership == ashe_ir::ValueOwnership::Owned {
+                        if lent {
+                            self.finish_loan(aggregate);
+                        } else if target.ownership == ashe_ir::ValueOwnership::Owned {
                             self.emit_drop_value(&base);
                         }
                         Value {
@@ -189,41 +201,20 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                             operand: count,
                         }
                     }
-                    Type::Tuple(elements) => {
-                        let Some(index) = member
-                            .parse::<usize>()
-                            .ok()
-                            .filter(|index| *index < elements.len())
-                        else {
-                            self.report(
-                                CodegenErrorKind::UnsupportedExpression(
-                                    "invalid tuple element index",
-                                ),
-                                expression.span,
-                            );
-                            return Value {
-                                type_: expression.type_.clone(),
-                                operand: "undef".to_owned(),
-                            };
-                        };
-                        let aggregate_type =
-                            llvm_type(&base.type_).expect("tuple has an LLVM representation");
-                        let element = self.temp();
-                        let _ = writeln!(
-                            self.output,
-                            "  {element} = extractvalue {aggregate_type} {}, {index}",
-                            base.operand
-                        );
+                    Type::Tuple(_) => {
+                        let element = self.tuple_element(expression, &base, member);
                         if target.ownership == ashe_ir::ValueOwnership::Owned {
-                            if self.module.contains_owned_storage(&elements[index]) {
-                                self.retain_owned_value(&elements[index], &element);
+                            if self.module.contains_owned_storage(&element.type_) {
+                                self.retain_owned_value(&element.type_, &element.operand);
                             }
-                            self.emit_drop_value(&base);
+                            if !lent {
+                                self.emit_drop_value(&base);
+                            }
                         }
-                        Value {
-                            type_: elements[index].clone(),
-                            operand: element,
+                        if lent {
+                            self.finish_loan(aggregate);
                         }
+                        element
                     }
                     Type::Struct(name) => {
                         let field = self.module.structs.get(name).and_then(|structure| {
