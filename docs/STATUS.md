@@ -277,8 +277,10 @@ PR #87 integrated the IO3-B2 documentation proposal at merge commit `785d2e213ca
 
 A3-FIX-01 to A3-FIX-10 are integrated (#151, #164, #168, #175, #180, #185, #203, #205,
 #213, #223). This closes reproduced defects; it does not show that no memory defect
-remains. A runtime use-after-free with external producers (#214, #129) is open, and
-#207 is approved but not implemented; both precede consolidating A3-IMPL-01. No
+remains. A runtime use-after-free with external producers (#214, #129) has a per-runtime
+lifetime lock ([`A3_RUNTIME_LIFETIME_FIX.md`](research/A3_RUNTIME_LIFETIME_FIX.md)); the
+issues stay open until it is integrated and verified, and throughput with several
+producers on one runtime drops 39-54% on macOS. #207 is approved but not implemented; both precede consolidating A3-IMPL-01. No
 criterion among C1-C8 is satisfied or measured on the current compiler; the variant D
 figures are historical and partial. See [`A3_REEVALUATION.md`](research/A3_REEVALUATION.md),
 [`A3_RUNTIME_RACE.md`](research/A3_RUNTIME_RACE.md), [`A3_207_SCOPE.md`](research/A3_207_SCOPE.md)
