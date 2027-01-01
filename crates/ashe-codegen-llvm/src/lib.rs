@@ -33,6 +33,7 @@ mod function_exact_conversion;
 mod function_expressions;
 mod function_ffi;
 mod function_integer_conversion;
+mod function_lending;
 mod function_loops;
 mod function_move_tracking;
 mod function_numeric;
