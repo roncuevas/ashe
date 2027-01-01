@@ -45,6 +45,11 @@ The innermost open delimiter decides what a line break means.
 
 A `{` inside `(` or `[` (a closure or block argument) restores statement mode inside it.
 
+`<` opens a delimiter only where the parser is already reading a generic list (a declaration
+or a type). In an expression it is the comparison operator, so `a <` at the end of a line is
+rejected like any other operator. The parser's choice between the two must not depend on line
+breaks.
+
 At statement level, and inside `[` for an element:
 
 1. A line may not **end** with a binary, assignment or range operator (`+ - * / % == != < <=
@@ -131,21 +136,25 @@ rule that applies wins.
 1. The brace belongs to a keyword (`fn`, `if`, `else`, `for`, `while`, `switch`, `do`,
    `catch`, `unsafe`, `taskgroup`, `concurrent`, `task`, a declaration or a computed
    property): it is that construct's body.
-2. It has a `... in` header, or contains `$n` not enclosed by a nearer expression brace:
-   closure.
-3. It is a trailing brace after a callee or a call (§4.5): closure.
-4. It is in statement position and not the value of its block: block.
+2. It is a trailing brace after a callee or a call (§4.5): closure.
+3. It starts a statement and is not the value of its body: block.
+4. It has a `... in` header, or names `$n`: closure.
 5. The expected type is a function type: closure.
 6. Otherwise: immediately executed block.
 
+An **expression brace** is one decided by rules 2 and 4–6. A `$n` belongs to the nearest
+enclosing expression brace; statement blocks and keyword bodies do not capture it.
+
 Consequences, all deliberate:
 
-- A statement `{ ... }` is a block that delimits a scope. `$n` or `in` there is an error.
-- With an expected function type a brace is always a closure. A block that computes a
-  function is written by binding the closure inside a block that has no expected type.
+- A statement `{ ... }` is a block that delimits a scope. An `in` header there is a syntax
+  error; `$n` there refers to an enclosing closure and is an error when there is none.
+- With an expected function type an expression brace is always a closure. A block that
+  computes a function is written by binding the closure inside a block that has no expected
+  type.
 - An expression brace inside a closure cannot read the outer closure's `$n`: naming `$n`
-  there makes it a closure of its own. Name the outer parameter. Control bodies (`if`,
-  `for`) are not expression braces and do see it.
+  there makes it a closure of its own. Name the outer parameter. Statement blocks and control
+  bodies (`if`, `for`) do see it.
 - The bounded lookahead for a header is: identifiers and commas up to `in`, or a balanced
   `( ... )` followed by `->` or `in`. `in` is a keyword, so no statement contains that shape.
 
@@ -155,15 +164,21 @@ Consequences, all deliberate:
 | --- | --- | --- |
 | `fn(x: Int) -> Int { x * 2 }` | explicit | explicit; no `->` means `Unit`, as in named functions |
 | `{ (x: Int) -> Int in x * 2 }` | explicit | explicit |
-| `{ a, b in a + b }` | named | from the expected type, else from the body |
-| `{ $0 * 2 }` | `$0..$n`, arity is the highest index plus one | from the expected type, else from the body |
+| `{ a, b in a + b }` | named | from the expected type, else from the evidence below |
+| `{ $0 * 2 }` | `$0..$n`, arity is the highest index plus one | from the expected type, else from the evidence below |
 | `{ 42 }` with expected `() -> Int` | none | from the expected type |
 
-- **Without a context** the body must fix every parameter type by the ordinary typing rules,
-  including the default type of a literal. `{ $0 * 2 }` is `(Int) -> Int`, because operands
-  have one type and `2` defaults to `Int`, as in `const x = 2`. `{ a, b in a + b }` fixes
-  nothing and is an error that asks for a context or annotations **[P1]**. Later uses of the
-  binding never feed inference.
+- **Without a context**, only this evidence gives a parameter a type:
+  1. it is an argument of a non-generic function, constructor or operator whose parameter
+     type is declared;
+  2. it is an operand of an operator whose other operand has a known declared type;
+  3. failing those, it is an operand next to a literal: the literal's default type.
+
+  Declared types (1, 2) are collected over the whole body before any literal default (3);
+  disagreement is an error. Member access, two unknown parameters together (`a + b`), generic
+  calls and later uses of the binding are **not** evidence. So `{ $0 * 2 }` and `{ $0 > 10 }`
+  take `Int`, as `const x = 2` does, while `{ a, b in a + b }` and `{ $0.count }` are errors
+  that ask for a context or annotations **[P1]**.
 - With an expected type the arity must match; `$n` may skip indices the body does not use.
   Without one, an unused index has no type and is an error.
 - `$n` cannot appear in a closure that declares its parameters.
@@ -384,8 +399,9 @@ block within it. A block is necessary when it has a direct operation and no encl
 | `unsafe { f() }` | nothing |
 
 `task` bodies and interpolations are lexically inside. A generic body is checked once. With
-bare blocks available as statements, arguments and values (§4), every redundant `unsafe` has a
-direct replacement: delete the keyword.
+bare blocks available as statements, arguments and values (§4), a redundant `unsafe` is
+removed by deleting the keyword. Where the expected type is a function type the brace would
+then be a closure, so no `safe` fix is offered there.
 
 ## 7. Diagnostics (D5, D6)
 
@@ -419,6 +435,14 @@ in-place change cannot be demonstrated for external consumers, so:
 ```
 
 `success` means the command succeeded, and agrees with the exit status.
+
+| Command | `json` (v1) | `json-v2` | `--deny-warnings` |
+| --- | --- | --- | --- |
+| `check`, `build` | as today | envelope on stderr when there is any diagnostic | yes |
+| `run` | as today | same, written before the program starts; program output untouched | no |
+| `symbols`, `context`, `references`, `types`, `test`, `fmt` | unchanged | not added | no |
+
+Without a JSON flag, warnings of `check`, `build` and `run` go to stderr as text.
 
 ### 7.3 Strict mode (D6)
 
@@ -490,6 +514,20 @@ const b = await f        // warning: replays the result of the first `await`; us
 for i in 0..<2 {
     print(await g)       // no warning: the first iteration is a first `await`
 }
+```
+
+**A site warns only if every execution of that `await` is a replay**: the fact must hold on
+all paths reaching it, loop entry included.
+
+```ashe
+const x = await h
+for i in 0..<2 {
+    print(await h)       // warning: every execution replays
+}
+
+for i in 0..<2 {
+    print(await k)       // no warning: the site also runs as the first `await`,
+}                        // although its second execution replays
 ```
 
 The fact "already awaited" belongs to the value: it moves with it (`const h = f`), and

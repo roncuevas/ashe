@@ -74,7 +74,8 @@ Checked on 2027-01-01; re-check before starting a card.
 | Warnings | Exit status and v1 JSON unchanged without `--deny-warnings`; text output gains warnings on stderr |
 | `Future` | Unchanged |
 
-**Audit of D2** (heuristic scan of 107 `.ashe` files and the programs embedded in Rust
+**Audit of D2** (a text heuristic that does not run the compiler; `crates/` identical to `main`
+`64213d1`; it covered 107 `.ashe` files and the programs embedded in Rust
 strings, 904 sources in all, run on `413d404`): no program splits an operator, starts a line
 with `(`/`[` in a way that changes meaning, or puts a `return` value on the next line. The
 hits are Rust code, comments, and generic lists broken inside `<...>`, which the rule allows.
@@ -83,8 +84,9 @@ LINE-01.
 
 Migration: `ashe fmt` cannot format a program that no longer parses, so the diagnostic carries
 a `safe` fix (move the operator to the previous expression inside parentheses). `ashe fmt`
-must never add or remove a significant line break; its verifier compares the line-break flags
-as well as the tokens.
+must not change meaning: its verifier parses input and output and requires the same syntax
+tree, ignoring positions, besides the token check it already does (added trailing commas
+aside). Comparing raw line breaks would be too strict and comparing tokens alone too weak.
 
 `SYNTAX.md`'s closure examples change status from rejected (`$0`) to approved.
 
@@ -106,7 +108,9 @@ assignment, argument, operand, `return`, nested final value} × {`Int`, `String`
 `continue`, `throw`, failing `try`, trap}; async: `await` inside and before a value,
 cancellation, failing sibling. ASan/UBSan, TSan for cancellation.
 
-**Formatter and front end:** fmt idempotence and token-plus-line-break equivalence; bounded
+**Formatter and front end:** fmt idempotence and syntax-tree equivalence, with before/after
+cases for operators, parentheses and leading-dot chains; `<` as comparison and as generic list
+at line ends; replay cases with an `await` before a loop and only inside it; bounded
 lexer, parser and format fuzzers.
 
 **Performance:** identical IR for programs that use nothing new
