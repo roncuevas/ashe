@@ -178,7 +178,7 @@ def main() -> int:
     parser.add_argument("--sizes", default="100,1000,10000")
     parser.add_argument("--mode", choices=("permissive", "restrictive"), default="restrictive")
     parser.add_argument(
-        "--workload", choices=("symbols", "references", "missing", "types"), default="symbols"
+        "--workload", choices=("symbols", "references", "missing", "types", "mixed"), default="symbols"
     )
     parser.add_argument("--metric", choices=tuple(MEASUREMENTS), default="query-batch")
     parser.add_argument("--source-padding-bytes", type=int, default=0)
@@ -219,6 +219,8 @@ def main() -> int:
         "fixture": (
             "three-package graph with ten typed initializers per module for type queries"
             if args.workload == "types"
+            else "three-package graph with ten typed initializers, shared calls, and interleaved type, reference, and full root symbol-list enumeration queries"
+            if args.workload == "mixed"
             else "three-package transitive graph with one small function per source; three authorized roots"
             if args.workload != "references"
             else "three-package transitive graph; each package has ten shared declarations and source modules call them round-robin"
@@ -228,7 +230,9 @@ def main() -> int:
         "metric": args.metric,
         "source_padding_bytes_per_file": args.source_padding_bytes,
         "correctness": (
-            "each binary independently asserts UnknownSymbol for ten absent targets"
+            "each binary independently checks exact type counts, shared-reference identities and use counts, and expected root symbol identities in the full symbol list"
+            if args.workload == "mixed"
+            else "each binary independently asserts UnknownSymbol for ten absent targets"
             if args.workload == "missing"
             else "each binary independently asserts requested file identity, a non-empty type result, and total/result count equality"
             if args.workload == "types"
