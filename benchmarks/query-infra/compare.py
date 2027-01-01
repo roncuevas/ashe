@@ -219,7 +219,7 @@ def main() -> int:
         "fixture": (
             "three-package graph with ten typed initializers per module for type queries"
             if args.workload == "types"
-            else "three-package graph with ten typed initializers, shared calls, and interleaved type, reference, and symbol queries"
+            else "three-package graph with ten typed initializers, shared calls, and interleaved type, reference, and full root symbol-list enumeration queries"
             if args.workload == "mixed"
             else "three-package transitive graph with one small function per source; three authorized roots"
             if args.workload != "references"
@@ -230,7 +230,7 @@ def main() -> int:
         "metric": args.metric,
         "source_padding_bytes_per_file": args.source_padding_bytes,
         "correctness": (
-            "each binary independently checks exact type counts, shared-reference identities and use counts, and root symbol identities"
+            "each binary independently checks exact type counts, shared-reference identities and use counts, and expected root symbol identities in the full symbol list"
             if args.workload == "mixed"
             else "each binary independently asserts UnknownSymbol for ten absent targets"
             if args.workload == "missing"

@@ -27,9 +27,10 @@ Those p95 values are descriptive and are not service budgets.
 The type benchmark times one initial query and then a batch on the same
 snapshot. Thus `--questions 15` makes 16 total type calls and crosses the
 current index threshold on the last call. The mixed benchmark alternates 16
-type, 16 reference, and 16 symbol questions. It records both type and reference
-facts in one snapshot and checks result identity and counts on every run.
-Neither synthetic workload is a measured editor or agent trace.
+type queries, 16 reference queries, and 16 full root symbol-list enumerations.
+It records both type and reference facts in one snapshot and checks result
+identity and counts on every run. The symbol leg is not a point lookup. Neither
+synthetic workload is a measured editor or agent trace.
 
 ## Lazy type index: measured tradeoff
 
@@ -120,10 +121,14 @@ Raw results:
 ## Mixed workload and #197
 
 The new mixed case executes 48 questions in order against one snapshot: 16
-types, 16 top-level reference queries, and 16 symbol-list checks. The initial
-separately timed type call makes 17 type calls total. The index initializes
-on the 15th type query in the batch and can accelerate only its final type
-query, so this mixed case is not a meaningful long-batch index benchmark.
+type queries, 16 top-level reference queries, and 16 full root symbol-list
+enumerations. Each symbol step calls `Snapshot::symbols()`, which rebuilds and
+allocates the complete symbol vector, then checks for the expected record. It
+is not a targeted symbol lookup; that enumeration cost can dominate and skew
+the mixed result. The initial separately timed type call makes 17 type calls
+total. The index initializes on the 15th type query in the batch and can
+accelerate only its final type query, so this mixed case is not a long-batch
+index benchmark.
 
 | Policy | Files | Pairs | No index p50 → index p50 | No index p95 → index p95 | Paired median delta |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -136,7 +141,10 @@ The mixed results are inconsistent: 1,000-file restrictive improves by 3.9 ms,
 while permissive adds 1.0 ms; 10,000-file restrictive adds 16.6 ms and
 permissive is nearly flat. Every 95% bootstrap interval includes zero and the
 individual paired deltas span both directions. p95 is highly dispersed with
-only eight pairs. This is not evidence for a general mixed-workload speedup.
+only eight pairs. Repeated full symbol enumeration is a major part of this
+workload, so it does not isolate the type-index interaction or stand in for a
+targeted symbol lookup. This is not evidence for a general mixed-workload
+speedup.
 The 3.7-second permissive 10,000-file sample is itself an outlier-prone result
 and should not be read as representative user latency.
 
@@ -255,7 +263,8 @@ Recorded hash anchors:
 
 | Artifact | SHA-256 |
 | --- | --- |
-| `query-infra/compare.py` | `3ac493c535384f9ca72e5c40457c762177df110c800a3ad1361c042e166c1759` |
+| comparison script used for raw captures | `3ac493c535384f9ca72e5c40457c762177df110c800a3ad1361c042e166c1759` |
+| final `query-infra/compare.py` description | `5e5632862eede93273f033eeeca68feecacd128316beb5505ac053da5a9b7997` |
 | `query-infra/src/main.rs` | `1b45356bfcaa71a71558bfa22c5c0fcbaeda7981d55f63495fe71188d0e8dbc7` |
 | benchmark manifest | `40bdca3e30908e6af24500152892cf1f2c65881a67c77cc0145891ebe2bb5cfb` |
 | no-index control binary | `5139dbbb55ddf1a900766e9527103d6f483a9fb6d0b4661e3db597049e15bb92` |
@@ -264,6 +273,11 @@ Recorded hash anchors:
 Each JSON also records toolchain, host, seed, source hashes, binary hashes and
 raw samples. Phase logs are preserved verbatim because instrumented intervals
 and outliers are part of the evidence.
+
+The raw comparison JSONs were captured before the mixed symbol leg was
+explicitly labelled as full enumeration. Their original source hash and raw
+measurements are preserved; this report and the current harness description
+clarify the semantics without changing the samples.
 
 Raw-file SHA-256 values:
 

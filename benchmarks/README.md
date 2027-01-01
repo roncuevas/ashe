@@ -63,14 +63,17 @@ RUSTUP_TOOLCHAIN=1.100.1 python3 benchmarks/query-infra/compare.py \
   --output benchmarks/results/query-infra-types-comparison.json
 ```
 
-The `mixed` workload alternates type, reference, and symbol questions against
-one snapshot with both type and reference facts recorded. Every child checks
-type result counts, reference identities and use counts, and a returned root
-symbol. It is intended to expose interactions between snapshot-local indexes;
-it does not model a real editor or agent trace. The first type query is timed
-separately before the batch, so `--questions 48` produces 17 type queries in
-total. The index initializes on the 15th type query in the batch and can
-accelerate only the final type query; this is not a long-batch index benchmark.
+The `mixed` workload alternates type queries, top-level reference queries, and
+full root symbol-list enumerations against one snapshot with both type and
+reference facts recorded. Each enumeration calls `Snapshot::symbols()`, which
+rebuilds the complete symbol vector; it is not a point lookup. Every child
+checks type counts, reference identities and use counts, and the expected root
+symbol in the enumeration. This workload exposes an interaction with repeated
+symbol-list cost; it does not model a real editor or agent trace. The first
+type query is timed separately before the batch, so `--questions 48` produces
+17 type queries in total. The index initializes on the 15th type query in the
+batch and can accelerate only the final type query; this is not a long-batch
+index benchmark.
 
 ```sh
 RUSTUP_TOOLCHAIN=1.100.1 python3 benchmarks/query-infra/compare.py \
