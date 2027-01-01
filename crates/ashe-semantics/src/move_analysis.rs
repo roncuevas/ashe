@@ -722,7 +722,7 @@ impl MoveAnalyzer<'_> {
                 self.expression(index, locals);
             }
             ExpressionKind::MemberAccess { target, .. } => self.expression(target, locals),
-            ExpressionKind::UnsafeBlock(block) => self.unsafe_block(block, false, locals),
+            ExpressionKind::UnsafeBlock(block) => self.unsafe_block(block, locals),
             ExpressionKind::IntegerLiteral(_)
             | ExpressionKind::FloatLiteral(_)
             | ExpressionKind::CharacterLiteral(_)
@@ -817,7 +817,7 @@ impl MoveAnalyzer<'_> {
     fn return_value(&mut self, value: &Expression, locals: &mut HashMap<String, Local>) {
         let ExpressionKind::Identifier(name) = &value.kind else {
             if let ExpressionKind::UnsafeBlock(block) = &value.kind {
-                self.unsafe_block(block, true, locals);
+                self.unsafe_block(block, locals);
             } else {
                 self.expression(value, locals);
             }
@@ -896,7 +896,7 @@ impl MoveAnalyzer<'_> {
                     self.expression(argument, locals);
                 }
             }
-            ExpressionKind::UnsafeBlock(block) => self.unsafe_block(block, true, locals),
+            ExpressionKind::UnsafeBlock(block) => self.unsafe_block(block, locals),
             _ => self.expression(argument, locals),
         }
     }
