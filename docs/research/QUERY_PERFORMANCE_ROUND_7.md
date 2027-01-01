@@ -15,7 +15,7 @@ The baseline is a clean detached worktree at that exact main commit. The
 candidate was built from the same commit with only this round's diff. Rust and
 Cargo are 1.100.1. The host is macOS 27.3.1 ARM64. The raw, interleaved report
 is [`round7-package-probes-final.json`](../../benchmarks/results/round7-package-probes-final.json),
-SHA-256 `aad0393eac765c9e29f7417fa112ffd78e19bc1ff9cb3f1cf965d05abfeac272`.
+SHA-256 `e68a0b4ff477495443f5a508d3ba91306ed558108747fe285a2aa565fda85b64`. The raw report records SHA-256 for both measured probe binaries.
 Every manifest and graph fixture produced byte-identical rendered output and
 the same baseline/candidate fingerprint. The harness retains the exact-output
 SHA-256, raw samples, pair order, fingerprints, peak RSS samples, tool
@@ -31,24 +31,23 @@ processes, not general service guarantees.
 
 | Workload | Baseline p50 / p95 | Candidate p50 / p95 | Median paired delta and 95% bootstrap interval | Peak RSS median, baseline → candidate |
 | --- | ---: | ---: | ---: | ---: |
-| Parse manifest, 100 dependencies | 0.040 / 0.048 ms | 0.033 / 0.036 ms | −0.007 ms [−0.007, −0.006] | 1.80 → 1.81 MiB |
-| Parse manifest, 1,000 dependencies | 1.272 / 1.284 ms | 0.304 / 0.333 ms | −0.965 ms [−0.980, −0.935] | 2.14 → 2.17 MiB |
-| Parse manifest, 5,000 dependencies | 23.875 / 24.884 ms | 1.523 / 1.532 ms | −22.348 ms [−22.368, −22.344] | 3.09 → 3.17 MiB |
-| Resolve graph, 100 packages | 4.238 / 4.337 ms | 4.226 / 4.256 ms | −0.012 ms [−0.021, −0.006] | 2.28 → 2.23 MiB |
-| Resolve graph, 500 packages | 21.327 / 23.684 ms | 21.134 / 23.368 ms | −0.174 ms [−0.439, +1.149] | 2.83 → 2.84 MiB |
-| Resolve graph, 1,000 packages | 43.928 / 47.160 ms | 42.989 / 48.577 ms | −0.743 ms [−1.143, −0.693] | 3.42 → 3.41 MiB |
+| Parse manifest, 100 dependencies | 0.040 / 0.048 ms | 0.033 / 0.035 ms | −0.0066 ms [−0.0075, −0.0060] | 1.80 → 1.81 MiB |
+| Parse manifest, 1,000 dependencies | 1.239 / 1.247 ms | 0.294 / 0.297 ms | −0.943 ms [−0.948, −0.941] | 2.14 → 2.17 MiB |
+| Parse manifest, 5,000 dependencies | 23.863 / 24.152 ms | 1.531 / 1.607 ms | −22.331 ms [−22.342, −22.315] | 3.09 → 3.17 MiB |
+| Resolve graph, 100 packages | 4.247 / 4.351 ms | 4.238 / 4.311 ms | −0.005 ms [−0.011, +0.001] | 2.28 → 2.29 MiB |
+| Resolve graph, 500 packages | 21.554 / 24.067 ms | 22.112 / 23.661 ms | −0.227 ms [−0.523, +0.939] | 2.84 → 2.89 MiB |
+| Resolve graph, 1,000 packages | 43.690 / 47.321 ms | 45.306 / 49.721 ms | −0.340 ms [−0.992, +3.315] | 3.41 → 3.45 MiB |
 
-The data support a stable parser improvement at 1,000 and 5,000 dependencies.
-The 100-dependency improvement is only 0.007 ms. Graph timing shows at most a
-small improvement (under 3%) at 1,000 packages on this host; the 500-package
-paired interval crosses zero. The latest 5,000-dependency parse peak is 0.08 MiB higher,
-and 100 and 1,000 dependencies are each about 0.03 MiB higher. An earlier
-unreserved-table experiment raised the 5,000-dependency RSS median by over
-1 MiB; reserving once from the remaining dependency tokens removed most of
-that transient growth. No general memory reduction is claimed. The index is
-temporary and is released when parsing returns. `getrusage` reports process
-high-water RSS including the harness and allocator; it does not report live
-allocations or retained heap bytes.
+The rerun supports a stable parser improvement at 1,000 and 5,000 dependencies.
+The 100-dependency improvement is about 0.007 ms. Graph timings do not show a
+repeatable improvement: all paired intervals cross zero, and the 1,000-package
+point estimate is slower. Peak RSS is modestly higher in every candidate case
+(about 0.01–0.08 MiB). An earlier unreserved-table experiment raised the
+5,000-dependency RSS median by over 1 MiB; reserving once from the remaining
+dependency tokens removed most of that transient growth. No general memory
+reduction is claimed. The index is temporary and released when parsing returns.
+`getrusage` reports process high-water RSS including the harness and allocator;
+it does not report live allocations or retained heap bytes.
 
 ## Changes
 
@@ -123,3 +122,17 @@ For this workload, the only concrete transfer is to keep ordered manifest
 data as the source of truth and add a temporary membership index for large
 inputs. No incremental query engine, persistent fingerprint cache, or graph
 representation from those projects fits this measured duplicate-name path.
+
+
+## Harness review follow-up
+
+Codex review found that successful probes could write unexpected stderr and
+still be accepted, and that the report omitted executable hashes. The harness
+now rejects nonempty probe stderr during exact-output verification and timing,
+checks process status on every platform, and on Linux writes `/usr/bin/time -v`
+statistics to a separate file so only child stderr is checked as probe output.
+The regenerated report stores both probe binary SHA-256 values. Three unit tests
+cover clean success, unexpected stderr, and nonzero exit. The new run used the
+same fixture sizes, seven randomized pairs, two warmups, five samples per
+process, and seed as the prior report; the candidate worktree was clean at
+`b5819ab8c4b3c721ee3caf2419f776421cf46de4`.
