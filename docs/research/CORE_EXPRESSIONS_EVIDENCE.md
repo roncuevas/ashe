@@ -1,0 +1,154 @@
+# Evidence for the expression, `unsafe`, property and `Future` design
+
+Supports [`../CORE_EXPRESSIONS_DESIGN.md`](../CORE_EXPRESSIONS_DESIGN.md) (#241). Base:
+`origin/main` `8cb91af`. Host: macOS ARM64, rustc 1.99.1, clang 22.1.8. Linux was not run.
+
+## 1. What `main` does today (executed)
+
+| Program | Result |
+| --- | --- |
+| `const r = { ... }`, bare `{ }` statement | parse error: `expected an expression, found LeftBrace` |
+| `const m = if ... else ...`, `const m = switch ...` | parse error |
+| `switch` with `case 200:` | parse error: `` expected `.` before switch case `` |
+| `var area: Int { ... }` in a struct | parse error: `expected `}` after struct fields, found Var` |
+| `fn` or `extension` in or around a struct | parse error: no methods, no `extension` |
+| Protocol `var name: String { get }` satisfied by a field | runs |
+| `unsafe { 10 + 20 }`, `unsafe { unsafe { 1 } }` | runs, no diagnostic |
+| `try`, `await`, moving a locally declared `Future` out of `unsafe` | runs |
+| `break` in an `unsafe` statement | runs |
+| `fn f() -> Int { 1 + 1 }` | `not all paths return a value` |
+| `await` twice on `f`, on `a[0]`, or on `f` in a loop (`Int` result) | runs |
+| `own Future<Int>` parameter | `unknown type `Future``: the type cannot be written |
+
+Defects found while probing. They are not fixed by this change:
+
+| Program | Result |
+| --- | --- |
+| `const r = unsafe { return 7 }` | clang rejects the emitted IR: `%v0 = alloca void` |
+| `const r = unsafe { break }` inside a loop | same |
+| `const r = unsafe { const a = 1 }`, `r` unused | same |
+| `const r = unsafe { const a = 1 }` then `print(r)` | `code generation error: UnsupportedType(Unit)` |
+| `const r = unsafe { if true { 1 } else { 2 } }` | `UnsupportedType(Unit)`: `if` is a statement |
+
+Line breaks are not significant: `const c = a`, newline, `-b` is one expression.
+
+Already present and reusable: the `unsafe` block is an expression with scope, tail value,
+ownership transfer and cleanup through parser, semantics, IR and LLVM. Absent: any warning
+severity, methods, `extension`, literal patterns, closures.
+
+## 2. Comparison
+
+**E** executed here, **D** official documentation, **S** source read, **—** not verified.
+Nothing here is adopted only because another language has it.
+
+### `unsafe`
+
+| Language | Behaviour | Evidence |
+| --- | --- | --- |
+| Rust | `unsafe` block; `unused_unsafe` warns by default, on the outer block if it has no operation of its own, on the inner one if the outer has | E |
+| Swift | `-strict-memory-safety` (SE-0458, 6.2): `unsafe` expression; `no unsafe operations occur within 'unsafe' expression` warning | E, D |
+| Goose | No `unsafe` keyword; `extern fn` for C | D |
+| Blood | Capabilities instead of `unsafe`; packages need `allow_ffi` | D |
+| Rattle | `unsafe` marks what is proved in the logic; C calls are axioms | D |
+| Nim | Unsafe operations are `cast` and `addr`; no block marker found | D |
+| Mojo | Unsafe pointer operations are prefixed `unsafe_` | D |
+| C, Ruby | No marker | E (compiled without one) |
+| Zig | No `unsafe` block; `@setRuntimeSafety` was not read | — |
+
+### Blocks and conditional expressions
+
+| Language | Blocks | `if` / `switch` as values | Evidence |
+| --- | --- | --- | --- |
+| Rust | yes, moves the tail | `if`, `match`, several statements | E, D |
+| Swift | no bare block (a brace is a closure) | SE-0380: one expression per branch; `let d = price / 10; price - d` is rejected | E, D |
+| Zig | labeled block with `break :blk` | yes | E (0.17.1) |
+| Nim | `block`, statement list | `if`, `case`; last expression of the branch | D |
+| Ruby | `begin ... end`; `{ }` is a block argument | `case` and `if` are expressions | E (2.6.10) |
+| C | GNU `({ ... })` extension only; `?:` | no | E (`-Wgnu-statement-expression`) |
+| Goose | bare and labeled blocks | `if`, `match`; both arms required | D |
+| Blood | — | `if`, `match` | D |
+| Rattle | — | `if` in an example | D |
+| Mojo | — | conditional expression only; `match` as value — | D |
+
+### Computed properties
+
+| Language | Behaviour | Evidence |
+| --- | --- | --- |
+| Swift | `var x: T { get set }` | E, D |
+| Nim | no property syntax; getter procs with method-call syntax, `f=` setters | D |
+| Goose | no methods or properties; uniform call syntax | D |
+| Mojo | not listed among struct members | D |
+| Blood, Rattle, Zig | no getter syntax found in what was read | — |
+| Rust, C | none; methods or functions | language design |
+| Ruby | methods called without parentheses | language design |
+
+### Task and future handles
+
+| Language | Observing twice | Evidence |
+| --- | --- | --- |
+| Rust | no: `.await` moves, `E0382` | E |
+| Blood | `join(move t)` consumes; second use rejected (inferred) | D |
+| Swift | yes: `async let` can be awaited again | D (SE-0317) |
+| Zig `Io.Future` | yes: `await` takes a pointer, "Idempotent. Not threadsafe." | S (master) |
+| Goose | threads with integer ids; repeated waits allowed; no `async` | D |
+| Ruby | `Thread#value` twice returns the value | E |
+| Nim | `Future` is a `ref object`; `read` does not consume | D, second await — |
+| Rattle | dropping a `JoinHandle` detaches; await semantics — | D |
+| Mojo | — | — |
+| C | no futures in the language | — |
+
+Moving a handle is compared across ten languages in
+[`A3_FIX_05_FUTURE_OWNERSHIP.md`](A3_FIX_05_FUTURE_OWNERSHIP.md) §6.
+
+### Sources
+
+Read on 2027-01-01. Manuals marked "current" or "master" are not pinned.
+
+- Rust: <https://doc.rust-lang.org/reference/expressions/block-expr.html>, <https://doc.rust-lang.org/rustc/lints/listing/warn-by-default.html#unused-unsafe>
+- Swift: [SE-0317](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0317-async-let.md), [SE-0380](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0380-if-switch-expressions.md), [SE-0458](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0458-strict-memory-safety.md), [Properties](https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/Properties.md)
+- Zig: <https://ziglang.org/documentation/master/>, <https://raw.githubusercontent.com/ziglang/zig/master/lib/std/Io.zig>
+- Nim 2.4.4: <https://nim-lang.org/docs/manual.html>, <https://nim-lang.org/docs/asyncfutures.html>
+- Mojo 1.3.0: <https://mojolang.org/docs/manual/values/ownership>, <https://mojolang.org/docs/reference/struct-declarations/>
+- Goose `55c1b442`: [spec](https://github.com/aardappel/goose/blob/55c1b442f617f9d57e5a05b0d0d897b94e636b23/docs/goose_spec.md)
+- Blood `3af1cf1f`: [guide](https://github.com/anomalyco/blood/tree/3af1cf1f1947cb27f66840dacbc04be06633fe11/docs/guide)
+- Rattle `3237c149`: [guide](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md)
+
+## 3. Consuming `await`: measurement
+
+[`consume.patch`](experiments/core_future_consume/consume.patch) makes
+`is_repeatable_future_type` always false. It is an experiment, not a proposed change.
+[`measure.py`](experiments/core_future_consume/measure.py) builds `n` sequential
+`const f = v()` / `print(await f)` pairs, keeps the emitted IR through a `clang` wrapper and
+times five Debug builds.
+
+```sh
+cargo build -p ashe-cli
+python3 -I measure.py <ashe> <empty output dir>   # before and after `git apply consume.patch`
+```
+
+| Result | n | IR bytes A / B | Flag loads A / B | Frame A / B | Build p50 ms A / B |
+| --- | --- | --- | --- | --- | --- |
+| `Int` | 1 | 27496 / 28512 | 10 / 13 | 104 / 112 | 737 / 523 |
+| `Int` | 10 | 64693 / 86565 | 100 / 175 | 616 / 704 | 857 / 766 |
+| `Int` | 50 | 490117 / 865680 | 1480 / 2855 | 2896 / 3344 | 823 / 1301 |
+| `Int` | 200 | 5981466 / 11619616 | 20905 / 41405 | 11448 / 13248 | 3235 / 8072 |
+| `Array<Int>` | 1 | 35819 / 36576 | 13 / 16 | 144 / 152 | 699 / 496 |
+| `Array<Int>` | 10 | 109594 / 130849 | 103 / 178 | 1016 / 1104 | 530 / 539 |
+| `Array<Int>` | 50 | 704521 / 1078218 | 1483 / 2858 | 4896 / 5344 | 689 / 838 |
+| `Array<Int>` | 200 | 6866349 / 12499848 | 20908 / 41408 | 19448 / 21248 | 3619 / 9093 |
+
+Frame is the allocation size in the lowered `-O0` IR. Timings are five samples per variant,
+not interleaved: below n=50 the differences are noise and no claim is made from them. The
+baseline flag counts match [`A3_REEVALUATION.md`](A3_REEVALUATION.md) (20909 at n=200).
+
+Workspace tests with the patch: 1487 passed, 36 failed, 6 ignored. The crates and test files
+with failures pass without it (566 passed, 0 failed).
+
+| Failures | Cause |
+| --- | --- |
+| 17 | `await` on an array or tuple element is a partial move |
+| 12 | use after the move, including one benchmark fixture (`async_replay_failure`) |
+| 4 | IR-shape or allocation assertions (`async_frame_liveness`) |
+| 3 | tests that pin the current rule, one of them `await unsafe { f }`, which now compiles |
+
+Not measured: Release builds, Linux, runtime memory, programs with loops or branches.
