@@ -177,6 +177,19 @@ fn stopping_a_frame_suspended_on_an_element_matches_the_bound_aggregate() {
     }
 }
 
+/// Suspended while the aggregate is still being built: the futures already
+/// in it are destroyed once.
+#[test]
+fn stopping_a_frame_while_the_aggregate_is_built_destroys_the_built_elements() {
+    for body in [
+        "return await [sink([1]), sink([await zero()])][0]",
+        "return await (sink([1]), await zero()).0",
+    ] {
+        let work = format!("{HELPERS}\nasync fn work() -> Int {{\n {body}\n }}");
+        stops(&work, 0, &[], &["drop 1"]);
+    }
+}
+
 #[test]
 fn a_block_value_holding_a_future_moves_out_of_its_block() {
     for (body, trace) in [
