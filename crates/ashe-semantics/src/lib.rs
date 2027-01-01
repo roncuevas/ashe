@@ -7,6 +7,7 @@ mod generic_inference;
 mod move_analysis;
 mod profile;
 mod recording;
+mod source_position;
 
 use analyzer::Analyzer;
 pub use analyzer::is_valid_portable_c_identifier;

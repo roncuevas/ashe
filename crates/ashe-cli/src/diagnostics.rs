@@ -8,6 +8,8 @@ use ashe_modules::{ModuleError, ModuleErrorKind, ModuleSource, SourceFile};
 use ashe_parser::{FrontendError, ParseErrorKind};
 use ashe_semantics::{SemanticError, SemanticErrorKind};
 
+const SEMANTIC_LOCATION_INDEX_THRESHOLD: usize = 512;
+
 #[derive(Debug)]
 pub struct Diagnostic {
     pub(crate) code: String,
@@ -141,181 +143,175 @@ pub fn modules(errors: &[ModuleError], sources: &[ModuleSource]) -> Vec<Diagnost
 pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
     errors
         .iter()
-        .map(|error| {
-            let code = match &error.kind {
-                SemanticErrorKind::MissingEntryPoint => "semantic.missing_entry_point",
-                SemanticErrorKind::InvalidEntryPoint(_) => "semantic.invalid_entry_point",
-                SemanticErrorKind::AwaitOutsideAsyncFunction => {
-                    "semantic.await_outside_async_function"
-                }
-                SemanticErrorKind::AwaitRequiresFuture(_) => "semantic.await_requires_future",
-                SemanticErrorKind::AsyncFunctionRequiresOwnedParameters => {
-                    "semantic.async_borrowed_parameter"
-                }
-                SemanticErrorKind::AsyncConstOutsideTaskGroup => {
-                    "semantic.async_const_outside_taskgroup"
-                }
-                SemanticErrorKind::AsyncConstRequiresAsyncCall(_) => {
-                    "semantic.async_const_requires_async_call"
-                }
-                SemanticErrorKind::TaskOutsideTaskGroup => "semantic.task_outside_taskgroup",
-                SemanticErrorKind::TaskMutableCapture(_) => "semantic.task_mutable_capture",
-                SemanticErrorKind::UnknownType(_) => "semantic.unknown_type",
-                SemanticErrorKind::DuplicateTypeAlias(_) => "semantic.duplicate_type_alias",
-                SemanticErrorKind::RecursiveTypeAlias(_) => "semantic.recursive_type_alias",
-                SemanticErrorKind::DuplicateFunction(_) => "semantic.duplicate_function",
-                SemanticErrorKind::UnsupportedForeignDeclaration(_) => {
-                    "semantic.unsupported_foreign_declaration"
-                }
-                SemanticErrorKind::UnsafeCallRequired(_) => "semantic.unsafe_call_required",
-                SemanticErrorKind::DuplicateForeignSymbol(_) => "semantic.duplicate_foreign_symbol",
-                SemanticErrorKind::InvalidExport(_) => "semantic.invalid_export",
-                SemanticErrorKind::DuplicateExportSymbol(_) => "semantic.duplicate_export_symbol",
-                SemanticErrorKind::DuplicateName(_) => "semantic.duplicate_name",
-                SemanticErrorKind::TuplePatternRequiresTuple(_)
-                | SemanticErrorKind::TuplePatternArity { .. } => "semantic.invalid_tuple_pattern",
-                SemanticErrorKind::ForInRequiresIterable(_) => "semantic.for_in_requires_iterable",
-                SemanticErrorKind::UnknownName(_) => "semantic.unknown_name",
-                SemanticErrorKind::UnknownFunction(_) => "semantic.unknown_function",
-                SemanticErrorKind::UnsupportedParameterOwnership(_) => {
-                    "semantic.unsupported_parameter_ownership"
-                }
-                SemanticErrorKind::MutableBorrowRequiresMutableBinding => {
-                    "semantic.mutable_borrow_requires_mutable_binding"
-                }
-                SemanticErrorKind::MutableBorrowRequiresWholeBinding => {
-                    "semantic.mutable_borrow_requires_whole_binding"
-                }
-                SemanticErrorKind::OverlappingMutableBorrow(_) => {
-                    "semantic.overlapping_mutable_borrow"
-                }
-                SemanticErrorKind::MoveWhileBorrowed(_) => "semantic.move_while_borrowed",
-                SemanticErrorKind::MutationWhileBorrowed(_) => "semantic.mutation_while_borrowed",
-                SemanticErrorKind::UseAfterMove(_)
-                | SemanticErrorKind::FutureHandleMoved { .. } => "semantic.use_after_move",
-                SemanticErrorKind::TaskHandleEscape { .. } => "semantic.task_handle_escape",
-                SemanticErrorKind::MaybeMoved(_) => "semantic.maybe_moved",
-                SemanticErrorKind::PartialMoveUnsupported => "semantic.partial_move_unsupported",
-                SemanticErrorKind::CannotMoveBorrowed(_) => "semantic.cannot_move_borrowed",
-                SemanticErrorKind::ArgumentCount { .. } => "semantic.argument_count",
-                SemanticErrorKind::ArgumentLabel { .. } => "semantic.argument_label",
-                SemanticErrorKind::TypeMismatch { .. } => "semantic.type_mismatch",
-                SemanticErrorKind::ImmutableAssignment(_) => "semantic.immutable_assignment",
-                SemanticErrorKind::InvalidAssignmentTarget => "semantic.invalid_assignment_target",
-                SemanticErrorKind::InvalidOperands { .. } => "semantic.invalid_operands",
-                SemanticErrorKind::CannotInferNil => "semantic.cannot_infer_nil",
-                SemanticErrorKind::CannotInferArray => "semantic.cannot_infer_array",
-                SemanticErrorKind::ExpectedOptional => "semantic.expected_optional",
-                SemanticErrorKind::ReturnTypeRequired => "semantic.return_type_required",
-                SemanticErrorKind::CannotInferReturnType(_) => "semantic.cannot_infer_return_type",
-                SemanticErrorKind::MissingReturnValue => "semantic.missing_return_value",
-                SemanticErrorKind::MissingReturn => "semantic.missing_return",
-                SemanticErrorKind::NotCallable => "semantic.not_callable",
-                SemanticErrorKind::IntegerOverflow => "semantic.integer_overflow",
-                SemanticErrorKind::IntegerDivisionByZero => "semantic.integer_division_by_zero",
-                SemanticErrorKind::IntegerLiteralOutOfRange { .. } => {
-                    "semantic.integer_literal_out_of_range"
-                }
-                SemanticErrorKind::FloatLiteralOutOfRange { .. } => {
-                    "semantic.float_literal_out_of_range"
-                }
-                SemanticErrorKind::MissingTry => "semantic.missing_try",
-                SemanticErrorKind::UnnecessaryTry => "semantic.unnecessary_try",
-                SemanticErrorKind::UnhandledError(_) => "semantic.unhandled_error",
-                SemanticErrorKind::TaskBlockMultipleErrorTypes { .. } => {
-                    "semantic.task_multiple_error_types"
-                }
-                SemanticErrorKind::UnsupportedThrownType(_) => "semantic.unsupported_thrown_type",
-                SemanticErrorKind::DuplicateEnum(_) => "semantic.duplicate_enum",
-                SemanticErrorKind::DuplicateEnumCase(_) => "semantic.duplicate_enum_case",
-                SemanticErrorKind::UnknownEnumCase { .. } => "semantic.unknown_enum_case",
-                SemanticErrorKind::SwitchRequiresEnum(_) => "semantic.switch_requires_enum",
-                SemanticErrorKind::DuplicateSwitchCase(_) => "semantic.duplicate_switch_case",
-                SemanticErrorKind::WildcardSwitchCaseMustBeLast => {
-                    "semantic.wildcard_switch_case_must_be_last"
-                }
-                SemanticErrorKind::LoopControlOutsideLoop(_) => {
-                    "semantic.loop_control_outside_loop"
-                }
-                SemanticErrorKind::MissingSwitchCases(_) => "semantic.missing_switch_cases",
-                SemanticErrorKind::EnumPayloadArity { .. } => "semantic.enum_payload_arity",
-                SemanticErrorKind::RecursiveValueType(_) => "semantic.recursive_value_type",
-                SemanticErrorKind::DuplicateStruct(_) => "semantic.duplicate_struct",
-                SemanticErrorKind::DuplicateStructField(_) => "semantic.duplicate_struct_field",
-                SemanticErrorKind::UnknownStruct(_) => "semantic.unknown_struct",
-                SemanticErrorKind::UnknownStructField { .. } => "semantic.unknown_struct_field",
-                SemanticErrorKind::DuplicateStructInitializerField(_) => {
-                    "semantic.duplicate_struct_initializer_field"
-                }
-                SemanticErrorKind::MissingStructFields(_) => "semantic.missing_struct_fields",
-                SemanticErrorKind::RecursiveStruct(_) => "semantic.recursive_struct",
-                // Wrong number of type arguments is an argument-count error, as for functions.
-                SemanticErrorKind::GenericArgumentCount { .. } => "semantic.argument_count",
-                SemanticErrorKind::InstantiationLimitExceeded { .. } => {
-                    "semantic.instantiation_limit_exceeded"
-                }
-                SemanticErrorKind::DuplicateTypeParameter(_) => "semantic.duplicate_type_parameter",
-                SemanticErrorKind::UnsupportedGenericDeclaration { .. } => {
-                    "semantic.generic_declaration_unsupported"
-                }
-                SemanticErrorKind::DuplicateProtocolConstraint(_) => {
-                    "semantic.duplicate_protocol_constraint"
-                }
-                SemanticErrorKind::UnsupportedTypeParameterConstraint(_) => {
-                    "semantic.unsupported_type_parameter_constraint"
-                }
-                SemanticErrorKind::TypeDoesNotConform { .. } => "semantic.type_does_not_conform",
-                SemanticErrorKind::ConflictingTypeEvidence { .. } => {
-                    "semantic.conflicting_type_evidence"
-                }
-                SemanticErrorKind::CannotInferTypeParameter(_) => {
-                    "semantic.cannot_infer_type_parameter"
-                }
-                SemanticErrorKind::RecursiveGenericInstantiation(_) => {
-                    "semantic.recursive_generic_instantiation"
-                }
-                SemanticErrorKind::SpecializationNameCollision(_) => {
-                    "semantic.specialization_name_collision"
-                }
-                SemanticErrorKind::UnsupportedProtocol(_) => "semantic.unsupported_protocol",
-                SemanticErrorKind::UnsupportedIntegerConversion(_) => {
-                    "semantic.unsupported_integer_conversion"
-                }
-                SemanticErrorKind::UnsupportedFloatConversion(_) => {
-                    "semantic.unsupported_float_conversion"
-                }
-                SemanticErrorKind::DuplicateProtocolConformance(_) => {
-                    "semantic.duplicate_protocol_conformance"
-                }
-                SemanticErrorKind::DuplicateProtocolDeclaration(_) => {
-                    "semantic.duplicate_protocol_declaration"
-                }
-                SemanticErrorKind::DuplicateProtocolProperty(_) => {
-                    "semantic.duplicate_protocol_property"
-                }
-                SemanticErrorKind::UnknownProtocolProperty { .. } => {
-                    "semantic.unknown_protocol_property"
-                }
-                SemanticErrorKind::ConflictingProtocolProperty(_) => {
-                    "semantic.conflicting_protocol_property"
-                }
-            };
-            diagnostic(
-                code,
-                error.message(),
-                path,
-                Some((error.span.start, error.span.end)),
-                Some((error.line, error.column)),
-            )
-        })
+        .map(|error| semantic_diagnostic(path, error))
         .collect()
 }
 
+fn semantic_diagnostic(path: &Path, error: &SemanticError) -> Diagnostic {
+    let code = match &error.kind {
+        SemanticErrorKind::MissingEntryPoint => "semantic.missing_entry_point",
+        SemanticErrorKind::InvalidEntryPoint(_) => "semantic.invalid_entry_point",
+        SemanticErrorKind::AwaitOutsideAsyncFunction => "semantic.await_outside_async_function",
+        SemanticErrorKind::AwaitRequiresFuture(_) => "semantic.await_requires_future",
+        SemanticErrorKind::AsyncFunctionRequiresOwnedParameters => {
+            "semantic.async_borrowed_parameter"
+        }
+        SemanticErrorKind::AsyncConstOutsideTaskGroup => "semantic.async_const_outside_taskgroup",
+        SemanticErrorKind::AsyncConstRequiresAsyncCall(_) => {
+            "semantic.async_const_requires_async_call"
+        }
+        SemanticErrorKind::TaskOutsideTaskGroup => "semantic.task_outside_taskgroup",
+        SemanticErrorKind::TaskMutableCapture(_) => "semantic.task_mutable_capture",
+        SemanticErrorKind::UnknownType(_) => "semantic.unknown_type",
+        SemanticErrorKind::DuplicateTypeAlias(_) => "semantic.duplicate_type_alias",
+        SemanticErrorKind::RecursiveTypeAlias(_) => "semantic.recursive_type_alias",
+        SemanticErrorKind::DuplicateFunction(_) => "semantic.duplicate_function",
+        SemanticErrorKind::UnsupportedForeignDeclaration(_) => {
+            "semantic.unsupported_foreign_declaration"
+        }
+        SemanticErrorKind::UnsafeCallRequired(_) => "semantic.unsafe_call_required",
+        SemanticErrorKind::DuplicateForeignSymbol(_) => "semantic.duplicate_foreign_symbol",
+        SemanticErrorKind::InvalidExport(_) => "semantic.invalid_export",
+        SemanticErrorKind::DuplicateExportSymbol(_) => "semantic.duplicate_export_symbol",
+        SemanticErrorKind::DuplicateName(_) => "semantic.duplicate_name",
+        SemanticErrorKind::TuplePatternRequiresTuple(_)
+        | SemanticErrorKind::TuplePatternArity { .. } => "semantic.invalid_tuple_pattern",
+        SemanticErrorKind::ForInRequiresIterable(_) => "semantic.for_in_requires_iterable",
+        SemanticErrorKind::UnknownName(_) => "semantic.unknown_name",
+        SemanticErrorKind::UnknownFunction(_) => "semantic.unknown_function",
+        SemanticErrorKind::UnsupportedParameterOwnership(_) => {
+            "semantic.unsupported_parameter_ownership"
+        }
+        SemanticErrorKind::MutableBorrowRequiresMutableBinding => {
+            "semantic.mutable_borrow_requires_mutable_binding"
+        }
+        SemanticErrorKind::MutableBorrowRequiresWholeBinding => {
+            "semantic.mutable_borrow_requires_whole_binding"
+        }
+        SemanticErrorKind::OverlappingMutableBorrow(_) => "semantic.overlapping_mutable_borrow",
+        SemanticErrorKind::MoveWhileBorrowed(_) => "semantic.move_while_borrowed",
+        SemanticErrorKind::MutationWhileBorrowed(_) => "semantic.mutation_while_borrowed",
+        SemanticErrorKind::UseAfterMove(_) | SemanticErrorKind::FutureHandleMoved { .. } => {
+            "semantic.use_after_move"
+        }
+        SemanticErrorKind::TaskHandleEscape { .. } => "semantic.task_handle_escape",
+        SemanticErrorKind::MaybeMoved(_) => "semantic.maybe_moved",
+        SemanticErrorKind::PartialMoveUnsupported => "semantic.partial_move_unsupported",
+        SemanticErrorKind::CannotMoveBorrowed(_) => "semantic.cannot_move_borrowed",
+        SemanticErrorKind::ArgumentCount { .. } => "semantic.argument_count",
+        SemanticErrorKind::ArgumentLabel { .. } => "semantic.argument_label",
+        SemanticErrorKind::TypeMismatch { .. } => "semantic.type_mismatch",
+        SemanticErrorKind::ImmutableAssignment(_) => "semantic.immutable_assignment",
+        SemanticErrorKind::InvalidAssignmentTarget => "semantic.invalid_assignment_target",
+        SemanticErrorKind::InvalidOperands { .. } => "semantic.invalid_operands",
+        SemanticErrorKind::CannotInferNil => "semantic.cannot_infer_nil",
+        SemanticErrorKind::CannotInferArray => "semantic.cannot_infer_array",
+        SemanticErrorKind::ExpectedOptional => "semantic.expected_optional",
+        SemanticErrorKind::ReturnTypeRequired => "semantic.return_type_required",
+        SemanticErrorKind::CannotInferReturnType(_) => "semantic.cannot_infer_return_type",
+        SemanticErrorKind::MissingReturnValue => "semantic.missing_return_value",
+        SemanticErrorKind::MissingReturn => "semantic.missing_return",
+        SemanticErrorKind::NotCallable => "semantic.not_callable",
+        SemanticErrorKind::IntegerOverflow => "semantic.integer_overflow",
+        SemanticErrorKind::IntegerDivisionByZero => "semantic.integer_division_by_zero",
+        SemanticErrorKind::IntegerLiteralOutOfRange { .. } => {
+            "semantic.integer_literal_out_of_range"
+        }
+        SemanticErrorKind::FloatLiteralOutOfRange { .. } => "semantic.float_literal_out_of_range",
+        SemanticErrorKind::MissingTry => "semantic.missing_try",
+        SemanticErrorKind::UnnecessaryTry => "semantic.unnecessary_try",
+        SemanticErrorKind::UnhandledError(_) => "semantic.unhandled_error",
+        SemanticErrorKind::TaskBlockMultipleErrorTypes { .. } => {
+            "semantic.task_multiple_error_types"
+        }
+        SemanticErrorKind::UnsupportedThrownType(_) => "semantic.unsupported_thrown_type",
+        SemanticErrorKind::DuplicateEnum(_) => "semantic.duplicate_enum",
+        SemanticErrorKind::DuplicateEnumCase(_) => "semantic.duplicate_enum_case",
+        SemanticErrorKind::UnknownEnumCase { .. } => "semantic.unknown_enum_case",
+        SemanticErrorKind::SwitchRequiresEnum(_) => "semantic.switch_requires_enum",
+        SemanticErrorKind::DuplicateSwitchCase(_) => "semantic.duplicate_switch_case",
+        SemanticErrorKind::WildcardSwitchCaseMustBeLast => {
+            "semantic.wildcard_switch_case_must_be_last"
+        }
+        SemanticErrorKind::LoopControlOutsideLoop(_) => "semantic.loop_control_outside_loop",
+        SemanticErrorKind::MissingSwitchCases(_) => "semantic.missing_switch_cases",
+        SemanticErrorKind::EnumPayloadArity { .. } => "semantic.enum_payload_arity",
+        SemanticErrorKind::RecursiveValueType(_) => "semantic.recursive_value_type",
+        SemanticErrorKind::DuplicateStruct(_) => "semantic.duplicate_struct",
+        SemanticErrorKind::DuplicateStructField(_) => "semantic.duplicate_struct_field",
+        SemanticErrorKind::UnknownStruct(_) => "semantic.unknown_struct",
+        SemanticErrorKind::UnknownStructField { .. } => "semantic.unknown_struct_field",
+        SemanticErrorKind::DuplicateStructInitializerField(_) => {
+            "semantic.duplicate_struct_initializer_field"
+        }
+        SemanticErrorKind::MissingStructFields(_) => "semantic.missing_struct_fields",
+        SemanticErrorKind::RecursiveStruct(_) => "semantic.recursive_struct",
+        // Wrong number of type arguments is an argument-count error, as for functions.
+        SemanticErrorKind::GenericArgumentCount { .. } => "semantic.argument_count",
+        SemanticErrorKind::InstantiationLimitExceeded { .. } => {
+            "semantic.instantiation_limit_exceeded"
+        }
+        SemanticErrorKind::DuplicateTypeParameter(_) => "semantic.duplicate_type_parameter",
+        SemanticErrorKind::UnsupportedGenericDeclaration { .. } => {
+            "semantic.generic_declaration_unsupported"
+        }
+        SemanticErrorKind::DuplicateProtocolConstraint(_) => {
+            "semantic.duplicate_protocol_constraint"
+        }
+        SemanticErrorKind::UnsupportedTypeParameterConstraint(_) => {
+            "semantic.unsupported_type_parameter_constraint"
+        }
+        SemanticErrorKind::TypeDoesNotConform { .. } => "semantic.type_does_not_conform",
+        SemanticErrorKind::ConflictingTypeEvidence { .. } => "semantic.conflicting_type_evidence",
+        SemanticErrorKind::CannotInferTypeParameter(_) => "semantic.cannot_infer_type_parameter",
+        SemanticErrorKind::RecursiveGenericInstantiation(_) => {
+            "semantic.recursive_generic_instantiation"
+        }
+        SemanticErrorKind::SpecializationNameCollision(_) => {
+            "semantic.specialization_name_collision"
+        }
+        SemanticErrorKind::UnsupportedProtocol(_) => "semantic.unsupported_protocol",
+        SemanticErrorKind::UnsupportedIntegerConversion(_) => {
+            "semantic.unsupported_integer_conversion"
+        }
+        SemanticErrorKind::UnsupportedFloatConversion(_) => "semantic.unsupported_float_conversion",
+        SemanticErrorKind::DuplicateProtocolConformance(_) => {
+            "semantic.duplicate_protocol_conformance"
+        }
+        SemanticErrorKind::DuplicateProtocolDeclaration(_) => {
+            "semantic.duplicate_protocol_declaration"
+        }
+        SemanticErrorKind::DuplicateProtocolProperty(_) => "semantic.duplicate_protocol_property",
+        SemanticErrorKind::UnknownProtocolProperty { .. } => "semantic.unknown_protocol_property",
+        SemanticErrorKind::ConflictingProtocolProperty(_) => {
+            "semantic.conflicting_protocol_property"
+        }
+    };
+    diagnostic(
+        code,
+        error.message(),
+        path,
+        Some((error.span.start, error.span.end)),
+        Some((error.line, error.column)),
+    )
+}
+
 pub fn semantics_from_files(errors: &[SemanticError], files: &[SourceFile]) -> Vec<Diagnostic> {
+    let first_lines = (errors.len() >= SEMANTIC_LOCATION_INDEX_THRESHOLD).then(|| {
+        let mut next_line = 1;
+        files
+            .iter()
+            .map(|file| {
+                let first_line = next_line;
+                next_line += file.source.bytes().filter(|byte| *byte == b'\n').count() + 1;
+                first_line
+            })
+            .collect::<Vec<_>>()
+    });
     errors
         .iter()
         .map(|error| {
-            let Some(file) = source_file_for_span(files, error.span.start) else {
+            let Some(file_index) = source_file_index_for_span(files, error.span.start) else {
                 return diagnostic(
                     "semantic.error",
                     error.message(),
@@ -324,16 +320,22 @@ pub fn semantics_from_files(errors: &[SemanticError], files: &[SourceFile]) -> V
                     Some((error.line, error.column)),
                 );
             };
+            let file = &files[file_index];
             let start = file.local_offset(error.span.start).unwrap_or_default();
             let end = file
                 .local_offset(error.span.end)
                 .unwrap_or(file.source.len());
-            let mut diagnostic =
-                semantics(Path::new(&file.display_path), std::slice::from_ref(error))
-                    .pop()
-                    .expect("one semantic error yields one diagnostic");
+            let mut diagnostic = semantic_diagnostic(Path::new(&file.display_path), error);
             diagnostic.range = Some((start, end));
-            diagnostic.location = Some(position(&file.source, start));
+            diagnostic.location = Some(first_lines.as_ref().map_or_else(
+                || position(&file.source, start),
+                |first_lines| {
+                    (
+                        error.line.saturating_sub(first_lines[file_index]) + 1,
+                        error.column,
+                    )
+                },
+            ));
             diagnostic
         })
         .collect()
@@ -402,10 +404,19 @@ pub fn codegen_from_files(errors: &[CodegenError], files: &[SourceFile]) -> Vec<
 }
 
 fn source_file_for_span(files: &[SourceFile], offset: usize) -> Option<&SourceFile> {
+    source_file_index_for_span(files, offset).map(|index| &files[index])
+}
+
+fn source_file_index_for_span(files: &[SourceFile], offset: usize) -> Option<usize> {
     files
         .iter()
-        .find(|file| (file.global_start..file.global_end).contains(&offset))
-        .or_else(|| files.last().filter(|file| offset == file.global_end))
+        .position(|file| (file.global_start..file.global_end).contains(&offset))
+        .or_else(|| {
+            files
+                .len()
+                .checked_sub(1)
+                .filter(|index| offset == files[*index].global_end)
+        })
 }
 
 pub fn lowering(path: &Path, source: &str, errors: &[LoweringError]) -> Vec<Diagnostic> {
@@ -592,10 +603,87 @@ fn push_json_string(output: &mut String, value: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{codegen, push_json_string};
+    use super::{codegen, position, push_json_string, semantics_from_files, source_file_for_span};
+    use ashe_ast::Span as AstSpan;
     use ashe_codegen_llvm::{CodegenError, CodegenErrorKind};
     use ashe_ir::{Span, Type};
+    use ashe_modules::{ModuleId, SourceFile};
+    use ashe_semantics::{SemanticError, SemanticErrorKind};
     use std::path::Path;
+
+    fn file(path: &str, start: usize, end: usize) -> SourceFile {
+        SourceFile {
+            id: ModuleId {
+                package: "test".to_owned(),
+                logical_path: vec![path.to_owned()],
+            },
+            display_path: path.to_owned(),
+            source: "x".repeat(end - start),
+            global_start: start,
+            global_end: end,
+        }
+    }
+
+    fn linear_lookup(files: &[SourceFile], offset: usize) -> Option<&SourceFile> {
+        files
+            .iter()
+            .find(|file| (file.global_start..file.global_end).contains(&offset))
+            .or_else(|| files.last().filter(|file| offset == file.global_end))
+    }
+
+    #[test]
+    fn indexed_source_lookup_matches_previous_boundaries() {
+        let files = vec![file("first", 0, 3), file("empty", 4, 4), file("last", 5, 8)];
+        for offset in 0..=9 {
+            assert_eq!(
+                source_file_for_span(&files, offset),
+                linear_lookup(&files, offset),
+                "offset {offset}"
+            );
+        }
+    }
+
+    #[test]
+    fn semantic_locations_match_each_original_file() {
+        let first_source = "fn helper() {\n    return 1\n}\n";
+        let second_source = "fn main() { missing() }\n";
+        let first_start = 0;
+        let first_end = first_source.len();
+        let second_start = first_end + 1;
+        let combined = format!("{first_source}\n{second_source}\n");
+        let local_start = second_source.find("missing").expect("missing call");
+        let global_start = second_start + local_start;
+        let (line, column) = position(&combined, global_start);
+        let files = vec![
+            SourceFile {
+                source: first_source.to_owned(),
+                global_start: first_start,
+                global_end: first_end,
+                ..file("helper", first_start, first_end)
+            },
+            SourceFile {
+                source: second_source.to_owned(),
+                global_start: second_start,
+                global_end: second_start + second_source.len(),
+                ..file("main", second_start, second_start + second_source.len())
+            },
+        ];
+        let errors = [SemanticError {
+            kind: SemanticErrorKind::UnknownFunction("missing".to_owned()),
+            span: AstSpan {
+                start: global_start,
+                end: global_start + "missing".len(),
+            },
+            line,
+            column,
+        }];
+        let diagnostics = semantics_from_files(&errors, &files);
+        assert_eq!(
+            diagnostics[0].location,
+            Some(position(second_source, local_start))
+        );
+        assert_eq!(diagnostics[0].file, "main");
+    }
 
     #[test]
     fn escapes_json_strings_and_preserves_unicode() {

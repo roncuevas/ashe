@@ -59,6 +59,7 @@ mod unsafe_block;
 
 struct MoveAnalyzer<'source> {
     source: &'source str,
+    line_index: Option<super::source_position::SourceLineIndex>,
     signatures: HashMap<String, Vec<ParameterOwnership>>,
     single_use_futures: HashSet<Span>,
     /// Expressions whose type holds a `Future`, so they cannot be copied.
@@ -79,6 +80,7 @@ struct MoveAnalyzer<'source> {
 
 pub(super) fn analyze(
     source: &str,
+    line_index: Option<super::source_position::SourceLineIndex>,
     program: &Program,
     single_use_futures: HashSet<Span>,
     future_values: HashSet<Span>,
@@ -87,6 +89,7 @@ pub(super) fn analyze(
 ) -> (HashSet<Span>, Vec<SemanticError>) {
     let mut analyzer = MoveAnalyzer {
         source,
+        line_index,
         signatures: program
             .functions
             .iter()
@@ -958,12 +961,16 @@ impl MoveAnalyzer<'_> {
         {
             return;
         }
-        let prefix = &self.source[..span.start];
-        let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
-        let column = prefix
-            .rsplit('\n')
-            .next()
-            .map_or(1, |line| line.chars().count() + 1);
+        let source = self.source;
+        let (line, column) = if self.line_index.is_some()
+            || self.errors.len() >= super::source_position::INDEX_AFTER_ERRORS
+        {
+            self.line_index
+                .get_or_insert_with(|| super::source_position::SourceLineIndex::new(source))
+                .position(source, span.start)
+        } else {
+            super::source_position::position(source, span.start)
+        };
         self.errors.push(SemanticError {
             kind,
             span,
