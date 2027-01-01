@@ -40,6 +40,8 @@ in [`query-infra-round3-report-20261231.md`](results/query-infra-round3-report-2
 Round 4's threshold probes and raw type-query A/B samples are documented in
 [`QUERY_PERFORMANCE_ROUND_4.md`](../docs/research/QUERY_PERFORMANCE_ROUND_4.md)
 and the `query-infra-round4-types-*.json` files under `results/`.
+Round 5 adds mixed-query and threshold-boundary samples, with the cumulative
+assessment in [`QUERY_PERFORMANCE_ROUND_5.md`](../docs/research/QUERY_PERFORMANCE_ROUND_5.md).
 
 The `types` workload uses typed generic initializers and `--metric type-batch`
 to compare repeated `Snapshot::types` queries. `--questions` selects how many
@@ -59,6 +61,28 @@ RUSTUP_TOOLCHAIN=1.100.1 python3 benchmarks/query-infra/compare.py \
   --sizes 100,1000,10000 --mode restrictive --workload types \
   --metric type-batch --questions 100 --pairs 10 \
   --output benchmarks/results/query-infra-types-comparison.json
+```
+
+The `mixed` workload alternates type queries, top-level reference queries, and
+full root symbol-list enumerations against one snapshot with both type and
+reference facts recorded. Each enumeration calls `Snapshot::symbols()`, which
+rebuilds the complete symbol vector; it is not a point lookup. Every child
+checks type counts, reference identities and use counts, and the expected root
+symbol in the enumeration. This workload exposes an interaction with repeated
+symbol-list cost; it does not model a real editor or agent trace. The first
+type query is timed separately before the batch, so `--questions 48` produces
+17 type queries in total. The index initializes on the 15th type query in the
+batch and can accelerate only the final type query; this is not a long-batch
+index benchmark.
+
+```sh
+RUSTUP_TOOLCHAIN=1.100.1 python3 benchmarks/query-infra/compare.py \
+  --baseline /tmp/ashe-query-before/release/ashe-query-infra-bench \
+  --candidate /tmp/ashe-query-after/release/ashe-query-infra-bench \
+  --baseline-revision BASE_SHA --candidate-revision CANDIDATE_SHA \
+  --sizes 1000,10000 --mode restrictive --workload mixed \
+  --metric type-batch --questions 48 --pairs 8 \
+  --output benchmarks/results/query-infra-mixed-comparison.json
 ```
 
 `fixtures/ashe/` holds small, deterministic, compilable programs covering the current language frontend:
