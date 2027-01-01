@@ -1,0 +1,7 @@
+commit 3cbe7f9b29bbdedc3097502b20eff038481852e7
+crates tree 5e8f285e834ab40d62d752bad6a2c27dc6fcee9c
+tracked changes: 0
+compiler binary sha256 08a9b6be3d43b967f355122679db60e88e07fcbd8d63d35edf2d3b87a71174a2
+rustc 1.99.1 (58cf8f9c3 2026-10-13) binary: rustc commit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67 commit-date: 2026-10-13 host: aarch64-apple-darwin release: 1.99.1 LLVM version: 23.1.1
+cargo 1.99.1 (5f94df478 2026-08-27)
+profile test, CARGO_INCREMENTAL=0, debug symbols off
