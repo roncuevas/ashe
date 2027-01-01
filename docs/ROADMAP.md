@@ -164,6 +164,11 @@ the limits of variant D are in [`A3_REEVALUATION.md`](research/A3_REEVALUATION.m
 A3-PROTOTYPE-02 stays an investigation of the general representation (scope tree,
 persistent DAG, explicit CFG or hybrid).
 
+A4 input from #207: #207 moves a value out of an `unsafe` block only when it holds a future
+in a concrete type (`Future`, `Optional`, `Array`, tuple), and leaves unconstrained generic
+`T` unchanged. This is an incremental limit. A4 should determine transfers from general
+ownership properties of a type, generics included. See [`A3_207_SCOPE.md`](research/A3_207_SCOPE.md).
+
 #### Decision and finding traceability
 
 | Direction / finding | Candidate unit(s) | Scope boundary |
