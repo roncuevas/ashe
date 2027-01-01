@@ -22,7 +22,7 @@ cargo run ... -- apply FILE.ashe REQUEST.json|-
 - `view` writes `file:` and `digest:`, then each line as its handles (`#id:kind`), a tab and the original line. `NAME` is a top-level declaration or `Type.member`.
 - `apply` reads a version 1 request with `replace`, `insert` and `delete`, and writes the JSON response. It never writes `FILE`: the new text is in the response, and only when every check passes. A rejection exits 1.
 
-Limits: one file without `import`; 1 to 64 operations; a file with a comment inside a string interpolation is refused (#218); untrusted input is not safe (#139); inserted lines are indented with the anchor's indentation and, inside a new block, with four spaces even in a file that uses tabs.
+Limits: one file without `import`; 1 to 64 operations; a file with a comment inside a string interpolation is refused (#218); untrusted input is not safe (#139); diagnostics carry no `semantic.*` code, unlike the CLI's; inserted lines are indented with the anchor's indentation and, inside a new block, with four spaces even in a file that uses tabs.
 
 ## Layout policy of `print`
 

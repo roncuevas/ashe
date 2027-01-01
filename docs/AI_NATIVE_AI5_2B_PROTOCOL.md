@@ -331,11 +331,11 @@ macOS ARM64, `rustc` 1.100.1, release builds, Apple Silicon host shared with oth
 | A2 | Met: in every corpus file written by `print`, each unit replaced with itself leaves every byte |
 | A3 | Met: 2,908 candidates, 1,812 accepted and 1,096 rejected by both `apply` and `ashe` |
 | A6, A8 | Met: no file write, process or network in `view` and `apply`; no change under `crates/` |
-| A9 | **37 of 38 edits** of the local simulation give the expected text. The other one, a rename over the largest generated project, needs more than 64 operations and is rejected |
+| A9 | **Not fully met.** 37 of 38 edits of the local simulation give the expected text. The other one is outside what the protocol admits: a rename over the largest generated project, 193 operations against a limit of 64. It is rejected with `edit.invalid_request`, the response carries no source and the file is unchanged. Accepted as a scope exception (2027-01-01); the limit stays and `rename` is not implemented |
 | A10 to A12 | Met by the tests |
-| A7 | See below |
+| A7 | **Not met** on the large file; see below |
 
-**View cost, measured** over 98 `.ashe` files: margins with ids alone would add 25 % (`cl100k`) / 31 % (Qwen) of tokens to the plain text; with the kind, as implemented, **50 % / 51 %**. The localized view limits this to one declaration. Whether a handle needs its kind is open.
+**View cost, measured** over 98 `.ashe` files: margins with ids alone would add 25 % (`cl100k`) / 31 % (Qwen) of tokens to the plain text; with the kind, as implemented, **50 % / 51 %**. The localized view limits this to one declaration. `#id:kind` is accepted for now; section 16 records what to measure before changing it.
 
 **A7, budgets of section 10.** Two campaigns of 30 interleaved rounds over generated files of 801 and 12,801 lines: [first](../benchmarks/ai-native/results/ai5-2b-edits-first-20270101.json) and [second](../benchmarks/ai-native/results/ai5-2b-edits-20270101.json). Their binaries differ only in the version of `libc` in the lockfile. Estimate, 95 % interval and verdict:
 
@@ -353,6 +353,37 @@ macOS ARM64, `rustc` 1.100.1, release builds, Apple Silicon host shared with oth
 | `view` minus `fmt --check`, ms, 16x | 2.0 | 0.07 [-3.14, 3.10] inconclusive | -0.79 [-5.92, 3.04] inconclusive |
 | `view` minus `fmt --check`, ms, 1x | 2.0 | -0.54 [-0.76, -0.03] met | -0.32 [-2.65, 2.38] inconclusive |
 
-**Not met: peak memory on the 12,801-line file**, 1.54 (exceeded) and 1.51 (inconclusive) against 1.5, about 1 MiB over. The peak is reached in `analyze`, `lower` and `emit`, over what the two indexes of the frames leave behind. The time of `apply` on that file is inconclusive in both. Every other measure is met or, on a loaded host, inconclusive. The limits are unchanged.
+**Not met on the 12,801-line file:**
+
+- Peak memory, first campaign: 1.54x, **budget exceeded**.
+- Peak memory, second campaign: 1.51x, **inconclusive**.
+- Time of `apply`: **inconclusive** in both.
+
+These exceptions were accepted on 2027-01-01. The limit stays at 1.5x, and neither budget is reported as met. The excess is about 1 MiB. The peak is reached in `analyze`, `lower` and `emit`, over what the two indexes of the frames leave behind. Every other measure is met or, on a loaded host, inconclusive. The limits are unchanged.
 
 The first implementation was 57 ms and 2.59x over on that file. What brought it down: laying out one declaration, not the file; finding comment owners once; dropping the indexes before `check`.
+
+**Textual preservation**, checked apart from the syntax tree: `bytes_outside_the_operation_are_preserved_in_any_layout` works out each operation's allowed range from the node alone, over every source of at most 200 lines as written, with loose spacing, and with tabs and CRLF. Over 6,384 applied operations:
+
+- `replace` leaves every byte before and after the node.
+- `insert` leaves the whole original, cut at one point.
+- `delete` takes one stretch inside the node's lines and those of the comments above it, holding nothing else but space, comments and, for a field, its comma.
+- The only other byte ever added is the field comma, each time listed in `adjustments` at the end of the anchor.
+
+A unit inside a replaced one is part of the replaced range: it is laid out with it.
+
+## 16. Restrictions and recorded future work
+
+**Current restrictions**, not to be widened in AI-5.2b:
+
+- One file, without `import`.
+- Untrusted input is not supported (#139).
+- A file with a comment inside a string interpolation is refused (#218).
+- Diagnostics are not the CLI's: `edit.check_failed` carries stage, message and position, without `semantic.*` codes.
+
+**Handles, future optimization, not implemented:**
+
+- Resolve the kind from the snapshot instead of receiving it.
+- Evaluate the kind as an optional precondition.
+- Compare ids alone, abbreviated kinds and full kinds.
+- Measure the total cost per task, not only the size of the view.

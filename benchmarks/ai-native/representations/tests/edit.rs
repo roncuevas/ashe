@@ -3,7 +3,9 @@
 
 mod common;
 
-use ashe_parser::{NodeIndex, NodeKind, NodeText};
+use ashe_ast::Span;
+use ashe_lexer::{PieceKind, TokenKind};
+use ashe_parser::{CommentOwner, NodeIndex, NodeKind, NodeText};
 use ashe_representations::{Selection, ViewError, apply, print, view};
 use common::corpus;
 use serde_json::{Value, json};
@@ -935,4 +937,158 @@ fn mutated_requests_never_panic() {
         }
     }
     assert!(applied_count > 0);
+}
+
+/// Layouts `ashe fmt` would rewrite: any reformatting of what was not named
+/// would show.
+fn mangled(text: &str) -> [String; 2] {
+    let loose = text.replace(" = ", "   =  ").replace('\n', "  \n\n");
+    let windows = text.replace("    ", "\t \t").replace('\n', "\r\n");
+    [loose, windows]
+}
+
+/// What `delete` may take besides the node: space, its comments and, for a
+/// field, its comma.
+fn only_trivia(bytes: &str, kind: &str) -> bool {
+    let mut commas = 0;
+    let trivia = ashe_lexer::lex_lossless(bytes)
+        .pieces()
+        .iter()
+        .all(|piece| match piece.kind {
+            PieceKind::Whitespace | PieceKind::LineBreak | PieceKind::Comment => true,
+            PieceKind::Token(TokenKind::Comma) => {
+                commas += 1;
+                kind == "field"
+            }
+            PieceKind::Token(kind) => kind == TokenKind::Eof,
+            PieceKind::Error => false,
+        });
+    trivia && commas <= 1
+}
+
+/// The textual frame, computed here from the node's range alone and not from
+/// what the tool says it edited. `applied` has the declared comma taken out.
+fn assert_preserved(
+    text: &str,
+    applied: &str,
+    operation: usize,
+    unit: &Unit,
+    range: Span,
+    top: usize,
+) {
+    let (start, end) = (range.start, range.end);
+    let place = format!(
+        "#{} {} operation {operation}\n{applied:?}",
+        unit.id, unit.kind
+    );
+    match operation {
+        // `replace`: every byte before and after the node, as it was.
+        0 => {
+            assert!(applied.len() >= text.len() - (end - start), "{place}");
+            assert_eq!(&applied[..start], &text[..start], "{place}");
+            assert!(applied.ends_with(&text[end..]), "{place}");
+        }
+        // `insert`: the whole original, cut at one point.
+        1 | 2 => {
+            let (old, new) = (text.as_bytes(), applied.as_bytes());
+            let head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+            let tail = old.iter().rev().zip(new.iter().rev());
+            let tail = tail.take_while(|(a, b)| a == b).count();
+            assert!(new.len() > old.len() && head + tail >= old.len(), "{place}");
+        }
+        // `delete`: one stretch around the node is gone, and only trivia with it.
+        _ => {
+            let gone = text.len() - applied.len();
+            // No further than the lines of the node and of the comments above.
+            let first = text[..top].rfind('\n').map_or(0, |at| at + 1);
+            let last = text[end..].find('\n').map_or(text.len(), |at| end + at + 1);
+            let found = (first..=start).rev().any(|from| {
+                let to = from + gone;
+                to >= end
+                    && to <= last
+                    && text.is_char_boundary(from)
+                    && text.is_char_boundary(to)
+                    && applied.as_bytes()[..from] == text.as_bytes()[..from]
+                    && applied.as_bytes()[from..] == text.as_bytes()[to..]
+                    && only_trivia(&text[from..start], &unit.kind)
+                    && only_trivia(&text[end..to], &unit.kind)
+            });
+            assert!(found, "{place}");
+        }
+    }
+}
+
+#[test]
+fn bytes_outside_the_operation_are_preserved_in_any_layout() {
+    let (mut checked, mut commas) = (0, 0);
+    let mut all = sources();
+    all.push(("report".into(), REPORT.into()));
+    // The one large file is covered, as written, by the test above.
+    all.retain(|(_, text)| text.lines().count() <= 200);
+    for (path, original) in all {
+        for text in mangled(&original).into_iter().chain([original]) {
+            let Ok((_, index)) = NodeIndex::parse(&text) else {
+                continue;
+            };
+            if view(FILE, &text, Selection::Whole).is_err() {
+                continue;
+            }
+            let every: Vec<u32> = (0..index.comments().len() as u32).collect();
+            for unit in units(&text) {
+                let range = index.nodes()[unit.id].range;
+                let own = &text[range.start..range.end];
+                let handle = json!({"id": unit.id, "kind": unit.kind});
+                // A second field of one name does not check.
+                let fresh = match unit.kind.as_str() {
+                    "field" => format!("added_{own}"),
+                    _ => own.to_owned(),
+                };
+                let operations = [
+                    replace(handle.clone(), own),
+                    insert(handle.clone(), "before", own),
+                    insert(handle.clone(), "after", &fresh),
+                    delete(handle.clone(), &[]),
+                ];
+                for (at, operation) in operations.into_iter().enumerate() {
+                    let mut response = send(&text, &request(&text, &[operation]));
+                    // `delete` again, naming the comments it asked for.
+                    if response["errors"][0]["code"] == "edit.comment_loss" && at == 3 {
+                        let named: Vec<u32> = response["errors"][0]["comments"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|c| c["id"].as_u64().unwrap() as u32)
+                            .collect();
+                        assert!(named.iter().all(|id| every.contains(id)), "{path}");
+                        let operation = delete(handle.clone(), &named);
+                        response = send(&text, &request(&text, &[operation]));
+                    }
+                    if response["status"] != "applied" {
+                        continue;
+                    }
+                    let mut applied = response["source"].as_str().unwrap().to_owned();
+                    for adjustment in response["adjustments"].as_array().unwrap() {
+                        let offset = adjustment["offset"].as_u64().unwrap() as usize;
+                        assert_eq!((unit.kind.as_str(), at), ("field", 2), "{path}");
+                        assert_eq!(offset, range.end, "{path}");
+                        assert_eq!(applied.remove(offset), ',', "{path}");
+                        commas += 1;
+                    }
+                    // Where the comments above the node start, if it has any.
+                    let top = index.comments().iter().find_map(|comment| {
+                        let CommentOwner::Leading(id) = comment.owner else {
+                            return None;
+                        };
+                        let owner = index.node(id).unwrap().range.start;
+                        (owner == range.start).then_some(comment.span.start)
+                    });
+                    let top = top.unwrap_or(range.start);
+                    assert_preserved(&text, &applied, at, &unit, range, top);
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert!(checked > 2000 && commas > 0, "{checked} {commas}");
+    println!("checked {checked}, field commas {commas}");
 }
