@@ -2,7 +2,7 @@
 //! the existing parser and index find.
 
 use ashe_ast::{NodeKind, Program, Span};
-use ashe_lexer::{PieceKind, TokenKind, lex, lex_lossless};
+use ashe_lexer::{PieceKind, TokenKind, lex};
 use ashe_parser::{CommentOwner, NodeIndex, NodeText};
 
 use crate::Refusal;
@@ -36,6 +36,8 @@ pub(crate) struct Source<'a> {
     pub tokens: Vec<Token<'a>>,
     /// The comments after the last token.
     pub rest: Vec<Comment<'a>>,
+    /// Every comment with its owner, as the index gives them.
+    pub owners: Vec<ashe_parser::Comment>,
 }
 
 fn line_of(text: &str, offset: usize) -> usize {
@@ -69,7 +71,7 @@ impl<'a> Source<'a> {
         bounded(text)?;
         let (program, index) = NodeIndex::parse(text).map_err(Refusal::Invalid)?;
         let owners = index.comments();
-        let view = lex_lossless(text);
+        let view = index.view();
         // The index also finds comments inside interpolations; the pieces of
         // the file do not, since a string literal is one token.
         let mut found = view
@@ -84,8 +86,10 @@ impl<'a> Source<'a> {
                 return Err(Refusal::InterpolationComment { line });
             }
         }
-        let mut owners = owners.into_iter();
-        let mut tokens = Vec::new();
+        let mut next_owner = owners.iter();
+        // Sized once: a large file has tens of thousands.
+        let code = |piece: &&ashe_lexer::Piece| matches!(piece.kind, PieceKind::Token(_));
+        let mut tokens = Vec::with_capacity(view.pieces().iter().filter(code).count());
         let mut comments = Vec::new();
         // Line breaks since the last token or comment.
         let mut breaks = 0;
@@ -95,7 +99,7 @@ impl<'a> Source<'a> {
                 PieceKind::LineBreak => breaks += 1,
                 PieceKind::Whitespace | PieceKind::Error => {}
                 PieceKind::Comment => {
-                    let Some(comment) = owners.next() else {
+                    let Some(comment) = next_owner.next() else {
                         continue;
                     };
                     comments.push(Comment {
@@ -126,6 +130,7 @@ impl<'a> Source<'a> {
             index,
             tokens,
             rest: comments,
+            owners,
         })
     }
 }
