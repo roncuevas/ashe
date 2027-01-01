@@ -1,7 +1,7 @@
 # Evidence for the expression, `unsafe`, property and `Future` design
 
 Supports [`../CORE_EXPRESSIONS_DESIGN.md`](../CORE_EXPRESSIONS_DESIGN.md) (#241). Base:
-`origin/main` `8cb91af`. Host: macOS ARM64, rustc 1.99.1, clang 22.1.8. Linux was not run.
+`origin/main` `129874d` (includes #239). Host: macOS ARM64, rustc 1.99.1, clang 22.1.8. Linux was not run.
 
 ## 1. What `main` does today (executed)
 
@@ -16,6 +16,7 @@ Supports [`../CORE_EXPRESSIONS_DESIGN.md`](../CORE_EXPRESSIONS_DESIGN.md) (#241)
 | `unsafe { 10 + 20 }`, `unsafe { unsafe { 1 } }` | runs, no diagnostic |
 | `try`, `await`, moving a locally declared `Future` out of `unsafe` | runs |
 | `break` in an `unsafe` statement | runs |
+| `await unsafe { f }` | moves `f` (#207 step 1) |
 | `fn f() -> Int { 1 + 1 }` | `not all paths return a value` |
 | `await` twice on `f`, on `a[0]`, or on `f` in a loop (`Int` result) | runs |
 | `own Future<Int>` parameter | `unknown type `Future``: the type cannot be written |
@@ -139,16 +140,19 @@ python3 -I measure.py <ashe> <empty output dir>   # before and after `git apply 
 
 Frame is the allocation size in the lowered `-O0` IR. Timings are five samples per variant,
 not interleaved: below n=50 the differences are noise and no claim is made from them. The
+timings shown were taken on `8cb91af`. A repeat on `129874d`, on a busier host, gave identical
+IR, flag and frame figures and, at n=200, 4081 / 14683 ms (`Int`) and 5337 / 14821 ms
+(`Array<Int>`). The
 baseline flag counts match [`A3_REEVALUATION.md`](A3_REEVALUATION.md) (20909 at n=200).
 
-Workspace tests with the patch: 1487 passed, 36 failed, 6 ignored. The crates and test files
-with failures pass without it (566 passed, 0 failed).
+Workspace tests with the patch, on `129874d`: 1501 passed, 39 failed, 6 ignored. The crates and
+test files with failures pass without it (583 passed, 0 failed).
 
 | Failures | Cause |
 | --- | --- |
-| 17 | `await` on an array or tuple element is a partial move |
+| 21 | `await` on an array or tuple element: a partial move, or for a temporary a backend refusal |
 | 12 | use after the move, including one benchmark fixture (`async_replay_failure`) |
 | 4 | IR-shape or allocation assertions (`async_frame_liveness`) |
-| 3 | tests that pin the current rule, one of them `await unsafe { f }`, which now compiles |
+| 2 | unit tests that pin the current rule |
 
 Not measured: Release builds, Linux, runtime memory, programs with loops or branches.

@@ -59,7 +59,7 @@ rule and with decision 8 (no `$0`).
 | Tail | Effect |
 | --- | --- |
 | A value declared inside the block | moves out |
-| A non-`Copyable` place declared outside | moved; a later use is a diagnostic (#207) |
+| A non-`Copyable` place declared outside | moved; a later use is a diagnostic (#207, in `main` for values holding a future) |
 | A `Copyable` place declared outside | copied, as today |
 | A partial place of a persistent aggregate, non-`Copyable` | rejected (no partial moves) |
 | A child task handle | rejected: it cannot leave its block (A3-FIX-05) |
@@ -321,16 +321,16 @@ The predicate was patched to consume always, and nothing else changed (evidence 
 | IR bytes, A → B | +4 % | +34 % | +77 % | +94 % |
 | Owner-flag loads | 10 → 13 | 100 → 175 | 1480 → 2855 | 20905 → 41405 |
 | Frame bytes, `-O0` | 104 → 112 | 616 → 704 | 2896 → 3344 | 11448 → 13248 |
-| Build p50 at n=200 | | | | 3.2 s → 8.1 s |
+| Build p50 at n=200 | | | | 2.5× to 3.6× (two runs) |
 
 The move makes each binding's ownership dynamic, and every later exit checks it again. A
 compiler that knew the binding is moved on all paths would need no check and no drop, which
 should make B cheaper than A. **That is an inference**: it needs the state tracking of the A3
 cleanup graph and was not measured.
 
-The workspace suite under the same patch has 36 failures out of 1523 run: 17 from `await` on an
-array or tuple element (a partial move), 12 from a use after the move, 4 from IR-shape or
-allocation assertions and 3 from tests that pin the current rule.
+The workspace suite under the same patch has 39 failures out of 1540 run: 21 from `await` on an
+array or tuple element, 12 from a use after the move, 4 from IR-shape or allocation assertions
+and 2 from unit tests that pin the current rule.
 
 Removing the repeatable path deletes one predicate and one side table in semantics. The join's
 ownership check (A3-FIX-07) stays, because consumption is still per path.
@@ -340,7 +340,9 @@ ownership check (A3-FIX-07) stays, because consumption is still per path.
 Adopt B as the target contract. Keep A until all of these hold:
 
 1. With B, IR bytes, frame size and build p50 are no worse than with A on the chains of §6.3.
-2. Aggregates holding futures remain usable. #207 step 2 covers temporaries only; a named
+2. Aggregates holding futures remain usable. Step 1 of #207 (in `main`) reads an element of a
+   temporary in place, which B would refuse until step 2 (in progress) extracts it. Step 2
+   covers temporaries only; a named
    array needs a consuming operation (`removeLast`, consuming `for`, or similar). Without one,
    `Array<Future<T>>` can be built but never drained.
 3. The owner approves the breaking change, with a diagnostic that names the first `await`
@@ -380,7 +382,7 @@ children are handled on every exit; an observed error is not raised again at the
 
 | Work | Interaction |
 | --- | --- |
-| #207, #239 (step 1) | Compatible with A. Under B its in-place `await` of an element would go; borrowed argument and `.count` stay. No reason to hold #239. |
+| #207 | Step 1 (#239) is in `main` and fits A. Under B its in-place `await` of an element goes; borrowed argument and `.count` stay. Step 2 is in progress and is needed by either alternative. |
 | #238 (CORE-3c-3.3) | Independent; properties on generic instances wait for CORE-3c. |
 | A3 | Gate 1 of §6.4. Value blocks and branches add exit paths to its matrix. |
 | A4 | Verifier rules: §6.5; one value-producing node family. |
