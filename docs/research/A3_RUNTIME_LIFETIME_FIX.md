@@ -122,6 +122,13 @@ paired by round. The host had a load average between 40 and 80, so tails are noi
 | Mass cancel, 1000 / 4000: destroy | 1.09 / 1.09 | |
 | Maximum RSS, 4000 groups | 1.06 | 16 bytes per slot, and an unused mutex in non-root queues |
 
+The `mass_cancel` teardown that produced these rows completed operations after
+destroying the waiters' groups, which on the runtime before the fix is the
+use-after-free itself. It ran after both timed intervals. The teardown is removed and
+a later `mass_cancel` run of both sides, clean under ASan and UBSan, gave the same
+cancel ratios (1.15 / 1.16) and destroy ratios of 1.08 / 1.11, on a loaded machine
+with wide per-round ranges.
+
 At `-O0` (7 rounds) the direction is the same: 4 and 8 producers 0.60 and 0.42.
 
 **Cause of the regression.** Producers that completed operations of one runtime used to

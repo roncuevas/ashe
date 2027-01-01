@@ -183,9 +183,8 @@ static void mass_cancel(uint32_t n) {
     uint64_t t3 = now_ns();
     for (uint32_t i = n; i > 0; --i) destroy_inner(&a[i - 1]);
     uint64_t t2 = now_ns();
-    for (uint32_t i = 0; i < n; ++i) wake(&a[i]);
-    for (uint32_t i = 0; i <= n; ++i) ashe_io_queue_finish(root, i, 1);
-    ashe_io_queue_destroy(root);
+    /* No teardown of the root: completing its operations would follow the
+     * registrations of the destroyed groups on the runtime before the fix. */
     printf("cancel_ns %llu\ndestroy_ns %llu\n", (unsigned long long)(t1 - t0), (unsigned long long)(t2 - t3));
 }
 
