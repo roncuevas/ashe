@@ -184,6 +184,15 @@ ownership properties of a type, generics included. See [`A3_207_SCOPE.md`](resea
 | Cleanup scaling and verifier research findings | A2–A5 | A2 reproduces evidence; A3 compares representations; A4 defines IR checks; A5 validates the finite control-flow/resource matrix. |
 | Compiler, tooling and alternative-component opportunities from both studies | Existing roadmap/backlog entries for incremental invalidation, selective tests, alternate frontends, source maps, semantic identity, alternate backends, JIT, MLIR and progressive verification | Preserved as deferred options with trigger evidence; not automatically scheduled implementation. |
 
+### Expressions, closures and diagnostics (approved design, not implemented)
+
+Product decisions were approved on 2027-01-01 (#241). Grammar and inference rules are under
+technical review and no implementation card is authorized. Order: defect fixes; diagnostic
+infrastructure and warnings; line-break rules and implicit return; blocks and `unsafe`
+warnings; `if`/`switch` expressions (CORE-7); closures (CORE-9); method chains and computed
+properties after CORE-4. Cards, dependencies and gates:
+[`CORE_EXPRESSIONS_PLAN.md`](CORE_EXPRESSIONS_PLAN.md).
+
 ### Other future architecture options
 
 Incremental compilation/invalidation and selective testing, alternate frontends/agent representation, source maps, snapshot-local identity separate from locations, alternative backends (including Cranelift), JIT, MLIR and progressive formal verification remain preserved options. Do not implement them without the trigger in their existing stage: representative edit traces and a clean-analysis oracle for incrementality; concrete agent-task benefit and source-map contract for an alternate frontend; backend-ceiling evidence and shared conformance tests for a backend/JIT; multiple real consumers for MLIR; and a bounded high-risk invariant for formal proof. Preserving current semantic/IR boundaries and source provenance is preparation, not speculative scaffolding.

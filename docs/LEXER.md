@@ -26,3 +26,9 @@ let view = ashe_lexer::lex_lossless(source);
 let rebuilt: String = view.pieces().iter().filter_map(|p| view.text(p.span)).collect();
 assert_eq!(rebuilt, source);
 ```
+
+## Approved, not implemented: line breaks and `$n`
+
+Decided on 2027-01-01 (#241): tokens will record a preceding line break, and `$n` will be a
+token ([`CORE_EXPRESSIONS_DESIGN.md`](CORE_EXPRESSIONS_DESIGN.md)). Today `$` is a lexical
+error.

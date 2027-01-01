@@ -34,6 +34,13 @@ Protocol constraint diagnostics: `semantic.unsupported_type_parameter_constraint
 
 The owner approved a design direction for informative traps in Debug and Release, including a reason and source location when available. Trap format, source-path privacy, location policy, output flushing, concurrency behavior, and FFI/runtime reporting remain open; traps remain nonrecoverable and are not exceptions or typed recoverable errors. The owner also approved related locations in JSON diagnostics. Schema version 1 above is unchanged and has no related-location field today. Any extension must define primary/secondary locations, notes, source maps, compatibility, and LSP/AI-Native mapping before implementation.
 
+## Approved, not implemented: warnings and schema version 2
+
+Decided on 2027-01-01 (#241). Warnings, related locations, notes, help and fixes are added to
+the compiler and exposed by a new `--diagnostics json-v2`. Version 1 above does not change: it
+keeps reporting errors only and writes nothing on success. Model, codes and strict mode:
+[`CORE_EXPRESSIONS_DESIGN.md` §7](CORE_EXPRESSIONS_DESIGN.md#7-diagnostics-d5-d6).
+
 ## Code Registry
 
 Type alias semantic errors use `semantic.duplicate_type_alias` for a type name collision and `semantic.recursive_type_alias` for an alias cycle. Unresolvable target names use the existing `semantic.unknown_type` code.
