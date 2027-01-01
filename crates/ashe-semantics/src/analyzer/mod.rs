@@ -347,7 +347,16 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             std::mem::take(&mut self.single_use_future_expressions),
             std::mem::take(&mut self.future_value_expressions),
             &self.task_captures,
-            self.task_error_types.keys().copied().collect(),
+            self.task_error_types
+                .keys()
+                .copied()
+                .chain(
+                    self.expression_types
+                        .iter()
+                        .filter(|(_, type_)| matches!(type_, Type::Future(_, Some(_))))
+                        .map(|(span, _)| *span),
+                )
+                .collect(),
         );
         self.profile.record("ownership_analysis", ownership_started);
         self.errors.extend(move_errors);
