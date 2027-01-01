@@ -1,0 +1,14 @@
+enum Failure { case failed }
+async fn zero() -> Int { return 0 }
+async fn wrap<T>(_ v: own T) -> T { return v }
+async fn fail() throws Failure -> Int { throw Failure.failed() }
+async fn work() throws Failure -> Int {
+    taskgroup {
+        async const c = wrap(zero())
+        const inner = await c
+        async const s = fail()
+    }
+    return 5
+}
+fn main() { do { taskgroup { async const r = work()
+    print(try await r) } } catch error { print("failed") } }
