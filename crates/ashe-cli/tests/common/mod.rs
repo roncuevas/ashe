@@ -929,7 +929,8 @@ pub(crate) fn markdown_file(path: &str) -> String {
 
 pub(crate) fn first_ashe_code_block(markdown: &str, path: &str) -> String {
     markdown
-        .split_once("```ashe\n")
+        .split_once("```ashe")
+        .and_then(|(_, remainder)| remainder.split_once('\n'))
         .and_then(|(_, remainder)| remainder.split_once("\n```"))
         .map(|(example, _)| example.to_owned())
         .unwrap_or_else(|| panic!("documentation file {path} has no Ashe code block"))
