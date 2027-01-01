@@ -155,7 +155,7 @@ The reference model is unchanged: a struct instance is a **value** with nominal 
 
 ---
 
-### 3.8 Status of CORE-3c-3.2 (constructors, analysis only)
+### 3.8 Status of CORE-3c-3.2 (constructors, analysis only): integrated
 
 **Demonstrated by tests:**
 
@@ -199,6 +199,20 @@ The reference model is unchanged: a struct instance is a **value** with nominal 
 - A possible future replacement of the hard instance limit by mechanisms that represent the real cost more faithfully.
 
 None of these blocks #216.
+
+**Closure (integrated).** PR #216 merged into `main` as merge commit `2ca2783`, from head `a55d7a8`. Evidence at the merged head: fmt and clippy (`-D warnings`) clean; Debug 1518 passed, 0 failed; Release 1518 passed, 0 failed; no `.rs` file above 1000 lines. CI on the head: Ubuntu 24.04, the four fuzzers (`format`, `lexer`, `parser`, `package_manifest`), GitGuardian and Fedora 44 (manual dispatch) green; Codex reported no findings on `a55d7a8`, zero open threads, mergeable state `CLEAN`. Post-merge: `main` contains the head, and its CI on `2ca2783` (Ubuntu 24.04, Fedora 44, Frontend fuzzing) passed.
+
+**Semantic decisions taken in the closure:**
+
+- **Aggregate context (Codex P2 on #216).** A non-empty array or tuple literal whose declared parameter or field type has no type parameter takes that type as context in the first inference phase (§4, phase 1). The same rule applies to generic functions and generic struct constructors. Misfits keep their own type. Optional parameters are not unwrapped: `Array<Int8>?` does not contextualize `[1]`, as the binding `const o: Array<Int8>? = [1]` also does not (see the optional-aggregate limit below).
+- **Diagnostic code for an out-of-range literal inside a contextualized aggregate.** `pack(1, [300])` with `Array<Int8>` reports `semantic.integer_literal_out_of_range`, the same code as `const b: Array<Int8> = [300]`. Before the closure, `main` reported `semantic.type_mismatch` there. The change is accepted; it is a consequence of one rule for bindings, arguments and constructors.
+- **Parity.** Generic functions and generic struct constructors share the same inference core, so a fitting or misfitting aggregate gives the same outcome in both (tests in `generic_aggregate_context.rs`).
+
+**Limits carried forward from the closure:**
+
+1. **Contextual inference debt: a literal aggregate whose parameter mentions a type parameter bound by a sibling.** `pack(x, [1])` with `x: Int8` and `bytes: Array<T>` is rejected with `semantic.type_mismatch`, as on `main`. `T` is established from `x` before `[1]` is considered, and the aggregate is not deferred. This is debt, not a language decision. A future investigation must distinguish two orders: the **semantic resolution order** (in which the inference phases bind type parameters) and the **evaluation order at run time** (the order in which the program evaluates its arguments). Resolving the parameters of `T` in another semantic order does not by itself require changing the order in which the arguments are evaluated at run time. Any proposal must state which of the two it changes and keep the run-time order unless a specific decision says otherwise.
+2. **Optional aggregate context.** `Array<Int8>?` does not contextualize a literal aggregate, in arguments or bindings. This is shared with the optional-context work tracked under #209; it is not implemented here and is not duplicated in this stage.
+3. **Inherited limits, unchanged:** the imported-name gap in body type annotations (#225), the failed-instance case not demonstrated (§3.8), and `same module, different files` not representable in v0.5.
 
 ## 4. Contextual inference
 
@@ -522,6 +536,8 @@ Each stage is a separate PR, validated on `main` before the next starts, with th
 | **3c-3.5** | Narrow the boundary to blocked uses only (§8.2); filter generic declaration templates out of concrete struct lowering (`lower.rs` struct loop and `lower/declarations.rs::type_name`, which today reports `UnsupportedType` for an unsubstituted `T`), so an unused generic declaration is accepted by `check` and `build` with a regression test; harden `lower.rs:674` into a `LoweringError`. Programs with no instance use report no boundary; a valid but blocked instance use reports the boundary at that use (this corrects an earlier wording that said valid programs without blocked uses still report it) | `analyzer/declarations.rs`, `ashe-ir/src/lower.rs`, `ashe-ir/src/lower/declarations.rs`, `ashe-cli/src/diagnostics.rs` (if a new code) | Valid programs with no blocked use still report the boundary; lowering error reachable only by test injection |
 
 **CORE-3c-3.1 status: Integrated.** PR #202 merged into `main` as `f6fc387fa2e49887323f71bbe30e055771260831`, from head `d6bcf40f0c5b069e5e01ca3abe56aed48128efb4`. The merge tree is identical to that head.
+
+**CORE-3c-3.2 status: Integrated (analysis only).** PR #216 merged into `main` as `2ca2783`, from head `a55d7a8`. Constructors of generic structs are analyzed and registered; the boundary still reports every generic declaration, and nothing reaches IR or the backend. The evidence, decisions and limits are in §3.8. CORE-3c-3.3 is not started.
 
 - *Evidence at the integrated head:* Debug 1404 passed, 0 failed; Release 1404 passed, 0 failed; clippy `-D warnings` clean; `cargo fmt --check` clean; no `.rs` file above 1000 lines. CI on the head: Ubuntu, Fedora 44 (manual dispatch), the four fuzzers (`format`, `lexer`, `parser`, `package_manifest`) and GitGuardian green; Codex without findings on the head, zero open threads. Post-merge CI on `f6fc387`: Ubuntu, Fedora 44 and the four fuzzers green. GitGuardian runs on pull requests, not on pushes to `main`.
 - *Demonstrated:* literal contextualization for generic function calls over all integer widths at their limits, `Float32` and `Float64`, negative literals, out-of-range diagnostics, established-type conflicts, nested calls, return and parameter context, optional contexts, dependencies between pending arguments (a sibling or a nested call supplies the type), an empty array and `nil` with sufficient context, repeated parameters, completion of a return-only parameter from the annotation, and no implicit conversion. Tests are named in `generic_call_context.rs`. Direct rounding of a contextualized `Float32` literal is checked by a debug and release run test in `float_ieee.rs`.
