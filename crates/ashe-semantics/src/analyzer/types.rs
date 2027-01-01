@@ -216,12 +216,16 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     }
 
     pub(super) fn error(&mut self, kind: SemanticErrorKind, span: Span) {
-        let prefix = &self.source[..span.start];
-        let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
-        let column = prefix
-            .rsplit('\n')
-            .next()
-            .map_or(1, |last_line| last_line.chars().count() + 1);
+        let source = self.source;
+        let (line, column) = if self.line_index.is_some()
+            || self.errors.len() >= super::super::source_position::INDEX_AFTER_ERRORS
+        {
+            self.line_index
+                .get_or_insert_with(|| super::super::source_position::SourceLineIndex::new(source))
+                .position(source, span.start)
+        } else {
+            super::super::source_position::position(source, span.start)
+        };
         self.errors.push(SemanticError {
             kind,
             span,
