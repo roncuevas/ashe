@@ -24,7 +24,7 @@ jobs:
       - name: Add baseline worktree
         run: git worktree add --detach "$RUNNER_TEMP/round7-baseline" 129874d879e6972bbdf8fec78cc211b0b6090363
       - name: Add candidate worktree
-        run: git worktree add --detach "$RUNNER_TEMP/round7-candidate" 0502a82
+        run: git worktree add --detach "$RUNNER_TEMP/round7-candidate" 32d8e1e
       - name: Install pinned Rust toolchain
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1
