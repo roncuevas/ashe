@@ -13,3 +13,15 @@ ashe-ast = { path = "../../../crates/ashe-ast" }
 ashe-fmt = { path = "../../../crates/ashe-fmt" }
 ashe-lexer = { path = "../../../crates/ashe-lexer" }
 ashe-parser = { path = "../../../crates/ashe-parser" }
+# The edit protocol (AI-5.2b): the three steps `ashe check` runs, and JSON in and out.
+ashe-codegen-llvm = { path = "../../../crates/ashe-codegen-llvm" }
+ashe-ir = { path = "../../../crates/ashe-ir" }
+ashe-semantics = { path = "../../../crates/ashe-semantics" }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+sha2 = { version = "=0.11.3", default-features = false }
+
+# The tests edit every unit of every source of the repository, thousands of
+# times the work of one call; unoptimized they take a quarter of an hour.
+[profile.test]
+opt-level = 2
