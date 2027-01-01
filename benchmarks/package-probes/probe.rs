@@ -141,9 +141,12 @@ fn main() {
             );
         }
         "graph-output" => {
-            println!("{:016x}", graph_fingerprint(
-                &resolve_graph(std::path::Path::new(&input)).expect("resolve graph")
-            ));
+            println!(
+                "{:016x}",
+                graph_fingerprint(
+                    &resolve_graph(std::path::Path::new(&input)).expect("resolve graph")
+                )
+            );
         }
         _ => panic!("unknown mode: {mode}"),
     }
