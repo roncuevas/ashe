@@ -416,6 +416,8 @@ A bounded macOS ARM64 test builds an Ashe shared library and Clang module, then 
 }
 
 @export(abi: "C", name: "ashe_flush") fn flush() {}
+
+fn internal_helper() -> Int { return 99 }
 ```
 
 <!-- ashe-doc-example: swift-consumer -->
