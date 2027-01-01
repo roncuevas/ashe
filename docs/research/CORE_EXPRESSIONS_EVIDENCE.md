@@ -3,6 +3,14 @@
 Supports [`../CORE_EXPRESSIONS_DESIGN.md`](../CORE_EXPRESSIONS_DESIGN.md) (#241). Base:
 `origin/main` `129874d` (includes #239). Host: macOS ARM64, rustc 1.99.1, clang 22.1.8. Linux was not run.
 
+Bases differ by section and are historical snapshots, so "today" means at that commit:
+
+| Section | Commit |
+| --- | --- |
+| §1 table, §3 first measurement and suite | `129874d` (the timings shown in the §3 table, `8cb91af`) |
+| §1.1–§1.3, §3 second measurement | `413d404` |
+| Audit and `Future` scenarios of the plan | `crates/` of `main` `64213d1`, unchanged in `b0bb09b`; the audit corpus, `7a17be5` |
+
 ## 1. What `main` does today (executed)
 
 | Program | Result |

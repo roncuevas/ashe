@@ -43,12 +43,12 @@ get their own modules (closures, diagnostics, block values).
 | DIAG-02 | `--diagnostics json-v2`; update `validate_corpus.py`, `diagnostic-scaling/compare.py` and AI-Native to read it where wanted | DIAG-01 | v1 bytes identical on the corpus |
 | DIAG-03 | `--deny-warnings` | DIAG-01, first warning | §7.3 of the design |
 | LINE-01 | Line-break rules, diagnostics with fixes, formatter equivalence, audit re-run with the real parser | DIAG-01 for fixes | design §3 table; corpus unchanged |
-| AI-LINE | Token bridge, layout printer and equivalence check keep significant line breaks | with LINE-01 (same release); #243 merged | corpus round-trips under the new rules |
+| AI-LINE | Token bridge, layout printer, equivalence check and the `code` of AI-5.2b edits keep significant line breaks | with LINE-01 (same release) | corpus round-trips under the new rules |
 | RET-01 | Implicit return for plain final expressions | LINE-01, EXPR-01a | design §5.2 |
 | BLOCK-01 | Behaviour-preserving rename `UnsafeBlock` → `Block` | #244 merged (same files) | identical IR for the corpus |
 | BLOCK-02 | Bare blocks: value and statement | BLOCK-01, LINE-01 | design §4.2, §4.4 |
 | UNSAFE-01 | `semantic.unnecessary_unsafe`; migrate tests that use `unsafe` as a block | BLOCK-02, DIAG-01 | design §6; suite without warnings |
-| IF-01 | `if` expression, including as a final value | RET-01, BLOCK-01 | design §5.3 |
+| IF-01 | `if` expression, including as a final value | RET-01, BLOCK-02 (same value blocks) | design §5.3 |
 | SWITCH-01 | `switch` expression over enums (CORE-7 with the amended decision 10) | IF-01 | design §5.4 |
 | FUT-01 | `semantic.future_replay`, `semantic.unused_future` | DIAG-01, FUT-FIX-01 | design §8; no false positive on loops or branches |
 | CLOSURE-01 | Function types, non-capturing closures, all forms, `$n` (CORE-9 stage 1) | BLOCK-02, RET-01; CORE-3 for generic higher-order APIs | design §4.3 |
@@ -64,12 +64,12 @@ Literal `case` patterns remain CORE-8. Warnings in the later phase get one card 
 
 ### Dependencies on active work
 
-Checked on 2027-01-01; re-check before starting a card.
+Checked on 2027-01-01 against `main` `b0bb09b`; re-check before starting a card.
 
 | PR | Overlap |
 | --- | --- |
 | #238 CORE-3c-3.3 | Edits CLI and semantic `diagnostics.rs`, `analyzer/mod.rs`, `DIAGNOSTICS.md`: DIAG-01 starts after it |
-| #243 AI-5.2b | Edits by node handle and re-prints source: its splices and printer must satisfy LINE-01, and new node kinds need handles |
+| #243 AI-5.2b (merged) | Splices the sender's `code` and lays it out with the 5.2a printer: code sent on one line can merge statements under D2 (AI-LINE), and new node kinds need handles |
 | #244 #207 step 2 | Edits `function_expressions.rs` and `CONCURRENCY.md`: BLOCK-01 starts after it |
 | #245 package RSS | No shared design area; re-check files before starting a card |
 | IO3 | Keeping the `await` model means no change for HTTP futures. Its provisional limits bound concurrent use (§4.2) |
@@ -80,6 +80,7 @@ Checked on 2027-01-01; re-check before starting a card.
 | Change | Existing programs |
 | --- | --- |
 | Line breaks (D2) | Programs that split an operator across lines, or continue a line with `(`/`[`, stop compiling or change meaning |
+| `return` followed by a line break (D2) | Today `return`, newline, `7` returns 7. It becomes a bare `return` and an unreachable `7`: a compile error in a value function (`missing return value`), and in a `Unit` function a following `Unit` call stops running, reported as unreachable |
 | Braces, `$n`, `fn` literals, trailing closures | Syntax errors today, except a brace on the line after a call, which stays a block |
 | Implicit return (D4) | Only programs rejected today can start to compile |
 | `if`/`switch` as values | Statement forms unchanged |
@@ -95,14 +96,25 @@ cargo run --manifest-path docs/research/experiments/line_break_audit/Cargo.toml 
     --target-dir /tmp/audit-target -- /tmp/audit-in/*
 ```
 
-942 distinct sources (`.ashe` files and programs in Rust string literals); **756 parse**, with
-7,152 line breaks between tokens. One hit, a false positive (`[2]` as the statement after an
-`if` block). No program ends or starts a line with an operator outside parentheses, calls or
+Run on commit `7a17be5` (`main` `b0bb09b` merged into this branch); the extractor prints the
+commit it reads. It is a **filtered sample**, not a proof of compatibility:
+
+| Step | Count |
+| --- | --- |
+| `.ashe` files, Rust files scanned | 107, 381 |
+| Rust literals skipped: no line break (cannot be affected) | 20,902 |
+| Rust literals skipped: with line breaks but no `fn`/`struct`/`enum`/`protocol` | 1,383 |
+| Distinct sources extracted | 962 |
+| Did not parse, not analysed (negative tests, `format!` templates, fragments) | 190 |
+| Analysed, with 7,220 line breaks between tokens | 772 |
+
+One hit, a false positive (`[2]` as the statement after an `if` block). In the analysed
+sources no program ends or starts a line with an operator outside parentheses, calls or
 indexes across lines, or puts a `return` value on the next line.
 
-Limits: the 186 sources that do not parse (negative tests, `format!` templates, fragments)
-were not analysed; code outside the repository was not seen; the tool applies the design's
-rules to today's tokens, so it must be repeated with the LINE-01 parser.
+Also not seen: generated sources, literals written with `\n` escapes that fail the same
+filters, and code outside the repository. The tool applies the design's rules to today's
+tokens, so it must be repeated with the LINE-01 parser.
 
 Migration: `ashe fmt` cannot format a program that no longer parses, so the diagnostic carries
 a `safe` fix (move the operator to the previous expression inside parentheses). `ashe fmt`
@@ -129,6 +141,9 @@ assignment, argument, operand, `return`, nested final value} × {`Int`, `String`
 `Array<String>`, struct, owned enum, `Future`, `Unit`} × {fall through, `return`, `break`,
 `continue`, `throw`, failing `try`, trap}; async: `await` inside and before a value,
 cancellation, failing sibling. ASan/UBSan, TSan for cancellation.
+
+**Line breaks:** every rule of design §3, including `return` followed by an expression on the
+next line in value and `Unit` functions.
 
 **Formatter and front end:** fmt idempotence and syntax-tree equivalence, with before/after
 cases for operators, parentheses and leading-dot chains; `<` as comparison and as generic list

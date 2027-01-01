@@ -614,9 +614,9 @@ Approved by the owner on 2026-12-23. Status column: **Approved** (as recommended
 | 6 | `Bytes` | Public independent type; may use `Array<UInt8>` internally provisionally; no layout/ABI commitment or permanent public typealias | Modified |
 | 7 | Typed catch | Untyped `catch error` unchanged; typed catch opt-in and additive; must match the single failure type; ambiguous bodies rejected | Modified (inference rule replaced for compatibility) |
 | 7a | Typed catch spelling | Not yet decided. Candidate: `catch error: ParseError` | Pending |
-| 8 | Closure syntax | Keep `{ (value: Int) -> Int in … }`; no `$0` in v1. **Amended 2027-01-01** (#241): `$n`, named parameters, `fn` literals, contextual typing and trailing closures are approved; [design](CORE_EXPRESSIONS_DESIGN.md#4-braces-closures-and-blocks-d1) | Modified |
+| 8 | Closure syntax | `{ (value: Int) -> Int in … }`, named parameters, `$n`, `fn` literals, contextual typing and trailing closures ([design](CORE_EXPRESSIONS_DESIGN.md#4-braces-closures-and-blocks-d1)); not implemented. Amended 2027-01-01 (#241); the original decision excluded `$0` from v1 | Modified |
 | 9 | Closure capture default | Borrow-only capture in stage 2 until an escape rule is proven | Approved |
-| 10 | `switch` expression | One expression per branch; `default:` required unless patterns are exhaustive. **Amended 2027-01-01** (#241): a branch takes several statements and its value is the final expression; exhaustiveness unchanged | Modified |
+| 10 | `switch` expression | A branch takes several statements and its value is the final expression; `default:` required unless patterns are exhaustive; not implemented. Amended 2027-01-01 (#241); the original decision allowed one expression per branch | Modified |
 | 11 | `defer` and suspension | No `await` inside `defer` in v1 | Approved |
 | 12 | Receiver model | Swift-style `mutating fn` with implicit receiver; lowered internally to `borrow mutable self`; read methods borrow the receiver | Modified (from explicit `borrow mutable self` to implicit `mutating fn`) |
 | 13 | Remainder `%` | Trap semantics like division; `checkedRemainder` returns `Result` | Direction approved; implemented (`ce25237`) before the unary-minus change, whose interaction with `%` is specified in [the A1 specification](research/A1_UNARY_PRECEDENCE_SPEC.md) |
