@@ -1,4 +1,8 @@
 use ashe_lexer::{Token, TokenKind, lex};
+use std::collections::HashSet;
+use std::hash::{BuildHasher, RandomState};
+
+const LINEAR_DUPLICATE_CHECK_LIMIT: usize = 32;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Dependency {
@@ -65,7 +69,9 @@ impl Parser<'_, '_> {
             ));
         }
 
-        let mut dependencies = Vec::new();
+        let mut dependencies: Vec<Dependency> = Vec::new();
+        let name_hasher = RandomState::new();
+        let mut dependency_names: Option<HashSet<u64>> = None;
         if self.peek_identifier("dependencies") {
             self.advance();
             self.expect(TokenKind::LeftBrace, "expected `{` after `dependencies`")?;
@@ -89,10 +95,43 @@ impl Parser<'_, '_> {
                         "dependency path cannot contain control characters",
                     ));
                 }
-                if let Some(previous) = dependencies
-                    .iter()
-                    .find(|item: &&Dependency| item.name == dependency_name)
-                {
+                let duplicate = if let Some(names) = &mut dependency_names {
+                    has_duplicate_hash(
+                        &dependencies,
+                        names,
+                        &dependency_name,
+                        name_hasher.hash_one(&dependency_name),
+                    )
+                } else if dependencies.len() < LINEAR_DUPLICATE_CHECK_LIMIT {
+                    dependencies
+                        .iter()
+                        .any(|item: &Dependency| item.name == dependency_name)
+                } else {
+                    let remaining = self.tokens[self.position..]
+                        .iter()
+                        .take_while(|token| token.kind != TokenKind::RightBrace)
+                        .filter(|token| token.kind == TokenKind::Package)
+                        .count();
+                    let mut names = HashSet::with_capacity(dependencies.len() + 1 + remaining);
+                    names.extend(
+                        dependencies
+                            .iter()
+                            .map(|item| name_hasher.hash_one(&item.name)),
+                    );
+                    let duplicate = has_duplicate_hash(
+                        &dependencies,
+                        &mut names,
+                        &dependency_name,
+                        name_hasher.hash_one(&dependency_name),
+                    );
+                    dependency_names = Some(names);
+                    duplicate
+                };
+                if duplicate {
+                    let previous = dependencies
+                        .iter()
+                        .find(|item: &&Dependency| item.name == dependency_name)
+                        .expect("duplicate name is present in dependencies");
                     return Err(self.error(
                         name_span,
                         format!("dependency `{dependency_name}` is declared more than once (first at byte {})", previous.span.start),
@@ -199,6 +238,15 @@ impl Parser<'_, '_> {
     }
 }
 
+fn has_duplicate_hash(
+    dependencies: &[Dependency],
+    names: &mut HashSet<u64>,
+    name: &str,
+    hash: u64,
+) -> bool {
+    !names.insert(hash) && dependencies.iter().any(|item| item.name == name)
+}
+
 fn valid_identifier(name: &str) -> bool {
     let Ok(tokens) = lex(name) else {
         return false;
@@ -285,6 +333,45 @@ mod tests {
         .expect_err("duplicate names are rejected");
         assert!(duplicate[0].message.contains("more than once"));
         assert!(parse_manifest("package \"if\" { version \"1\" }").is_err());
+    }
+
+    #[test]
+    fn duplicate_dependency_diagnostic_is_stable_across_index_threshold() {
+        for count in [31, 32, 33, 128] {
+            let mut source = String::from("package \"Root\" { version \"1\" dependencies { ");
+            for index in 0..count {
+                source.push_str(&format!("package \"Dep{index}\" path \"dep-{index}\" "));
+            }
+            let first = source.find("\"Dep7\"").unwrap();
+            source.push_str("package \"Dep7\" path \"duplicate\" } }");
+
+            let error = parse_manifest(&source).expect_err("duplicate is rejected");
+            assert_eq!(error.len(), 1);
+            assert_eq!(
+                error[0].message,
+                format!("dependency `Dep7` is declared more than once (first at byte {first})")
+            );
+            assert_eq!(&source[error[0].span.start..error[0].span.end], "\"Dep7\"");
+        }
+    }
+
+    #[test]
+    fn hash_collisions_do_not_report_distinct_dependency_names_as_duplicates() {
+        let dependencies = vec![Dependency {
+            name: "First".into(),
+            path: "first".into(),
+            span: ashe_lexer::Span { start: 0, end: 7 },
+            path_span: ashe_lexer::Span { start: 8, end: 15 },
+        }];
+        let mut hashes = HashSet::from([42]);
+
+        assert!(!has_duplicate_hash(
+            &dependencies,
+            &mut hashes,
+            "Second",
+            42
+        ));
+        assert!(has_duplicate_hash(&dependencies, &mut hashes, "First", 42));
     }
 
     #[test]

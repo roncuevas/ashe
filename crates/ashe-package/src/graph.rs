@@ -158,7 +158,7 @@ impl Resolver<'_> {
         } else {
             self.read_restricted_manifest(root, expected)?
         };
-        let manifest =
+        let mut manifest =
             parse_manifest(&source).map_err(|errors| manifest_error(&manifest_path, errors))?;
         if let Some(dependency) = expected
             && manifest.name != dependency.name
@@ -200,7 +200,7 @@ impl Resolver<'_> {
         }
 
         let name = manifest.name.clone();
-        let dependencies = manifest.dependencies.clone();
+        let dependencies = std::mem::take(&mut manifest.dependencies);
         self.packages.insert(
             name.clone(),
             ResolvedPackage {
@@ -210,7 +210,7 @@ impl Resolver<'_> {
         );
         self.stack.push(name.clone());
         let mut direct_names = Vec::new();
-        for dependency in dependencies {
+        for dependency in &dependencies {
             let normalized_path =
                 normalize_relative_path(&dependency.path).map_err(|message| PackageError {
                     manifest_path: canonical_root.join("Package.ashe"),
@@ -235,6 +235,11 @@ impl Resolver<'_> {
         }
         direct_names.sort();
         self.direct_dependencies.insert(name.clone(), direct_names);
+        self.packages
+            .get_mut(&name)
+            .expect("current package remains registered while resolving dependencies")
+            .manifest
+            .dependencies = dependencies;
         self.stack.pop();
         Ok(name)
     }
