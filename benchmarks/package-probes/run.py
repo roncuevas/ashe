@@ -114,6 +114,15 @@ def peak_rss(stderr: str) -> int | None:
     return None
 
 
+def require_clean_probe(result: subprocess.CompletedProcess[str], context: str) -> None:
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"{context} failed ({result.returncode}): {result.stderr}\n{result.stdout}"
+        )
+    if result.stderr:
+        raise RuntimeError(f"{context} wrote to stderr: {result.stderr!r}")
+
+
 def measured(binary: Path, mode: str, input_path: Path, warmups: int, samples: int) -> tuple[object, int | None, str]:
     command = [str(binary), mode, str(input_path), str(warmups), str(samples)]
     if platform.system() == "Darwin":
@@ -126,20 +135,26 @@ def measured(binary: Path, mode: str, input_path: Path, warmups: int, samples: i
         result = subprocess.run(
             ["python3", "-c", worker, *command], capture_output=True, text=True, check=True
         )
+        if result.stderr:
+            raise RuntimeError(f"measurement worker wrote to stderr: {result.stderr!r}")
         child = json.loads(result.stdout)
-        if child["code"] != 0:
-            raise RuntimeError(f"probe failed ({child['code']}): {child['stderr']}\n{child['stdout']}")
+        if child["code"] != 0 or child["stderr"]:
+            raise RuntimeError(
+                f"probe failed ({child['code']}): stderr={child['stderr']!r}\n{child['stdout']}"
+            )
         stdout = child["stdout"]
         rss = int(child["rss"])
     elif platform.system() == "Linux":
-        wrapped = ["/usr/bin/time", "-v", *command]
-        result = subprocess.run(wrapped, capture_output=True, text=True, check=False)
-        if result.returncode != 0:
-            raise RuntimeError(f"probe failed ({result.returncode}): {result.stderr}\n{result.stdout}")
-        stdout = result.stdout
-        rss = peak_rss(result.stderr)
+        with tempfile.NamedTemporaryFile(mode="r+", encoding="utf-8") as time_output:
+            wrapped = ["/usr/bin/time", "-v", "-o", time_output.name, *command]
+            result = subprocess.run(wrapped, capture_output=True, text=True, check=False)
+            require_clean_probe(result, "probe")
+            time_output.seek(0)
+            stdout = result.stdout
+            rss = peak_rss(time_output.read())
     else:
-        result = subprocess.run(command, capture_output=True, text=True, check=True)
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
+        require_clean_probe(result, "probe")
         stdout = result.stdout
         rss = None
     fingerprint, samples_output = stdout.strip().split("|", 1)
@@ -160,8 +175,9 @@ def verify_exact_output(binaries: dict[str, Path], mode: str, input_path: Path) 
             [str(binary), f"{mode}-output", str(input_path), "0", "1"],
             capture_output=True,
             text=True,
-            check=True,
+            check=False,
         )
+        require_clean_probe(result, f"{variant} exact-output probe")
         outputs[variant] = result.stdout
     if outputs["baseline"] != outputs["candidate"]:
         raise RuntimeError(f"exact output differs for {mode}:{input_path.name}")
@@ -312,6 +328,7 @@ def main() -> int:
             "toolchain": {"rustc": tool_version(["rustc", "--version"]), "cargo": tool_version(["cargo", "--version"])},
             "baseline": tree_metadata(baseline),
             "candidate": tree_metadata(candidate),
+            "binaries_sha256": {name: digest(binary) for name, binary in binaries.items()},
             "benchmark_source_sha256": {
                 "run.py": digest(Path(__file__).resolve()),
                 "probe.rs": digest(PROBE),
