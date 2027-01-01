@@ -161,3 +161,17 @@ fn a_number_a_dot_and_a_number_stay_three_tokens() {
         assert_eq!(compact(&printed).unwrap(), small, "{access}");
     }
 }
+
+#[test]
+fn whitespace_at_the_end_of_a_comment_is_part_of_it() {
+    // A Markdown hard break, before a declaration, after code and last.
+    let source = "// note  \nfn main() {\n    print(1) // one\t\n}\n// end  \n";
+    assert_eq!(print(source).unwrap(), source);
+    assert_eq!(print(&source.replace('\n', "\r\n")).unwrap(), source);
+    let small = compact(source).unwrap();
+    for comment in ["// note  \n", "// one\t\n", "// end  \n"] {
+        assert!(small.contains(comment), "{small:?}");
+    }
+    let trimmed = source.replace("// note  ", "// note");
+    assert_eq!(rejected(source, &trimmed), Difference::Comment { at: 0 });
+}

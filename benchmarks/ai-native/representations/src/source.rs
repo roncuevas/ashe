@@ -99,7 +99,7 @@ impl<'a> Source<'a> {
                         continue;
                     };
                     comments.push(Comment {
-                        text: part.trim_end(),
+                        text: part,
                         own_line: breaks > 0 || (tokens.is_empty() && comments.is_empty()),
                         blank_before: breaks > 1,
                         owner: comment.owner,
