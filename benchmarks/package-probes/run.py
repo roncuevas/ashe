@@ -12,12 +12,16 @@ import os
 from pathlib import Path
 import platform
 import random
+import re
 import statistics
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 PROBE = Path(__file__).with_name("probe.rs")
+FNV_OFFSET = 0xCBF29CE484222325
+FNV_PRIME = 0x100000001B3
+U64_MASK = (1 << 64) - 1
 
 
 def digest(path: Path) -> str:
@@ -91,6 +95,7 @@ def write_manifest(path: Path, count: int) -> None:
         f'package "Root" {{ version "1" dependencies {{ {dependencies} }} }}',
         encoding="utf-8",
     )
+    write_expected(path, expected_manifest_output(path))
 
 
 def write_graph(root: Path, count: int) -> None:
@@ -103,6 +108,108 @@ def write_graph(root: Path, count: int) -> None:
             f'package "Dep{index}" {{ version "1" }}', encoding="utf-8"
         )
     write_manifest(root / "Package.ashe", count)
+    write_expected(root / "Package.ashe", expected_graph_output(root, count))
+
+
+def write_expected(input_path: Path, expected: str) -> None:
+    input_path.with_suffix(input_path.suffix + ".expected").write_text(
+        expected + "\n", encoding="utf-8"
+    )
+
+
+def feed(state: int, value: bytes) -> int:
+    for byte in value:
+        state = ((state ^ byte) * FNV_PRIME) & U64_MASK
+    return state
+
+
+def feed_text(state: int, value: str) -> int:
+    encoded = value.encode("utf-8")
+    state = feed(state, len(encoded).to_bytes(8, "little"))
+    return feed(state, encoded)
+
+
+def dependency_spans(source: str) -> list[tuple[str, str, int, int, int, int]]:
+    pattern = re.compile(r'package ("Dep([0-9]+)") path ("deps/dep-([0-9]+)")')
+    dependencies = []
+    for match in pattern.finditer(source):
+        if match.group(2) != match.group(4):
+            raise RuntimeError("generated dependency name and path do not match")
+        dependencies.append(
+            (
+                f"Dep{match.group(2)}",
+                f"deps/dep-{match.group(4)}",
+                match.start(1),
+                match.end(1),
+                match.start(3),
+                match.end(3),
+            )
+        )
+    return dependencies
+
+
+def expected_manifest_output(path: Path) -> str:
+    source = path.read_text(encoding="utf-8")
+    state = feed_text(FNV_OFFSET, "Root")
+    state = feed_text(state, "1")
+    for name, dependency_path, start, end, path_start, path_end in dependency_spans(source):
+        state = feed_text(state, name)
+        state = feed_text(state, dependency_path)
+        state = feed(state, start.to_bytes(8, "little"))
+        state = feed(state, end.to_bytes(8, "little"))
+        state = feed(state, path_start.to_bytes(8, "little"))
+        state = feed(state, path_end.to_bytes(8, "little"))
+    return f"{state:016x}"
+
+
+def expected_graph_output(root: Path, count: int) -> str:
+    manifest_source = (root / "Package.ashe").read_text(encoding="utf-8")
+    dependencies = dependency_spans(manifest_source)
+    package_names = sorted([*(f"Dep{index}" for index in range(count)), "Root"])
+    state = feed_text(FNV_OFFSET, "Root")
+    for name in package_names:
+        package_root = root if name == "Root" else root / "deps" / f"dep-{name[3:]}"
+        state = feed_text(state, name)
+        state = feed_text(state, "1")
+        state = feed_text(state, str(package_root.resolve()))
+        for dependency_name, dependency_path, start, end, path_start, path_end in (
+            dependencies if name == "Root" else []
+        ):
+            state = feed_text(state, dependency_name)
+            state = feed_text(state, dependency_path)
+            state = feed(state, start.to_bytes(8, "little"))
+            state = feed(state, end.to_bytes(8, "little"))
+            state = feed(state, path_start.to_bytes(8, "little"))
+            state = feed(state, path_end.to_bytes(8, "little"))
+
+    edges = sorted(("Root", name, dependency_path) for name, dependency_path, *_ in dependencies)
+    for source, target, dependency_path in edges:
+        state = feed_text(state, source)
+        state = feed_text(state, target)
+        state = feed_text(state, dependency_path)
+
+    for name in package_names:
+        state = feed_text(state, name)
+        for dependency_name in sorted(
+            dependency_name for dependency_name, *_ in dependencies
+        ) if name == "Root" else []:
+            state = feed_text(state, dependency_name)
+
+    lock_contents = "ashe-lock 1\n"
+    lock_contents += "".join(
+        f'package "{name}" version "1"\n' for name in package_names
+    )
+    lock_contents += "".join(
+        f'dependency "{source}" -> "{target}" path "{dependency_path}"\n'
+        for source, target, dependency_path in edges
+    )
+    return f"{feed_text(state, lock_contents):016x}"
+
+
+def expected_path(mode: str, input_path: Path) -> Path:
+    if mode == "graph":
+        return input_path / "Package.ashe.expected"
+    return input_path.with_suffix(input_path.suffix + ".expected")
 
 
 def peak_rss(stderr: str) -> int | None:
@@ -169,6 +276,7 @@ def measured(binary: Path, mode: str, input_path: Path, warmups: int, samples: i
 
 
 def verify_exact_output(binaries: dict[str, Path], mode: str, input_path: Path) -> str:
+    expected = expected_path(mode, input_path).read_text(encoding="utf-8")
     outputs = {}
     for variant, binary in binaries.items():
         result = subprocess.run(
@@ -178,6 +286,10 @@ def verify_exact_output(binaries: dict[str, Path], mode: str, input_path: Path) 
             check=False,
         )
         require_clean_probe(result, f"{variant} exact-output probe")
+        if result.stdout != expected:
+            raise RuntimeError(
+                f"{variant} output differs from fixture expectation for {mode}:{input_path.name}"
+            )
         outputs[variant] = result.stdout
     if outputs["baseline"] != outputs["candidate"]:
         raise RuntimeError(f"exact output differs for {mode}:{input_path.name}")
@@ -335,7 +447,27 @@ def main() -> int:
             },
             "fixture_hashes": {
                 f"manifest:{count}": digest(path) for count, path in manifests.items()
-            } | {f"graph:{count}": hashlib.sha256(b"".join(sorted(p.read_bytes() for p in graphs[count].rglob("Package.ashe")))).hexdigest() for count in graph_sizes},
+            }
+            | {
+                f"manifest:{count}:expected": digest(
+                    path.with_suffix(path.suffix + ".expected")
+                )
+                for count, path in manifests.items()
+            }
+            | {
+                f"graph:{count}": hashlib.sha256(
+                    b"".join(
+                        sorted(p.read_bytes() for p in graphs[count].rglob("Package.ashe"))
+                    )
+                ).hexdigest()
+                for count in graph_sizes
+            }
+            | {
+                f"graph:{count}:expected": digest(
+                    graphs[count] / "Package.ashe.expected"
+                )
+                for count in graph_sizes
+            },
             "parameters": {
                 "manifest_sizes": manifest_sizes,
                 "graph_sizes": graph_sizes,

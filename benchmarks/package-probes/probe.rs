@@ -135,13 +135,15 @@ fn main() {
         }
         "manifest-output" => {
             let source = fs::read_to_string(input).expect("read manifest");
-            println!("{:?}", parse_manifest(&source).expect("parse manifest"));
+            println!(
+                "{:016x}",
+                manifest_fingerprint(&parse_manifest(&source).expect("parse manifest"))
+            );
         }
         "graph-output" => {
-            println!(
-                "{:?}",
-                resolve_graph(std::path::Path::new(&input)).expect("resolve graph")
-            );
+            println!("{:016x}", graph_fingerprint(
+                &resolve_graph(std::path::Path::new(&input)).expect("resolve graph")
+            ));
         }
         _ => panic!("unknown mode: {mode}"),
     }
