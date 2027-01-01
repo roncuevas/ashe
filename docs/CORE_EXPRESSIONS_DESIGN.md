@@ -1,440 +1,520 @@
-# Expressions, `unsafe`, computed properties and `Future` ownership
+# Expressions, closures, line breaks, diagnostics and `Future` ownership
 
-Status: **proposal**, issue #241. Nothing here is implemented or approved, and it does not
-change the roadmap. Evidence (current behaviour, ten-language comparison, measurements) is in
-[`research/CORE_EXPRESSIONS_EVIDENCE.md`](research/CORE_EXPRESSIONS_EVIDENCE.md).
+Status: **product decisions D1–D7 approved by the owner on 2027-01-01; nothing here is
+implemented.** Grammar and inference rules are the technical design to be reviewed before
+implementation is authorized (issue #241). Open technical points are marked **[P*n*]** and
+listed in [§10](#10-pending-technical-decisions).
 
-## 1. Summary
+- Implementation plan, cards, compatibility, tests and risks:
+  [`CORE_EXPRESSIONS_PLAN.md`](CORE_EXPRESSIONS_PLAN.md).
+- Evidence (executed behaviour, comparison, measurements):
+  [`research/CORE_EXPRESSIONS_EVIDENCE.md`](research/CORE_EXPRESSIONS_EVIDENCE.md).
 
-| Unit | Recommendation | Priority | Depends on |
-| --- | --- | --- | --- |
-| CORE-EXPR-01 | `{ ... }` is a value in four positions; `unsafe` becomes the same node plus an authorization flag | P1 | none |
-| CORE-UNSAFE-01 | Warn on an `unsafe` block that authorizes nothing | P1 | CORE-EXPR-01 |
-| CORE-EXPR-02 | `if` and `switch` produce values (`switch` is the existing CORE-7) | P2 | CORE-EXPR-01; CORE-8 for literal `case` |
-| CORE-PROPERTY-01 | `var name: T { ... }`, lowered to a borrowed-receiver function | P2 | CORE-4 receiver model |
-| CORE-FUTURE-01 | Consuming `await` is the right target, **not yet** | P0 research (done) | none |
-| CORE-FUTURE-02 | Do not start until the gates of §6.4 are met | pending | A3, owner approval |
+Principles: expressive, predictable syntax; safe by default; one ownership model; inference
+only where the information exists; Rust-quality diagnostics; reuse compiler machinery; no new
+runtime cost; AI-Native compatibility.
 
-Two findings change the order suggested in the request:
+## 1. Approved decisions
 
-1. **CORE-EXPR-01 must precede CORE-UNSAFE-01.** `unsafe { ... }` is today the only block
-   expression, and programs and tests use it as one. A warning without a replacement would
-   flag correct code with no fix available.
-2. **A consuming `await` does not simplify A3 today.** On the current backend it doubles
-   owner-flag checks and IR size (§6.3). It needs A3 first, not the other way round.
-
-## 2. CORE-EXPR-01: block expressions
-
-### 2.1 Syntax and positions
-
-`{ statements... tail? }` is an expression in these positions only:
-
-- the initializer of `const` or `var`;
-- the right side of an assignment;
-- the operand of `return`;
-- the tail of another value block or value branch.
-
-Not as an argument, operand, condition, `for` collection or `switch` subject. This keeps `{`
-unambiguous in every header (`if c {`, `switch v {`, `for x in xs {`), leaves no statement or
-argument temporaries pending around a block that exits early, and can be widened later without
-breaking programs. A bare block in statement position stays a syntax error, so a future
-trailing closure after `f(x)` on the previous line stays free. `unsafe { ... }` keeps being
-allowed wherever it is today.
-
-**Closures.** The closure syntax (decision 8, proposal only) is
-`{ (value: Int) -> Int in ... }`. The rule that separates the two: **a closure literal always
-has an `in` header; a brace without one is a block.** No block statement can start with
-`name in` or `(...) in`, so bounded lookahead decides. Consequence: a zero-parameter closure
-cannot be written `{ 42 }`, and the `{ $0 * 3 }` example in `SYNTAX.md` conflicts with this
-rule and with decision 8 (no `$0`).
-
-### 2.2 Semantics
-
-- Own lexical scope; statements run in order, once; no closure, frame or heap allocation.
-- The value is the tail: the last statement when it is an expression. Otherwise the type is
-  `Unit`.
-- Locals that do not leave are destroyed once, in reverse order, after the tail is evaluated.
-- Ownership of the tail, for every type (not a `Future` exception):
-
-| Tail | Effect |
+| | Decision |
 | --- | --- |
-| A value declared inside the block | moves out |
-| A non-`Copyable` place declared outside | moved; a later use is a diagnostic (#207, in `main` for values holding a future) |
-| A `Copyable` place declared outside | copied, as today |
-| A partial place of a persistent aggregate, non-`Copyable` | rejected (no partial moves) |
-| A child task handle | rejected: it cannot leave its block (A3-FIX-05) |
+| D1 | Closures (`{ $0 * 2 }`, `{ a, b in a + b }`, `fn(x: Int) -> Int { ... }`, typed by context), trailing closures, and immediately executed `{ ... }` blocks, as values and as statements. Replaces the "no `$0`" part of CORE-0 decision 8 |
+| D2 | An expression continued by an operator stays on its line unless parenthesized. Leading-dot method chains are the only line-start continuation. Horizontal space is not significant |
+| D3 | `switch` is an expression whose branches take several statements without braces. Amends CORE-0 decision 10 |
+| D4 | Implicit return of the final expression in every function body, not only one-liners |
+| D5 | Warnings, notes, help, secondary locations and safe fixes are part of the compiler |
+| D6 | `--deny-warnings` on `check` and `build`, after D5 |
+| D7 | Keep today's `Future` model; warn on a provable replay; a consuming `await` is not a goal |
 
-- `return`, `break`, `continue`, `throw` and a failing `try` act on the **enclosing function,
-  loop or `catch`**, never on the block. This differs from Swift closures and must be
-  documented. A block that cannot fall through contributes no type; the checker needs an
-  internal "does not continue" result (no surface `Never` type). A block that never falls
-  through, with no type from context, is a diagnostic.
-- `await` is allowed exactly where it is allowed around the block. The block creates no async
-  context. `async const` directly inside a value block stays rejected.
-- `try` stays on each throwing call; the block introduces no error scope.
-- Binding a `Unit` value is a diagnostic. `Unit` is still the block's type, but a `Unit`
-  binding is not lowerable today.
+## 2. Public semantics and internal detail
 
-### 2.3 Newlines
+Sections 3–8 are public language behaviour. How the compiler does it (node names, IR shape,
+desugaring) is internal, lives in the plan, and may change without a new decision.
 
-The grammar has no newline sensitivity, so these merge:
+## 3. Line breaks (D2)
+
+### 3.1 Rule
+
+The innermost open delimiter decides what a line break means.
+
+| Innermost delimiter | A line break |
+| --- | --- |
+| none, or `{` | ends the statement when the expression so far is complete |
+| `(` (grouping, call, tuple, parameter list) **[P5]** | is ordinary space: expressions may continue anywhere |
+| `[` (literal, subscript) or `<` (generic list) | is allowed after the opener, after `,` and before the closer only |
+
+A `{` inside `(` or `[` (a closure or block argument) restores statement mode inside it.
+
+At statement level, and inside `[` for an element:
+
+1. A line may not **end** with a binary, assignment or range operator (`+ - * / % == != < <=
+   > >= && || and or ?? otherwise ..< ... = += ...`).
+2. A line may not **start** with a binary operator, `-` included, when the previous line ends a
+   complete expression. A negative value on its own line is written `(-x)`. No rule depends
+   on the spaces around the operator.
+3. A line starting with `.name` **continues** the previous expression (method or member
+   chain). No other token does.
+4. A line starting with `(` or `[` starts a new expression; it never calls or indexes the
+   previous line **[P2]**.
+5. A call's `(`, a subscript's `[` and a trailing closure's `{` must be on the same line as
+   what they apply to.
+6. `return`, `break` and `continue` end at their line break. `else` and `catch` may start a
+   line. `->`, `throws` and the `{` of a header stay with the header or on the next line:
+   they cannot be mistaken for a statement there.
+
+Several statements on one line stay legal, as today.
+
+### 3.2 Examples
 
 ```ashe
-const x = {
-    const c = a
-    -b          // parsed as `const c = a - b`; the block has no tail
-}
+const a = x + y
+const b = (
+    x +
+    y
+)
+const c = total(
+    price,
+    tax
+)
+const d = [
+    first,
+    second,
+]
+const e = numbers
+    .filter { $0 > 10 }
+    .map { $0 * 2 }
+    .sorted()
 ```
 
-The same happens with a line starting with `(` or `[`. In a value block the usual outcome is a
-type error (`Unit` where a value is required), not a silent change. Recommendation: keep the
-grammar and add a note to that diagnostic when the last statement spans such a line break.
-Making newlines significant is a public grammar change and is listed as decision D2.
-
-### 2.4 Implementation
-
-One node instead of two: `ExpressionKind::Block { body, authorizes_unsafe }` in the AST
-replaces `UnsafeBlock`. The IR node loses the word `Unsafe`, which the backend does not need.
-Analyzer, move analysis, lowering and emission reuse the existing `unsafe` paths, so ownership
-and cleanup rules cannot diverge. Also touched: `ashe-fmt`, the AST visitor, query traversal,
-parser fuzzing.
-
-Fix in the same unit, because every value block shares them (reproduced, see evidence §1):
-
-- a block that always exits (`const r = unsafe { return 7 }`) emits invalid LLVM IR;
-- binding a block without a tail does the same, or reports a backend `UnsupportedType(Unit)`
-  when the binding is used.
-
-### 2.5 Examples
-
-Valid:
+Rejected:
 
 ```ashe
-const total = {
-    const a = 10
-    const b = 20
-    a + b
-}
+const a = x +          // operator at end of line
+    y
+const b = x
+    + y                // operator at start of line
+const c = x
+    -y                 // same rule; write `x - y`, or `(-y)` for a negative value
+```
 
-const resource = {
-    const value = createResource()
-    value                       // moves out
-}
+Changed meaning (no program in the repository does this, see the plan §3):
 
-fn pick(flag: Bool) -> Int {
-    const r: Int = {
-        if flag { return 1 }    // returns from `pick`
-        2
-    }
-    return r
+```ashe
+const c = rows
+[0]                    // today `rows[0]`; with D2 a second expression, reported as unused
+```
+
+Method chains name methods that do not exist yet (`filter`, `map`, `sorted`): the grammar is
+defined here, the methods belong to CORE-4 and CORE-11.
+
+## 4. Braces: closures and blocks (D1)
+
+### 4.1 Grammar (proposed)
+
+```ebnf
+block          = "{" statement* "}" ;                      (* value: final expression *)
+closure        = "{" [ closureHeader "in" ] statement* "}"
+               | "fn" "(" [ parameters ] ")" [ "->" type ] block ;
+closureHeader  = closureName { "," closureName }
+               | "(" [ parameters ] ")" [ "->" type ] ;
+closureName    = identifier | "_" ;
+anonymousArg   = "$" digits ;
+trailingCall   = postfixExpression closure ;               (* `{` on the same line *)
+primary        = ... | block | closure | anonymousArg | ifExpression | switchExpression ;
+```
+
+### 4.2 Which one a `{` is
+
+Decided from syntax and the expected type only, **before** the body is checked. The first
+rule that applies wins.
+
+1. The brace belongs to a keyword (`fn`, `if`, `else`, `for`, `while`, `switch`, `do`,
+   `catch`, `unsafe`, `taskgroup`, `concurrent`, `task`, a declaration or a computed
+   property): it is that construct's body.
+2. It has a `... in` header, or contains `$n` not enclosed by a nearer expression brace:
+   closure.
+3. It is a trailing brace after a callee or a call (§4.5): closure.
+4. It is in statement position and not the value of its block: block.
+5. The expected type is a function type: closure.
+6. Otherwise: immediately executed block.
+
+Consequences, all deliberate:
+
+- A statement `{ ... }` is a block that delimits a scope. `$n` or `in` there is an error.
+- With an expected function type a brace is always a closure. A block that computes a
+  function is written by binding the closure inside a block that has no expected type.
+- An expression brace inside a closure cannot read the outer closure's `$n`: naming `$n`
+  there makes it a closure of its own. Name the outer parameter. Control bodies (`if`,
+  `for`) are not expression braces and do see it.
+- The bounded lookahead for a header is: identifiers and commas up to `in`, or a balanced
+  `( ... )` followed by `->` or `in`. `in` is a keyword, so no statement contains that shape.
+
+### 4.3 Parameters and inference
+
+| Form | Parameters | Types |
+| --- | --- | --- |
+| `fn(x: Int) -> Int { x * 2 }` | explicit | explicit; no `->` means `Unit`, as in named functions |
+| `{ (x: Int) -> Int in x * 2 }` | explicit | explicit |
+| `{ a, b in a + b }` | named | from the expected type, else from the body |
+| `{ $0 * 2 }` | `$0..$n`, arity is the highest index plus one | from the expected type, else from the body |
+| `{ 42 }` with expected `() -> Int` | none | from the expected type |
+
+- **Without a context** the body must fix every parameter type by the ordinary typing rules,
+  including the default type of a literal. `{ $0 * 2 }` is `(Int) -> Int`, because operands
+  have one type and `2` defaults to `Int`, as in `const x = 2`. `{ a, b in a + b }` fixes
+  nothing and is an error that asks for a context or annotations **[P1]**. Later uses of the
+  binding never feed inference.
+- With an expected type the arity must match; `$n` may skip indices the body does not use.
+  Without one, an unused index has no type and is an error.
+- `$n` cannot appear in a closure that declares its parameters.
+- **Zero parameters** are written `fn() { ... }`, `fn() -> T { ... }` or
+  `{ () -> T in ... }`; or `{ ... }` where a `() -> T` is expected. A bare `{ 42 }` with no
+  context is a block.
+- **Overloads** (not implemented yet): candidates select by the other arguments and labels.
+  If they still disagree on whether a brace is a function, the call is ambiguous and needs an
+  annotation. Closure bodies are never type-checked speculatively.
+- A generic parameter `T` is not a function type: `id({ 1 })` passes `1`.
+
+### 4.4 Control flow, capture and ownership
+
+| | Immediate block | Closure |
+| --- | --- | --- |
+| Runs | once, in place | when called |
+| `return` | leaves the enclosing **function** | leaves the **closure** |
+| `break`, `continue` | target the enclosing loop | cannot cross the closure; error |
+| `throw`, `try` | the enclosing `catch` or function | the closure's own effects **[P6]** |
+| `await` | allowed where allowed around it | not in the first stages **[P6]** |
+| Outer names | ordinary scope rules | captures |
+| Allocation | none | none for non-capturing or non-escaping closures |
+
+Closures keep CORE-0's staging: stage 1 captures nothing (a captured name is a diagnostic);
+stage 2 captures by borrow only and cannot escape (decision 9). Moving a capture out of a
+closure needs its own decision.
+
+A block's value follows the existing ownership rules, for every type:
+
+| Final expression | Effect |
+| --- | --- |
+| A value declared inside | moves out |
+| A non-`Copyable` place declared outside | moved; later use is a diagnostic |
+| A `Copyable` place declared outside | copied |
+| A partial place of a persistent non-`Copyable` aggregate | rejected |
+| A borrowed non-`Copyable` value | rejected |
+| A child task handle | rejected: it cannot leave its block |
+
+The value is evaluated first, then the other locals are destroyed in reverse order, on every
+exit. Binding a `Unit` value is a diagnostic. A block that never completes contributes no
+type; with no type from context it is a diagnostic.
+
+### 4.5 Trailing closures
+
+- `f(a) { ... }`, or `f { ... }` when the closure is the only argument. One trailing closure;
+  it binds the last parameter and omits its label.
+- The `{` is on the callee's line (§3.1 rule 5), so a brace on its own line is a block.
+- In the header of `if`, `while`, `for` and `switch`, a `{` after an expression opens the
+  body. A trailing closure there must be inside parentheses.
+
+### 4.6 Examples
+
+```ashe
+const double = { $0 * 2 }                       // (Int) -> Int
+const sum: (Int, Int) -> Int = { $0 + $1 }
+const twice = fn(x: Int) -> Int { x * 2 }
+const answer = fn() -> Int { 42 }
+
+const result = {
+    const x = 10
+    x * 2
+}                                               // Int
+
+print({
+    const x = 20
+    x * 2
+})                                              // block: `print` expects a value
+
+{
+    const scratch = build()                     // statement block: scope only
 }
 ```
 
 Rejected:
 
 ```ashe
-const a = { const x = 1 }          // binds Unit
-const b = { return 1 }             // never produces a value, no type from context
-const f = calculate()
-const g = { f }
-print(await f)                     // `f` was moved into the block
-print({ 1 })                       // not one of the four positions
+const sum = { a, b in a + b }                   // no context: types unknown
+const a = { const x = 1 }                       // binds Unit
+const f = { $0 } 
+const g = { x in $0 }                           // `$0` with declared parameters
+items.each { break }                            // `break` cannot leave a closure
 ```
 
-## 3. CORE-UNSAFE-01: contract and diagnostics
+Function types (`(Int) -> Int`) and closures are new: CORE-9 owns them.
 
-### 3.1 Contract
+## 5. Value-producing constructs and implicit return (D3, D4)
 
-`unsafe` authorizes operations whose preconditions the compiler cannot check. Today the only
-such operation is **calling a foreign function**. Pointers, uninitialized memory and other
-low-level operations are not approved by this document.
+### 5.1 One rule
 
-It disables nothing: types, ownership, borrowing, use-after-move, initialization,
-destruction, cleanup, overflow traps and concurrency rules are the same inside and outside.
-With the shared node of §2.4 this holds by construction: the flag is read in one place, the
-foreign-call check.
+The **value of a body** is its final statement when that statement is an expression, else
+`Unit`. It applies to function bodies, closures, blocks, `unsafe` blocks, computed property
+bodies, `if` branches and `switch` branches. `for`, `while`, `do`/`catch` and task groups are
+not values.
 
-### 3.2 Which block warns
+- `return value` keeps working everywhere and means what it means today.
+- `return`, `throw`, `break`, `continue` and other non-completing paths contribute no type.
+- An expected type is pushed into every value position, using only the existing contextual
+  rules (`nil`, literals, lifting to `T?`). No new conversions.
 
-A block has a *direct* operation if an unsafe operation is lexically inside it and inside no
-other `unsafe` block within it. A block is necessary when it has a direct operation and no
-enclosing `unsafe` block is necessary. Every other block warns. This is what `rustc` does:
+### 5.2 Functions
 
-| Code | Warns |
-| --- | --- |
-| `unsafe { 10 + 20 }` | the block |
-| `unsafe { unsafe { f() } }` | the outer one (no direct operation) |
-| `unsafe { f() unsafe { f() } }` | the inner one (nested in a necessary block) |
-| `unsafe { f() }` | nothing |
-
-`task` bodies and interpolations inside the block count: authorization is lexical. A generic
-body is checked once, on the template, so monomorphization does not repeat the warning.
-
-| Situation | Result |
-| --- | --- |
-| Unsafe operation outside `unsafe` | error (exists today) |
-| Block with no unsafe operation | warning `semantic.unnecessary_unsafe` |
-| Redundant nested block | warning, with a note pointing at the enclosing one |
-| Ownership violation inside `unsafe` | error (exists today) |
-| Delimited foreign call | allowed |
-
-```text
-warning: unnecessary unsafe block
-note: this block contains no unsafe operations
-```
-
-### 3.3 Warnings do not exist yet
-
-The compiler has no warning channel: analysis returns success or errors, and the JSON envelope
-writes `"severity":"error"` and derives `success` from an empty list. The unit must:
-
-- carry warnings on the successful analysis result;
-- print them to stderr with exit status 0;
-- emit `"severity":"warning"` in JSON, with `success` true when only warnings exist (D5:
-  whether this keeps `schemaVersion` 1);
-- keep benchmark fixtures free of them, because the harness requires empty stderr.
-
-There is no strict mode to hook into. `--deny-warnings` is a separate decision (D6).
-
-Tests: each row above; one warning per generic template; warning plus a type error in the same
-file; `package` builds report the warning with the right file; LSP/MCP consumers of the JSON
-envelope treat a warnings-only result as success.
-
-## 4. CORE-EXPR-02: `if` and `switch` expressions
-
-Allowed in the four positions of §2.1. `if` and `switch` in statement position do not change,
-and neither do existing programs: they are expressions only where a value is required.
-
-- `if` needs `else` (`else if` and `if const` included).
-- `switch` must be exhaustive, as today; there is no fallthrough.
-- Each branch is a value block of §2.2: statements, then a tail. This **changes decision 10**
-  ("one expression per branch"), and needs approval (D3). The alternative is to keep it for
-  `switch` and allow statements only in `if`, which leaves two rules for one concept.
-- With an expected type (annotation, assignment target, return type) every branch is checked
-  against it, using the contextual typing that exists (`nil`, literals, lifting to `T?`).
-  Without one, all branches that continue must have the same type. No new implicit
-  conversions.
-- Branches that `return`, `throw`, `break` or `continue` contribute no type.
-- Only the selected branch runs. Move state after the expression is the join of the branches
-  that continue, as for statements today.
-- `break` and `continue` inside a `switch` branch target the enclosing loop.
-
-Literal patterns (`case 200:`) **do not exist**, in statements either: `switch` works on enums
-only. The integer example of the request needs CORE-8. CORE-EXPR-02 covers `switch` over
-enums.
-
-The IR needs value-producing `If` and `Switch` nodes carrying each branch's value and cleanup,
-as the block node does. Desugaring to an uninitialized binding is rejected: the IR has no
-uninitialized state, and adding one is A3/A4 work.
+- `-> T`: every path that completes must produce a `T`, as a final expression or `return`.
+- No `->` (or `-> Unit`): the function is `Unit`; a final non-`Unit` value is discarded, as
+  today, and may be reported as unused. The return type is **never** inferred from a block
+  body. `fn f() -> Int = expr` is unchanged.
+- An unreachable final expression is not type-checked against `T`; it is reported as
+  unreachable.
+- Errors propagate as today: a final `try f()` propagates; `throw` completes no path.
 
 ```ashe
-const message = if age >= 18 { "Adult" } else { "Minor" }
+fn calculate(x: Int) -> Int {
+    if x < 0 {
+        return 0
+    }
+    x * 2
+}
+```
 
+Rejected:
+
+```ashe
+fn label(x: Int) -> String {
+    x * 2                       // type mismatch: String expected, Int found
+}
+
+fn maybe(x: Int) -> Int {
+    if x > 0 { x }              // `if` without `else` has no value: missing return
+}
+```
+
+### 5.3 `if`
+
+A value where one is required (including a final statement of a body with a non-`Unit` type);
+then `else` is mandatory. In statement position nothing changes.
+
+```ashe
 const total = if premium {
     const discount = price / 10
     price - discount
 } else {
     price
 }
+```
 
-const text = switch outcome {
-case .accepted(name):
-    name
-case .rejected(code):
-    return code
+### 5.4 `switch`
+
+```ashe
+const result = switch response {
+case .ok(value):
+    value
+case .err(error):
+    log(error)
+    0
 }
 ```
 
-Rejected: `if c { 1 }` (no `else`), branches of type `Int` and `String`, a non-exhaustive
-`switch`, a use after one branch moved the value, `print(if c { 1 } else { 2 })`.
+- A branch is every statement up to the next `case`, `default` or `}`, as in today's `switch`
+  statement. Each branch has its own scope, including its pattern bindings.
+- Exhaustiveness, the position of `default:` and the absence of fallthrough do not change.
+- Move state after the `switch` is the join of the branches that complete.
+- `break`/`continue` target the enclosing loop.
+- Literal patterns (`case 200:`) do not exist, in statements either. The example
+  `case 200: "OK"` needs CORE-8.
 
-## 5. CORE-PROPERTY-01: computed properties
+Rejected:
+
+```ashe
+const s = switch r {
+case .ok(v):
+    v                           // Int
+case .err(e):
+    print(e)                    // Unit: branch types differ
+}
+```
+
+### 5.5 Computed properties
 
 ```ashe
 struct Rectangle {
     width: Float64
     height: Float64
 
-    var area: Float64 { width * height }
+    var area: Float64 {
+        width * height
+    }
 }
-
-print(rectangle.area)
 ```
 
-Stored fields keep `name: Type`. Computed properties use `var`, which is a syntax error in a
-struct body today, so nothing existing changes, and it matches the protocol requirement
-spelling `var name: T { get }`.
+Stored fields stay `name: Type`; `var name: T { ... }` declares a computed, read-only
+property. The request's `var width: Float64` is not adopted: two spellings for a stored field
+add nothing **[P4]**, and the diagnostic for it should say how a field is written.
 
-Contract of the first slice (read-only):
+- No storage; not in the memberwise initializer, equality or formatting. Evaluated on each
+  access; no cache or observers.
+- The body is a value body (§5.1), so implicit return is the same as in functions.
+- The receiver is CORE-4's implicit, immutably borrowed receiver. The result is owned;
+  returning a non-`Copyable` stored value out of the receiver is rejected.
+- No `await` or `throws` in the first slice. Member visibility follows the rule in force.
 
-- No storage: not part of the memberwise initializer, equality or formatting.
-- Evaluated on every access; no cache, no observers.
-- Lowered to an ordinary function `Rectangle.area` with an immutably borrowed receiver,
-  called statically and monomorphized. No new IR node and no dynamic dispatch; inlining is
-  left to LLVM.
-- The receiver is CORE-4's implicit receiver. The property must not introduce a second one,
-  so it lands after it, or delivers that part of it.
-- The body is a value block (§2.2). Ordinary functions with a declared return type require
-  `return` today; this does not change them (D4).
-- The result is owned. A `Copyable` field is copied; returning a non-`Copyable` stored value
-  out of the borrowed receiver is rejected.
-- No `await`, no `throws`; a body may catch its own errors.
-- Member visibility follows the rule in force; no new modifier.
-- A name shared with a field, method or other property is a diagnostic.
+Later, each separately: setters, `extension`, protocol `{ get }` satisfied by a computed
+property, async or fallible properties.
 
-Rejected: `rectangle.area = 1` (no setter), `var x: Int { try fail() }`, a getter that moves a
-field out of the receiver.
+## 6. `unsafe`
 
-Later, each its own decision: setters (`mutating`, needs a `var` root; `+=` is get, modify,
-set); `extension` (CORE-0 "later"); protocol `{ get }` requirements satisfied by a computed
-property (semantics exists, lowering must call instead of reading a field); async or fallible
-properties. Properties on generic instances wait for CORE-3c lowering.
+`unsafe { ... }` is a block (§5.1) that additionally authorizes operations whose
+preconditions the compiler cannot check. Today the only one is **calling a foreign
+function**. It disables no other check. Safe operations never require it.
 
-## 6. CORE-FUTURE-01: the `await` contract
+A block has a *direct* operation if one is lexically inside it and inside no other `unsafe`
+block within it. A block is necessary when it has a direct operation and no enclosing
+`unsafe` block is necessary; every other `unsafe` block warns (as `rustc` does).
 
-### 6.1 Today
+| Code | Warns |
+| --- | --- |
+| `unsafe { 10 + 20 }` | the block |
+| `unsafe { unsafe { f() } }` | the outer one |
+| `unsafe { f() unsafe { f() } }` | the inner one |
+| `unsafe { f() }` | nothing |
 
-One owner. `await` is repeatable when the output and the failure type are `Copyable`;
-otherwise it consumes. The decision is one predicate, `is_repeatable_future_type`.
+`task` bodies and interpolations are lexically inside. A generic body is checked once. With
+bare blocks available as statements, arguments and values (§4), every redundant `unsafe` has a
+direct replacement: delete the keyword.
 
-### 6.2 Alternatives
+## 7. Diagnostics (D5, D6)
 
-| | A: keep | B: `await` always consumes | C: explicit consuming spelling |
-| --- | --- | --- | --- |
-| One rule for every `T` | no | yes | no |
-| Generic `Future<T>` independent of constraints | no | yes | no |
-| `unsafe { f }` / `f` asymmetry of #207 under `await` | stays | gone | stays |
-| Frame released at `await` | only when non-`Copyable` | always | on request |
-| `await a[0]`, `await t.0` on a binding | runs | **rejected** (partial move) | runs |
-| New syntax | none | none | yes |
-| Breaks programs | no | yes | no |
+### 7.1 Model
 
-C is discarded: it adds syntax to keep two behaviours. B is what Rust and Blood do; A is
-close to Swift `async let` and Zig, which let one owner observe the result again.
+A diagnostic has: severity (`error`, `warning`; `note` and `help` are attached to one of
+those), a stable code, a message, one primary location, labelled secondary locations, notes,
+help, and fixes. A fix is a list of edits with an applicability: `safe` (preserves meaning,
+may be applied automatically) or `suggestion` (never applied automatically). Warnings are a
+compile-time result only; no runtime check exists to produce one.
 
-### 6.3 Cost of B, measured
+Order is deterministic (file, offset, code). A generic body reports once.
 
-The predicate was patched to consume always, and nothing else changed (evidence §3):
+### 7.2 JSON: schema version 2
 
-| n sequential `await`, `Int` | 1 | 10 | 50 | 200 |
-| --- | --- | --- | --- | --- |
-| IR bytes, A → B | +4 % | +34 % | +77 % | +94 % |
-| Owner-flag loads | 10 → 13 | 100 → 175 | 1480 → 2855 | 20905 → 41405 |
-| Frame bytes, `-O0` | 104 → 112 | 616 → 704 | 2896 → 3344 | 11448 → 13248 |
-| Build p50 at n=200 | | | | 2.5× to 3.6× (two runs) |
+Version 1 promises that a successful command writes no envelope
+([`DIAGNOSTICS.md`](DIAGNOSTICS.md)), and in-repository consumers rely on it. A compatible
+in-place change cannot be demonstrated for external consumers, so:
 
-The move makes each binding's ownership dynamic, and every later exit checks it again. A
-compiler that knew the binding is moved on all paths would need no check and no drop, which
-should make B cheaper than A. **That is an inference**: it needs the state tracking of the A3
-cleanup graph and was not measured.
+- `--diagnostics json` stays version 1, byte for byte: errors only, nothing on success.
+- `--diagnostics json-v2` is new: it may write an envelope on success, with warnings.
 
-The workspace suite under the same patch has 39 failures out of 1540 run: 21 from `await` on an
-array or tuple element, 12 from a use after the move, 4 from IR-shape or allocation assertions
-and 2 from unit tests that pin the current rule.
+```json
+{"schemaVersion":2,"command":"check","success":true,"diagnostics":[
+  {"severity":"warning","code":"semantic.unnecessary_unsafe",
+   "message":"unnecessary `unsafe` block","file":"main.ashe",
+   "range":{"start":20,"end":26},"location":{"line":2,"column":15},
+   "related":[],"notes":["this block contains no unsafe operations"],"help":[],
+   "fixes":[{"applicability":"safe","edits":[{"file":"main.ashe",
+     "range":{"start":20,"end":27},"text":""}]}]}]}
+```
 
-Removing the repeatable path deletes one predicate and one side table in semantics. The join's
-ownership check (A3-FIX-07) stays, because consumption is still per path.
+`success` means the command succeeded, and agrees with the exit status.
 
-### 6.4 Recommendation and gates
+### 7.3 Strict mode (D6)
 
-Adopt B as the target contract. Keep A until all of these hold:
+`ashe check --deny-warnings` and `ashe build --deny-warnings`: if any warning exists, exit
+status is failure and `build` writes no artifact. In v2 the severity stays `warning` and
+`success` is false. In v1 the denied warnings are reported as `error` with their codes, so a
+v1 consumer never sees a failure without a diagnostic. Per-code allow/deny is future
+configuration; the model keeps the code as its key **[P3]**.
 
-1. With B, IR bytes, frame size and build p50 are no worse than with A on the chains of §6.3.
-2. Aggregates holding futures remain usable. Step 1 of #207 (in `main`) reads an element of a
-   temporary in place, which B would refuse until step 2 (in progress) extracts it. Step 2
-   covers temporaries only; a named
-   array needs a consuming operation (`removeLast`, consuming `for`, or similar). Without one,
-   `Array<Future<T>>` can be built but never drained.
-3. The owner approves the breaking change, with a diagnostic that names the first `await`
-   and suggests binding the result.
+Warnings of dependency packages are not reported **[P7]**.
 
-Under B:
+### 7.4 Catalogue
+
+Codes below are proposed. Existing codes keep their meaning and are not renamed.
+
+| Code | Severity | Phase |
+| --- | --- | --- |
+| `parser.operator_line_break` | error | line breaks |
+| `parser.anonymous_argument_outside_closure` | error | closures |
+| `semantic.cannot_infer_closure_parameter` | error | closures |
+| `semantic.closure_capture_unsupported` | error | closures stage 1 |
+| `semantic.unit_value_binding` | error | EXPR-01a |
+| `semantic.cannot_infer_block_type` | error | EXPR-01a |
+| `semantic.type_mismatch` (existing) + note "this final expression is the return value" | error | implicit return |
+| `semantic.missing_return` (existing) | error | implicit return |
+| `semantic.unnecessary_unsafe` | warning | first warnings |
+| `semantic.future_replay` | warning | first warnings |
+| `semantic.unused_future` | warning | first warnings |
+| `semantic.unreachable_code`, `semantic.unused_variable`, `semantic.unused_import`, `semantic.unnecessary_mut`, `semantic.unused_result` | warning | later, one at a time |
+
+Calling a foreign function outside `unsafe`, ownership and borrowing errors and type errors
+exist today and gain secondary locations and help as the model lands.
+
+Example (human form):
+
+```text
+error[semantic.type_mismatch]: expected type String, found Int
+  --> main.ashe:2:5
+   |
+ 1 | fn label(x: Int) -> String {
+   |                     ------ expected because of this return type
+ 2 |     x * 2
+   |     ^^^^^ this final expression is returned implicitly
+```
+
+A conversion is suggested only when one exists and is correct.
+
+## 8. `Future` (D7)
+
+The model does not change. A `Future` is an owned value that moves by the ordinary rules and
+is never an implicit shared reference. `await` is repeatable when the output and the failure
+type are `Copyable`; the replay reads the stored completion and never runs the body again.
+Otherwise it consumes.
+
+| Situation | Result |
+| --- | --- |
+| First `await` | nothing |
+| `await` on a binding already awaited on **every** path, replay allowed | warning `semantic.future_replay`, pointing at the first `await` |
+| `await` on a consumed future or result | error (existing code), note: consumed by this `await` |
+| Use after moving the future to another binding | error (existing ownership code) |
+| Never awaited lazy `async` call | warning `semantic.unused_future` |
+| Static analysis cannot prove it | nothing; no runtime check |
 
 ```ashe
 const f = calculate()
-const result = await f
-print(result)
-print(result)            // the result follows its ordinary ownership rules
+const a = await f
+const b = await f        // warning: replays the result of the first `await`; use `a`
 
-const again = await f    // error: `f` was consumed by `await`
-```
-
-```ashe
-const f = calculate()
 for i in 0..<2 {
-    print(await f)       // error on the second iteration
+    print(await g)       // no warning: the first iteration is a first `await`
 }
 ```
 
-Borrowing does not change: observing a value borrows it, `await` transfers, and no borrow
-crosses a suspension. Polling mutates the frame through the owner and is not a source-level
-borrow. `SharedFuture` (name, API, layout, synchronization) stays unapproved and undesigned.
+The fact "already awaited" belongs to the value: it moves with it (`const h = f`), and
+reassigning the binding clears it. Fields and array elements are not tracked, so they never
+warn. `await` inside one branch only gives no warning afterwards. `async const` children start
+at declaration and are not "unused".
 
-### 6.5 Structured concurrency invariants
+The consuming-`await` experiment and its costs stay recorded in the evidence (§3). It may be
+re-evaluated as an optimization question after A3, with no commitment to change semantics.
 
-Unchanged by either alternative, and to be asserted by the A4 verifier: one owner per future;
-each frame destroyed exactly once; a moved child stays in its group; a consuming `await` moves
-the drop obligation to the awaiting context while the join obligation is discharged; pending
-children are handled on every exit; an observed error is not raised again at the join; no
-`Retain` of anything holding a future; LLVM emission reconstructs no ownership.
+## 9. Structured concurrency
 
-## 7. Relation to other work
+Unchanged: one owner per future; each frame destroyed once; a moved child stays in its group;
+pending children handled on every exit; an observed error is not raised again at the join; no
+`Retain` of anything holding a future; LLVM emission reconstructs no ownership. No borrow
+crosses a suspension.
 
-| Work | Interaction |
-| --- | --- |
-| #207 | Step 1 (#239) is in `main` and fits A. Under B its in-place `await` of an element goes; borrowed argument and `.count` stay. Step 2 is in progress and is needed by either alternative. |
-| #238 (CORE-3c-3.3) | Independent; properties on generic instances wait for CORE-3c. |
-| A3 | Gate 1 of §6.4. Value blocks and branches add exit paths to its matrix. |
-| A4 | Verifier rules: §6.5; one value-producing node family. |
-| A5 | Owns the conformance matrix of §8. |
-| A7 | Value branches add no error typing rule; `throw` diverges. |
-| A8 | The tail-ownership table of §2.2 is stated for non-`Copyable` types, not futures. |
-| A11 | IO resources returned from blocks follow the same table. |
-| A13 | Every unit must report IR size and build time on growing fixtures. |
+## 10. Pending technical decisions
 
-## 8. Test matrix
-
-Forms: {block, `unsafe` block, `if`, `switch`} × positions {initializer, assignment,
-`return`, nested tail}.
-
-| Axis | Cases |
-| --- | --- |
-| Value | `Int`, `String`, `Array<String>`, struct, enum with owned payload, `Future`, `Unit` (rejected) |
-| Ownership | declared inside, moved from outside, copied, partial place (rejected), child handle (rejected), use after move, move in one branch only, second loop iteration |
-| Exit | fall through, `return`, `break`, `continue`, `throw`, failing `try`, trap |
-| Async | `await` before and inside the tail, cancellation while suspended, failing sibling, `taskgroup` inside the block |
-| Generics | tail of type `T`, `T: Copyable`, instantiation with a future |
-| Cleanup | release trace: each value destroyed once, reverse order, no live allocation at exit |
-
-Proof per unit: parser and semantics tests with source locations; run tests in Debug and
-Release; ASan/UBSan, TSan for cancellation rows; unchanged IR for programs that do not use the
-new forms (`research/experiments/a3_ir_audit`); IR bytes, frame size and build p50 on fixtures
-with 1, 10, 50 and 200 blocks or branches; macOS ARM64 and Linux CI.
-
-## 9. Implementation cards
-
-| Card | Work | Done when |
-| --- | --- | --- |
-| EXPR-01a | Fix the two backend failures of §2.4 for `unsafe` blocks | diagnostics at source, or correct programs; no invalid IR |
-| EXPR-01b | Behaviour-preserving rename to one block node | IR identical for the corpus |
-| EXPR-01c | Parse and check bare blocks in the four positions | §2.5 passes; §8 block rows |
-| UNSAFE-01a | Warning channel in analysis, CLI text and JSON | existing diagnostics unchanged |
-| UNSAFE-01b | `semantic.unnecessary_unsafe`; rewrite the tests that use `unsafe` as a block | §3.2 table; suite has no warnings |
-| EXPR-02a | `if` expression | §4, §8 `if` rows |
-| EXPR-02b | `switch` expression over enums (CORE-7) | §4, §8 `switch` rows |
-| PROPERTY-01a | Read-only properties, after CORE-4's receiver | §5 |
-| FUTURE-02 | Not a card yet | gates of §6.4 |
-
-Each card is one PR. EXPR-01a is a defect fix and can start without approving anything else.
-
-## 10. Decisions for the owner
-
-| | Decision | Recommendation |
-| --- | --- | --- |
-| D1 | Bare block syntax and the `in` rule for closures | approve |
-| D2 | Newline significance | keep the grammar, add the note |
-| D3 | Statements in `switch` expression branches (changes decision 10) | allow |
-| D4 | Tail value in ordinary functions with a declared return type | not now |
-| D5 | `"severity":"warning"` within `schemaVersion` 1 | yes, additive |
-| D6 | `--deny-warnings` | later, separately |
-| D7 | Consuming `await` | target, behind the gates of §6.4 |
+| | Question | Proposal | If rejected |
+| --- | --- | --- | --- |
+| P1 | `{ a, b in a + b }` without context | Error: no source for the types (the approved form is valid with a context). `{ $0 * 2 }` is `Int` through the literal default | Either require annotations for both, or choose a default numeric type, which invents one |
+| P2 | Line starting with `(` or `[` | New expression | Make it an error too; then a tuple or array value on its own final line needs `return` |
+| P3 | Intentional replay under `--deny-warnings` | No suppression in the first slice: bind the result | Add per-code allow before `--deny-warnings` |
+| P4 | `var` on stored fields | Not accepted | Accept both spellings |
+| P5 | Is a call's `(` "parentheses" for D2? | Yes | Arguments could not break at operators without a second pair |
+| P6 | `throws`, `async` closures | Outside stages 1 and 2 | Needs effect syntax in function types |
+| P7 | Warnings from dependencies | Suppressed | Report all |
