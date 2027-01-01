@@ -413,19 +413,37 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     ) -> Value {
         self.temporary_cleanup_scopes
             .push(TemporaryCleanupScope::default());
-        let array = self.expression(target);
-        let array_temporary = self.track_owned_temporary(target, &array);
+        let (element, array_temporary) = self.array_element(expression, target, index);
+        if target.ownership == ValueOwnership::Owned
+            && self.module.contains_owned_storage(&element.type_)
+        {
+            self.retain_owned_value(&element.type_, &element.operand);
+        }
+        self.drop_temporary(array_temporary);
+        self.finish_temporary_cleanup_scope();
+        element
+    }
+
+    /// Reads an element without retaining it. The array stays a pending
+    /// temporary, if it is one, of the caller's cleanup scope.
+    pub(super) fn array_element(
+        &mut self,
+        expression: &Expression,
+        target: &Expression,
+        index: &Expression,
+    ) -> (Value, Option<TemporaryId>) {
+        let (array, array_temporary) = self.lend(target);
         let subscript = self.expression(index);
         let Type::Array(element_type) = &array.type_ else {
             self.report(
                 CodegenErrorKind::UnsupportedExpression("subscript target is not an array"),
                 target.span,
             );
-            self.finish_temporary_cleanup_scope();
-            return Value {
+            let value = Value {
                 type_: expression.type_.clone(),
                 operand: "undef".to_owned(),
             };
+            return (value, array_temporary);
         };
         let aggregate_type = llvm_type(&array.type_).expect("array has LLVM representation");
         let data = self.temp();
@@ -476,16 +494,10 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         );
         let value = self.temp();
         let _ = writeln!(self.output, "  {value} = load {element_llvm}, ptr {slot}");
-        if target.ownership == ValueOwnership::Owned
-            && self.module.contains_owned_storage(element_type)
-        {
-            self.retain_owned_value(element_type, &value);
-        }
-        self.drop_temporary(array_temporary);
-        self.finish_temporary_cleanup_scope();
-        Value {
+        let element = Value {
             type_: (**element_type).clone(),
             operand: value,
-        }
+        };
+        (element, array_temporary)
     }
 }
