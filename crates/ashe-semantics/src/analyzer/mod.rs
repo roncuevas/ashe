@@ -46,6 +46,7 @@ pub(crate) fn analyze_with_specialization_digest(
 #[derive(Clone)]
 pub(super) struct Analyzer<'source, 'program> {
     source: &'source str,
+    line_index: Option<super::source_position::SourceLineIndex>,
     program: &'program Program,
     signatures: HashMap<String, Signature>,
     function_signatures: Vec<Signature>,
@@ -244,6 +245,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             .collect();
         Self {
             source,
+            line_index: None,
             program,
             signatures: HashMap::new(),
             function_signatures: Vec::new(),
@@ -357,6 +359,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         let ownership_started = self.profile.start();
         let (ownership_transfers, move_errors) = super::move_analysis::analyze(
             self.source,
+            self.line_index.clone(),
             self.program,
             std::mem::take(&mut self.single_use_future_expressions),
             std::mem::take(&mut self.future_value_expressions),
