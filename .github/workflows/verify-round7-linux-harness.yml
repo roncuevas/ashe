@@ -1,0 +1,60 @@
+name: Verify round seven package probe on Fedora
+
+on:
+  push:
+    branches:
+      - verify/round7-fedora-harness
+
+permissions:
+  contents: read
+
+jobs:
+  fedora-harness:
+    runs-on: ubuntu-24.04
+    container: fedora:44
+    timeout-minutes: 20
+    steps:
+      - name: Install Fedora prerequisites
+        run: dnf install -y ca-certificates curl git python3 gcc time
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Add baseline worktree
+        run: git worktree add --detach "$RUNNER_TEMP/round7-baseline" e78806df781c0cb6e95b34b96cfea7041d5812aa
+      - name: Install pinned Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Compare valid and invalid manifest results
+        run: |
+          python3 benchmarks/package-probes/verify-linux-differential.py \
+            --baseline "$RUNNER_TEMP/round7-baseline" \
+            --candidate "$GITHUB_WORKSPACE" \
+            --output "$RUNNER_TEMP/manifest-differential.json"
+      - name: Exercise paired benchmark and Linux time capture
+        run: |
+          python3 benchmarks/package-probes/run.py \
+            --baseline "$RUNNER_TEMP/round7-baseline" \
+            --candidate "$GITHUB_WORKSPACE" \
+            --manifest-sizes 10,33 \
+            --graph-sizes 2 \
+            --pairs 1 --warmups 0 --samples 1 --seed 20270113 \
+            --output "$RUNNER_TEMP/linux-harness-smoke.json"
+          python3 - "$RUNNER_TEMP/linux-harness-smoke.json" <<'PY'
+          import json
+          import sys
+
+          report = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert report["host"]["platform"].startswith("Linux-")
+          assert set(report["binaries_sha256"]) == {"baseline", "candidate"}
+          for experiment in report["summary"]:
+              for variant in ("baseline", "candidate"):
+                  assert report["summary"][experiment][variant]["peak_rss_p50_bytes"] is not None
+          print("Linux benchmark output, binary hashes, and /usr/bin/time RSS verified")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: round7-fedora-harness-evidence
+          path: |
+            ${{ runner.temp }}/manifest-differential.json
+            ${{ runner.temp }}/linux-harness-smoke.json
