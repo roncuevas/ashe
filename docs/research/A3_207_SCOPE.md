@@ -17,6 +17,25 @@ the surrounding context operates on the result. `unsafe` changes no ownership ru
 `f`, `unsafe { a }.count` moves `a`, `peek(unsafe { f })` moves `f` and lends the
 temporary. `taskgroup` child handles keep their restrictions.
 
+The owner also accepted including index access on temporary arrays and member access on
+temporary tuples that hold a future. That part does not depend on `unsafe`.
+
+## Temporaries and persistent aggregates
+
+A **temporary** aggregate is owned by the expression that produced it (a literal, a call
+result, or a block value that moved out). A **persistent** aggregate is named by a
+binding or parameter that outlives the access.
+
+| Case | Selected element | Other elements | Aggregate |
+| --- | --- | --- | --- |
+| Use in place on a temporary (`await t.0`, borrowed argument) | borrowed by the use | destroyed with the aggregate, after the use | destroyed once |
+| Transfer out of a temporary (`const g = t.0`, return, `own` argument, block value) | moves to the receiver, which destroys it | destroyed at the transfer | released once, without destroying the selected element |
+| Use in place on a persistent aggregate (`await a[0]`, `peek(a[0])`) | borrowed | untouched | stays valid, unchanged from today |
+| Move out of a persistent aggregate (`const g = a[0]`, `unsafe { a[0] }`) | refused: partial move | untouched | stays valid |
+
+No general partial move is enabled: only a temporary, which nothing can observe after the
+access, may give up an element.
+
 ## Behaviour on `main` (`2ca2783`, macOS ARM64)
 
 Runs today and must keep running:
@@ -33,6 +52,18 @@ Refused by the backend today (`a Future handle has one owner and cannot be retai
 | Element or member of an outer binding inside the block | `await unsafe { a[0] }`, `await unsafe { t.0 }` |
 | Index or member of a temporary, **without** `unsafe` | `await [ready()][0]`, `await (ready(), 1).0`, `peek([ready()][0])`, `peek((ready(), 1).0)`, `const g = [ready()][0]`, `const g = (ready(), 1).0` |
 | A declared value indexed outside its block | `await unsafe { const a = [ready()]\n a }[0]` |
+
+Index evaluation, probed on the runtime branch (same compiler sources):
+
+| Form | Today |
+| --- | --- |
+| Named array: `await a[try await bad()]`, `await a[await ready() - 7]` | runs |
+| Literal whose later element fails: bound then indexed, or `.count` | runs |
+| Temporary: `await [ready()][try await bad()]`, `await [ready()][await one()]`, `await [ready(), fut(try await bad())][0]`, `await [ready()][3]` | backend refusal |
+| Block value taken from a temporary: `await unsafe { [ready()][0] }`, `const g = unsafe { [ready()][0] }` | backend refusal |
+
+"Runs" means the output was right; destruction was not measured. The last row is a
+transfer out of a temporary, so under the approved rule it needs step 2.
 
 No probed form that compiles today would stop compiling. Refused at the source today and
 unchanged: `const g = a[0]`, `for f in a`.
@@ -59,27 +90,37 @@ declared-value forms show. Two emission sites need a change, both in
 1. `subscript()` (`function_array_access.rs`): for a temporary array it retains the element and drops the array inside the expression.
 2. Tuple member access (`function_expressions.rs`): same pattern.
 
-Proposed change, only when the element holds a future **and** the projection is the
-operand of `await` or a borrowed argument: the consumer opens the temporary cleanup
+**Step 1, use in place.** Only when the element holds a future **and** the projection is
+the operand of `await` or a borrowed argument: the consumer opens the temporary cleanup
 scope, keeps the aggregate as a pending temporary, reads the element without retaining
 it, and drops the aggregate after the use. Pending temporaries already become frame
 owners across a suspension (`hold_temporaries_across_suspension`). No new IR node,
 runtime function or ABI is expected; if one proves necessary, stop and report.
 
+**Step 2, transfer out of a temporary.** For a tuple, take the selected member and drop
+the others, which are known statically. For an array, drop every element except the
+selected one and release the buffer; the skipped index is a runtime value, so this needs
+new drop code in the backend. An array holding futures cannot be retained, so its buffer
+has one owner and may be dismantled. Step 2 is separable and **needs the owner's
+confirmation**: accepting temporary access does not by itself say the element may be kept.
+If refused, these forms get a source diagnostic.
+
 ### Invariants
 
-1. No `Retain` and no second handle: the projection is borrowed and does not outlive its aggregate.
+1. No `Retain` and no second handle: a borrowed projection does not outlive its aggregate; a transferred element has exactly one new owner.
 2. The aggregate is destroyed exactly once on every exit: normal, `try` failure, `return`/`break`/`continue` of the enclosing construct, cancellation of the suspended frame, taskgroup failure.
 3. The aggregate outlives the suspension on its element; destroying it also destroys the other elements.
-4. No partial move: the element or member cannot be bound, returned, stored or passed as `own`. Those forms stay refused.
+4. No partial move from a persistent aggregate: its element or member cannot be bound, returned, stored or passed as `own`.
 5. Evaluation order is unchanged: aggregate, index, bounds check, use.
-6. An out-of-range index traps as today.
-7. Non-future projections generate the same IR as today.
+6. **Failed index evaluation.** If evaluating the index fails with `try`, or returns out of the enclosing construct, the already evaluated aggregate is destroyed exactly once and nothing is transferred. An out-of-range index traps as today; a trap ends the process and runs no cleanup.
+7. **Cancellation during evaluation.** While suspended evaluating an element of a literal, the elements already built are destroyed; while suspended evaluating the index, the whole aggregate is. Nothing is transferred before the bounds check passes.
+8. Non-future projections generate the same IR as today.
 
 ### Not probed, to settle during implementation
 
 - A result that itself holds a future, reachable only through a generic `async` function instantiated with a future, awaited from a temporary element.
-- Whether the refused partial moves from a temporary (`const g = [ready()][0]`) should get the existing source diagnostic for partial moves. Proposed: yes, if it needs no new diagnostic kind.
+- Cancellation while suspended in an index or element expression: to be built into the validation matrix.
+- If step 2 is refused, whether the existing partial-move diagnostic fits a temporary. Proposed: yes, if it needs no new diagnostic kind.
 
 ### Out of scope
 
@@ -88,7 +129,7 @@ field, and generic structs are analyzed but not lowered); generic `T`.
 
 ## Validation requirements
 
-1. Matrix: {array, tuple} × {literal, declared in block, moved from a binding} × {`await`, borrowed argument, `.count` or scalar member} × {normal, `try` failure, cancellation while suspended, taskgroup failure}, with exact output.
+1. Matrix: {array, tuple} × {literal, call result, declared in block, moved from a binding} × {`await`, borrowed argument, `.count` or scalar member; with step 2 also bind, return, `own` argument} × {normal, `try` failure in the aggregate or the index, cancellation while suspended in either, taskgroup failure}, with exact output.
 2. Use after the move, including a second loop iteration: source diagnostic.
 3. Controls from "runs today" above, unchanged, plus nested `unsafe` blocks and `parameter`/`borrow` bindings.
 4. Balance of allocations and coroutine frames, not only output; each destroy exactly once.
