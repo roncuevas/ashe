@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""Paired package manifest and dependency graph probes for two worktrees."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import platform
+import random
+import statistics
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+PROBE = Path(__file__).with_name("probe.rs")
+
+
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def percentile(values: list[float], fraction: float) -> float:
+    return sorted(values)[max(0, math.ceil(fraction * len(values)) - 1)]
+
+
+def tool_version(command: list[str]) -> str | None:
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    return (result.stdout or result.stderr).splitlines()[0] if result.returncode == 0 else None
+
+
+def tree_metadata(tree: Path) -> dict[str, object]:
+    revision = subprocess.check_output(
+        ["git", "-C", str(tree), "rev-parse", "HEAD"], text=True
+    ).strip()
+    status = subprocess.check_output(
+        ["git", "-C", str(tree), "status", "--porcelain", "--untracked-files=all"],
+        text=True,
+    ).splitlines()
+    source_files = (
+        "crates/ashe-package/src/manifest.rs",
+        "crates/ashe-package/src/graph.rs",
+        "crates/ashe-package/src/tests.rs",
+    )
+    return {
+        "path": str(tree),
+        "revision": revision,
+        "working_tree_dirty": bool(status),
+        "status": status,
+        "source_files_sha256": {name: digest(tree / name) for name in source_files},
+    }
+
+
+def build(tree: Path, output: Path) -> Path:
+    project = output / "harness"
+    project.mkdir(parents=True)
+    (project / "src").mkdir()
+    (project / "src/main.rs").write_bytes(PROBE.read_bytes())
+    package = (tree / "crates/ashe-package").as_posix()
+    (project / "Cargo.toml").write_text(
+        "[package]\nname = \"ashe-package-probe\"\nversion = \"0.0.0\"\n"
+        "edition = \"2024\"\n\n[dependencies]\n"
+        f"ashe-package = {{ path = {json.dumps(package)} }}\n",
+        encoding="utf-8",
+    )
+    env = os.environ | {"CARGO_TARGET_DIR": str(output / "target")}
+    subprocess.run(
+        ["cargo", "generate-lockfile", "--offline", "--manifest-path", str(project / "Cargo.toml")],
+        cwd=tree,
+        env=env,
+        check=True,
+    )
+    subprocess.run(
+        ["cargo", "build", "--release", "--offline", "--locked", "--manifest-path", str(project / "Cargo.toml")],
+        cwd=tree,
+        env=env,
+        check=True,
+    )
+    return output / "target/release/ashe-package-probe"
+
+
+def write_manifest(path: Path, count: int) -> None:
+    dependencies = " ".join(
+        f'package "Dep{i}" path "deps/dep-{i}"' for i in range(count)
+    )
+    path.write_text(
+        f'package "Root" {{ version "1" dependencies {{ {dependencies} }} }}',
+        encoding="utf-8",
+    )
+
+
+def write_graph(root: Path, count: int) -> None:
+    deps = root / "deps"
+    deps.mkdir(parents=True)
+    for index in range(count):
+        package = deps / f"dep-{index}"
+        package.mkdir()
+        (package / "Package.ashe").write_text(
+            f'package "Dep{index}" {{ version "1" }}', encoding="utf-8"
+        )
+    write_manifest(root / "Package.ashe", count)
+
+
+def peak_rss(stderr: str) -> int | None:
+    for line in stderr.splitlines():
+        if "maximum resident set size" in line:
+            return int(line.strip().split()[0])
+        if "Maximum resident set size" in line:
+            return int(line.split(":", 1)[1].strip()) * 1024
+    return None
+
+
+def measured(binary: Path, mode: str, input_path: Path, warmups: int, samples: int) -> tuple[object, int | None, str]:
+    command = [str(binary), mode, str(input_path), str(warmups), str(samples)]
+    if platform.system() == "Darwin":
+        worker = (
+            "import json,resource,subprocess,sys; "
+            "p=subprocess.run(sys.argv[1:],capture_output=True,text=True); "
+            "u=resource.getrusage(resource.RUSAGE_CHILDREN); "
+            "print(json.dumps({'code':p.returncode,'stdout':p.stdout,'stderr':p.stderr,'rss':u.ru_maxrss}))"
+        )
+        result = subprocess.run(
+            ["python3", "-c", worker, *command], capture_output=True, text=True, check=True
+        )
+        child = json.loads(result.stdout)
+        if child["code"] != 0:
+            raise RuntimeError(f"probe failed ({child['code']}): {child['stderr']}\n{child['stdout']}")
+        stdout = child["stdout"]
+        rss = int(child["rss"])
+    elif platform.system() == "Linux":
+        wrapped = ["/usr/bin/time", "-v", *command]
+        result = subprocess.run(wrapped, capture_output=True, text=True, check=False)
+        if result.returncode != 0:
+            raise RuntimeError(f"probe failed ({result.returncode}): {result.stderr}\n{result.stdout}")
+        stdout = result.stdout
+        rss = peak_rss(result.stderr)
+    else:
+        result = subprocess.run(command, capture_output=True, text=True, check=True)
+        stdout = result.stdout
+        rss = None
+    fingerprint, samples_output = stdout.strip().split("|", 1)
+    if mode == "manifest":
+        values = [int(value) for value in samples_output.split(",")]
+        return values, rss, fingerprint
+    resolve, teardown = samples_output.split(";")
+    return (
+        [int(value) for value in resolve.split(",")],
+        [int(value) for value in teardown.split(",")],
+    ), rss, fingerprint
+
+
+def verify_exact_output(binaries: dict[str, Path], mode: str, input_path: Path) -> str:
+    outputs = {}
+    for variant, binary in binaries.items():
+        result = subprocess.run(
+            [str(binary), f"{mode}-output", str(input_path), "0", "1"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        outputs[variant] = result.stdout
+    if outputs["baseline"] != outputs["candidate"]:
+        raise RuntimeError(f"exact output differs for {mode}:{input_path.name}")
+    return hashlib.sha256(outputs["baseline"].encode()).hexdigest()
+
+
+def stats(samples: list[float]) -> dict[str, float]:
+    median = statistics.median(samples)
+    return {
+        "n": len(samples),
+        "p50_ns": median,
+        "p95_ns": percentile(samples, 0.95),
+        "min_ns": min(samples),
+        "max_ns": max(samples),
+        "mad_ns": statistics.median([abs(value - median) for value in samples]),
+        "samples_ns": samples,
+    }
+
+
+def bootstrap_median_interval(samples: list[float], seed: int, draws: int = 10_000) -> list[float]:
+    rng = random.Random(seed)
+    medians = [statistics.median(rng.choices(samples, k=len(samples))) for _ in range(draws)]
+    return [percentile(medians, 0.025), percentile(medians, 0.975)]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline", type=Path, required=True)
+    parser.add_argument("--candidate", type=Path, default=ROOT)
+    parser.add_argument("--manifest-sizes", default="100,1000,5000")
+    parser.add_argument("--graph-sizes", default="100,500,1000")
+    parser.add_argument("--pairs", type=int, default=7)
+    parser.add_argument("--warmups", type=int, default=2)
+    parser.add_argument("--samples", type=int, default=5)
+    parser.add_argument("--seed", type=int, default=20270113)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    baseline, candidate = args.baseline.resolve(), args.candidate.resolve()
+    if args.pairs < 1 or args.samples < 1 or args.warmups < 0:
+        parser.error("pairs and samples must be positive; warmups must be nonnegative")
+
+    manifest_sizes = [int(value) for value in args.manifest_sizes.split(",")]
+    graph_sizes = [int(value) for value in args.graph_sizes.split(",")]
+    rng = random.Random(args.seed)
+    raw: dict[str, dict[str, object]] = {}
+    with tempfile.TemporaryDirectory(prefix="ashe-package-probes-") as temporary:
+        temporary_path = Path(temporary)
+        binaries = {
+            "baseline": build(baseline, temporary_path / "baseline"),
+            "candidate": build(candidate, temporary_path / "candidate"),
+        }
+        fixtures = temporary_path / "fixtures"
+        fixtures.mkdir()
+        manifests: dict[int, Path] = {}
+        graphs: dict[int, Path] = {}
+        for count in manifest_sizes:
+            path = fixtures / f"manifest-{count}.ashe"
+            write_manifest(path, count)
+            manifests[count] = path
+        for count in graph_sizes:
+            path = fixtures / f"graph-{count}"
+            write_graph(path, count)
+            graphs[count] = path
+
+        for mode, inputs in (("manifest", manifests), ("graph", graphs)):
+            for count, input_path in inputs.items():
+                raw[f"{mode}:{count}"] = {"sequence": [], "variants": {}}
+                exact_output_sha256 = verify_exact_output(binaries, mode, input_path)
+                for _ in range(args.pairs):
+                    order = ["baseline", "candidate"]
+                    rng.shuffle(order)
+                    for variant in order:
+                        result, rss, fingerprint = measured(
+                            binaries[variant], mode, input_path, args.warmups, args.samples
+                        )
+                        experiment = raw[f"{mode}:{count}"]
+                        record = experiment["variants"].setdefault(
+                            variant, {"primary_ns": [], "teardown_ns": [], "rss_bytes": [], "fingerprints": []}
+                        )
+                        if mode == "manifest":
+                            record["primary_ns"].extend(result)
+                            primary = result
+                            teardown = []
+                        else:
+                            resolve, teardown = result
+                            record["primary_ns"].extend(resolve)
+                            record["teardown_ns"].extend(teardown)
+                            primary = resolve
+                        record["rss_bytes"].append(rss)
+                        record["fingerprints"].append(fingerprint)
+                        experiment["sequence"].append(
+                            {
+                                "pair": len(experiment["sequence"]) // 2,
+                                "variant": variant,
+                                "primary_ns": primary,
+                                "teardown_ns": teardown,
+                                "peak_rss_bytes": rss,
+                                "fingerprint": fingerprint,
+                            }
+                        )
+
+                fingerprints = {
+                    fingerprint
+                    for record in raw[f"{mode}:{count}"]["variants"].values()
+                    for fingerprint in record["fingerprints"]
+                }
+                if len(fingerprints) != 1:
+                    raise RuntimeError(f"baseline/candidate outputs differ for {mode}:{count}: {fingerprints}")
+                raw[f"{mode}:{count}"]["exact_output_sha256"] = exact_output_sha256
+
+        summary = {}
+        for key, experiment in raw.items():
+            variants = experiment["variants"]
+            summary[key] = {}
+            for variant, record in variants.items():
+                primary = record["primary_ns"]
+                process_samples = [
+                    item["primary_ns"]
+                    for item in experiment["sequence"]
+                    if item["variant"] == variant
+                ]
+                summary[key][variant] = {
+                    "operation": stats(primary),
+                    "per_process_p50_ns": [statistics.median(values) for values in process_samples],
+                    "teardown": stats(record["teardown_ns"]) if record["teardown_ns"] else None,
+                    "peak_rss_bytes": record["rss_bytes"],
+                    "peak_rss_p50_bytes": (
+                        statistics.median([value for value in record["rss_bytes"] if value is not None])
+                        if any(value is not None for value in record["rss_bytes"])
+                        else None
+                    ),
+                }
+            baseline_samples = summary[key]["baseline"]["per_process_p50_ns"]
+            candidate_samples = summary[key]["candidate"]["per_process_p50_ns"]
+            paired_deltas = [candidate - baseline for baseline, candidate in zip(baseline_samples, candidate_samples)]
+            summary[key]["paired_candidate_minus_baseline_ns"] = {
+                "samples": paired_deltas,
+                "median": statistics.median(paired_deltas),
+                "bootstrap_95_percentile_interval": bootstrap_median_interval(
+                    paired_deltas, args.seed + sum(key.encode("utf-8"))
+                ),
+            }
+        output = {
+            "schema_version": 1,
+            "benchmark": "ashe-package manifest parse and dependency graph probes",
+            "captured_at_utc": datetime.now(timezone.utc).isoformat(),
+            "host": {"platform": platform.platform(), "machine": platform.machine()},
+            "toolchain": {"rustc": tool_version(["rustc", "--version"]), "cargo": tool_version(["cargo", "--version"])},
+            "baseline": tree_metadata(baseline),
+            "candidate": tree_metadata(candidate),
+            "benchmark_source_sha256": {
+                "run.py": digest(Path(__file__).resolve()),
+                "probe.rs": digest(PROBE),
+            },
+            "fixture_hashes": {
+                f"manifest:{count}": digest(path) for count, path in manifests.items()
+            } | {f"graph:{count}": hashlib.sha256(b"".join(sorted(p.read_bytes() for p in graphs[count].rglob("Package.ashe")))).hexdigest() for count in graph_sizes},
+            "parameters": {
+                "manifest_sizes": manifest_sizes,
+                "graph_sizes": graph_sizes,
+                "pairs": args.pairs,
+                "warmups": args.warmups,
+                "samples_per_process": args.samples,
+                "seed": args.seed,
+            },
+            "raw": raw,
+            "summary": summary,
+        }
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(output, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(args.output)
+    print(hashlib.sha256(args.output.read_bytes()).hexdigest())
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
