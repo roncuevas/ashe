@@ -1,6 +1,8 @@
 # #207: scope and validation requirements
 
-Not implemented. The semantics are approved in #207. The owner limited this unit to
+Not implemented. The semantics are approved in #207. The owner approved the whole scope
+below, **steps 1 and 2**. They are delivered separately: step 2 starts only after step 1
+is merged and verified. The owner limited this unit to
 values that hold a future in the concrete types supported today: `Future`, and
 `Optional`, `Array` or tuple containing one.
 
@@ -97,13 +99,22 @@ it, and drops the aggregate after the use. Pending temporaries already become fr
 owners across a suspension (`hold_temporaries_across_suspension`). No new IR node,
 runtime function or ABI is expected; if one proves necessary, stop and report.
 
-**Step 2, transfer out of a temporary.** For a tuple, take the selected member and drop
+**Await on a temporary element.** `await` is repeatable when the future's result is
+`Copyable`: step 1 reads the handle in place. When the result is not `Copyable`, `await`
+consumes the handle, so it is a transfer out of the temporary and belongs to step 2. Step 1
+must not implement it with a copied or artificially borrowed handle.
+
+**Step 2, transfer out of a temporary.** Approved. It covers binding (`const`, `var`),
+`return`, `own` arguments, block-expression results and an `await` that consumes the
+handle, over temporary tuples, temporary arrays and the nested aggregates supported today.
+For a tuple, take the selected member and drop
 the others, which are known statically. For an array, drop every element except the
 selected one and release the buffer; the skipped index is a runtime value, so this needs
 new drop code in the backend. An array holding futures cannot be retained, so its buffer
-has one owner and may be dismantled. Step 2 is separable and **needs the owner's
-confirmation**: accepting temporary access does not by itself say the element may be kept.
-If refused, these forms get a source diagnostic.
+has one owner and may be dismantled. The remaining elements are destroyed exactly once,
+in the destruction order in force today; no new ordering rule is introduced. The localized
+array drop code this needs is accepted. It adds no retain of non-`Copyable` values and no
+reference counting.
 
 ### Invariants
 
@@ -111,7 +122,8 @@ If refused, these forms get a source diagnostic.
 2. The aggregate is destroyed exactly once on every exit: normal, `try` failure, `return`/`break`/`continue` of the enclosing construct, cancellation of the suspended frame, taskgroup failure.
 3. The aggregate outlives the suspension on its element; destroying it also destroys the other elements.
 4. No partial move from a persistent aggregate: its element or member cannot be bound, returned, stored or passed as `own`.
-5. Evaluation order is unchanged: aggregate, index, bounds check, use.
+5. The aggregate and the index are each evaluated once, in the order in force today:
+   aggregate, index, bounds check, use. Nothing is extracted before the bounds check.
 6. **Failed index evaluation.** If evaluating the index fails with `try`, or returns out of the enclosing construct, the already evaluated aggregate is destroyed exactly once and nothing is transferred. An out-of-range index traps as today; a trap ends the process and runs no cleanup.
 7. **Cancellation during evaluation.** While suspended evaluating an element of a literal, the elements already built are destroyed; while suspended evaluating the index, the whole aggregate is. Nothing is transferred before the bounds check passes.
 8. Non-future projections generate the same IR as today.
@@ -120,7 +132,6 @@ If refused, these forms get a source diagnostic.
 
 - A result that itself holds a future, reachable only through a generic `async` function instantiated with a future, awaited from a temporary element.
 - Cancellation while suspended in an index or element expression: to be built into the validation matrix.
-- If step 2 is refused, whether the existing partial-move diagnostic fits a temporary. Proposed: yes, if it needs no new diagnostic kind.
 
 ### Out of scope
 
@@ -129,7 +140,7 @@ field, and generic structs are analyzed but not lowered); generic `T`.
 
 ## Validation requirements
 
-1. Matrix: {array, tuple} × {literal, call result, declared in block, moved from a binding} × {`await`, borrowed argument, `.count` or scalar member; with step 2 also bind, return, `own` argument} × {normal, `try` failure in the aggregate or the index, cancellation while suspended in either, taskgroup failure}, with exact output.
+1. Matrix: {array, tuple} × {literal, call result, declared in block, moved from a binding} × {`await`, borrowed argument, `.count` or scalar member; step 2 adds bind, return, `own` argument, block result and consuming `await`} × {normal, `try` failure in the aggregate or the index, cancellation while suspended in either, taskgroup failure}, with exact output.
 2. Use after the move, including a second loop iteration: source diagnostic.
 3. Controls from "runs today" above, unchanged, plus nested `unsafe` blocks and `parameter`/`borrow` bindings.
 4. Balance of allocations and coroutine frames, not only output; each destroy exactly once.
