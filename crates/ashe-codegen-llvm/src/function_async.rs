@@ -1,6 +1,6 @@
 use super::*;
 use crate::function_core::holds_future;
-use crate::function_lending::is_lendable_element;
+use crate::function_lending::is_temporary_element;
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     pub(super) fn emit_cancel_future_frame(&mut self, frame: &str, future_type: &Type, span: Span) {
@@ -86,8 +86,8 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         let failure_type = failure_type.as_deref().cloned();
         // A repeatable await only reads the handle, so an element of a temporary
         // is read in place. A result holding a future is consumed by the await,
-        // which needs the element extracted.
-        let lent = is_lendable_element(future_expression) && !holds_future(&output_type);
+        // which takes the element out of the temporary.
+        let lent = is_temporary_element(future_expression) && !holds_future(&output_type);
         let (future, lent_from) = if lent {
             self.temporary_cleanup_scopes
                 .push(TemporaryCleanupScope::default());

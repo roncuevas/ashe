@@ -1,4 +1,5 @@
 use super::*;
+use crate::function_lending::discards_temporary_element;
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     pub(super) fn statement(&mut self, statement: &Statement) {
@@ -168,6 +169,14 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     self.route_error(&error, *span);
                 }
                 self.current_error_drops = previous_error_drops;
+            }
+            Statement::Expression(expression) if discards_temporary_element(expression) => {
+                self.report(
+                    CodegenErrorKind::UnsupportedStatement(
+                        "an element of a temporary cannot be discarded as a statement",
+                    ),
+                    expression.span,
+                );
             }
             Statement::Expression(expression) => {
                 let value = self.expression(expression);

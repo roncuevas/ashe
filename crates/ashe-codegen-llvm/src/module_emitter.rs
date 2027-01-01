@@ -173,6 +173,17 @@ impl ModuleEmitter {
         Some(name)
     }
 
+    /// Defines, once and only in modules that need it, the release of an array
+    /// one of whose elements was taken.
+    pub(super) fn array_take_helper(&mut self) -> &'static str {
+        if !self.defines_array_take {
+            self.defines_array_take = true;
+            self.value_glue_definitions
+                .push(crate::runtime::ARRAY_TAKE_RUNTIME.to_owned());
+        }
+        "@ashe_array_take"
+    }
+
     pub(super) fn emit_drop_glue(&mut self, type_: &Type, name: &str) -> String {
         let mut output = format!("define internal void {name}(ptr %value) {{\nentry:\n");
         match type_ {
