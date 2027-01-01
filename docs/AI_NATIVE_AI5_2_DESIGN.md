@@ -228,3 +228,23 @@ In this slice the input of the bridge is Ashe tokens in any layout, which is the
 | P4 | No cost to `check`, `build` or `run`: no file under `crates/`, the workspace manifest or its lock changes | The diff. If one must change, stop and report it |
 
 One campaign: 30 interleaved rounds, release builds, exact outputs verified before timing, p50, p95 and 95 % bootstrap intervals. A budget is met only when the interval is within it; a crossing interval is reported as inconclusive. No campaign is repeated for a better number.
+
+## 12. Results of AI-5.2a
+
+Implemented in [`benchmarks/ai-native/representations/`](../benchmarks/ai-native/representations/README.md). macOS ARM64, release builds, 30 interleaved rounds. Review found that `compact` read `1 .0` as the float `1.0`, which the check refused; spacing is now decided from the tokens alone. That changed the cost of `print`, so it was measured again: [`ai5-2a-printer-spacing-20261231.json`](../benchmarks/ai-native/results/ai5-2a-printer-spacing-20261231.json), with the [earlier campaign](../benchmarks/ai-native/results/ai5-2a-printer-20261231.json) kept.
+
+| | Result | Evidence |
+|---|---|---|
+| Q1 every accepted input passes the checks | Met | `tests/corpus.rs`, current and compact layout |
+| Q2 comments, multi-line strings, interpolations, Unicode | Met | `tests/conversion.rs` |
+| Q3 deterministic, idempotent, fixed point of `fmt` | Met | `tests/corpus.rs` |
+| Q4 wrong conversions rejected and named | Met | One mutation of each kind |
+| Q5 every node and token kind converted | Met | 42 node kinds; every token kind but `Eof` |
+| P1 time over `ashe fmt`, at most 4 | Met | 2.73 (16x), 95 % interval 2.66 to 2.81 (earlier code: 2.34) |
+| P2 peak memory over `ashe fmt`, at most 4 | Met | 2.07 (16x) (earlier code: 2.10) |
+| P3 16x against 1x, at most 20 | Met | 7.5, 7.2 to 7.8 (earlier code: 4.0) |
+| P4 no cost to the compiler | Met | No file under `crates/`, the workspace manifest or its lock changes |
+
+- The generated input at 1x has 799 lines and at 16x 12,799. Times are of whole processes, so start-up weighs on the small one.
+- The host was noisy in the earlier campaign (p95 up to 2.4 times p50) and quieter in the second (up to 1.5), so their P3 values are not a comparison of the two codes. The verdicts are far from their limits.
+- The agreement measured is of tokens, comments, nodes and trees. Nothing here says anything about agents.
