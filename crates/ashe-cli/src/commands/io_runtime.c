@@ -157,12 +157,23 @@ typedef struct {
     AsheIoQueue *child_queue;
     enum AsheIoWaitKind wait_kind;
     AsheIoTaskId waiting_on;
+    // A registration is the pair of `waiter` (on the awaited slot) and
+    // `registered_on` (on the waiting slot). Both change only under the runtime's
+    // wake_lock and name each other, and neither survives its group.
     AsheIoTaskId waiter;
+    AsheIoTaskId registered_on;
 } AsheIoSlot;
 
+/* Lock order: a runtime's wake_lock, then group mutexes. Of two group mutexes the
+ * child's is taken before its parent's (park_parent_group). No path takes a
+ * wake_lock while it holds a group mutex. */
 struct AsheIoQueue {
     pthread_mutex_t mutex;
     pthread_cond_t changed;
+    // Initialized only on a runtime root. Guards every registration of the runtime:
+    // wake propagation, which may run on a producer thread and follows raw group
+    // pointers, holds it; so do registering and a group being destroyed.
+    pthread_mutex_t wake_lock;
     pthread_t owner;
     size_t count;
     size_t ready_count;
@@ -193,11 +204,12 @@ static bool process_sink_event(AsheIoQueue *root, uint64_t event);
 static void poll_safe_operation(AsheIoQueue *group, uint32_t slot,
                                 uint32_t generation, uint64_t operation);
 #ifdef ASHE_IO_TESTING
-static uint64_t ashe_io_test_live_queues;
+static _Atomic uint64_t ashe_io_test_live_queues;
 typedef void (*AsheIoTestPrepareHook)(void *, void *, uint32_t);
 typedef void (*AsheIoTestFinishHook)(void *, uint32_t);
 typedef void (*AsheIoTestRootWaitHook)(void);
 typedef void (*AsheIoTestSafePollHook)(uint64_t);
+typedef void (*AsheIoTestPropagateHook)(void *);
 static AsheIoTestPrepareHook test_prepare_await_hook;
 static AsheIoTestFinishHook test_finish_operation_hook;
 static AsheIoTestRootWaitHook test_root_wait_hook;
@@ -213,6 +225,11 @@ void ashe_io_test_set_root_wait_hook(AsheIoTestRootWaitHook hook) {
     test_root_wait_hook = hook;
 }
 
+static AsheIoTestPropagateHook test_propagate_hook;
+// Runs with the waiter's group taken from its registration and not yet touched.
+void ashe_io_test_set_propagate_hook(AsheIoTestPropagateHook hook) {
+    test_propagate_hook = hook;
+}
 void ashe_io_test_set_safe_poll_hook(AsheIoTestSafePollHook hook) {
     test_safe_poll_hook = hook;
 }
@@ -411,7 +428,24 @@ static bool make_ready_locked(AsheIoQueue *queue, uint32_t slot) {
     return true;
 }
 
-static void propagate_task_progress(AsheIoTaskId task);
+/* The caller holds the runtime's wake_lock, here and in the next two. */
+static void drop_registration(AsheIoTaskId waiter) {
+    AsheIoSlot *entry = &waiter.group->slots[waiter.slot];
+    if (!entry->registered_on.valid) return;
+    entry->registered_on.group->slots[entry->registered_on.slot].waiter = (AsheIoTaskId){0};
+    entry->registered_on = (AsheIoTaskId){0};
+}
+
+/* A task has one waiter and a waiter awaits one task. */
+static void register_waiter(AsheIoTaskId awaited, AsheIoTaskId waiter) {
+    AsheIoSlot *target = &awaited.group->slots[awaited.slot];
+    drop_registration(waiter);
+    if (target->waiter.valid) drop_registration(target->waiter);
+    target->waiter = waiter;
+    waiter.group->slots[waiter.slot].registered_on = awaited;
+}
+
+static void propagate_locked(AsheIoTaskId task);
 
 static bool wake_task_waiter(AsheIoTaskId source, AsheIoTaskId waiter) {
     if (!waiter.valid || waiter.slot >= waiter.group->count) return false;
@@ -427,7 +461,7 @@ static bool wake_task_waiter(AsheIoTaskId source, AsheIoTaskId waiter) {
     }
     bool woke = matches && make_ready_locked(group, waiter.slot);
     if (pthread_mutex_unlock(&group->mutex) != 0) fail();
-    if (woke) propagate_task_progress(waiter);
+    if (woke) propagate_locked(waiter);
     return woke;
 }
 
@@ -445,11 +479,13 @@ static bool wake_group_waiter(AsheIoQueue *child, AsheIoTaskId waiter) {
     }
     bool woke = matches && make_ready_locked(group, waiter.slot);
     if (pthread_mutex_unlock(&group->mutex) != 0) fail();
-    if (woke) propagate_task_progress(waiter);
+    if (woke) propagate_locked(waiter);
     return woke;
 }
 
-static void propagate_task_progress(AsheIoTaskId task) {
+/* The caller holds the runtime's wake_lock. Calls no user code and never blocks on
+ * anything but group mutexes. */
+static void propagate_locked(AsheIoTaskId task) {
     if (!task.valid || task.slot >= task.group->count) return;
     AsheIoQueue *group = task.group;
     AsheIoTaskId waiter = {0};
@@ -459,7 +495,7 @@ static void propagate_task_progress(AsheIoTaskId task) {
     AsheIoSlot *entry = &group->slots[task.slot];
     if (entry->state == ASHE_IO_READY || entry->state == ASHE_IO_COMPLETE) {
         waiter = entry->waiter;
-        entry->waiter = (AsheIoTaskId){0};
+        if (waiter.valid) drop_registration(waiter);
     }
     if (task.slot != 0) {
         AsheIoSlot *owner_entry = &group->slots[0];
@@ -475,9 +511,35 @@ static void propagate_task_progress(AsheIoTaskId task) {
         parent = group->parent_task;
     }
     if (pthread_mutex_unlock(&group->mutex) != 0) fail();
+#ifdef ASHE_IO_TESTING
+    if (waiter.valid && test_propagate_hook != NULL) test_propagate_hook(waiter.group);
+#endif
     (void)wake_task_waiter(task, waiter);
-    if (owner.valid) propagate_task_progress(owner);
+    if (owner.valid) propagate_locked(owner);
     if (parent.valid) (void)wake_group_waiter(group, parent);
+}
+
+/* `task` names a group the caller keeps alive: its owner, or a producer that has
+ * not yet retired its operation there. That group keeps its runtime root alive. */
+static void propagate_task_progress(AsheIoTaskId task) {
+    if (!task.valid) return;
+    AsheIoQueue *root = task.group->runtime_root;
+    if (pthread_mutex_lock(&root->wake_lock) != 0) fail();
+    propagate_locked(task);
+    if (pthread_mutex_unlock(&root->wake_lock) != 0) fail();
+}
+
+/* Once this returns no propagation is inside the group and none can reach it
+ * again: no registration names it, and a child group, the only other way in, is
+ * destroyed before its parent. Costs the group's own slots. */
+static void withdraw_group(AsheIoQueue *queue) {
+    AsheIoQueue *root = queue->runtime_root;
+    if (pthread_mutex_lock(&root->wake_lock) != 0) fail();
+    for (uint32_t slot = 0; slot < queue->count; ++slot) {
+        drop_registration(task_id(queue, slot));
+        if (queue->slots[slot].waiter.valid) drop_registration(queue->slots[slot].waiter);
+    }
+    if (pthread_mutex_unlock(&root->wake_lock) != 0) fail();
 }
 
 static int32_t frame_slot_locked(AsheIoQueue *queue, const void *frame) {
@@ -640,6 +702,7 @@ void *ashe_io_queue_create(uint32_t count) {
     if (pthread_mutex_init(&queue->mutex, NULL) != 0 ||
         pthread_cond_init(&queue->changed, NULL) != 0) fail();
     if (!queue->parent_task.valid) {
+        if (pthread_mutex_init(&queue->wake_lock, NULL) != 0) fail();
         queue->runtime_root = queue;
         queue->bridge_owner = ashe_io_sink_create();
         if (queue->bridge_owner == 0) fail();
@@ -669,6 +732,7 @@ void ashe_io_queue_destroy(void *opaque) {
     while (!all_operations_released_locked(queue))
         wait_for_sink_progress(queue);
     if (pthread_mutex_unlock(&queue->mutex) != 0) fail();
+    withdraw_group(queue);
     AsheIoQueue *root = queue->runtime_root;
     for (uint32_t slot = 0; slot < queue->count; ++slot) unbind_frame(queue, slot);
     if (ashe_io_sink_group_destroy(queue->bridge_owner, queue->bridge_group) != 0) fail();
@@ -716,6 +780,7 @@ void ashe_io_queue_destroy(void *opaque) {
     if (pthread_cond_destroy(&queue->changed) != 0 ||
         pthread_mutex_destroy(&queue->mutex) != 0) fail();
     if (current_task.group == queue) current_task = queue->parent_task;
+    if (queue == root && pthread_mutex_destroy(&queue->wake_lock) != 0) fail();
     free(queue->ready);
     free(queue->slots);
     free(queue);
@@ -1299,6 +1364,8 @@ bool ashe_io_prepare_park(void *waiter_frame, void *awaited_frame) {
         if (pthread_mutex_unlock(&group->mutex) != 0) fail();
 
         require_owner(awaited.group);
+        AsheIoQueue *root = group->runtime_root;
+        if (pthread_mutex_lock(&root->wake_lock) != 0) fail();
         if (pthread_mutex_lock(&awaited.group->mutex) != 0) fail();
         AsheIoSlot *awaited_entry = &awaited.group->slots[awaited.slot];
 #ifdef ASHE_IO_TESTING
@@ -1307,10 +1374,9 @@ bool ashe_io_prepare_park(void *waiter_frame, void *awaited_frame) {
 #endif
         bool awaited_waiting = awaited_entry->state == ASHE_IO_WAITING ||
                                awaited_entry->state == ASHE_IO_CANCEL_REQUESTED;
-        if (awaited_waiting) {
-            awaited_entry->waiter = waiter;
-        }
+        if (awaited_waiting) register_waiter(awaited, waiter);
         if (pthread_mutex_unlock(&awaited.group->mutex) != 0) fail();
+        if (pthread_mutex_unlock(&root->wake_lock) != 0) fail();
 
         if (pthread_mutex_lock(&group->mutex) != 0) fail();
         entry = &group->slots[waiter.slot];
