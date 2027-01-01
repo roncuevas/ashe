@@ -158,6 +158,12 @@ The work packages below are independent proposals. No unit depends on an uninteg
 | A12 | Specify informative runtime trap diagnostics in Debug and Release | Cross-cutting diagnostics/runtime work using current trap paths, source provenance and runtime/FFI boundaries; independent of cleanup representation | CORE + CLI, with runtime/FFI review | P1 | Missing context hides the failing operation; eager formatting, absolute paths or FFI reporting can add cost or expose source details | Define stable internal reason/location data, cold reporting path, successful-path cost checks, path-privacy policy, output preservation and initially unstable format; positive/negative runtime tests in Debug/Release, concurrent trap output, and FFI boundary cases | Direction approved; format, privacy/location policy and implementation need approval. Complete when policy and finite test matrix are reviewable. |
 | A13 | Investigate superlinear LLVM backend cost in coroutine resume functions | [A2 evidence](research/A2_CLEANUP_LINUX_BASELINE.md); independent of the A3 representation choice | CORE | P1 (provisional, pending roadmap reconciliation) | Treating a diagnostic such as disabling MachineScheduler as a fix; attributing a toolchain cost to Ashe lowering | Minimal reproduction outside Ashe; repeated per-pass attribution; large vs small functions; drop-glue outlining; resume splitting; compatible LLVM versions; possible upstream report with the reproduction | Candidate only. Investigation and backend changes are not started or approved. |
 
+A3 status: corrections A3-FIX-01 to A3-FIX-10 are integrated; the representation choice
+is still open and no production change of it is approved. Current blockers, criteria and
+the limits of variant D are in [`A3_REEVALUATION.md`](research/A3_REEVALUATION.md).
+A3-PROTOTYPE-02 stays an investigation of the general representation (scope tree,
+persistent DAG, explicit CFG or hybrid).
+
 #### Decision and finding traceability
 
 | Direction / finding | Candidate unit(s) | Scope boundary |
