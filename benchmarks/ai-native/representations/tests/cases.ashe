@@ -1,0 +1,107 @@
+//! Documentation of the file: ñ, 漢字, 🦀.
+import Geometry.Point
+import Text
+
+// A free comment, separated by an empty line.
+
+public typealias Id = Int
+package protocol Identifiable {
+    var id: Int { get }
+}
+private struct User: Identifiable {
+    id: Id, // trailing on a field
+    name: String,
+}
+public enum Shape {
+    // leading on a case
+    case square(Int)
+    case unknown
+}
+foreign "C" from "m" {
+    fn labs(_ value: Int) -> Int
+}
+@export(abi: "C", name: "ashe_twice")
+public fn twice(value: Int) -> Int = value * 2
+fn pick<T: Identifiable>(of value: own T) -> Int = value.id
+fn change(value: borrow mutable Int, other: copy Int) {
+    value = value + other
+}
+async fn later(value: own Int) throws Shape -> Int {
+    return value
+}
+
+fn main() {
+    const text = """
+    first "line" // not a comment
+      second \(1 + 2)
+    """
+    const emoji = 'é'
+    const real = 3.5
+    var total = 0 // counts
+    const pair = (1, (2, 3))
+    print(pair.1.0)
+    const (left, _) = pair
+    const list = [1, 2, 3]
+    print(list[0] otherwise 0)
+    if total == 0 || total != 1 {
+        total = +1
+    } else {
+        total = !(total <= 2 && total >= ~0) or false
+        total = 1 ^ 2 | 3 & 4 << 1 >> 1 % 5 / 2 - 1
+    }
+    if const value = maybe {
+        print(value ?? 0, nil)
+    }
+    while total < 10 {
+        total = total + 1
+        if total > 5 {
+            break
+        }
+        continue
+    }
+    do {
+        total = total - 1
+    } while total > 0
+    for i in 0..<10 {
+        print(i)
+    }
+    for i in 0...10 {
+        print(i)
+    }
+    for item in list {
+        print(item)
+    }
+    switch shape {
+    case .square(side):
+        print(side) // inside a case
+        print(side)
+    default:
+        print(0)
+    }
+    switch shape {
+    case _:
+        return
+    }
+    do {
+        const answer = try later(1)
+        throw Shape.unknown
+    } catch error {
+        print("error \(error)")
+    }
+    taskgroup {
+        async const first = later(1)
+        task {
+            print(await first)
+        }
+    }
+    concurrent {
+        print(unsafe { labs(-42) })
+    }
+    const wide: Array<Array<Int>> = [
+        [1], // mid expression
+        // own line in a list
+        [2],
+    ]
+    const user = User(id: 7, name: "Ada")
+}
+// after everything
