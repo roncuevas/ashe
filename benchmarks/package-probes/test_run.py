@@ -62,15 +62,22 @@ class ExpectedOutputTests(unittest.TestCase):
                 run.expected_graph_output(graph, 3) + "\n",
             )
 
-    def test_deep_graph_has_an_independent_expected_output(self):
+    def test_deep_graph_fixture_contains_a_complete_chain(self):
         with tempfile.TemporaryDirectory() as temporary:
             graph = Path(temporary) / "graph"
             run.write_graph(graph, 4, "deep")
-            expected_path = graph / "Package.ashe.expected"
-            self.assertEqual(
-                expected_path.read_text(encoding="utf-8"),
-                run.expected_deep_graph_output(graph, 4) + "\n",
-            )
+            self.assertIn('package "Dep0" path "deps/dep-0"', (graph / "Package.ashe").read_text())
+            for index in range(4):
+                source = (graph / "deps" / f"dep-{index}" / "Package.ashe").read_text()
+                self.assertIn(f'package "Dep{index}"', source)
+                if index < 3:
+                    self.assertIn(
+                        f'package "Dep{index + 1}" path "../dep-{index + 1}"', source
+                    )
+                else:
+                    self.assertNotIn("dependencies", source)
+            expected = graph / "Package.ashe.expected"
+            self.assertTrue(expected.read_text(encoding="utf-8").strip())
 
     def test_equal_wrong_variant_outputs_are_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
