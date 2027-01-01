@@ -39,6 +39,10 @@ Executables retain the existing synchronous `main`; `async main()` is not part o
 
 A `Future` has one owner. `const d = c` (or `var`) moves it: `d` owns the future and `c` can no longer be used. The handle of an `async const` child can move only to a new `const` or `var` in the same block of its `taskgroup`, and the task stays in the group. Assigning a child's handle, storing it in a tuple or array, capturing it, returning it or passing it to an `own` parameter is rejected for now. See [`research/A3_FIX_05_FUTURE_OWNERSHIP.md`](research/A3_FIX_05_FUTURE_OWNERSHIP.md).
 
+An `unsafe` block changes no ownership rule. Its value goes to whatever uses the block, so a value that holds a future (`Future`, or an `Optional`, `Array` or tuple containing one) moves out of it: after `await unsafe { f }`, `f` can no longer be used. An element or member of a binding cannot leave a block that way; that would be a partial move.
+
+A use that takes no ownership may read an element of a temporary array or tuple in place: `await [ready()][0]`, `await (first(), second()).1`, a borrowed argument, `.count` or a further member. The aggregate keeps the handle and is destroyed after the use. `await` does this only when the result holds no future, so that it stays repeatable; otherwise it consumes the handle. Keeping the element (binding, returning, passing it as `own`, or a consuming `await`) needs it extracted from the temporary, which is not implemented yet and is refused. Unconstrained generic `T` is unchanged. This limit to values that hold a future is incremental, not the final transfer rule; see [`research/A3_207_SCOPE.md`](research/A3_207_SCOPE.md).
+
 For memory safety, the current semantic implementation rejects `borrow` and `borrow mutable` parameters on async functions until lifetimes can be proven across suspension. Use `own` to transfer a value into a future, or `copy` for a `Copyable` value. This is an implementation restriction pending async lifetime analysis.
 
 `concurrent { ... }` has exactly the same semantics as `taskgroup { ... }`:

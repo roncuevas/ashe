@@ -1,4 +1,6 @@
 use super::*;
+use crate::function_core::holds_future;
+use crate::function_lending::is_lendable_element;
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     pub(super) fn emit_cancel_future_frame(&mut self, frame: &str, future_type: &Type, span: Span) {
@@ -82,10 +84,20 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
 
         let output_type = output_type.as_ref().clone();
         let failure_type = failure_type.as_deref().cloned();
-        let future = self.expression(future_expression);
+        // A repeatable await only reads the handle, so an element of a temporary
+        // is read in place. A result holding a future is consumed by the await,
+        // which needs the element extracted.
+        let lent = is_lendable_element(future_expression) && !holds_future(&output_type);
+        let (future, lent_from) = if lent {
+            self.temporary_cleanup_scopes
+                .push(TemporaryCleanupScope::default());
+            self.lend(future_expression)
+        } else {
+            (self.expression(future_expression), None)
+        };
         // Registered before the awaited future's owner, which is dropped first.
         let held_temporaries = self.hold_temporaries_across_suspension();
-        let temporary_owner = if future_expression.ownership == ValueOwnership::Owned {
+        let temporary_owner = if !lent && future_expression.ownership == ValueOwnership::Owned {
             let name = format!("__ashe_await_temporary_{}", self.next_value);
             let slot = self.stack_slot("ptr");
             let _ = writeln!(self.output, "  store ptr {}, ptr {slot}", future.operand);
@@ -296,6 +308,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     path: Vec::new(),
                 });
             }
+            if lent {
+                self.finish_loan(lent_from);
+            }
             return Value {
                 type_: Type::Unit,
                 operand: String::new(),
@@ -312,8 +327,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         // A temporary future is awaited once, so a result with a single owner
         // moves out of it, as from a `Move`, instead of being retained.
         let transfers_result = matches!(future_expression.kind, ExpressionKind::Move(_))
-            || (future_expression.ownership == ValueOwnership::Owned
-                && crate::function_core::holds_future(&output_type));
+            || (future_expression.ownership == ValueOwnership::Owned && holds_future(&output_type));
         if transfers_result {
             let consumed_slot = self.temp();
             let _ = writeln!(
@@ -337,6 +351,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 span,
                 path: Vec::new(),
             });
+        }
+        if lent {
+            self.finish_loan(lent_from);
         }
         Value {
             type_: output_type,

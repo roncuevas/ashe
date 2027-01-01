@@ -163,6 +163,15 @@ async fn holds_and_awaits() -> Int {{
     }}
     return 0
 }}
+async fn lent_element() -> Int {{
+    return await [external([1]), external([2])][0]
+}}
+async fn lent_member() -> Int {{
+    return await (external([1]), external([2])).1
+}}
+async fn lent_index() -> Int {{
+    return await [external([1])][await external([7]) - 14]
+}}
 async fn holder() -> Int {{
     const f = external([70])
     const h = f
@@ -247,6 +256,39 @@ fn a_cancelled_await_of_a_temporary_releases_its_argument() {
         "async const c = awaits_a_temporary()\n async const broken = fail()",
         "drop 7\ndrop array\ndrop 1\ncancelled\n1\n",
     );
+}
+
+/// An element of a temporary, and the aggregate around it, across an external
+/// wake (#207).
+#[test]
+fn an_external_wake_completes_an_await_on_a_temporary_element() {
+    with_external_wake(
+        "async const c = lent_element()\n print(await c)",
+        "drop 1\ndrop array\ndrop 2\n8\n0\n1\n",
+    );
+    with_external_wake(
+        "async const c = lent_member()\n print(await c)",
+        "drop 2\ndrop 1\n9\n0\n1\n",
+    );
+    with_external_wake(
+        "async const c = lent_index()\n print(await c)",
+        "drop 7\ndrop 1\ndrop array\n8\n0\n1\n",
+    );
+}
+
+#[test]
+fn cancellation_releases_a_temporary_whose_element_is_awaited() {
+    for (child, stdout) in [
+        ("lent_element", "drop 1\ndrop array\ndrop 2\ncancelled\n1\n"),
+        ("lent_member", "drop 2\ndrop 1\ncancelled\n1\n"),
+        // Suspended in the index: nothing has been read from the array yet.
+        ("lent_index", "drop 7\ndrop array\ndrop 1\ncancelled\n1\n"),
+    ] {
+        with_external_wake(
+            &format!("async const c = {child}()\n async const broken = fail()"),
+            stdout,
+        );
+    }
 }
 
 #[test]
