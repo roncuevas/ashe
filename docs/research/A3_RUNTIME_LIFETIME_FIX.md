@@ -85,10 +85,17 @@ The two batches ran one after the other.
 ## What this closes
 
 - **#129**: its report and acceptance (a forced-order test, TSan clean after the fix,
-  Linux and macOS) are covered; the Linux part depends on the CI run of this change.
-- **#214**: the same missing protection. Its exact stack (the write in
-  `ashe_io_queue_finish`) was not forced separately; that it is a reused address of a
-  destroyed group is an inference.
+  Linux and macOS) are covered; see the Linux section.
+- **#214**: the unforced control on `main` produced reports with the issue's signature:
+  the 4-byte read at `wake_task_waiter` line 421 against the write at
+  `ashe_io_queue_finish` line 1125, under the same mutex identity (3 saved reports). That
+  is a later run with the same functions and lines, **not the original trace**. The forced
+  order does not produce it (under TSan it aborts 20 of 20, locking a destroyed mutex),
+  so the cause stays inferred: the address of a destroyed group is reused while the
+  producer still holds it. With the fix, 0 reports in 4000 runs.
+
+The evidence supports closing both after integration and verification on `main`, with
+that caveat recorded on #214; no separate follow-up is needed unless the report returns.
 
 Neither issue should be closed before the change is integrated and verified.
 
@@ -145,8 +152,32 @@ and sequential. Paired medians of candidate over base stay within 0.96–1.04 fo
 span, process CPU and peak RSS. Single-operation runs vary up to 1.3 between runs, on
 both sides of 1. No regression found. This exercises owner-thread completion only.
 
+## Accepted cost
+
+The owner accepted the regressions above for this change only. It does not change Ashe's
+performance criteria or the A3 thresholds. The follow-up is
+[`A3_RUNTIME_WAKE_CONTENTION.md`](A3_RUNTIME_WAKE_CONTENTION.md) (#234).
+
+## Linux
+
+CI runs the scenarios on Ubuntu 24.04 and Fedora 44: ASan+UBSan and TSan, `-O0` and
+`-O2`, 50 stress rounds. It also runs the Tokio provider tests.
+
+**Deterministic reproduction on Linux.** A temporary branch ran the same scenarios
+against `main`'s runtime plus the test hook (CI run 53104876729, not merged). On both
+distributions, under ASan+UBSan at `-O0`, the six lifetime scenarios failed with
+`heap-use-after-free` and the two controls passed. Under TSan at `-O0`,
+`destroy_during_wake` and `cancel_waiter_during_wake` reported `heap-use-after-free`;
+`destroy_before_wake` and `destroy_after_waiting_again` failed the fixture's check that no
+wake reaches the destroyed waiter; `stress_runtimes` reported on both, `stress` on Fedora
+only. `-O2` did not run in the control: the test stops after the first optimization level
+with failures. With the fix, every scenario passes at both levels.
+
+Not done on Linux: the 4000-run stress of the original program, and any performance
+measurement.
+
 ## Limits
 
-- Linux: only what CI runs. The perf numbers are macOS only.
+- The perf numbers are macOS only.
 - The interleaving is forced for the reproduced paths, not exhaustively explored.
 - Producer retirement ordering is a contract, not checked by the runtime.
