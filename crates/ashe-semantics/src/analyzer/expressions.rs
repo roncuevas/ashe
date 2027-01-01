@@ -791,6 +791,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                             let name_span = member_name_span(target, expression);
                             self.protocol_property_type(&name, member, expression.span, name_span)
                         }
+                        Some(Type::GenericStruct(application)) => {
+                            self.generic_instance_field_type(*application, member, expression.span)
+                        }
                         Some(actual) => {
                             self.error(
                                 SemanticErrorKind::InvalidOperands {

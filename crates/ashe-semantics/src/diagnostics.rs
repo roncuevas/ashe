@@ -144,6 +144,13 @@ pub enum SemanticErrorKind {
         struct_name: String,
         field_name: String,
     },
+    /// A field read on a generic struct instance that CORE-3c-3.3 does not enable yet: a
+    /// managed, nested, composite or type-parameter field, or any read of a template.
+    /// Temporary: it is removed when instance layout and ownership exist (CORE-3c-4).
+    GenericFieldUnsupported {
+        type_: Type,
+        field_name: String,
+    },
     DuplicateStructInitializerField(String),
     MissingStructFields(Vec<String>),
     RecursiveStruct(String),
@@ -478,6 +485,9 @@ impl SemanticError {
                 struct_name,
                 field_name,
             } => format!("struct `{struct_name}` has no field `{field_name}`"),
+            SemanticErrorKind::GenericFieldUnsupported { type_, field_name } => format!(
+                "field `{field_name}` of `{type_}` is not supported yet: only scalar fields of concrete generic struct instances can be read"
+            ),
             SemanticErrorKind::DuplicateStructInitializerField(name) => {
                 format!("struct field `{name}` is initialized more than once")
             }

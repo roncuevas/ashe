@@ -17,6 +17,19 @@ pub(crate) fn analyze_with_unique_instance_limit(
     analyzer.run()
 }
 
+/// Test hook: analyzes with a substitution budget of `limit` units in every context, to
+/// measure how much substitution work a program needs. Production never calls it.
+#[cfg(test)]
+pub(crate) fn analyze_with_substitution_work_limit(
+    source: &str,
+    program: &Program,
+    limit: usize,
+) -> Result<Analysis, Vec<SemanticError>> {
+    let mut analyzer = Analyzer::new(source, program, true);
+    analyzer.generic_structs.substitution_work_limit = limit;
+    analyzer.run()
+}
+
 /// Test hook: analyzes with a replacement specialization digest, to force
 /// name collisions. Production code never calls it.
 #[cfg(test)]
@@ -124,6 +137,7 @@ mod expressions;
 mod ffi;
 mod generic_calls;
 mod generic_expansion;
+mod generic_fields;
 mod generic_struct_literals;
 mod generic_structs;
 mod generics;
