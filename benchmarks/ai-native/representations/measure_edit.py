@@ -46,6 +46,44 @@ def request(path: Path, ids: list[int]) -> bytes:
     return json.dumps({"version": 1, "file": str(path), "digest": digest, "operations": operations}).encode()
 
 
+def digest(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def edited(source: bytes, occurrences: list[int]) -> bytes:
+    """The file with those occurrences of the statement rewritten, worked out
+    here and not taken from the tool."""
+    parts = source.split(EDITED.encode())
+    if not all(0 <= at < len(parts) - 1 for at in occurrences):
+        raise SystemExit("the fixture has fewer statements than the request edits")
+    joined = [NEW.encode() if at in occurrences else EDITED.encode() for at in range(len(parts) - 1)]
+    return b"".join(part + word for part, word in zip(parts, joined + [b""]))
+
+
+def verify_applied(output: bytes, source: bytes, occurrences: list[int]) -> None:
+    expected = edited(source, occurrences)
+    response = json.loads(output)
+    wanted = {"status": "applied", "source": expected.decode(), "digestBefore": digest(source),
+              "digestAfter": digest(expected), "removedComments": [], "adjustments": []}
+    wrong = [key for key, value in wanted.items() if response.get(key) != value]
+    lines = [number for number, line in enumerate(expected.decode().splitlines(), 1) if line.strip() == NEW]
+    changed = [(row.get("firstLine"), row.get("lastLine")) for row in response.get("changed", [])]
+    if wrong or changed != [(line, line) for line in lines]:
+        raise SystemExit(f"apply: not the expected result: {wrong or 'changed'}")
+
+
+def verify_view(output: bytes, path: Path, source: bytes, whole: bool) -> None:
+    """The header, then lines of the file behind their margins: all of them, or
+    one run of them."""
+    rows = output.decode().split("\n")
+    header, body = rows[:2], [row.partition("\t")[2] for row in rows[2:-1]]
+    lines = source.decode().split("\n")[:-1]
+    found = body == lines if whole else bool(body) and any(
+        lines[at:at + len(body)] == body for at in range(len(lines)))
+    if header != [f"file: {path}", f"digest: {digest(source)}"] or not found:
+        raise SystemExit("view: not the expected result")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ashe", type=Path, required=True)
@@ -65,6 +103,8 @@ def main() -> int:
             assert len(ids) == count, (label, len(ids))
             one, many = Path(work) / f"{label}-1.json", Path(work) / f"{label}-64.json"
             one.write_bytes(request(path, [ids[count // 2]]))
+            # Which occurrences of the statement each request names.
+            chosen = {"apply": [count // 2]}
             planned = {
                 "check": [str(ashe), "check", str(path)],
                 "fmt": [str(ashe), "fmt", "--check", str(path)],
@@ -73,12 +113,17 @@ def main() -> int:
                 "apply": [str(tool), "apply", str(path), str(one)],
             }
             if count >= 64:
-                many.write_bytes(request(path, ids[:: count // 64][:64]))
+                chosen["apply-64"] = list(range(0, count, count // 64))[:64]
+                many.write_bytes(request(path, [ids[at] for at in chosen["apply-64"]]))
                 planned["apply-64"] = [str(tool), "apply", str(path), str(many)]
             expected = {key: run(argv)["stdout"] for key, argv in planned.items()}
-            for key in planned:
-                if key.startswith("apply") and b'"status":"applied"' not in expected[key]:
-                    raise SystemExit(f"{label} {key}: {expected[key][:500]!r}")
+            source = path.read_bytes()
+            for key, occurrences in chosen.items():
+                verify_applied(expected[key], source, occurrences)
+            verify_view(expected["view"], path, source, whole=True)
+            verify_view(expected["view-declaration"], path, source, whole=False)
+            if expected["check"] != f"Checked {path}\n".encode() or expected["fmt"]:
+                raise SystemExit(f"{label}: `ashe` did not answer as expected")
             samples: dict[str, list] = {key: [] for key in planned}
             keys = list(planned)
             for round_ in range(args.rounds):

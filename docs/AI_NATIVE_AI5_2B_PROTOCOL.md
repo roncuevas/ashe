@@ -353,6 +353,8 @@ macOS ARM64, `rustc` 1.100.1, release builds, Apple Silicon host shared with oth
 | `view` minus `fmt --check`, ms, 16x | 2.0 | 0.07 [-3.14, 3.10] inconclusive | -0.79 [-5.92, 3.04] inconclusive |
 | `view` minus `fmt --check`, ms, 1x | 2.0 | -0.54 [-0.76, -0.03] met | -0.32 [-2.65, 2.38] inconclusive |
 
+Review found that the harness of both campaigns took the first response of `apply` as its oracle and only looked for `"status":"applied"`. It now works out the expected source and digests itself and checks the views. Run once for the outputs alone on the same fixtures, the tool passes; the campaigns were not repeated. The binary checked differs from the measured one by a source comment.
+
 **Not met on the 12,801-line file:**
 
 - Peak memory, first campaign: 1.54x, **budget exceeded**.
