@@ -1,6 +1,6 @@
-# Representations (experimental, AI-5.2a)
+# Representations (experimental, AI-5.2)
 
-The bridge between Ashe tokens and human source of [`docs/AI_NATIVE_AI5_2_DESIGN.md`](../../../docs/AI_NATIVE_AI5_2_DESIGN.md). It is outside the compiler's workspace: `ashe` never links it, and no syntax, command or format of the product changes. No agent representation is implemented here.
+The bridge between Ashe tokens and human source of [`docs/AI_NATIVE_AI5_2_DESIGN.md`](../../../docs/AI_NATIVE_AI5_2_DESIGN.md) (AI-5.2a), and edits by node handle of [`docs/AI_NATIVE_AI5_2B_PROTOCOL.md`](../../../docs/AI_NATIVE_AI5_2B_PROTOCOL.md) (AI-5.2b). It is outside the compiler's workspace: `ashe` never links it, and no syntax, command or format of the product changes. No agent representation is implemented here.
 
 ```text
 cargo run --manifest-path benchmarks/ai-native/representations/Cargo.toml -- print FILE.ashe
@@ -11,6 +11,18 @@ cargo run ... -- check ORIGINAL.ashe CONVERTED.ashe
 - `print` writes Ashe tokens, in any layout, as human source.
 - `compact` writes the same tokens and comments in the fewest bytes.
 - `check` says whether two files have the same tokens, comments and comment owners, node kinds and syntax tree. `print` and `compact` run it on their own output and write nothing if it fails.
+
+## `view` and `apply`
+
+```text
+cargo run ... -- view FILE.ashe [--declaration NAME | --node ID --digest DIGEST]
+cargo run ... -- apply FILE.ashe REQUEST.json|-
+```
+
+- `view` writes `file:` and `digest:`, then each line as its handles (`#id:kind`), a tab and the original line. `NAME` is a top-level declaration or `Type.member`.
+- `apply` reads a version 1 request with `replace`, `insert` and `delete`, and writes the JSON response. It never writes `FILE`: the new text is in the response, and only when every check passes. A rejection exits 1.
+
+Limits: one file without `import`; 1 to 64 operations; a file with a comment inside a string interpolation is refused (#218); untrusted input is not safe (#139); diagnostics carry no `semantic.*` code, unlike the CLI's; inserted lines are indented with the anchor's indentation and, inside a new block, with four spaces even in a file that uses tabs.
 
 ## Layout policy of `print`
 
@@ -34,5 +46,7 @@ The line rule is an exhaustive match over `NodeKind`, and the coverage test list
 
 ```text
 cargo test --manifest-path benchmarks/ai-native/representations/Cargo.toml --locked
+ASHE=$PWD/target/release/ashe cargo test --manifest-path benchmarks/ai-native/representations/Cargo.toml --locked --lib -- --ignored parity
+python3 benchmarks/ai-native/representations/measure_edit.py --ashe target/release/ashe --tool benchmarks/ai-native/representations/target/release/ashe-representations --output OUT.json
 python3 benchmarks/ai-native/representations/measure.py --ashe target/release/ashe --tool benchmarks/ai-native/representations/target/release/ashe-representations --output OUT.json
 ```
