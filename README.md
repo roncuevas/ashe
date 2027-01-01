@@ -451,7 +451,7 @@ Current v0.9 work includes private provider integration and bounded HTTP experim
 
 ## AI-Native design
 
-Ashe is intended to support tools and agents through compiler-owned semantic information, not only through text that happens to be readable by a model. The human Ashe source is the implemented language representation. AI-5.2 evaluates whether any additional agent-oriented representation is useful; no second representation, grammar, or frontend has been selected or implemented.
+Ashe is intended to support tools and agents through compiler-owned semantic information, not only through text that happens to be readable by a model. Ashe will have a second, complete representation designed for agents, complementary to the human one; see [ADR-005](docs/AI_NATIVE_ROADMAP.md#adr-005-a-second-agent-oriented-representation-is-required). The human `.ashe` source remains the official representation and the only one implemented. The second one's grammar, format and mechanisms depend on experimental evidence: nothing is selected or implemented.
 
 The current compiler accepts human Ashe source and produces a shared semantic/type analysis for lowering. Structured JSON queries (`symbols`, `references`, `types`, and `context`) and structured diagnostics are implemented. The loader resolves sources and module graphs independently of query clients. The target architecture leaves room for replaceable frontends and external editor/agent clients, but these are architectural directions, not all shipped capabilities.
 
@@ -463,12 +463,12 @@ Human Ashe source → lexer → parser / AST → semantic analysis → typed IR 
 Loader / package graph ───────────────────────┘
 ```
 
-**Possible target, pending evidence and decisions:**
+**Target; the agent representation's form is pending evidence:**
 
 ```text
-Human source ── candidate frontend ─┐
+Human source ────── human frontend ─┐
                                     ├─ source/node correspondence ─┐
-Candidate agent representation ─────┘                              ▼
+Agent representation (unselected) ──┘                              ▼
                                                      shared semantic model
                                                    (names, types, ownership,
                                                     diagnostics, module graph)
@@ -480,7 +480,7 @@ Candidate agent representation ─────┘                              �
 External tools and agents ── semantic queries / validated edits ──┘
 ```
 
-A candidate agent representation is explicitly optional pending the AI-5.2/5.4 evidence and later authorization. If one is pursued, token correspondence and semantic equivalence are separate from textual reversibility: layout-changing conversion can preserve token sequence and meaning while changing whitespace/comments placement; byte-identical output is promised only for a canonical form's own round trip. See the [AI-5.2 design](docs/AI_NATIVE_AI5_2_DESIGN.md#6-equivalence).
+That the agent representation will exist is decided; which grammar and format it takes is not, and implementing one needs its own authorization. Both representations share one semantic authority, language model and backend, and the agent tooling stays optional, modular and offline, with no required AI dependency: the compiler works without it. Structured queries, node handles, structured edits, minification and semantic views complement the second representation and do not replace it. Token correspondence and semantic equivalence are separate from textual reversibility: layout-changing conversion can preserve token sequence and meaning while changing whitespace/comments placement; byte-identical output is promised only for a canonical form's own round trip. See the [AI-5.2 design](docs/AI_NATIVE_AI5_2_DESIGN.md#6-equivalence).
 
 ```bash
 ashe symbols --format json-min --max-response 4096 .
@@ -490,7 +490,7 @@ ashe context --format json . --file Sources/main.ashe --offset 0 --budget 4096
 ashe check main.ashe --diagnostics json
 ```
 
-The first four commands assume a package root and use placeholders where a selected symbol or byte offset is needed. [`CLI.md`](docs/CLI.md) contains JSON examples and query semantics. The aim is to let a tool ask for relevant declarations, types, references, and dependency context instead of sending an entire repository into every task. Semantic edits should be traceable to source spans and validated by the compiler. Semantic equivalence means a conversion preserves the program's tokens and meaning; textual reversibility means it restores the exact original bytes. Layout-changing conversions may satisfy the first without satisfying the second. External interfaces such as MCP/LSP exposure and any additional frontend are future capabilities, not current product features. `ashe fmt` exists but does not yet reflow layout.
+The first four commands assume a package root and use placeholders where a selected symbol or byte offset is needed. [`CLI.md`](docs/CLI.md) contains JSON examples and query semantics. The aim is to let a tool ask for relevant declarations, types, references, and dependency context instead of sending an entire repository into every task. Semantic edits should be traceable to source spans and validated by the compiler. Semantic equivalence means a conversion preserves the program's tokens and meaning; textual reversibility means it restores the exact original bytes. Layout-changing conversions may satisfy the first without satisfying the second. External interfaces such as MCP/LSP exposure and the agent representation's frontend are future capabilities, not current product features. `ashe fmt` exists but does not yet reflow layout.
 
 ## Compiler architecture
 
@@ -559,7 +559,7 @@ For contributor validation, select the same toolchain explicitly: `cargo +1.100.
 | Concurrency | Async/await and task groups work in a bounded subset. Actors, channels, timeouts, and parallel CPU constructs remain future work. |
 | Packages | Local package graphs, manifests, deterministic lockfiles, tests, and bundled standard modules are implemented. No registry or remote dependency resolution exists. |
 | Interoperability | Scalar C ABI, a bounded Rust adapter workflow, and a bounded macOS Swift consumer path exist. General foreign API import, iOS packaging, and Kotlin/Android support are future goals. |
-| AI-Native | JSON semantic queries and structured diagnostics exist. Candidate additional representations and external editor/agent interfaces remain under evaluation or design. |
+| AI-Native | JSON semantic queries and structured diagnostics exist. The agent representation is required and not yet designed or implemented; external editor/agent interfaces remain under design. |
 | v0.9 | Several integrated slices have bounded GO decisions, but the stage has no global technical GO. |
 
 Technical GO records completion of a bounded engineering gate; it does not declare a public release, stable ABI, production readiness, or completion of the full roadmap. [`STATUS.md`](docs/STATUS.md) and [`ROADMAP.md`](docs/ROADMAP.md) are authoritative and may evolve independently from this overview.
@@ -570,7 +570,7 @@ The long-term goal is a readable, statically typed native language with Ruby-lik
 
 Ashe's concurrency model is structured around async/await and task groups, with cooperative cancellation and typed error propagation. The project aims for an Ashe-owned runtime contract that can schedule work and coordinate I/O while connecting through replaceable providers. Tokio is one possible provider adapter; it is not the language runtime or the only possible provider. Package manifests and lockfiles already cover local dependencies; a broader dependency ecosystem and registry remain future work.
 
-Interoperability should let Ashe reuse established C and Rust libraries through reviewed wrappers and generated adapters, then grow Swift integration for Apple platforms and Kotlin integration for Android as ABI, ownership, packaging, and toolchain contracts are proven. AI-Native tooling should expose precise semantic queries and diagnostics to external tools, reduce unnecessary repository context, and validate proposed changes against the same compiler model. Multiple source representations remain candidates to evaluate, not a committed requirement.
+Interoperability should let Ashe reuse established C and Rust libraries through reviewed wrappers and generated adapters, then grow Swift integration for Apple platforms and Kotlin integration for Android as ABI, ownership, packaging, and toolchain contracts are proven. AI-Native tooling should expose precise semantic queries and diagnostics to external tools, reduce unnecessary repository context, and validate proposed changes against the same compiler model. A second, agent-oriented representation is a committed goal; its form is still under evaluation.
 
 ## Contributing
 

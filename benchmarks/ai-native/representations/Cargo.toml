@@ -1,0 +1,15 @@
+[package]
+name = "ashe-representations"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Experimental (AI-5.2). Outside the compiler's workspace: `ashe` never links it.
+[workspace]
+
+[dependencies]
+ashe-ast = { path = "../../../crates/ashe-ast" }
+ashe-fmt = { path = "../../../crates/ashe-fmt" }
+ashe-lexer = { path = "../../../crates/ashe-lexer" }
+ashe-parser = { path = "../../../crates/ashe-parser" }
