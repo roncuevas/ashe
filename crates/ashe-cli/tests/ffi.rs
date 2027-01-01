@@ -406,11 +406,10 @@ fn rejects_overlapping_c_module_and_library_paths() {
 #[test]
 fn swift_imports_generated_clang_module_and_calls_ashe_library() {
     let directory = TempDirectory::new();
+    let readme = common::markdown_file("README.md");
     let module = directory.0.join("AsheMath");
     let library = shared_library_path(&directory.0, "ashe_swift_fixture");
-    let source = SourceFile::new(
-        "@export(abi: \"C\", name: \"ashe_add\") public fn add(lhs: Int, rhs: Int) -> Int { return lhs + rhs }\n@export(abi: \"C\", name: \"ashe_scale\") fn scale(value: Float64) -> Float64 { return value * 2.0 }\n@export(abi: \"C\", name: \"ashe_flush\") fn flush() {}\nfn internal_helper() -> Int { return 99 }",
-    );
+    let source = SourceFile::new(&readme_example(&readme, "swift-exports"));
     let build = Command::new(env!("CARGO_BIN_EXE_ashe"))
         .arg("build")
         .arg(source.path())
@@ -438,11 +437,7 @@ fn swift_imports_generated_clang_module_and_calls_ashe_library() {
     let swift = directory.0.join("consumer.swift");
     let module_cache = directory.0.join("swift-module-cache");
     fs::create_dir_all(&module_cache).expect("create isolated Swift module cache");
-    fs::write(
-        &swift,
-        "import AsheMath\nprint(ashe_add(20, 22))\nprint(ashe_scale(1.25))\nashe_flush()\n",
-    )
-    .expect("write Swift consumer");
+    fs::write(&swift, readme_example(&readme, "swift-consumer")).expect("write Swift consumer");
     let executable = directory.0.join("swift-consumer");
     let compile = Command::new("swiftc")
         .arg("-module-cache-path")
@@ -477,4 +472,27 @@ fn swift_imports_generated_clang_module_and_calls_ashe_library() {
     );
     assert_eq!(run.stdout, b"42\n2.5\n");
     assert!(run.stderr.is_empty());
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn readme_example(readme: &str, marker: &str) -> String {
+    let marker = format!("<!-- ashe-doc-example: {marker} -->");
+    let after_marker = readme
+        .split_once(&marker)
+        .unwrap_or_else(|| panic!("README is missing example marker {marker}"))
+        .1;
+    let (_, after_fence) = after_marker
+        .split_once('\n')
+        .expect("README example marker has a following fence");
+    let (fence, rest) = after_fence
+        .split_once('\n')
+        .expect("README example has a fence header");
+    assert!(
+        fence.starts_with("```"),
+        "README marker points to a code fence"
+    );
+    rest.split_once("\n```")
+        .expect("README code fence is closed")
+        .0
+        .to_owned()
 }

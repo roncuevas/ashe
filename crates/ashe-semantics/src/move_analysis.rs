@@ -23,6 +23,9 @@ struct Local {
     task_block: Option<usize>,
     /// Where a future handle was last moved from this binding.
     handle_moved_at: Option<Span>,
+    /// An `async const` child can fail and no `await` has observed it yet, so
+    /// its group's join would deliver the error.
+    error_pending: bool,
 }
 
 impl Local {
@@ -33,6 +36,7 @@ impl Local {
             availability: Availability::Available,
             task_block: None,
             handle_moved_at: None,
+            error_pending: false,
         }
     }
 }
@@ -50,6 +54,7 @@ struct LoopFlow {
 }
 
 mod scopes;
+mod task_group;
 mod unsafe_block;
 
 struct MoveAnalyzer<'source> {
@@ -62,8 +67,9 @@ struct MoveAnalyzer<'source> {
     task_captures: HashMap<Span, Vec<super::TaskCapture>>,
     ownership_transfers: HashSet<Span>,
     error_states: Vec<Vec<HashMap<String, Local>>>,
-    /// `task` blocks an error can escape, as the type checker found them.
-    failing_tasks: HashSet<Span>,
+    /// `task` blocks an error can escape and expressions whose `Future` can
+    /// fail, as the type checker found them.
+    failing_children: HashSet<Span>,
     /// Whether the current `taskgroup` has one of them.
     failing_task: bool,
     loop_flows: Vec<LoopFlow>,
@@ -77,7 +83,7 @@ pub(super) fn analyze(
     single_use_futures: HashSet<Span>,
     future_values: HashSet<Span>,
     task_captures: &HashMap<Span, Vec<super::TaskCapture>>,
-    failing_tasks: HashSet<Span>,
+    failing_children: HashSet<Span>,
 ) -> (HashSet<Span>, Vec<SemanticError>) {
     let mut analyzer = MoveAnalyzer {
         source,
@@ -101,7 +107,7 @@ pub(super) fn analyze(
         task_captures: task_captures.clone(),
         ownership_transfers: HashSet::new(),
         error_states: Vec::new(),
-        failing_tasks,
+        failing_children,
         failing_task: false,
         loop_flows: Vec::new(),
         active_borrows: Vec::new(),
@@ -137,6 +143,13 @@ impl MoveAnalyzer<'_> {
     /// Returns true when execution can continue after this block.
     fn block(&mut self, block: &Block, locals: &mut HashMap<String, Local>) -> bool {
         let outer_names = locals.keys().cloned().collect::<HashSet<_>>();
+        let falls_through = self.block_statements(block, locals);
+        locals.retain(|name, _| outer_names.contains(name));
+        falls_through
+    }
+
+    /// [`Self::block`] without ending the scope of the block's bindings.
+    fn block_statements(&mut self, block: &Block, locals: &mut HashMap<String, Local>) -> bool {
         let mut falls_through = true;
         self.block_depth += 1;
         for statement in &block.statements {
@@ -146,7 +159,6 @@ impl MoveAnalyzer<'_> {
             falls_through = self.statement(statement, locals);
         }
         self.block_depth -= 1;
-        locals.retain(|name, _| outer_names.contains(name));
         falls_through
     }
 
@@ -391,18 +403,7 @@ impl MoveAnalyzer<'_> {
                 }
                 return false;
             }
-            Statement::TaskGroup { body, .. } => {
-                let enclosing = std::mem::take(&mut self.failing_task);
-                let mut child_locals = locals.clone();
-                self.block(body, &mut child_locals);
-                // A task's error arrives when its group joins.
-                if std::mem::replace(&mut self.failing_task, enclosing)
-                    && let Some(states) = self.error_states.last_mut()
-                {
-                    states.push(child_locals.clone());
-                }
-                *locals = child_locals;
-            }
+            Statement::TaskGroup { body, .. } => self.task_group(body, locals),
             Statement::Task { body, span } => {
                 let captures = self.task_captures.get(span).cloned().unwrap_or_default();
                 for capture in &captures {
@@ -424,7 +425,7 @@ impl MoveAnalyzer<'_> {
                     .map(|capture| (capture.name.clone(), Local::new(false, true)))
                     .collect();
                 let awaits = self.task_body(body, &mut task_locals);
-                let fails = self.failing_tasks.contains(span);
+                let fails = self.failing_children.contains(span);
                 self.failing_task |= fails;
                 // So a `catch` around the task alone is still analyzed.
                 if (awaits || fails)
@@ -547,6 +548,7 @@ impl MoveAnalyzer<'_> {
                 && let Some(local) = locals.get_mut(name)
             {
                 local.task_block = Some(self.block_depth);
+                local.error_pending = self.failing_children.contains(&initializer.span);
             }
             return;
         }
@@ -557,6 +559,10 @@ impl MoveAnalyzer<'_> {
         };
         let stays_in_group = task_block == Some(self.block_depth)
             && matches!(binding.pattern, BindingPattern::Name { .. });
+        // The new handle takes over the child's unobserved error.
+        let error_pending = stays_in_group
+            && matches!(&initializer.kind, ExpressionKind::Identifier(name)
+                if locals.get_mut(name).is_some_and(|local| std::mem::take(&mut local.error_pending)));
         if task_block.is_some() && !stays_in_group {
             let operation = if task_block == Some(self.block_depth) {
                 "destructure or discard it"
@@ -573,6 +579,7 @@ impl MoveAnalyzer<'_> {
             && let Some(local) = locals.get_mut(name)
         {
             local.task_block = task_block;
+            local.error_pending = error_pending;
         }
     }
 
@@ -684,6 +691,12 @@ impl MoveAnalyzer<'_> {
                     }
                 } else {
                     self.expression(value, locals);
+                }
+                // Whether it succeeds or fails, this `await` observes the error.
+                if let ExpressionKind::Identifier(name) = &value.kind
+                    && let Some(local) = locals.get_mut(name)
+                {
+                    local.error_pending = false;
                 }
                 if let Some(states) = self.error_states.last_mut() {
                     states.push(locals.clone());
@@ -930,6 +943,9 @@ impl MoveAnalyzer<'_> {
                 (true, true) => Availability::MaybeMoved,
                 (false, false) => Availability::Available,
             };
+            local.error_pending = paths
+                .iter()
+                .any(|path| path.get(name).is_some_and(|local| local.error_pending));
         }
         joined
     }

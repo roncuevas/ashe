@@ -1,0 +1,9 @@
+fn pick(_ n: Int) -> Int? { return n }
+fn take<T>(_ v: own T) -> Int { return 1 }
+fn run() -> Int {
+ const s = "o\(1)"
+ print(take(s))
+ if const s = pick(1) {} else { return 0 }
+ return take(s)
+}
+fn main() { print(run()) }

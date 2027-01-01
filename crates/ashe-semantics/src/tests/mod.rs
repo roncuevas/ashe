@@ -419,9 +419,13 @@ mod expressions_and_control_flow;
 mod ffi;
 #[path = "functions_and_errors.rs"]
 mod functions_and_errors;
+mod generic_aggregate_context;
 mod generic_call_context;
 mod generic_declarations;
 mod generic_expansion;
+mod generic_struct_constructors;
+mod generic_struct_contexts;
+mod generic_struct_identity;
 #[path = "generics_protocols.rs"]
 mod generics_protocols;
 mod integer_kinds;

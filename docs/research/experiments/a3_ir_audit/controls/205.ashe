@@ -1,0 +1,8 @@
+async fn ready() -> Int { return 7 }
+async fn run() -> Int {
+ const f = ready()
+ const g = unsafe { f }
+ return await g
+}
+fn main() { taskgroup { async const r = run()
+ print(await r) } }

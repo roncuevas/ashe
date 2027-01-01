@@ -9,6 +9,7 @@
 
 use std::path::Path;
 use std::sync::OnceLock;
+use std::sync::atomic::AtomicUsize;
 
 use ashe_ast::Span;
 use ashe_loader::{
@@ -66,6 +67,8 @@ pub struct Snapshot {
     /// recorded.
     pub(crate) files: Vec<SourceFile>,
     module_order: OnceLock<Vec<usize>>,
+    pub(crate) type_query_count: AtomicUsize,
+    pub(crate) type_span_order: OnceLock<Vec<Span>>,
 }
 
 impl Snapshot {
@@ -137,6 +140,8 @@ impl Snapshot {
                 resolved.files
             },
             module_order: OnceLock::new(),
+            type_query_count: AtomicUsize::new(0),
+            type_span_order: OnceLock::new(),
         })
     }
 
@@ -252,7 +257,7 @@ mod tests {
         let root_source = "fn main() {}\n";
         let dependency_source = "public fn value() -> Int { return 3 }\n";
         std::fs::write(root.join("Sources/main.ashe"), root_source).expect("write root source");
-        std::fs::write(root.join("deps/Z/Sources/Lib.ashe"), dependency_source)
+        std::fs::write(root.join("deps/Z/Sources/main.ashe"), dependency_source)
             .expect("write dependency source");
 
         let snapshot = Snapshot::load(&root, &no_generated, Facts::ALL)
@@ -269,13 +274,24 @@ mod tests {
         );
         assert_eq!(
             snapshot.text(
-                "Dependencies/Z/Sources/Lib.ashe",
+                "Dependencies/Z/Sources/main.ashe",
                 Span {
                     start: 0,
                     end: dependency_source.len()
                 }
             ),
             Some(dependency_source)
+        );
+        let root_module = snapshot
+            .module("Sources/main.ashe")
+            .expect("root module is indexed");
+        let dependency_module = snapshot
+            .module("Dependencies/Z/Sources/main.ashe")
+            .expect("homonymous dependency module is indexed");
+        assert_ne!(root_module.id.package, dependency_module.id.package);
+        assert_eq!(
+            root_module.id.logical_path,
+            dependency_module.id.logical_path
         );
         assert_eq!(
             snapshot.text("Sources/absent.ashe", Span { start: 0, end: 0 }),

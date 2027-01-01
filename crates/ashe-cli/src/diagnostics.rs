@@ -265,6 +265,9 @@ pub fn semantics(path: &Path, errors: &[SemanticError]) -> Vec<Diagnostic> {
                     "semantic.unsupported_type_parameter_constraint"
                 }
                 SemanticErrorKind::TypeDoesNotConform { .. } => "semantic.type_does_not_conform",
+                SemanticErrorKind::ConflictingTypeEvidence { .. } => {
+                    "semantic.conflicting_type_evidence"
+                }
                 SemanticErrorKind::CannotInferTypeParameter(_) => {
                     "semantic.cannot_infer_type_parameter"
                 }
