@@ -105,3 +105,28 @@ fn context_typed_constructions_register_one_instance_per_distinct_type_argument(
         "Packet<Int> and Packet<Int8> are distinct instances"
     );
 }
+
+// Codex (PR #216, on 812b85a): a tuple field with `nil` elements takes the optional element
+// types of its declared tuple, so `(nil, 1)` into `(Int8?, Int8)` is accepted.
+#[test]
+fn a_tuple_field_with_nil_takes_its_declared_optional_element_types() {
+    let source = "struct Pair<T> { value: T, pair: (Int8?, Int8) }\n\
+                  fn main() { const p = Pair(value: 1, pair: (nil, 1)) }\n";
+    assert_eq!(real_kinds(source), Vec::new());
+}
+
+// A concrete component that disagrees is a plain type mismatch. No type parameter is in
+// conflict, so it must not be reported as conflicting evidence.
+#[test]
+fn a_concrete_component_failure_is_a_plain_type_mismatch() {
+    let source = "struct Box2<T> { value: T, pair: (Int8, Int8) }\n\
+                  fn main() { const p = Box2(value: 1, pair: (1, \"x\")) }\n";
+    let found = real_kinds(source);
+    assert!(
+        !found.is_empty()
+            && found
+                .iter()
+                .all(|kind| matches!(kind, SemanticErrorKind::TypeMismatch { .. })),
+        "{found:?}"
+    );
+}
