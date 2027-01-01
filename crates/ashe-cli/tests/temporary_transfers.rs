@@ -71,6 +71,15 @@ fn a_binding_takes_the_element_and_the_rest_die_at_once() {
     );
 }
 
+/// The backend's own helper cannot collide with a function of the program.
+#[test]
+fn a_function_may_be_named_like_the_release_helper() {
+    runs(
+        "fn array_take() -> Int { return 3 }\nasync fn run() -> Int {\n const f = [sink([1])][0]\n return await f + array_take()\n}",
+        &["drop array", "drop 1", "4"],
+    );
+}
+
 #[test]
 fn nested_aggregates_release_every_level() {
     // Level by level, as for projections of Copyable temporaries.

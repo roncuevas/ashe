@@ -9,7 +9,7 @@ test pinned the earlier refusal of `await unsafe { f }` as undecided; it now pin
 An element used as a discarded statement (`(ready(), 1).0` alone) is still refused, by
 decision. **Step 2 is implemented**: the backend takes the element out of the temporary at
 the two places that used to retain it, and a module that takes an array element gets one
-extra helper, `ashe_array_take`. The owner limited this unit to
+extra helper, `ashe.array.take`. The owner limited this unit to
 values that hold a future in the concrete types supported today: `Future`, and
 `Optional`, `Array` or tuple containing one.
 

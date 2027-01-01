@@ -433,7 +433,7 @@ decode.four:
 
 /// Destroys every element but the one at `%taken`, then releases the storage
 /// with no elements left. An array holding futures has exactly one owner.
-pub(super) const ARRAY_TAKE_RUNTIME: &str = r#"define internal void @ashe_array_take(ptr %data, i64 %length, i64 %stride, ptr %drop_element, i64 %taken) {
+pub(super) const ARRAY_TAKE_RUNTIME: &str = r#"define internal void @ashe.array.take(ptr %data, i64 %length, i64 %stride, ptr %drop_element, i64 %taken) {
 entry:
   %header = getelementptr i8, ptr %data, i64 -16
   %references = load i64, ptr %header

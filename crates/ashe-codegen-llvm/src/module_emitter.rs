@@ -181,7 +181,7 @@ impl ModuleEmitter {
             self.value_glue_definitions
                 .push(crate::runtime::ARRAY_TAKE_RUNTIME.to_owned());
         }
-        "@ashe_array_take"
+        "@ashe.array.take"
     }
 
     pub(super) fn emit_drop_glue(&mut self, type_: &Type, name: &str) -> String {
