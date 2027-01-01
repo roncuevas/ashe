@@ -409,42 +409,71 @@ fn discovery_rejects_symlinked_directories_inside_the_generation() {
 #[test]
 fn real_ashe_package_imports_generated_json_and_links_the_cargo_sidecar() {
     let project = Project::new();
+    let readme = common::markdown_file("README.md");
+    fs::write(
+        project.0.join("AsheBridge.toml"),
+        readme_example(&readme, "serde-recipe"),
+    )
+    .expect("use the documented bridge recipe");
+    fs::write(
+        project.0.join("Package.ashe"),
+        readme_example(&readme, "serde-package"),
+    )
+    .expect("use the documented Ashe package manifest");
     let target = host_target_triple();
     let generated = project.build_with_target(&[], &target);
     assert_success(&generated, "generate and compile serde_json adapter");
+    let generated_manifest = fs::read_to_string(project.generated_root().join("Cargo.toml"))
+        .expect("read generated Cargo dependency manifest");
+    assert!(generated_manifest.contains(&readme_example(&readme, "serde-cargo-dependency")));
+
+    fs::write(
+        project.0.join("Sources/main.ashe"),
+        readme_example(&readme, "serde-consumer"),
+    )
+    .expect("write the documented Ashe consumer");
+    let documented = project.command_with_target(&["run", "."], &target);
+    assert_success(&documented, "run the documented serde_json example");
+    assert_eq!(
+        documented.stdout,
+        b"{\"a\":[1,2],\"b\":2}\nerror JsonError.invalidJson\n"
+    );
+    fs::remove_file(project.0.join("Package.lock"))
+        .expect("remove lockfile written by the README consumer run");
 
     fs::write(
         project.0.join("Sources/main.ashe"),
         r#"import JSON
 fn main() {
     do {
-    print(try normalize("null"))
-    print(try normalize("true"))
-    print(try normalize("false"))
-    print(try normalize("1e+2"))
-    print(try normalize("\"hello\""))
-    print(try normalize("[]"))
-    print(try normalize("[1, true, null]"))
-    print(try normalize("{}"))
-    print(try normalize("{\"z\":1, \"a\":true}"))
-    print(try normalize("{\"k\":1,\"k\":2}"))
-    print(try normalize("1.2300"))
-    print(try normalize("\"雪\""))
-    print(try normalize("\"hello\\nworld\""))
-    print(try normalize("\"\\u0000\""))
-    do { print(try normalize("[")) }
-    catch error { print(error) }
+        print(try normalize("null"))
+        print(try normalize("true"))
+        print(try normalize("false"))
+        print(try normalize("1e+2"))
+        print(try normalize("\"hello\""))
+        print(try normalize("[]"))
+        print(try normalize("[1, true, null]"))
+        print(try normalize("{}"))
+        print(try normalize("{\"z\":1, \"a\":true}"))
+        print(try normalize("{\"k\":1,\"k\":2}"))
+        print(try normalize("1.2300"))
+        print(try normalize("\"雪\""))
+        print(try normalize("\"hello\\nworld\""))
+        print(try normalize("\"\\u0000\""))
+        do { print(try normalize("[")) }
+        catch error { print(error) }
     } catch error { print(error) }
 }
 "#,
     )
-    .expect("write real Ashe consumer");
+    .expect("restore the broad serde_json integration cases");
     fs::write(
         project.0.join("Sources/Other.ashe"),
         r#"public enum JsonError { case unrelated }
 public fn normalize(document: borrow String) throws JsonError -> String {
     throw JsonError.unrelated
 }
+
 "#,
     )
     .expect("write similarly named function and error enum in another module");
@@ -839,4 +868,26 @@ fn main() {
     assert!(String::from_utf8_lossy(&removed_recipe_check.stderr).contains("JSON"));
     assert!(first_root.join(".ashe-generated").is_file());
     assert!(second_root.join(".ashe-generated").is_file());
+}
+
+fn readme_example(readme: &str, marker: &str) -> String {
+    let marker = format!("<!-- ashe-doc-example: {marker} -->");
+    let after_marker = readme
+        .split_once(&marker)
+        .unwrap_or_else(|| panic!("README is missing example marker {marker}"))
+        .1;
+    let (_, after_fence) = after_marker
+        .split_once('\n')
+        .expect("README example marker has a following fence");
+    let (fence, rest) = after_fence
+        .split_once('\n')
+        .expect("README example has a fence header");
+    assert!(
+        fence.starts_with("```"),
+        "README marker points to a code fence"
+    );
+    rest.split_once("\n```")
+        .expect("README code fence is closed")
+        .0
+        .to_owned()
 }
