@@ -37,6 +37,40 @@ Already present and reusable: the `unsafe` block is an expression with scope, ta
 ownership transfer and cleanup through parser, semantics, IR and LLVM. Absent: any warning
 severity, methods, `extension`, literal patterns, closures.
 
+### 1.1 Programs EXPR-01a must handle (reproduced on `413d404`)
+
+`ashe check` prints `Checked` for the ones that fail later in clang.
+
+| Program | Result today |
+| --- | --- |
+| `const r = unsafe { return }` / `{ return 7 }` / `{ break }` | invalid IR (`alloca void`) |
+| `const r = unsafe { unsafe { return } }` | invalid IR |
+| `const r = unsafe { const a = 1 }`, unused | invalid IR |
+| same, then `print(r)`; `const r = unsafe { if true { 1 } else { 2 } }` | `UnsupportedType(Unit)` from code generation |
+| `print(unsafe { return })` | `UnsupportedType(Unit)` |
+| `const r: Int = unsafe { return 7 }` | rejected: `expected type Int, found Unit` |
+
+### 1.2 Never-awaited future
+
+```ashe
+async fn v() -> Int { return 1 }
+fn main() { taskgroup { const f = v() } }
+```
+
+`ashe check` succeeds; `ashe run` fails to link (`Undefined symbols: _ashe_io_queue_finish_frame`,
+`_ashe_io_resume_begin`, ...). With a second, awaited future in the group it runs.
+
+### 1.3 Line breaks change results silently
+
+| Program (with `a = 10`, `b = 3`, `xs = [4, 5]`) | Result |
+| --- | --- |
+| `const c = a`, newline, `-b`, then `print(c)` | `7` |
+| same inside `unsafe { ...; c }` | `7` |
+| `const c = xs`, newline, `[0]`, then `print(c)` | `4` |
+
+Swift 6 prints `10` and warns that `-b` is unused; Rust prints `7`, but its statements end in
+`;`. `ashe fmt` keeps the lines and prints `- b`. This is why D2 was approved.
+
 ## 2. Comparison
 
 **E** executed here, **D** official documentation, **S** source read, **—** not verified.
@@ -98,6 +132,9 @@ Nothing here is adopted only because another language has it.
 | Mojo | — | — |
 | C | no futures in the language | — |
 
+Kotlin, added for closures and line breaks (not executed here): `{ 42 }` is a lambda, `run { }`
+executes a block, `it` is the single implicit parameter, `Deferred.await()` may be repeated.
+
 Moving a handle is compared across ten languages in
 [`A3_FIX_05_FUTURE_OWNERSHIP.md`](A3_FIX_05_FUTURE_OWNERSHIP.md) §6.
 
@@ -154,5 +191,10 @@ test files with failures pass without it (583 passed, 0 failed).
 | 12 | use after the move, including one benchmark fixture (`async_replay_failure`) |
 | 4 | IR-shape or allocation assertions (`async_frame_liveness`) |
 | 2 | unit tests that pin the current rule |
+
+A second run of `measure.py` on `413d404` (independent review) gave the same IR, flag and
+frame pattern; at n=200 the build p50 was 4117 / 17692 ms (`Int`) and 4460 / 14576 ms
+(`Array<Int>`), that is 3.3× to 4.3×. **Outcome (D7): the consuming rule is not adopted.**
+The suite under the patch was not repeated.
 
 Not measured: Release builds, Linux, runtime memory, programs with loops or branches.
