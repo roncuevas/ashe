@@ -193,6 +193,12 @@ warnings; `if`/`switch` expressions (CORE-7); closures (CORE-9); method chains a
 properties after CORE-4. Cards, dependencies and gates:
 [`CORE_EXPRESSIONS_PLAN.md`](CORE_EXPRESSIONS_PLAN.md).
 
+Deferred and not approved: bounded I/O concurrency over many inputs (`taskgroup(limit:)` or a
+`concurrentMap(limit:)`), to be studied with IO and reconciled with the v0.4 `parallelMap` and
+`parallel(workers: N)` direction
+([reference scenario](CORE_EXPRESSIONS_PLAN.md#42-reference-scenario-1000-image-downloads)).
+Neither EXPR nor the `Future` decision depends on it.
+
 ### Other future architecture options
 
 Incremental compilation/invalidation and selective testing, alternate frontends/agent representation, source maps, snapshot-local identity separate from locations, alternative backends (including Cranelift), JIT, MLIR and progressive formal verification remain preserved options. Do not implement them without the trigger in their existing stage: representative edit traces and a clean-analysis oracle for incrementality; concrete agent-task benefit and source-map contract for an alternate frontend; backend-ceiling evidence and shared conformance tests for a backend/JIT; multiple real consumers for MLIR; and a bounded high-risk invariant for formal proof. Preserving current semantic/IR boundaries and source provenance is preparation, not speculative scaffolding.

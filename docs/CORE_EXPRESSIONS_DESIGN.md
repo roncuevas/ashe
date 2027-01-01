@@ -1,9 +1,9 @@
 # Expressions, closures, line breaks, diagnostics and `Future` ownership
 
 Status: **product decisions D1–D7 approved by the owner on 2027-01-01; nothing here is
-implemented.** Grammar and inference rules are the technical design to be reviewed before
-implementation is authorized (issue #241). Open technical points are marked **[P*n*]** and
-listed in [§10](#10-pending-technical-decisions).
+implemented.** The owner's clarifications of the same day settle P1, P2, P3, P5 and the JSON
+version. Implementation is not authorized (issue #241). The technical points are marked
+**[P*n*]** and listed with their status in [§10](#10-technical-decisions-p1p7).
 
 - Implementation plan, cards, compatibility, tests and risks:
   [`CORE_EXPRESSIONS_PLAN.md`](CORE_EXPRESSIONS_PLAN.md).
@@ -40,7 +40,7 @@ The innermost open delimiter decides what a line break means.
 | Innermost delimiter | A line break |
 | --- | --- |
 | none, or `{` | ends the statement when the expression so far is complete |
-| `(` (grouping, call, tuple, parameter list) **[P5]** | is ordinary space: expressions may continue anywhere |
+| `(` (grouping, call, tuple, parameter list) **[P5]** | is ordinary space for operators; a following `(` or `[` is still not a call or subscript |
 | `[` (literal, subscript) or `<` (generic list) | is allowed after the opener, after `,` and before the closer only |
 
 A `{` inside `(` or `[` (a closure or block argument) restores statement mode inside it.
@@ -50,7 +50,15 @@ or a type). In an expression it is the comparison operator, so `a <` at the end 
 rejected like any other operator. The parser's choice between the two must not depend on line
 breaks.
 
-At statement level, and inside `[` for an element:
+Two rules hold **everywhere**, parentheses included:
+
+- A line starting with `(` or `[` never calls or indexes what is on the previous line **[P2]**.
+  Inside `(` or `[` this makes two expressions without a comma, which is a syntax error with
+  help to move the delimiter up.
+- A call's `(`, a subscript's `[` and a trailing closure's `{` are on the same line as what
+  they apply to.
+
+At statement level, and inside `[` for an element, also:
 
 1. A line may not **end** with a binary, assignment or range operator (`+ - * / % == != < <=
    > >= && || and or ?? otherwise ..< ... = += ...`).
@@ -59,15 +67,13 @@ At statement level, and inside `[` for an element:
    on the spaces around the operator.
 3. A line starting with `.name` **continues** the previous expression (method or member
    chain). No other token does.
-4. A line starting with `(` or `[` starts a new expression; it never calls or indexes the
-   previous line **[P2]**.
-5. A call's `(`, a subscript's `[` and a trailing closure's `{` must be on the same line as
-   what they apply to.
-6. `return`, `break` and `continue` end at their line break. `else` and `catch` may start a
+4. `return`, `break` and `continue` end at their line break. `else` and `catch` may start a
    line. `->`, `throws` and the `{` of a header stay with the header or on the next line:
    they cannot be mistaken for a statement there.
 
-Several statements on one line stay legal, as today.
+Several statements on one line stay legal, as today. Because no separator token exists, a
+program rewritten onto one line can merge two statements: any tool that rewrites source must
+keep the line breaks that matter (plan §1).
 
 ### 3.2 Examples
 
@@ -111,6 +117,31 @@ const c = rows
 
 Method chains name methods that do not exist yet (`filter`, `map`, `sorted`): the grammar is
 defined here, the methods belong to CORE-4 and CORE-11.
+
+### 3.3 Accidental separation
+
+A `(` or `[` on a new line is legal, so the compiler reports the likely mistakes with
+`semantic.detached_line` (warning). Only when a statement starts with `(` or `[` and the line
+above ends with a name, `)` or `]`, and either:
+
+- its value is unused; or
+- it is the body's final value and the expression above has a function type (for `(`) or can
+  be indexed (for `[`).
+
+```ashe
+const total = price
+(tax)                   // warning: unused; not a call of the line above
+
+fn pick() -> Array<Int> {
+    const first = rows
+    [0]                 // warning: returns `[0]`; write `rows[0]`, or `return [0]`
+}
+```
+
+The help offers the joined form (`suggestion`, never applied automatically). `return (a, b)`
+states that the new value is intended. A tuple returned as the final value after a line that
+is not callable or indexable stays silent. Line-start operators are already errors, and a
+leading-dot chain is a continuation, so neither needs this.
 
 ## 4. Braces: closures and blocks (D1)
 
@@ -162,7 +193,7 @@ Consequences, all deliberate:
 
 | Form | Parameters | Types |
 | --- | --- | --- |
-| `fn(x: Int) -> Int { x * 2 }` | explicit | explicit; no `->` means `Unit`, as in named functions |
+| `fn(x: Int) -> Int { x * 2 }`, `fn(a: Int, b: Int) { a + b }` | explicit | explicit; without `->` the return type is inferred (below) |
 | `{ (x: Int) -> Int in x * 2 }` | explicit | explicit |
 | `{ a, b in a + b }` | named | from the expected type, else from the evidence below |
 | `{ $0 * 2 }` | `$0..$n`, arity is the highest index plus one | from the expected type, else from the evidence below |
@@ -179,6 +210,13 @@ Consequences, all deliberate:
   calls and later uses of the binding are **not** evidence. So `{ $0 * 2 }` and `{ $0 > 10 }`
   take `Int`, as `const x = 2` does, while `{ a, b in a + b }` and `{ $0.count }` are errors
   that ask for a context or annotations **[P1]**.
+- **Return type** of any closure form without `->`: the expected type if there is one,
+  otherwise the one type of its final value and every `return`, literal defaults applied.
+  Disagreement, or only `nil`, is an error. This is local to the literal; nothing is generic.
+  A **named** `fn` without `->` is still `Unit` (§5.2): a declaration's signature does not
+  depend on its body.
+- All forms are the same closure: they share capture, ownership, borrowing and implicit
+  return (§4.4, §5.1). They differ only in how the signature is written.
 - With an expected type the arity must match; `$n` may skip indices the body does not use.
   Without one, an unused index has no type and is an error.
 - `$n` cannot appear in a closure that declares its parameters.
@@ -225,7 +263,7 @@ type; with no type from context it is a diagnostic.
 
 - `f(a) { ... }`, or `f { ... }` when the closure is the only argument. One trailing closure;
   it binds the last parameter and omits its label.
-- The `{` is on the callee's line (§3.1 rule 5), so a brace on its own line is a block.
+- The `{` is on the callee's line (§3.1), so a brace on its own line is a block.
 - In the header of `if`, `while`, `for` and `switch`, a `{` after an expression opens the
   body. A trailing closure there must be inside parentheses.
 
@@ -233,7 +271,15 @@ type; with no type from context it is a diagnostic.
 
 ```ashe
 const double = { $0 * 2 }                       // (Int) -> Int
-const sum: (Int, Int) -> Int = { $0 + $1 }
+
+// Four ways to write one function of type (Int, Int) -> Int:
+const sum1 = { (a: Int, b: Int) in a + b }
+const sum2: (Int, Int) -> Int = { $0 + $1 }
+const sum3 = fn(a: Int, b: Int) {
+    a + b
+}
+const sum4: (Int, Int) -> Int = { a, b in a + b }
+
 const twice = fn(x: Int) -> Int { x * 2 }
 const answer = fn() -> Int { 42 }
 
@@ -434,7 +480,9 @@ in-place change cannot be demonstrated for external consumers, so:
      "range":{"start":20,"end":27},"text":""}]}]}]}
 ```
 
-`success` means the command succeeded, and agrees with the exit status.
+For `check` and `build`, `success` agrees with the exit status. For `run` it reports the
+compilation, since the envelope is written before the program starts; the exit status is then
+the program's.
 
 | Command | `json` (v1) | `json-v2` | `--deny-warnings` |
 | --- | --- | --- | --- |
@@ -447,10 +495,22 @@ Without a JSON flag, warnings of `check`, `build` and `run` go to stderr as text
 ### 7.3 Strict mode (D6)
 
 `ashe check --deny-warnings` and `ashe build --deny-warnings`: if any warning exists, exit
-status is failure and `build` writes no artifact. In v2 the severity stays `warning` and
-`success` is false. In v1 the denied warnings are reported as `error` with their codes, so a
-v1 consumer never sees a failure without a diagnostic. Per-code allow/deny is future
-configuration; the model keeps the code as its key **[P3]**.
+status is failure and `build` writes no artifact. The three outputs agree:
+
+| `check`/`build` result | Exit | Text on stderr | `json` (v1) | `json-v2` |
+| --- | --- | --- | --- | --- |
+| Clean | 0 | nothing | nothing | nothing |
+| Warnings | 0 | `warning[code]` | nothing | `success: true`, severity `warning` |
+| Warnings, `--deny-warnings` | failure | `warning[code]`, then `error: warnings denied` | denied warnings as `error` with their codes | `success: false`, severity `warning`, top-level `"deniedWarnings": n` |
+| Errors (with or without warnings) | failure | both | errors, plus denied warnings | `success: false`, both |
+
+The v1 shape never changes; it lists denied warnings only under the new flag, so a v1
+consumer never sees a failure without a diagnostic. `deniedWarnings` is absent when zero.
+
+**Extensibility.** Every code has a default level in one registry, and one function maps code
+and configuration to the effective level; `--deny-warnings` is the only configuration now.
+Per-code `--allow`/`--deny` or source annotations can be added there later **[P3]**. Neither
+is part of this design.
 
 Warnings of dependency packages are not reported **[P7]**.
 
@@ -468,6 +528,7 @@ Codes below are proposed. Existing codes keep their meaning and are not renamed.
 | `semantic.cannot_infer_block_type` | error | EXPR-01a |
 | `semantic.type_mismatch` (existing) + note "this final expression is the return value" | error | implicit return |
 | `semantic.missing_return` (existing) | error | implicit return |
+| `semantic.detached_line` | warning | line breaks |
 | `semantic.unnecessary_unsafe` | warning | first warnings |
 | `semantic.future_replay` | warning | first warnings |
 | `semantic.unused_future` | warning | first warnings |
@@ -530,6 +591,9 @@ for i in 0..<2 {
 }                        // although its second execution replays
 ```
 
+Under `--deny-warnings` a replay fails the build like any warning; an intentional one binds
+the result instead **[P3]**.
+
 The fact "already awaited" belongs to the value: it moves with it (`const h = f`), and
 reassigning the binding clears it. Fields and array elements are not tracked, so they never
 warn. `await` inside one branch only gives no warning afterwards. `async const` children start
@@ -545,14 +609,18 @@ pending children handled on every exit; an observed error is not raised again at
 `Retain` of anything holding a future; LLVM emission reconstructs no ownership. No borrow
 crosses a suspension.
 
-## 10. Pending technical decisions
+## 10. Technical decisions P1–P7
 
-| | Question | Proposal | If rejected |
+| | Question | Decision or proposal | Status |
 | --- | --- | --- | --- |
-| P1 | `{ a, b in a + b }` without context | Error: no source for the types (the approved form is valid with a context). `{ $0 * 2 }` is `Int` through the literal default | Either require annotations for both, or choose a default numeric type, which invents one |
-| P2 | Line starting with `(` or `[` | New expression | Make it an error too; then a tuple or array value on its own final line needs `return` |
-| P3 | Intentional replay under `--deny-warnings` | No suppression in the first slice: bind the result | Add per-code allow before `--deny-warnings` |
-| P4 | `var` on stored fields | Not accepted | Accept both spellings |
-| P5 | Is a call's `(` "parentheses" for D2? | Yes | Arguments could not break at operators without a second pair |
-| P6 | `throws`, `async` closures | Outside stages 1 and 2 | Needs effect syntax in function types |
-| P7 | Warnings from dependencies | Suppressed | Report all |
+| P1 | Closure types without context | Infer only from the evidence of §4.3; otherwise an error. `{ a, b in a + b }` needs a context or annotations; `{ $0 * 2 }` is `Int` by the literal default | **Approved** 2027-01-01 |
+| P2 | Line starting with `(` or `[` | Never a continuation; `semantic.detached_line` for likely accidents (§3.3) | **Approved** 2027-01-01 (warning rules are proposed) |
+| P3 | Replay under `--deny-warnings` | It fails the build; no per-code suppression now, configuration stays possible | **Approved** 2027-01-01 |
+| P4 | `var` on stored fields | Not accepted; the diagnostic shows `name: Type` | Proposed, open |
+| P5 | Is a call's `(` "parentheses" for D2? | Yes, operators may break inside | **Approved** 2027-01-01 |
+| P6 | `throws` and `async` closures | Outside closure stages 1 and 2. A `{ await ... }` trailing closure therefore waits for them | Proposed, open |
+| P7 | Warnings from dependencies | Not reported | Proposed, open |
+
+Also approved on 2027-01-01: JSON v1 stays and the new contract is `--diagnostics json-v2`.
+Still proposals of this design, to be confirmed with the cards: the inferred return type of
+an `fn` literal without `->` (§4.3), the code names (§7.4) and the `detached_line` conditions.

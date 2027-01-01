@@ -57,7 +57,9 @@ async fn v() -> Int { return 1 }
 fn main() { taskgroup { const f = v() } }
 ```
 
-`ashe check` succeeds; `ashe run` fails to link (`Undefined symbols: _ashe_io_queue_finish_frame`,
+Happens when the program has no `await` at all (an awaited sibling, an `async const` or an
+`await` elsewhere avoids it). `ashe check` succeeds; `ashe run` and `build`, Debug and
+Release, fail to link (`Undefined symbols: _ashe_io_queue_finish_frame`,
 `_ashe_io_resume_begin`, ...). With a second, awaited future in the group it runs.
 
 ### 1.3 Line breaks change results silently

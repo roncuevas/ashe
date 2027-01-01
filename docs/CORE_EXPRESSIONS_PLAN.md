@@ -14,7 +14,14 @@ card is authorized yet**: functional work starts after the owner reviews the des
 | IR | One value-block family; branch values with their cleanup; `Unsafe` disappears from node names |
 | Backend | Value blocks reuse today's `unsafe` paths. Closures need a calling convention |
 | Tools | `ashe-fmt` line rules; `ashe-query` traversal and node index; `ashe-modules` resolver rewrite; fuzz corpus |
-| AI-Native | New node kinds affect node handles and the AI-5 representations and printers |
+| AI-Native | New node kinds affect node handles and the AI-5 representations and printers. **Line breaks become meaningful**: the token bridge and one-line forms (AI-5.2a, in `main`) assume they are not |
+
+**AI-Native and line breaks.** [`AI_NATIVE_AI5_2_DESIGN.md` §5.1](AI_NATIVE_AI5_2_DESIGN.md)
+records that the lexer emits no line-break token, and the agent forms rebuild lines from node
+starts. With D2, `const c = a` followed by a final `-b` written on one line means `c = a - b`.
+Any lossless form must therefore keep the breaks that separate statements (at least before
+`-`, `(`, `[` and `.`, and after `return`), and its equivalence check must compare syntax
+trees. This is card AI-LINE, and LINE-01 is not done without it.
 
 Implicit return should lower a final expression exactly as `return expr`, so ownership,
 cleanup and async completion have one path.
@@ -30,12 +37,13 @@ get their own modules (closures, diagnostics, block values).
 
 | Card | Work | Depends on | Done when |
 | --- | --- | --- | --- |
-| EXPR-01a | Reject in semantics (or compile correctly) every program of evidence §1.1: diverging blocks in any position, nested ones, `Unit` bindings | none | `ashe check` rejects each invalid one with a source location; none reaches clang |
-| FUT-FIX-01 | A never-awaited lazy future fails to link (evidence §1.2) | none | builds and runs; no leak |
+| EXPR-01a (**P1**) | Reject in semantics (or compile correctly) every program of evidence §1.1: diverging blocks in any position, nested ones, `Unit` bindings | none | `ashe check` rejects each invalid one with a source location; none reaches clang |
+| FUT-FIX-01 (**P1**) | A program that creates a lazy future and contains no `await` passes `check` and fails to link (evidence §1.2) | none | builds and runs in Debug and Release; frame released |
 | DIAG-01 | Diagnostic model: severity, related locations, notes, help, fixes; text output. Delivers A10 | #238 merged (same files) | errors unchanged in v1 |
 | DIAG-02 | `--diagnostics json-v2`; update `validate_corpus.py`, `diagnostic-scaling/compare.py` and AI-Native to read it where wanted | DIAG-01 | v1 bytes identical on the corpus |
 | DIAG-03 | `--deny-warnings` | DIAG-01, first warning | §7.3 of the design |
 | LINE-01 | Line-break rules, diagnostics with fixes, formatter equivalence, audit re-run with the real parser | DIAG-01 for fixes | design §3 table; corpus unchanged |
+| AI-LINE | Token bridge, layout printer and equivalence check keep significant line breaks | with LINE-01 (same release); #243 merged | corpus round-trips under the new rules |
 | RET-01 | Implicit return for plain final expressions | LINE-01, EXPR-01a | design §5.2 |
 | BLOCK-01 | Behaviour-preserving rename `UnsafeBlock` → `Block` | #244 merged (same files) | identical IR for the corpus |
 | BLOCK-02 | Bare blocks: value and statement | BLOCK-01, LINE-01 | design §4.2, §4.4 |
@@ -49,6 +57,9 @@ get their own modules (closures, diagnostics, block values).
 | CHAIN-01 | Leading-dot chains over methods | LINE-01, CORE-4, CORE-11 | design §3.2 |
 | PROP-01 | Read-only computed properties | CORE-4 receiver, RET-01 | design §5.5 |
 
+P1 for the two defect cards: the compiler accepts programs it cannot build. Neither is
+unsafe at run time, and neither depends on this design, so they can be authorized first.
+
 Literal `case` patterns remain CORE-8. Warnings in the later phase get one card each.
 
 ### Dependencies on active work
@@ -60,7 +71,8 @@ Checked on 2027-01-01; re-check before starting a card.
 | #238 CORE-3c-3.3 | Edits CLI and semantic `diagnostics.rs`, `analyzer/mod.rs`, `DIAGNOSTICS.md`: DIAG-01 starts after it |
 | #243 AI-5.2b | Edits by node handle and re-prints source: its splices and printer must satisfy LINE-01, and new node kinds need handles |
 | #244 #207 step 2 | Edits `function_expressions.rs` and `CONCURRENCY.md`: BLOCK-01 starts after it |
-| IO3 | No contract dependency found. Keeping the `await` model means no change for HTTP futures |
+| #245 package RSS | No shared design area; re-check files before starting a card |
+| IO3 | Keeping the `await` model means no change for HTTP futures. Its provisional limits bound concurrent use (§4.2) |
 | A3 / A4 | Value blocks and branches add exit paths to A3's matrix; A4 verifies that no `Unit` value slot is emitted |
 
 ## 3. Compatibility with existing code
@@ -74,13 +86,23 @@ Checked on 2027-01-01; re-check before starting a card.
 | Warnings | Exit status and v1 JSON unchanged without `--deny-warnings`; text output gains warnings on stderr |
 | `Future` | Unchanged |
 
-**Audit of D2** (a text heuristic that does not run the compiler; `crates/` identical to `main`
-`64213d1`; it covered 107 `.ashe` files and the programs embedded in Rust
-strings, 904 sources in all, run on `413d404`): no program splits an operator, starts a line
-with `(`/`[` in a way that changes meaning, or puts a `return` value on the next line. The
-hits are Rust code, comments, and generic lists broken inside `<...>`, which the rule allows.
-Code outside the repository was not seen; the scan must be repeated with the real parser in
-LINE-01.
+**Audit of D2** with the real lexer and parser
+([tool](research/experiments/line_break_audit)), sources equal to `main` `64213d1`:
+
+```sh
+mkdir /tmp/audit-in && python3 -I docs/research/experiments/line_break_audit/extract.py /tmp/audit-in
+cargo run --manifest-path docs/research/experiments/line_break_audit/Cargo.toml \
+    --target-dir /tmp/audit-target -- /tmp/audit-in/*
+```
+
+942 distinct sources (`.ashe` files and programs in Rust string literals); **756 parse**, with
+7,152 line breaks between tokens. One hit, a false positive (`[2]` as the statement after an
+`if` block). No program ends or starts a line with an operator outside parentheses, calls or
+indexes across lines, or puts a `return` value on the next line.
+
+Limits: the 186 sources that do not parse (negative tests, `format!` templates, fragments)
+were not analysed; code outside the repository was not seen; the tool applies the design's
+rules to today's tokens, so it must be repeated with the LINE-01 parser.
 
 Migration: `ashe fmt` cannot format a program that no longer parses, so the diagnostic carries
 a `safe` fix (move the operator to the previous expression inside parentheses). `ashe fmt`
@@ -118,6 +140,62 @@ lexer, parser and format fuzzers.
 blocks and branches; `ashe check` latency with warning analyses on the existing fixtures;
 closures add no allocation (allocation probe). macOS ARM64 and Linux CI.
 
+### 4.1 Future scenarios (D7)
+
+"Today" was executed on `64213d1` with `Int` results unless stated.
+
+| Scenario | Today | Test asserts |
+| --- | --- | --- |
+| 1,000 independent futures, different inputs | runs (array of futures drained by index) | each result matches its input; every frame released |
+| 1,000 independent futures, equal inputs | runs | 1,000 executions, not one; no shared result |
+| Repeated `await` on one `Copyable` future | runs | body ran once; `future_replay` |
+| Owned non-`Copyable` results | not run at scale | consumed once; second `await` rejected; dropped once |
+| Futures created in loops | runs, awaited in the same iteration | no accumulation of frames |
+| `task` or `async const` that stays pending across loop iterations | unsupported (`UnsupportedAsyncSyntax` for `task`) | depends on dynamic children |
+| Never awaited | link failure without any `await` (FUT-FIX-01); runs otherwise | builds, never runs the body, releases the frame and its arguments |
+| Move and destruction | move then use is rejected | one owner; destroyed once on every exit |
+| Resources after completion | not measured | live allocations and provider permits return to baseline |
+| Structured concurrency and cancellation | external cancellation unsupported; `return` with a value out of a `taskgroup` in a sync function gives `UnsupportedAsyncSyntax` | siblings cancelled and cleaned; no orphan |
+| No contamination between instances | covered by the first two rows for `Int` | repeat with `String`, `Array`, struct and typed errors, shuffled completion |
+| Large buffers | not measured | replay does not duplicate the buffer (allocation probe and peak RSS); copies counted for 1 KiB and 1 MiB |
+
+Run in Debug and Release with ASan/UBSan, and TSan where wakes are external. No runtime check
+is added to produce a warning.
+
+### 4.2 Reference scenario: 1,000 image downloads
+
+Three variants: sequential, unbounded concurrent and bounded concurrent. Measure results per
+URL, failures, peak RSS, buffer copies, live futures and permits after completion.
+
+It **cannot be written today**: there is no public HTTP or `Bytes` API, children cannot be
+declared in a loop, and external cancellation is unsupported. IO3's provisional limits
+([HTTP design](IO3_B2_BYTES_HTTP_API_DESIGN.md)) are 32 requests per runtime, 128 per
+process and 1 MiB per response, so an unbounded variant must report exhausted capacity, not
+queue silently, and a bounded one needs a limit of 32 or less.
+
+Possible future surfaces, **not approved, with no syntax or implementation decided**:
+
+```ashe
+taskgroup(limit: 20) {
+    for url in urls {
+        task {
+            const image = await downloadImage(url)
+            saveImage(image)
+        }
+    }
+}
+
+const images = await urls.concurrentMap(limit: 20) {
+    await downloadImage($0)
+}
+```
+
+They belong to the concurrency roadmap with IO, not to EXPR or D7, and nothing here depends on
+them. Before either is designed: the approved v0.4 direction already has `parallelMap` and
+`parallel(workers: N)` for CPU work ([`CONCURRENCY.md`](CONCURRENCY.md)), so bounded I/O
+concurrency must be reconciled with those names; the second also needs async closures (P6),
+methods on collections (CORE-4, CORE-11) and a rule for partial failure and result order.
+
 ## 5. Risks
 
 | Risk | Mitigation |
@@ -128,13 +206,14 @@ closures add no allocation (allocation probe). macOS ARM64 and Linux CI.
 | `$n` hurts readability when nested | Inner brace owns its own `$n`; naming is always available |
 | Closure work pulls in function types, ABI and captures | Staged cards; stage 1 captures nothing |
 | A second JSON version to maintain | v1 frozen, one producer for both |
-| Replay warning noise under strict mode | P3 |
+| Replay warning noise under strict mode | Accepted (P3); per-code level can be added in the registry |
+| Agent forms lose statement boundaries | AI-LINE ships with LINE-01 |
 
 ## 6. Recommended order
 
 1. EXPR-01a and FUT-FIX-01 (defects; no design needed).
 2. DIAG-01 → DIAG-02 → FUT-01 → DIAG-03.
-3. LINE-01 → RET-01.
+3. LINE-01 with AI-LINE → RET-01.
 4. BLOCK-01 → BLOCK-02 → UNSAFE-01.
 5. IF-01 → SWITCH-01.
 6. CLOSURE-01 → CLOSURE-02 → CLOSURE-03.
