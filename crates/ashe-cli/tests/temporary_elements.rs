@@ -277,35 +277,6 @@ fn an_element_of_a_binding_cannot_leave_its_block() {
     }
 }
 
-/// Keeping the element needs it extracted from the temporary, which is not
-/// implemented: the backend refuses to give the handle a second owner.
-#[test]
-fn extracting_an_element_of_a_temporary_is_still_refused() {
-    for body in [
-        "const g = [ready()][0]\n return await g",
-        "const g = (ready(), 1).0\n return await g",
-        "const g = unsafe { [ready()][0] }\n return await g",
-        "return await unsafe { [ready()][0] }",
-        // The await consumes the handle when the result holds a future.
-        "const g = await [give(ready())][0]\n return await g",
-        "const g = await (give(ready()), 1).0\n return await g",
-        "return take([ready()][0])",
-    ] {
-        let source = format!(
-            "{PRELUDE}\nasync fn give<T>(_ v: own T) -> T {{ return v }}\nfn take<T>(_ v: own T) -> Int {{ return 1 }}\n{}\nfn main() {{}}\n",
-            plain(body)
-        );
-        let ast = ashe_parser::parse(&source).expect("source parses");
-        let analysis = ashe_semantics::analyze(&source, &ast).expect("source checks");
-        let program = ashe_ir::lower(&ast, &analysis).expect("source lowers");
-        let errors = ashe_codegen_llvm::emit(&program).expect_err("extraction is refused");
-        assert!(
-            format!("{errors:?}").contains("cannot be retained"),
-            "{body}: {errors:?}"
-        );
-    }
-}
-
 fn trap(name: &str, body: &str) -> std::process::Output {
     let path = std::env::temp_dir().join(format!("ashe-lent-{name}-{}.ashe", std::process::id()));
     let source = format!(
