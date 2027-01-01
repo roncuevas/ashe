@@ -1,5 +1,6 @@
 use super::function_operators::float_llvm_type;
 use super::*;
+use crate::function_lending::is_lendable_element;
 use ashe_ir::IntegerKind;
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
@@ -142,7 +143,17 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 copied_argument_temporaries.push(None);
                 continue;
             }
-            let value = self.expression(argument);
+            // A borrowed argument may be an element of a temporary: the
+            // aggregate then joins this call's temporaries and outlives it.
+            let lent = matches!(
+                signature.parameter_ownership.get(index),
+                None | Some(ParameterOwnership::Borrow)
+            ) && is_lendable_element(argument);
+            let value = if lent {
+                self.lend(argument).0
+            } else {
+                self.expression(argument)
+            };
             let value = match signature.parameters.get(index) {
                 Some(expected) => match self.coerce(value, expected, argument.span) {
                     Some(value) => value,
@@ -163,7 +174,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 } else {
                     None
                 };
-            let temporary = self.track_owned_temporary(argument, &value);
+            let temporary = if lent {
+                None
+            } else {
+                self.track_owned_temporary(argument, &value)
+            };
             call_arguments.push(format!(
                 "{} {}",
                 llvm_type(&value.type_).unwrap_or_else(|| "i64".to_owned()),
