@@ -22,7 +22,7 @@ jobs:
       - name: Trust the checkout from the Fedora container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Add baseline worktree
-        run: git worktree add --detach "$RUNNER_TEMP/round7-baseline" e78806df781c0cb6e95b34b96cfea7041d5812aa
+        run: git worktree add --detach "$RUNNER_TEMP/round7-baseline" 129874d879e6972bbdf8fec78cc211b0b6090363
       - name: Install pinned Rust toolchain
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1
