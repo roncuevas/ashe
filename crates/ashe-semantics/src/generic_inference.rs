@@ -388,6 +388,18 @@ fn bind_shape(
                 }
             }
         }
+        // A generic struct matches an expected application of the same declaration, argument by
+        // argument. The identity of the declaration is part of the match (CORE-3c-3.2).
+        Type::GenericStruct(application) => {
+            if let Type::GenericStruct(expected) = expected
+                && application.declaration == expected.declaration
+                && application.arguments.len() == expected.arguments.len()
+            {
+                for (argument, expected) in application.arguments.iter().zip(&expected.arguments) {
+                    bind_shape(argument, expected, parameters, hints);
+                }
+            }
+        }
         _ => {}
     }
 }

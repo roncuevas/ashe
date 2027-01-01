@@ -289,7 +289,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         if !self.check_generic_arguments(&declaration, &arguments, span) {
             return;
         }
-        if self.generic_structs.instances.len() >= self.generic_structs.unique_instance_limit {
+        if self.generic_structs.context_instances >= self.generic_structs.unique_instance_limit {
             let limit = self.generic_structs.unique_instance_limit;
             self.report_limit(
                 &declaration,
@@ -301,6 +301,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
         let errors_before = self.errors.len();
         let failures_before = self.generic_structs.failures;
+        self.generic_structs.context_instances += 1;
         self.generic_structs
             .instances
             .insert(key.clone(), InstanceState::InProgress);

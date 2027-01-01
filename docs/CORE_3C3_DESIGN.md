@@ -128,7 +128,7 @@ A type parameter with no evidence is an error, never a default. Examples:
 | Program | Result |
 | --- | --- |
 | `struct Phantom<T> { n: Int }` and `Phantom(n: 1)` | `semantic.cannot_infer_type_parameter` names `T`; the annotation `const p: Phantom<Int> = Phantom(n: 1)` is accepted |
-| `Box(value: nil)` | `semantic.cannot_infer_type_parameter` names `T`, and the `nil` rule of D-G3 is cited |
+| `Box(value: nil)` | **Implemented result:** `semantic.cannot_infer_nil`, the same diagnostic as a non-generic `Plain(value: nil)`. The first proposal named `cannot_infer_type_parameter`; the implementation keeps the literal diagnostic and the compiler was not changed to match the table. `const b: Box<Int?> = Box(value: nil)` and `Box<Int?>?` are accepted, so the optional parameter is inferred from context. `Box<Int>` with `nil` is `cannot_infer_nil`, as `Plain(value: nil)` is. Tests: `generic_struct_identity.rs`. |
 | `Box(value: [])` | same as above, with the array rule |
 
 Ashe does not invent a default for an uninferred parameter, because a default would make `Phantom(n: 1)` silently pick a type.
@@ -145,15 +145,60 @@ Ashe does not invent a default for an uninferred parameter, because a default wo
 | --- | --- | --- |
 | Local struct, same file | Parser recognizes the constructor (`lib.rs:25`) | probe: non-generic `Point(x: 42)` runs |
 | Imported struct, same package | Resolver rewrite (`rewrite.rs:344`) reinterprets `LabeledCall` to `StructLiteral` | probe: cross-module `Point(x: 42)` runs |
-| Imported struct from another package | Same rewrite, through the dependency's visible symbols | **assumption:** the rewrite uses package-visible symbols; to verify in a dependency fixture before 3c-3.2 |
+| Imported struct from another package | Same rewrite, through the dependency's visible symbols | **Verified** in CORE-3c-3.2 (`crates/ashe-cli/tests/generic_struct_packages.rs`): a generic constructor resolves through a dependency package |
 | Inaccessible struct | `scope.inaccessible` also matches the rewrite, so a clear visibility diagnostic is expected rather than a silent call | **assumption:** verify the diagnostic text |
-| Alias of an instance (`typealias IntBox = Box<Int>`) | Usable in **type** positions. Constructing through the alias is rejected, because aliases carry no constructor (`SYNTAX.md`: "use the original type name to construct"). | diagnostic to define in 3c-3.2 |
+| Alias of an instance (`typealias IntBox = Box<Int>`) | Usable in **type** positions. Constructing through the alias is rejected, because aliases carry no constructor (`SYNTAX.md`: "use the original type name to construct"). | **Decided in 3c-3.2:** no dedicated code. The rejection is the existing `semantic.unknown_function` at the alias name, with `semantic.argument_label`, the same as for a non-generic alias. A new public code was not added (§15.3). Test: `construction_through_an_alias_is_rejected_at_the_alias`. |
 
 ### 3.7 Reference rules
 
 The reference model is unchanged: a struct instance is a **value** with nominal identity. Nothing in 3c-3 changes ownership: an instance is not `Copyable` (D3 of CORE-3c), so passing or returning one follows the existing rules for non-`Copyable` values, which 3c-3 may only check, not lower (§8).
 
 ---
+
+### 3.8 Status of CORE-3c-3.2 (constructors, analysis only)
+
+**Demonstrated by tests:**
+
+- Identity and deduplication, observed through the unique-instance limit hook, which counts the registry (`generic_struct_identity.rs`): repeated constructions of one instance register once; different arguments register different instances; the order of written fields registers no second instance; swapped arguments are distinct; a transparent alias adds no registration; nested instances are distinct from their arguments; each distinct body instance adds exactly one registration.
+- Modules and packages (`generic_struct_packages.rs`, `nominal_identity.rs`): import from a module of the same package; import from a dependency package; a private declaration is `module.inaccessible_symbol`; two same-spelled generic structs of two packages are distinct types (`semantic.type_mismatch` across them) and get distinct canonical names; two imports of the same name are ambiguous; moving a declaration to another module keeps the constructor's diagnostics.
+- Aliases: accepted in signatures and as an expected return type; construction through an alias is rejected at the alias name (§3.6).
+
+**Not demonstrated:**
+
+- Order independence in general. Only the listed permutations are checked (two-field `Pair` in both orders; swapped arguments).
+- "Same module, different files": not representable. Since v0.5 each `.ashe` file is one module, so the closest case is a declaration and a use in different modules of one package.
+- Constructors of generic structs are analyzed, never lowered: the boundary still reports every generic declaration.
+
+**Limits found, reported and not changed in 3c-3.2:**
+
+1. **Imported names in body type annotations.** `const p: Point = Point(x: 1)` with `Point` imported gives `semantic.unknown_type`, even for a non-generic struct. Cause: `crates/ashe-modules/src/resolver/rewrite.rs`, `Statement::Binding`, rewrites the initializer but not the annotation. The 3c-3.2 diff does not touch that path, so the gap predates this stage. Reproducer: the ignored test `imported_type_annotations_in_bodies_are_resolved` in `generic_struct_packages.rs`. Consequence for the tests: identity across packages is checked through signatures.
+2. **Instance budget of body constructions (resolved in #216, regression found in review).** Before this fix, the registry was shared by all bodies and was cleared only during declaration validation, so the 1024 limit became a program-wide count for constructions in bodies. This was introduced by the body constructors of #216, because `main` never registered instances in bodies. The fix adds `begin_function_context()`, called before each function body.
+
+**Scope now implemented:**
+
+- Each function body is its own budget context: the substitution budget (250 000), the `exhausted` flag and the unique-instance count (1024) restart for it. The counted instances are only those the function registers (`context_instances`), not the size of the shared registry.
+- The registry is shared across the analysis. A `Complete` instance is reused by later functions (deduplication holds across functions). A `Failed` instance stays failed and is not revalidated.
+- A declaration context still restarts everything and clears the registry, as before. Structs and enums keep their behavior.
+- Depth (64) and the substitution and instance limits keep applying within each context.
+
+**Protections, stated precisely:** these limits are per context. They are not a global guarantee against resource exhaustion. A program with N function bodies or N declarations can perform up to N times the per-context work, as already happened with declarations. No global budget was added, and the constants 1024, 64 and 250 000 are unchanged.
+
+**Technical debt (not measured):** the cumulative memory and CPU of programs with many contexts has not been evaluated. It is deferred to a later stage and must be measured before any claim about cost.
+
+**Not demonstrated:** a failed instance caused by a real expansion error, which must not become valid after a reset. I did not find a constructible program for it in this stage. A budget-refused instance is not failed (it is never registered), and the test `a_budget_refused_instance_is_checked_fresh_in_the_next_function` covers that case. This limitation is accepted for CORE-3c-3.2 and is not blocking; it is documented here and must not be read as a proof.
+
+**Provisional protections.** The values 1024 (instances), 64 (depth) and 250 000 (substitution work) are provisional compiler protections. They are not permanent language restrictions. Replacing them is future work, and no change to them is proposed here.
+
+**Future research (not implemented):**
+
+- Budgets based on effective work, instead of counting instances.
+- Detection of pathological expansions.
+- Scalability with thousands of valid instances.
+- Cumulative memory and CPU consumption across contexts.
+- Comparison with the strategies of Rust, Swift, Zig, Goose, Blood, Rattle, C, Ruby, Nim and Mojo.
+- A possible future replacement of the hard instance limit by mechanisms that represent the real cost more faithfully.
+
+None of these blocks #216.
 
 ## 4. Contextual inference
 
@@ -182,7 +227,7 @@ Literal arguments are **not** evidence in step 1. They are contextualized in ste
 
 Phases, per call, in a single analysis:
 
-1. **Non-contextual arguments.** Each argument whose type does not depend on context (not a literal-like expression, `nil`, an empty array, a generic function call, or, in 3c-3.2, a generic struct constructor) is typed **once**, in source order. Its result is exact evidence, unified with the parameter (`infer_type_arguments`). A failed argument is recorded; no further evidence is taken from it.
+1. **Non-contextual arguments.** Each argument whose type does not depend on context (not a literal-like expression, `nil`, an empty array, a generic function call, or, in 3c-3.2, a generic struct constructor) is typed **once**, in source order. Its result is exact evidence, unified with the parameter (`infer_type_arguments`). A failed argument is recorded; no further evidence is taken from it. A **concrete aggregate**, a non-empty array literal or a tuple literal of the same arity, whose declared parameter or field type mentions no type parameter, is typed in this phase with that declared type as its context, so its literals take the element types (`[1]` into `Array<Int8>`, `(1, 2)` into `(Int8, Int8)`; Codex P2 on #216, `aggregate_context` in `generic_calls.rs`). Nothing else receives context in this phase, so binary and other expressions keep their own types. An optional parameter is not unwrapped, and a misfit keeps its own type, so its report is unchanged.
 2. **Hints.** The call's expected type is matched structurally against the declared return type (`bind_expected_shape`: plain parameter, optional, array, tuple; and, for constructors in 3c-3.2, a generic struct: the declaration identity must be the same, then each argument is matched recursively, so `Box<Int8>` against `Box<T>` yields `T = Int8`). This produces **hints**, which are used only for pending arguments. Hints never replace evidence. The generic-struct case is a **proposal** for 3c-3.2 and is not implemented on #202.
 3. **Pending rounds.** A pending argument (literal-like, `nil`, empty array, generic call, or generic constructor) waits without being typed while its parameter's expected type still contains an unresolved parameter. In each round every ready argument is typed once with that expected type and unified. Rounds repeat while at least one argument progresses.
 4. **Stall.** If a round makes no progress, exactly one pending argument is typed without context, chosen by the minimum of `(default_rank, index)`:
@@ -211,6 +256,8 @@ Phases, per call, in a single analysis:
 - The rank is a local, one-step rule, not a dependency graph. It resolves the dependencies found by the tests, but a case that needs two independent stalls to unlock each other has not been analyzed; none was found in the tested families.
 - Among several rank-1 arguments, index order decides which literal default is applied first. This can change which of two conflicting defaults is named in the single `type_mismatch`, but not whether the program is accepted.
 - For constructors, the rank must use field declaration order (labels can reorder source). This requires the 3c-3.2 permutation tests before the claim can be made.
+- A literal aggregate whose parameter still mentions an unresolved type parameter takes its own type. `pack(x, [1])` with `x: Int8` and `bytes: Array<T>` is rejected with `semantic.type_mismatch`, as on `main`: `T` is fixed by `x` before `[1]` is considered, and the aggregate is not deferred. Deferring it would change the evaluation order of CORE-3c-3.1 and is not part of the Codex P2 correction.
+- An optional parameter, `Array<Int8>?`, does not contextualize a literal aggregate. `const o: Array<Int8>? = [1]` is rejected on `main` too, and the argument must agree with the binding. Changing it is a language decision, not part of this correction.
 
 **Span-keyed caches.** No cache is added for inference contexts. The existing per-span expression type table is written once per argument under the single-typing rule above, so a span is never typed under two expected types in one analysis. The tests cover: distinct specializations of one template (`specializations_of_one_template_do_not_share_literal_contexts`), identical calls at different spans (`identical_calls_at_different_spans_get_their_own_contexts`), and a failed call not changing a later identical call (`a_failed_call_does_not_change_a_later_call_with_the_same_shape`). Any future re-analysis of the same span must respect the single-typing rule, or a context-keyed cache becomes necessary.
 
@@ -562,8 +609,8 @@ Costs: 3c-3 adds one inference path and a field-typing path. **No performance cl
 
 ## 15. Open assumptions (to verify before the stage that depends on them)
 
-1. Imported constructor across **packages** (not only modules): the resolver rewrite uses the dependency's visible symbols. Verify with a two-package fixture before 3c-3.2.
+1. **Verified in 3c-3.2.** Imported constructor across **packages**: `generic_struct_packages.rs` (dependency package, homonyms, private).
 2. Field visibility of imported concrete structs under the same rule as §6.3. Verify before 3c-3.3.
-3. Alias construction is rejected with a located diagnostic. The diagnostic code is to be chosen in 3c-3.2.
+3. **Decided in 3c-3.2.** Alias construction is rejected with the located `semantic.unknown_function` (existing code); see §3.6.
 4. The async and task restrictions of §7.1 are exactly the current conservative rules of the v0.4 approval; verify against `docs/CONCURRENCY.md` before 3c-3.4.
 5. Nested-constructor scaling (§9.1) is measured for functions only. It must be measured for constructors in 3c-3.2 before the regression threshold is fixed.

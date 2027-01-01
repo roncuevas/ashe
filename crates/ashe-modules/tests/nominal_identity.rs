@@ -77,3 +77,32 @@ fn same_spelled_structs_in_different_modules_of_one_package_are_distinct() {
     assert_eq!(names.len(), 2, "{names:?}");
     assert_ne!(names[0], names[1]);
 }
+
+#[test]
+fn same_spelled_generic_structs_in_different_packages_get_distinct_canonical_names() {
+    let box_source = "public struct Box<T> { value: T }\n";
+    let sources = vec![
+        module("Left", &["Boxes"], box_source),
+        module("Right", &["Boxes"], box_source),
+        module("app", &["main"], "import Left.Boxes\nfn main() {}\n"),
+    ];
+    let dependencies = BTreeMap::from([
+        (
+            "app".to_owned(),
+            vec!["Left".to_owned(), "Right".to_owned()],
+        ),
+        ("Left".to_owned(), Vec::new()),
+        ("Right".to_owned(), Vec::new()),
+    ]);
+    let resolved = resolve_package(sources, &dependencies, "app")
+        .expect("independent generic declarations with one name should resolve");
+    let names = struct_names(&resolved.program);
+    assert_eq!(
+        names.len(),
+        2,
+        "both generic declarations are kept: {names:?}"
+    );
+    assert_ne!(names[0], names[1]);
+    assert!(names.iter().any(|name| name.contains("Left")), "{names:?}");
+    assert!(names.iter().any(|name| name.contains("Right")), "{names:?}");
+}

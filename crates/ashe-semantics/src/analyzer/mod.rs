@@ -124,6 +124,7 @@ mod expressions;
 mod ffi;
 mod generic_calls;
 mod generic_expansion;
+mod generic_struct_literals;
 mod generic_structs;
 mod generics;
 mod protocols;
@@ -316,10 +317,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         self.resolve_generic_struct_fields();
         self.validate_generic_struct_declarations();
         self.check_concrete_applications();
-        // Temporary CORE-3b boundary: no instance below this line reaches lowering.
-        if self.reject_generic_declarations() {
-            return Err(self.errors);
-        }
+        // Temporary CORE-3b boundary: no instance reaches lowering. The declarations are rejected
+        // here, but the rest of the program is still checked, so that real errors in bodies and in
+        // constructors are reported with their own diagnostics (CORE-3c-3.2). The reported
+        // boundary makes the result an error, so no instance is expanded.
+        self.reject_generic_declarations();
         self.validate_value_type_layouts();
         self.collect_signatures();
         self.collect_foreign_signatures();
@@ -334,6 +336,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             .iter()
             .zip(self.function_signatures.clone())
         {
+            self.generic_structs.begin_function_context();
             self.check_function(function, &signature);
         }
 
