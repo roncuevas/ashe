@@ -1,0 +1,443 @@
+{
+  "schema_version": 1,
+  "captured_at_utc": "2027-01-01T02:08:43.624815+00:00",
+  "host": {
+    "platform": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64"
+  },
+  "toolchain": {
+    "rustup_toolchain": "1.100.1",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)"
+  },
+  "warmups": 0,
+  "filesystem_state": "fixture recreated and snapshot loaded before each timed query batch; OS cache state not cold",
+  "fixture": "three-package graph with ten typed initializers, shared calls, and interleaved type, reference, and symbol queries",
+  "mode": "permissive",
+  "workload": "mixed",
+  "metric": "type-batch",
+  "source_padding_bytes_per_file": 0,
+  "correctness": "each binary independently checks exact type counts, shared-reference identities and use counts, and root symbol identities",
+  "baseline": {
+    "revision": "threshold16",
+    "sha256": "e7b7ff4d59127b53e1d40edac39cc773c82c7877de60cc91ef8cbd51a16c0389"
+  },
+  "candidate": {
+    "revision": "threshold26",
+    "sha256": "61a2416b3529a9e50bf6cd72fdd232e2ebe28b8e22d8eaf2512af717209c6e12"
+  },
+  "source_hashes": {
+    "comparison_script_sha256": "3ac493c535384f9ca72e5c40457c762177df110c800a3ad1361c042e166c1759",
+    "benchmark_main_sha256": "1b45356bfcaa71a71558bfa22c5c0fcbaeda7981d55f63495fe71188d0e8dbc7",
+    "benchmark_manifest_sha256": "40bdca3e30908e6af24500152892cf1f2c65881a67c77cc0145891ebe2bb5cfb",
+    "type_query_source_sha256": "5a6aefb1468ab7369f69087703f9203b60b7abbeb3322a9678ec2e92078f3425",
+    "snapshot_source_sha256": "9a30731acdace277d4842de5153a229125646e02ea079cb6d9cb4beb8c7a021d"
+  },
+  "seed": 20261230,
+  "results": [
+    {
+      "files": 1000,
+      "mode": "permissive",
+      "workload": "mixed",
+      "metric": "type-batch",
+      "source_padding_bytes_per_file": 0,
+      "questions_per_sample": 48,
+      "type_queries_requested": 48,
+      "pairs": 8,
+      "baseline_ms": {
+        "p50": 18.946,
+        "p95": 19.134,
+        "samples": [
+          18.719,
+          19.134,
+          18.951,
+          18.946,
+          18.878,
+          19.123,
+          18.828,
+          18.923
+        ]
+      },
+      "candidate_ms": {
+        "p50": 18.52,
+        "p95": 19.4,
+        "samples": [
+          18.52,
+          18.921,
+          18.351,
+          18.34,
+          18.414,
+          19.4,
+          18.695,
+          18.512
+        ]
+      },
+      "baseline_max_rss_bytes": {
+        "p50": 58179584,
+        "p95": 58802176,
+        "samples": [
+          58802176,
+          58212352,
+          58212352,
+          58179584,
+          58114048,
+          58179584,
+          58163200,
+          58097664
+        ]
+      },
+      "candidate_max_rss_bytes": {
+        "p50": 58179584,
+        "p95": 60276736,
+        "samples": [
+          60276736,
+          58310656,
+          55312384,
+          55246848,
+          58195968,
+          55558144,
+          56803328,
+          58179584
+        ]
+      },
+      "paired_delta_candidate_minus_baseline_ms": [
+        -0.19900000000000162,
+        -0.21300000000000097,
+        -0.6000000000000014,
+        -0.6060000000000016,
+        -0.46399999999999864,
+        0.27699999999999747,
+        -0.13299999999999912,
+        -0.4109999999999978
+      ],
+      "paired_delta_median_ms": -0.21300000000000097,
+      "paired_delta_median_95pct_bootstrap_ci_ms": [
+        -0.6000000000000014,
+        -0.13299999999999912
+      ],
+      "bootstrap": {
+        "iterations": 20000,
+        "seed": 20262230
+      },
+      "raw_runs": [
+        {
+          "round": 0,
+          "variant": "candidate",
+          "ms": 18.52,
+          "max_rss_bytes": 60276736,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=1000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=94.723 p95=94.723\none_snapshot_one_query_ms p50=0.192 p95=0.192\none_snapshot_48_queries_ms p50=18.520 p95=18.520\nsnapshot_drop_ms p50=2.431 p95=2.431\nsnapshot_load_samples_ms=[94.72345899999999]\none_question_samples_ms=[0.192292]\none_snapshot_questions_samples_ms=[18.519542]\nsnapshot_drop_samples_ms=[2.431417]\n"
+        },
+        {
+          "round": 0,
+          "variant": "baseline",
+          "ms": 18.719,
+          "max_rss_bytes": 58802176,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=1000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=85.213 p95=85.213\none_snapshot_one_query_ms p50=0.185 p95=0.185\none_snapshot_48_queries_ms p50=18.719 p95=18.719\nsnapshot_drop_ms p50=2.299 p95=2.299\nsnapshot_load_samples_ms=[85.212709]\none_question_samples_ms=[0.185]\none_snapshot_questions_samples_ms=[18.719417]\nsnapshot_drop_samples_ms=[2.298583]\n"
+        },
+        {
+          "round": 1,
+          "variant": "candidate",
+          "ms": 18.921,
+          "max_rss_bytes": 58310656,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=1000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=103.584 p95=103.584\none_snapshot_one_query_ms p50=0.147 p95=0.147\none_snapshot_48_queries_ms p50=18.921 p95=18.921\nsnapshot_drop_ms p50=3.022 p95=3.022\nsnapshot_load_samples_ms=[103.58395800000001]\none_question_samples_ms=[0.14675]\none_snapshot_questions_samples_ms=[18.920708]\nsnapshot_drop_samples_ms=[3.0224159999999998]\n"
+        },
+        {
+          "round": 1,
+          "variant": "baseline",
+          "ms": 19.134,
+          "max_rss_bytes": 58212352,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=1000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=87.797 p95=87.797\none_snapshot_one_query_ms p50=0.153 p95=0.153\none_snapshot_48_queries_ms p50=19.134 p95=19.134\nsnapshot_drop_ms p50=2.349 p95=2.349\nsnapshot_load_samples_ms=[87.79712500000001]\none_question_samples_ms=[0.152625]\none_snapshot_questions_samples_ms=[19.133916]\nsnapshot_drop_samples_ms=[2.348916]\n"
+        },
+        {
+          "round": 2,
+          "variant": "candidate",
+          "ms": 18.351,
+          "max_rss_bytes": 55312384,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=1000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=83.121 p95=83.121\none_snapshot_one_query_ms p50=0.126 p95=0.126\none_snapshot_48_queries_ms p50=18.351 p95=18.351\nsnapshot_drop_ms p50=2.255 p95=2.255\nsnapshot_load_samples_ms=[83.12070800000001]\none_question_samples_ms=[0.126375]\none_snapshot_questions_samples_ms=[18.350833]\nsnapshot_drop_samples_ms=[2.2547499999999996]\n"
+        },
+        {
+          "round": 2,
+          "variant": "baseline",
+          "ms": 18.951,
+          "max_rss_bytes": 58212352,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=1000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=90.357 p95=90.357\none_snapshot_one_query_ms p50=0.140 p95=0.140\none_snapshot_48_queries_ms p50=18.951 p95=18.951\nsnapshot_drop_ms p50=2.256 p95=2.256\nsnapshot_load_samples_ms=[90.356917]\none_question_samples_ms=[0.13954200000000003]\none_snapshot_questions_samples_ms=[18.950834]\nsnapshot_drop_samples_ms=[2.2565]\n"
+        },
+        {
+          "round": 3,
+          "variant": "candidate",
+          "ms": 18.34,
+          "max_rss_bytes": 55246848,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=1000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=83.654 p95=83.654\none_snapshot_one_query_ms p50=0.128 p95=0.128\none_snapshot_48_queries_ms p50=18.340 p95=18.340\nsnapshot_drop_ms p50=2.350 p95=2.350\nsnapshot_load_samples_ms=[83.653708]\none_question_samples_ms=[0.12825]\none_snapshot_questions_samples_ms=[18.340125]\nsnapshot_drop_samples_ms=[2.349792]\n"
+        },
+        {
+          "round": 3,
+          "variant": "baseline",
+          "ms": 18.946,
+          "max_rss_bytes": 58179584,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=1000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=83.333 p95=83.333\none_snapshot_one_query_ms p50=0.148 p95=0.148\none_snapshot_48_queries_ms p50=18.946 p95=18.946\nsnapshot_drop_ms p50=2.334 p95=2.334\nsnapshot_load_samples_ms=[83.33291700000001]\none_question_samples_ms=[0.147708]\none_snapshot_questions_samples_ms=[18.945667]\nsnapshot_drop_samples_ms=[2.3337079999999997]\n"
+        },
+        {
+          "round": 4,
+          "variant": "baseline",
+          "ms": 18.878,
+          "max_rss_bytes": 58114048,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=1000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=84.321 p95=84.321\none_snapshot_one_query_ms p50=0.131 p95=0.131\none_snapshot_48_queries_ms p50=18.878 p95=18.878\nsnapshot_drop_ms p50=2.340 p95=2.340\nsnapshot_load_samples_ms=[84.32125]\none_question_samples_ms=[0.13070900000000002]\none_snapshot_questions_samples_ms=[18.878209]\nsnapshot_drop_samples_ms=[2.3402499999999997]\n"
+        },
+        {
+          "round": 4,
+          "variant": "candidate",
+          "ms": 18.414,
+          "max_rss_bytes": 58195968,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=1000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=84.203 p95=84.203\none_snapshot_one_query_ms p50=0.125 p95=0.125\none_snapshot_48_queries_ms p50=18.414 p95=18.414\nsnapshot_drop_ms p50=2.283 p95=2.283\nsnapshot_load_samples_ms=[84.202583]\none_question_samples_ms=[0.12479200000000001]\none_snapshot_questions_samples_ms=[18.414]\nsnapshot_drop_samples_ms=[2.2828340000000003]\n"
+        },
+        {
+          "round": 5,
+          "variant": "candidate",
+          "ms": 19.4,
+          "max_rss_bytes": 55558144,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=1000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=86.352 p95=86.352\none_snapshot_one_query_ms p50=0.287 p95=0.287\none_snapshot_48_queries_ms p50=19.400 p95=19.400\nsnapshot_drop_ms p50=3.319 p95=3.319\nsnapshot_load_samples_ms=[86.351917]\none_question_samples_ms=[0.287375]\none_snapshot_questions_samples_ms=[19.399583]\nsnapshot_drop_samples_ms=[3.31875]\n"
+        },
+        {
+          "round": 5,
+          "variant": "baseline",
+          "ms": 19.123,
+          "max_rss_bytes": 58179584,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=1000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=89.365 p95=89.365\none_snapshot_one_query_ms p50=0.162 p95=0.162\none_snapshot_48_queries_ms p50=19.123 p95=19.123\nsnapshot_drop_ms p50=2.326 p95=2.326\nsnapshot_load_samples_ms=[89.365375]\none_question_samples_ms=[0.16162500000000002]\none_snapshot_questions_samples_ms=[19.122708]\nsnapshot_drop_samples_ms=[2.3262080000000003]\n"
+        },
+        {
+          "round": 6,
+          "variant": "baseline",
+          "ms": 18.828,
+          "max_rss_bytes": 58163200,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=1000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=86.617 p95=86.617\none_snapshot_one_query_ms p50=0.134 p95=0.134\none_snapshot_48_queries_ms p50=18.828 p95=18.828\nsnapshot_drop_ms p50=2.307 p95=2.307\nsnapshot_load_samples_ms=[86.61679099999999]\none_question_samples_ms=[0.134375]\none_snapshot_questions_samples_ms=[18.8275]\nsnapshot_drop_samples_ms=[2.306667]\n"
+        },
+        {
+          "round": 6,
+          "variant": "candidate",
+          "ms": 18.695,
+          "max_rss_bytes": 56803328,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=1000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=87.768 p95=87.768\none_snapshot_one_query_ms p50=0.145 p95=0.145\none_snapshot_48_queries_ms p50=18.695 p95=18.695\nsnapshot_drop_ms p50=2.366 p95=2.366\nsnapshot_load_samples_ms=[87.76837499999999]\none_question_samples_ms=[0.144583]\none_snapshot_questions_samples_ms=[18.694792]\nsnapshot_drop_samples_ms=[2.3657909999999998]\n"
+        },
+        {
+          "round": 7,
+          "variant": "candidate",
+          "ms": 18.512,
+          "max_rss_bytes": 58179584,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=1000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=85.448 p95=85.448\none_snapshot_one_query_ms p50=0.131 p95=0.131\none_snapshot_48_queries_ms p50=18.512 p95=18.512\nsnapshot_drop_ms p50=2.328 p95=2.328\nsnapshot_load_samples_ms=[85.44820899999999]\none_question_samples_ms=[0.13075]\none_snapshot_questions_samples_ms=[18.512]\nsnapshot_drop_samples_ms=[2.328042]\n"
+        },
+        {
+          "round": 7,
+          "variant": "baseline",
+          "ms": 18.923,
+          "max_rss_bytes": 58097664,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=1000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=85.229 p95=85.229\none_snapshot_one_query_ms p50=0.130 p95=0.130\none_snapshot_48_queries_ms p50=18.923 p95=18.923\nsnapshot_drop_ms p50=2.307 p95=2.307\nsnapshot_load_samples_ms=[85.22916699999999]\none_question_samples_ms=[0.13037500000000002]\none_snapshot_questions_samples_ms=[18.923]\nsnapshot_drop_samples_ms=[2.307083]\n"
+        }
+      ]
+    },
+    {
+      "files": 10000,
+      "mode": "permissive",
+      "workload": "mixed",
+      "metric": "type-batch",
+      "source_padding_bytes_per_file": 0,
+      "questions_per_sample": 48,
+      "type_queries_requested": 48,
+      "pairs": 8,
+      "baseline_ms": {
+        "p50": 214.295,
+        "p95": 229.223,
+        "samples": [
+          212.787,
+          207.321,
+          229.223,
+          216.143,
+          216.441,
+          214.174,
+          214.295,
+          207.657
+        ]
+      },
+      "candidate_ms": {
+        "p50": 208.354,
+        "p95": 214.177,
+        "samples": [
+          205.308,
+          207.137,
+          214.177,
+          212.03,
+          208.354,
+          206.926,
+          209.802,
+          205.164
+        ]
+      },
+      "baseline_max_rss_bytes": {
+        "p50": 527286272,
+        "p95": 533069824,
+        "samples": [
+          527040512,
+          532807680,
+          533069824,
+          526745600,
+          527204352,
+          525795328,
+          527286272,
+          532774912
+        ]
+      },
+      "candidate_max_rss_bytes": {
+        "p50": 526565376,
+        "p95": 527204352,
+        "samples": [
+          498171904,
+          526565376,
+          499580928,
+          526548992,
+          498040832,
+          527204352,
+          526647296,
+          527007744
+        ]
+      },
+      "paired_delta_candidate_minus_baseline_ms": [
+        -7.479000000000013,
+        -0.1839999999999975,
+        -15.04600000000002,
+        -4.1129999999999995,
+        -8.086999999999989,
+        -7.248000000000019,
+        -4.492999999999995,
+        -2.4930000000000234
+      ],
+      "paired_delta_median_ms": -4.492999999999995,
+      "paired_delta_median_95pct_bootstrap_ci_ms": [
+        -8.086999999999989,
+        -2.4930000000000234
+      ],
+      "bootstrap": {
+        "iterations": 20000,
+        "seed": 20271230
+      },
+      "raw_runs": [
+        {
+          "round": 0,
+          "variant": "baseline",
+          "ms": 212.787,
+          "max_rss_bytes": 527040512,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=10000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=1147.784 p95=1147.784\none_snapshot_one_query_ms p50=1.348 p95=1.348\none_snapshot_48_queries_ms p50=212.787 p95=212.787\nsnapshot_drop_ms p50=24.844 p95=24.844\nsnapshot_load_samples_ms=[1147.783625]\none_question_samples_ms=[1.348083]\none_snapshot_questions_samples_ms=[212.78662500000002]\nsnapshot_drop_samples_ms=[24.84425]\n"
+        },
+        {
+          "round": 0,
+          "variant": "candidate",
+          "ms": 205.308,
+          "max_rss_bytes": 498171904,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=10000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=1190.171 p95=1190.171\none_snapshot_one_query_ms p50=1.025 p95=1.025\none_snapshot_48_queries_ms p50=205.308 p95=205.308\nsnapshot_drop_ms p50=25.938 p95=25.938\nsnapshot_load_samples_ms=[1190.170916]\none_question_samples_ms=[1.025083]\none_snapshot_questions_samples_ms=[205.307625]\nsnapshot_drop_samples_ms=[25.937708999999998]\n"
+        },
+        {
+          "round": 1,
+          "variant": "candidate",
+          "ms": 207.137,
+          "max_rss_bytes": 526565376,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=10000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=1072.515 p95=1072.515\none_snapshot_one_query_ms p50=1.109 p95=1.109\none_snapshot_48_queries_ms p50=207.137 p95=207.137\nsnapshot_drop_ms p50=24.888 p95=24.888\nsnapshot_load_samples_ms=[1072.5151250000001]\none_question_samples_ms=[1.109084]\none_snapshot_questions_samples_ms=[207.1375]\nsnapshot_drop_samples_ms=[24.888209]\n"
+        },
+        {
+          "round": 1,
+          "variant": "baseline",
+          "ms": 207.321,
+          "max_rss_bytes": 532807680,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=10000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=1086.018 p95=1086.018\none_snapshot_one_query_ms p50=1.023 p95=1.023\none_snapshot_48_queries_ms p50=207.321 p95=207.321\nsnapshot_drop_ms p50=24.644 p95=24.644\nsnapshot_load_samples_ms=[1086.018084]\none_question_samples_ms=[1.022583]\none_snapshot_questions_samples_ms=[207.320708]\nsnapshot_drop_samples_ms=[24.644333]\n"
+        },
+        {
+          "round": 2,
+          "variant": "candidate",
+          "ms": 214.177,
+          "max_rss_bytes": 499580928,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=10000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=1104.876 p95=1104.876\none_snapshot_one_query_ms p50=1.249 p95=1.249\none_snapshot_48_queries_ms p50=214.177 p95=214.177\nsnapshot_drop_ms p50=29.222 p95=29.222\nsnapshot_load_samples_ms=[1104.87625]\none_question_samples_ms=[1.249209]\none_snapshot_questions_samples_ms=[214.17666699999998]\nsnapshot_drop_samples_ms=[29.22175]\n"
+        },
+        {
+          "round": 2,
+          "variant": "baseline",
+          "ms": 229.223,
+          "max_rss_bytes": 533069824,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=10000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=1199.937 p95=1199.937\none_snapshot_one_query_ms p50=1.903 p95=1.903\none_snapshot_48_queries_ms p50=229.223 p95=229.223\nsnapshot_drop_ms p50=32.177 p95=32.177\nsnapshot_load_samples_ms=[1199.937167]\none_question_samples_ms=[1.903041]\none_snapshot_questions_samples_ms=[229.223]\nsnapshot_drop_samples_ms=[32.177]\n"
+        },
+        {
+          "round": 3,
+          "variant": "candidate",
+          "ms": 212.03,
+          "max_rss_bytes": 526548992,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=10000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=1109.868 p95=1109.868\none_snapshot_one_query_ms p50=1.590 p95=1.590\none_snapshot_48_queries_ms p50=212.030 p95=212.030\nsnapshot_drop_ms p50=30.257 p95=30.257\nsnapshot_load_samples_ms=[1109.868083]\none_question_samples_ms=[1.589958]\none_snapshot_questions_samples_ms=[212.029875]\nsnapshot_drop_samples_ms=[30.256625]\n"
+        },
+        {
+          "round": 3,
+          "variant": "baseline",
+          "ms": 216.143,
+          "max_rss_bytes": 526745600,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=10000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=1097.766 p95=1097.766\none_snapshot_one_query_ms p50=1.422 p95=1.422\none_snapshot_48_queries_ms p50=216.143 p95=216.143\nsnapshot_drop_ms p50=24.862 p95=24.862\nsnapshot_load_samples_ms=[1097.76575]\none_question_samples_ms=[1.4220409999999999]\none_snapshot_questions_samples_ms=[216.143458]\nsnapshot_drop_samples_ms=[24.862042000000002]\n"
+        },
+        {
+          "round": 4,
+          "variant": "baseline",
+          "ms": 216.441,
+          "max_rss_bytes": 527204352,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=10000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=1120.641 p95=1120.641\none_snapshot_one_query_ms p50=1.713 p95=1.713\none_snapshot_48_queries_ms p50=216.441 p95=216.441\nsnapshot_drop_ms p50=31.801 p95=31.801\nsnapshot_load_samples_ms=[1120.6406659999998]\none_question_samples_ms=[1.713458]\none_snapshot_questions_samples_ms=[216.441416]\nsnapshot_drop_samples_ms=[31.801375]\n"
+        },
+        {
+          "round": 4,
+          "variant": "candidate",
+          "ms": 208.354,
+          "max_rss_bytes": 498040832,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=10000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=1122.782 p95=1122.782\none_snapshot_one_query_ms p50=1.442 p95=1.442\none_snapshot_48_queries_ms p50=208.354 p95=208.354\nsnapshot_drop_ms p50=32.691 p95=32.691\nsnapshot_load_samples_ms=[1122.7823749999998]\none_question_samples_ms=[1.44225]\none_snapshot_questions_samples_ms=[208.353625]\nsnapshot_drop_samples_ms=[32.691417]\n"
+        },
+        {
+          "round": 5,
+          "variant": "baseline",
+          "ms": 214.174,
+          "max_rss_bytes": 525795328,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=10000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=1101.391 p95=1101.391\none_snapshot_one_query_ms p50=1.143 p95=1.143\none_snapshot_48_queries_ms p50=214.174 p95=214.174\nsnapshot_drop_ms p50=25.769 p95=25.769\nsnapshot_load_samples_ms=[1101.390584]\none_question_samples_ms=[1.142708]\none_snapshot_questions_samples_ms=[214.17404200000001]\nsnapshot_drop_samples_ms=[25.768541]\n"
+        },
+        {
+          "round": 5,
+          "variant": "candidate",
+          "ms": 206.926,
+          "max_rss_bytes": 527204352,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=10000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=1088.993 p95=1088.993\none_snapshot_one_query_ms p50=1.090 p95=1.090\none_snapshot_48_queries_ms p50=206.926 p95=206.926\nsnapshot_drop_ms p50=24.908 p95=24.908\nsnapshot_load_samples_ms=[1088.993083]\none_question_samples_ms=[1.0904580000000001]\none_snapshot_questions_samples_ms=[206.92612499999998]\nsnapshot_drop_samples_ms=[24.908]\n"
+        },
+        {
+          "round": 6,
+          "variant": "baseline",
+          "ms": 214.295,
+          "max_rss_bytes": 527286272,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=10000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=1095.406 p95=1095.406\none_snapshot_one_query_ms p50=0.993 p95=0.993\none_snapshot_48_queries_ms p50=214.295 p95=214.295\nsnapshot_drop_ms p50=24.778 p95=24.778\nsnapshot_load_samples_ms=[1095.4055]\none_question_samples_ms=[0.9929159999999999]\none_snapshot_questions_samples_ms=[214.29516700000002]\nsnapshot_drop_samples_ms=[24.777792]\n"
+        },
+        {
+          "round": 6,
+          "variant": "candidate",
+          "ms": 209.802,
+          "max_rss_bytes": 526647296,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=10000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=1103.466 p95=1103.466\none_snapshot_one_query_ms p50=1.366 p95=1.366\none_snapshot_48_queries_ms p50=209.802 p95=209.802\nsnapshot_drop_ms p50=25.314 p95=25.314\nsnapshot_load_samples_ms=[1103.466208]\none_question_samples_ms=[1.365833]\none_snapshot_questions_samples_ms=[209.80175]\nsnapshot_drop_samples_ms=[25.313916]\n"
+        },
+        {
+          "round": 7,
+          "variant": "baseline",
+          "ms": 207.657,
+          "max_rss_bytes": 532774912,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=10000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=1081.964 p95=1081.964\none_snapshot_one_query_ms p50=1.169 p95=1.169\none_snapshot_48_queries_ms p50=207.657 p95=207.657\nsnapshot_drop_ms p50=25.233 p95=25.233\nsnapshot_load_samples_ms=[1081.964292]\none_question_samples_ms=[1.168959]\none_snapshot_questions_samples_ms=[207.657417]\nsnapshot_drop_samples_ms=[25.232959]\n"
+        },
+        {
+          "round": 7,
+          "variant": "candidate",
+          "ms": 205.164,
+          "max_rss_bytes": 527007744,
+          "stdout": "host_os=macos arch=aarch64 mode=permissive workload=mixed warmups=0 samples=1 questions=48 fresh_requests=0 phase_samples=0 source_padding_bytes=0\nfiles=10000 roots=3 questions=48 mode=permissive workload=mixed\nsnapshot_load_ms p50=1097.384 p95=1097.384\none_snapshot_one_query_ms p50=1.020 p95=1.020\none_snapshot_48_queries_ms p50=205.164 p95=205.164\nsnapshot_drop_ms p50=25.243 p95=25.243\nsnapshot_load_samples_ms=[1097.383542]\none_question_samples_ms=[1.0196669999999999]\none_snapshot_questions_samples_ms=[205.16424999999998]\nsnapshot_drop_samples_ms=[25.242917]\n"
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "timings exclude process startup, fixture creation, loading, resolution, and analysis",
+    "allocation counts and filesystem syscall counts are not collected",
+    "single macOS ARM64 host; p95 is exploratory at this sample count",
+    "maximum RSS is per child process and includes fixture generation and snapshot loading"
+  ]
+}
