@@ -32,7 +32,7 @@ It records both type and reference facts in one snapshot and checks result
 identity and counts on every run. The symbol leg is not a point lookup. Neither
 synthetic workload is a measured editor or agent trace.
 
-## Lazy type index: measured tradeoff
+## Lazy type index: initial measurement on 1bb1b02
 
 | Files | Batch questions (+ first query) | Pairs | No index p50 → index p50 | No index p95 → index p95 | Paired median delta |
 | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -42,12 +42,12 @@ synthetic workload is a measured editor or agent trace.
 | 1,000 | 20 (+1) | 10 | 1.388 → 1.618 ms | 1.483 → 3.356 ms | +0.224 ms |
 | 1,000 | 24 (+1) | 10 | 1.674 → 1.659 ms | 2.207 → 1.687 ms | −0.032 ms |
 
-These threshold calibration runs use current main as the control, with only
+These threshold calibration runs use main at `1bb1b02` as the control, with only
 the type-index change removed. They show the one-time cost at 16 total calls
 and approximate break-even between 21 and 25 total calls in this fixture. The
 p95 samples contain host outliers and are not stable tail behavior.
 
-### Repeated homogeneous type queries on current main
+### Repeated homogeneous type queries on the initial main base
 
 | Files | Batch questions (+ first query) | Pairs | No index p50 → index p50 | No index p95 → index p95 | Paired median delta | Peak RSS p50, no index → index |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -115,8 +115,8 @@ commands above with those two binaries.
 
 Raw results:
 
-- [Current-main threshold probes, 1,000 files](../../benchmarks/results/query-infra-round5-type-rust1100-q1-1000.json), [14](../../benchmarks/results/query-infra-round5-type-rust1100-q14-1000.json), [15](../../benchmarks/results/query-infra-round5-type-rust1100-q15-1000.json), [20](../../benchmarks/results/query-infra-round5-type-rust1100-q20-1000.json), and [24](../../benchmarks/results/query-infra-round5-type-rust1100-q24-1000.json) batch questions
-- [Current main, 100/1,000/10,000 files, 100 batch questions](../../benchmarks/results/query-infra-round5-type-rust1100-q100.json)
+- [Initial-main threshold probes at 1,000 files](../../benchmarks/results/query-infra-round5-type-rust1100-q1-1000.json), [14](../../benchmarks/results/query-infra-round5-type-rust1100-q14-1000.json), [15](../../benchmarks/results/query-infra-round5-type-rust1100-q15-1000.json), [20](../../benchmarks/results/query-infra-round5-type-rust1100-q20-1000.json), and [24](../../benchmarks/results/query-infra-round5-type-rust1100-q24-1000.json) batch questions
+- [Initial main, 100/1,000/10,000 files, 100 batch questions](../../benchmarks/results/query-infra-round5-type-rust1100-q100.json)
 
 ## Mixed workload and #197
 
@@ -194,15 +194,17 @@ change while it is active. A synchronous internal batch that cannot outlive
 its request does not need active-request revocation semantics, but that
 contract would need to be explicit before a public API is approved.
 
-### Reproduction and current-main relationship
+### Initial capture and later main synchronization
 
-The samples were captured against `1bb1b02b2f5b2baaa93a2c20716c925bec31cea1`.
-Current `origin/main` is `769e2624239d90cac4cbc0ca03dd1a18e061b2f2`, eight
-commits ahead. A source diff confirmed those commits do not change
-`ashe-query`, `ashe-package`, `ashe-loader`, `ashe-semantics`, `ashe-modules`,
-or `benchmarks/query-infra`; they add README content and interoperability
-tests. The recorded A/B results therefore still compare identical query and
-loader code, but are not described as fresh timings from the newer main SHA.
+The first samples were captured against
+`1bb1b02b2f5b2baaa93a2c20716c925bec31cea1`. Main later advanced to
+`769e2624239d90cac4cbc0ca03dd1a18e061b2f2` with README and interoperability
+test changes, then to `2ca278318fa027caf4f0334ef758902ae39cc95e` with generic
+inference and constructor work. Those changes do not alter AccessPolicy,
+package loading, `ashe-query`, or the benchmark harness. The generic function
+inference path used by the fixture did change, so the later section records a
+fresh controlled comparison on `2ca2783`; the original captures remain
+historical data for `1bb1b02`.
 
 To rebuild the exact comparison shape on a compatible host, check out the
 recorded main revision as the control, copy the same benchmark harness source
@@ -299,9 +301,87 @@ query-infra-round5-threshold26-q15-1000.json          a29e512a90781adc2f281c9126
 query-infra-round5-threshold26-q20-1000.json          70bacf9ca7efa0e9f04cc1d3147a869919cc4170c659e8d5762c60f4fbc319a1
 query-infra-round5-threshold26-q24-1000.json          a11bcd302f6a22a1ba2b3c86fa1e6f19b645fd0a75690ae1353746f214af9e53
 query-infra-round5-threshold26-q100.json              88f33deede58362cc85fde0de0cd9f7ebfe63731d0a6785ad16533ee5fea0acf
+query-infra-round5-main-2ca-type-q15-1000.json         14865c50dc5102c82ad2c060176392eb8ea5c66627bd616b41c782803888713c
+query-infra-round5-main-2ca-type-q100.json             e64fe1fef1061c3b1c9725d433877f91eede22e0cda55ce3478862b267d9833f
+query-infra-round5-main-2ca-mixed-permissive.json      66b0c7cccc44c699060880e7e13ec8f333850e6d1b5a498043c767e58aecae0f
+query-infra-round5-main-2ca-mixed-restrictive.json     2cceb7cb9fa291893a6ce2dfb9d2ea84795f8927535cce73d4d557ad9f123f54
 ```
 
-## Current main load-phase baseline
+### Controlled refresh on current main `2ca2783`
+
+To check the generic-function fixture against current main, the control was
+built from `2ca278318fa027caf4f0334ef758902ae39cc95e`; only the `types.rs` and
+`snapshot.rs` changes from `1c852f1` were restored to the parent revision to
+remove the lazy type index. The candidate used current main plus this PR's
+benchmark harness. Both variants therefore use the same updated generic
+inference and all current query, package and loader code. Every run passed the
+harness's exact result-count, reference-identity and symbol-enumeration
+assertions.
+
+| Workload | Policy | Files | Pairs | No index p50 → index p50 | No index p95 → index p95 | Paired median delta |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Types, 15 questions + first call | Restrictive | 1,000 | 10 | 0.847 → 1.264 ms | 0.923 → 2.004 ms | +0.423 ms |
+| Types, 100 questions | Restrictive | 100 | 10 | 0.373 → 0.330 ms | 0.583 → 0.405 ms | −0.046 ms |
+| Types, 100 questions | Restrictive | 1,000 | 10 | 5.644 → 1.970 ms | 27.593 → 2.216 ms | −4.127 ms |
+| Types, 100 questions | Restrictive | 10,000 | 10 | 49.217 → 14.511 ms | 67.859 → 27.947 ms | −42.847 ms |
+| Mixed, 48 questions | Permissive | 1,000 | 8 | 15.255 → 15.421 ms | 15.722 → 15.738 ms | +0.367 ms |
+| Mixed, 48 questions | Permissive | 10,000 | 8 | 192.332 → 201.912 ms | 201.676 → 225.427 ms | +3.202 ms |
+| Mixed, 48 questions | Restrictive | 1,000 | 8 | 15.789 → 15.782 ms | 28.718 → 16.130 ms | +0.341 ms |
+| Mixed, 48 questions | Restrictive | 10,000 | 8 | 190.251 → 204.461 ms | 198.348 → 217.491 ms | +16.975 ms |
+
+The refreshed homogeneous results preserve the large-batch type-index benefit
+and the short-batch initialization cost. The current-main mixed comparisons
+all have positive paired median deltas. The 8-pair bootstrap intervals include
+zero in two of four rows; the permissive 1,000-file and restrictive
+10,000-file intervals are positive. With only eight pairs, these intervals
+are descriptive rather than confirmatory. Because this fixture repeats full
+symbol-list enumeration, these mixed numbers remain an interaction probe, not
+a targeted symbol lookup benchmark or general request latency claim.
+
+Raw current-main samples: [q15](../../benchmarks/results/query-infra-round5-main-2ca-type-q15-1000.json),
+[q100](../../benchmarks/results/query-infra-round5-main-2ca-type-q100.json),
+[mixed permissive](../../benchmarks/results/query-infra-round5-main-2ca-mixed-permissive.json),
+and [mixed restrictive](../../benchmarks/results/query-infra-round5-main-2ca-mixed-restrictive.json).
+
+The current-main comparison uses the same build steps as the initial capture.
+The control worktree was pinned to `2ca278318fa027caf4f0334ef758902ae39cc95e`;
+the candidate is PR HEAD `0140eb9845e68c1cbc86c11911d88a85cdf517ec`, whose
+merge parent is that main SHA. Use seed `20270101`. Parameters were: q15 / 1,000 files
+/ restrictive / 10 pairs; q100 / 100, 1,000, 10,000 files / restrictive /
+10 pairs; and mixed q48 / 1,000, 10,000 files / both policies / 8 pairs.
+
+The control build starts from the current main SHA, copies the candidate's
+`query-infra/src/main.rs`, and restores only the two type-index files from
+`1c852f1^`, as in the first capture. Both binaries use the same locked Rust
+toolchain. The JSON files retain command parameters, host, binary hashes,
+source hashes and all paired raw samples.
+
+Commands used to create this refresh:
+
+```sh
+git worktree add --detach /private/tmp/ashe-perf5-no-index 2ca278318fa027caf4f0334ef758902ae39cc95e
+cp benchmarks/query-infra/src/main.rs /private/tmp/ashe-perf5-no-index/benchmarks/query-infra/src/main.rs
+git show 1c852f1^:crates/ashe-query/src/types.rs > /private/tmp/ashe-perf5-no-index/crates/ashe-query/src/types.rs
+git show 1c852f1^:crates/ashe-query/src/snapshot.rs > /private/tmp/ashe-perf5-no-index/crates/ashe-query/src/snapshot.rs
+PATH=/opt/homebrew/opt/llvm@22/bin:$PATH RUSTUP_TOOLCHAIN=1.100.1 CARGO_TARGET_DIR=/private/tmp/ashe-perf5-main-no-index cargo build --locked --release --manifest-path /private/tmp/ashe-perf5-no-index/benchmarks/query-infra/Cargo.toml
+PATH=/opt/homebrew/opt/llvm@22/bin:$PATH RUSTUP_TOOLCHAIN=1.100.1 CARGO_TARGET_DIR=/private/tmp/ashe-perf5-main-indexed cargo build --locked --release --manifest-path benchmarks/query-infra/Cargo.toml
+base=/private/tmp/ashe-perf5-main-no-index/release/ashe-query-infra-bench
+candidate=/private/tmp/ashe-perf5-main-indexed/release/ashe-query-infra-bench
+RUSTUP_TOOLCHAIN=1.100.1 python3 benchmarks/query-infra/compare.py --baseline "$base" --candidate "$candidate" --baseline-revision 2ca2783-no-type-index --candidate-revision 0140eb9845e68c1cbc86c11911d88a85cdf517ec --sizes 1000 --mode restrictive --workload types --metric type-batch --questions 15 --pairs 10 --seed 20270101 --output benchmarks/results/query-infra-round5-main-2ca-type-q15-1000.json
+RUSTUP_TOOLCHAIN=1.100.1 python3 benchmarks/query-infra/compare.py --baseline "$base" --candidate "$candidate" --baseline-revision 2ca2783-no-type-index --candidate-revision 0140eb9845e68c1cbc86c11911d88a85cdf517ec --sizes 100,1000,10000 --mode restrictive --workload types --metric type-batch --questions 100 --pairs 10 --seed 20270101 --output benchmarks/results/query-infra-round5-main-2ca-type-q100.json
+for mode in permissive restrictive; do RUSTUP_TOOLCHAIN=1.100.1 python3 benchmarks/query-infra/compare.py --baseline "$base" --candidate "$candidate" --baseline-revision 2ca2783-no-type-index --candidate-revision 0140eb9845e68c1cbc86c11911d88a85cdf517ec --sizes 1000,10000 --mode "$mode" --workload mixed --metric type-batch --questions 48 --pairs 8 --seed 20270101 --output "benchmarks/results/query-infra-round5-main-2ca-mixed-${mode}.json"; done
+```
+
+Current-main raw SHA-256 values:
+
+```text
+query-infra-round5-main-2ca-type-q15-1000.json     14865c50dc5102c82ad2c060176392eb8ea5c66627bd616b41c782803888713c
+query-infra-round5-main-2ca-type-q100.json         e64fe1fef1061c3b1c9725d433877f91eede22e0cda55ce3478862b267d9833f
+query-infra-round5-main-2ca-mixed-permissive.json  66b0c7cccc44c699060880e7e13ec8f333850e6d1b5a498043c767e58aecae0f
+query-infra-round5-main-2ca-mixed-restrictive.json 2cceb7cb9fa291893a6ce2dfb9d2ea84795f8927535cce73d4d557ad9f123f54
+```
+
+## Historical load-phase probe from `1bb1b02`
 
 Each row is a five-sample p50 from a separate phase probe. The phases rerun
 some work and are not additive. The restrictive and permissive commands ran
@@ -332,8 +412,8 @@ production change is justified by this profile alone.
 
 Raw logs:
 
-- [Current main, restrictive](../../benchmarks/results/query-infra-round5-phase-rust1100-restrictive.txt)
-- [Current main, permissive](../../benchmarks/results/query-infra-round5-phase-rust1100-permissive.txt)
+- [Main at `1bb1b02`, restrictive](../../benchmarks/results/query-infra-round5-phase-rust1100-restrictive.txt)
+- [Main at `1bb1b02`, permissive](../../benchmarks/results/query-infra-round5-phase-rust1100-permissive.txt)
 
 ## Memory and filesystem instrumentation
 
