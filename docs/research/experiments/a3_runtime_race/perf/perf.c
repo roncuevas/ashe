@@ -1,5 +1,6 @@
 /* Runtime wake/destroy costs. Compiled after io_runtime.c, no sanitizers, no test hooks.
- * perf <mode> <n> : prints "name value" lines. */
+ * perf <mode> <n> : prints "name value" lines. "verified" counts the waiters whose
+ * expected state was observed; a wrong state aborts. */
 #include <sched.h>
 #include <unistd.h>
 #include <stdio.h>
@@ -65,6 +66,17 @@ static AsheIoQueue *setup(Await *a, uint32_t n, int *root_frame) {
     }
     return root;
 }
+static _Atomic uint64_t verified;
+static void expect_state(Await *a, uint32_t n, enum AsheIoState expected) {
+    for (uint32_t i = 0; i < n; ++i) {
+        AsheIoSlot *waiter = &a[i].inner->slots[0];
+        if (pthread_mutex_lock(&a[i].inner->mutex) != 0) abort();
+        int ok = waiter->state == expected;
+        if (pthread_mutex_unlock(&a[i].inner->mutex) != 0) abort();
+        if (!ok) { fprintf(stderr, "waiter %u in state %d\n", i, (int)waiter->state); abort(); }
+    }
+    atomic_fetch_add(&verified, n);
+}
 static void destroy_inner(Await *a) {
     ashe_io_queue_finish(a->inner, 0, 1);
     ashe_io_queue_destroy(a->inner);
@@ -86,6 +98,7 @@ static void owner_wake(uint32_t samples) {
         int frame; Await a = {0};
         AsheIoQueue *root = setup(&a, 1, &frame);
         uint64_t t0 = now_ns(); wake(&a); v[s] = now_ns() - t0;
+        expect_state(&a, 1, ASHE_IO_READY);
         teardown(root, &a, 1);
     }
     percentiles("owner_wake", v, samples);
@@ -130,6 +143,7 @@ static void external_wake(uint32_t samples) {
         if (ashe_io_queue_wait_current() != 1) abort();
         v[s] = now_ns() - atomic_load(&sent_ns);
         while (atomic_load(&done) != s + 1) sched_yield();
+        expect_state(&a, 1, ASHE_IO_RUNNING);
         teardown(root, &a, 1);
     }
     stop_producers(&t, 1);
@@ -150,6 +164,7 @@ static void contention(uint32_t p) {
         atomic_fetch_add(&epoch, 1);
         while (atomic_load(&done) != (uint64_t)(r + 1) * p) sched_yield();
         total += now_ns() - t0;
+        expect_state(a, N, ASHE_IO_READY);
         teardown(root, a, N);
     }
     stop_producers(t, p);
@@ -164,12 +179,14 @@ static void mass_cancel(uint32_t n) {
     uint64_t t0 = now_ns();
     for (uint32_t i = 0; i < n; ++i) { ashe_io_queue_enter(a[i].inner, 0); ashe_io_request_cancel_current(); }
     uint64_t t1 = now_ns();
+    expect_state(a, n, ASHE_IO_READY);
+    uint64_t t3 = now_ns();
     for (uint32_t i = n; i > 0; --i) destroy_inner(&a[i - 1]);
     uint64_t t2 = now_ns();
     for (uint32_t i = 0; i < n; ++i) wake(&a[i]);
     for (uint32_t i = 0; i <= n; ++i) ashe_io_queue_finish(root, i, 1);
     ashe_io_queue_destroy(root);
-    printf("cancel_ns %llu\ndestroy_ns %llu\n", (unsigned long long)(t1 - t0), (unsigned long long)(t2 - t1));
+    printf("cancel_ns %llu\ndestroy_ns %llu\n", (unsigned long long)(t1 - t0), (unsigned long long)(t2 - t3));
 }
 
 /* `p` owner threads, each with its own runtime, full cycles. */
@@ -179,6 +196,7 @@ static void *cycle_owner(void *opaque) {
         int frame; Await a[8] = {{0}};
         AsheIoQueue *root = setup(a, 8, &frame);
         for (int i = 0; i < 8; ++i) wake(&a[i]);
+        expect_state(a, 8, ASHE_IO_READY);
         teardown(root, a, 8);
     }
     return NULL;
@@ -203,6 +221,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "mass_cancel")) mass_cancel(n);
     else if (!strcmp(argv[1], "runtimes")) runtimes(n);
     else return 2;
+    printf("verified %llu\n", (unsigned long long)atomic_load(&verified));
     struct rusage u; getrusage(RUSAGE_SELF, &u);
     printf("maxrss %ld\n", u.ru_maxrss);
     return 0;
