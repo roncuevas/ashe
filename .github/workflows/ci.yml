@@ -19,6 +19,9 @@ concurrency:
 jobs:
   ubuntu:
     name: Ubuntu 24.04 x86_64 checks
+    # On pushes to main only Fedora 44 runs. Ubuntu runs on pull requests
+    # targeting main and on manual dispatch.
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:

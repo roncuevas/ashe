@@ -7,9 +7,14 @@
 //! reads, and nothing is returned unless [`check`] accepts it.
 //!
 //! [`view`] and [`apply`] are AI-5.2b: edits by node handle over one text.
+//!
+//! [`encode`], [`decode`] and [`check_agent`] are AI-5.2c: G1-complete, an
+//! experimental agent form that becomes Ashe tokens for the existing parser.
 
 mod check;
+mod codec;
 mod edit;
+mod g1c;
 mod layout;
 mod source;
 mod units;
@@ -21,6 +26,7 @@ use ashe_fmt::FormatError;
 use ashe_parser::FrontendError;
 
 pub use check::{Difference, check};
+pub use codec::{Decoded, Diagnostic, Steps, check_agent, check_source, decode, encode};
 pub use edit::{
     Adjustment, Applied, Changed, Code, MAX_REQUEST, Outcome, Rejection, Removed, Response, apply,
 };
@@ -40,6 +46,8 @@ pub enum Refusal {
     Format(FormatError),
     /// The result does not say what the input says.
     Differs(Difference),
+    /// The agent text written does not decode.
+    Agent(Diagnostic),
 }
 
 impl fmt::Display for Refusal {
@@ -56,6 +64,7 @@ impl fmt::Display for Refusal {
             ),
             Self::Format(error) => write!(formatter, "{error}"),
             Self::Differs(difference) => write!(formatter, "conversion differs: {difference}"),
+            Self::Agent(error) => write!(formatter, "agent text: {error}"),
         }
     }
 }
