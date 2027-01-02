@@ -70,6 +70,7 @@ For compiler reuse, performance, tokenizer, or AI-facing tooling work, also read
 - Avoid unnecessary unsafe Rust. Any `unsafe` code requires a clear safety explanation.
 - Avoid global mutable compiler state.
 - Preserve cross-platform support for macOS Apple Silicon and Fedora Linux.
+- When you finish working in a dedicated worktree, remove that worktree and its build artifacts locally (such as its `target/` directory and temporary build outputs) as soon as they are no longer needed. Delete only the worktree and artifacts you created; never remove another agent's or the user's worktrees, uncommitted work, or shared caches.
 
 ## Modularization and file size
 - Review Rust source files above 1,000 lines, especially compiler backends, semantic analysis, and CLI integration tests; split code by cohesive responsibility or feature so contributors can navigate it without loading unrelated implementation context.
