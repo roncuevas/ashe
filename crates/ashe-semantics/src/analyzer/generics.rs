@@ -196,3 +196,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
     }
 }
+
+impl<'source, 'program> SyntheticResults for Analyzer<'source, 'program> {
+    fn result_components(&self, name: &str) -> Option<(Type, Type)> {
+        self.synthetic_result_components(name)
+    }
+
+    fn result_of(&mut self, success: Type, failure: Type) -> Type {
+        self.result_enum_type(success, failure)
+    }
+}

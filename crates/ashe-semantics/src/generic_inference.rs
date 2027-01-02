@@ -49,11 +49,34 @@ pub(super) fn infer_type_arguments(
     }
 }
 
+/// The synthetic `Result` enums that a substitution may have to rebuild. A `Result` is
+/// named, not structural, so its payloads are reached through its components.
+pub(super) trait SyntheticResults {
+    /// The components of a synthetic `Result`, or `None` when it is not one.
+    fn result_components(&self, name: &str) -> Option<(Type, Type)>;
+    /// The synthetic `Result` for these components, registered if new.
+    fn result_of(&mut self, success: Type, failure: Type) -> Type;
+}
+
+/// Leaves synthetic `Result` enums as they are, for substitutions whose callers do not
+/// rebuild them (generic call signatures).
+struct OpaqueResults;
+
+impl SyntheticResults for OpaqueResults {
+    fn result_components(&self, _name: &str) -> Option<(Type, Type)> {
+        None
+    }
+
+    fn result_of(&mut self, _success: Type, _failure: Type) -> Type {
+        unreachable!("opaque results never rebuild a synthetic Result")
+    }
+}
+
 /// Substitutes type parameters with no budget. Use [`substitute_type_within`]
 /// for input whose size is not bounded by the program's own declarations.
 pub(super) fn substitute_type(type_: &Type, substitutions: &HashMap<String, Type>) -> Type {
     let mut unlimited = usize::MAX;
-    substitute_type_within(type_, substitutions, &mut unlimited)
+    substitute_type_within(type_, substitutions, &mut unlimited, &mut OpaqueResults)
         .expect("an unlimited budget cannot be exhausted")
 }
 
@@ -65,6 +88,7 @@ pub(super) fn substitute_type_within(
     type_: &Type,
     substitutions: &HashMap<String, Type>,
     budget: &mut usize,
+    results: &mut impl SyntheticResults,
 ) -> Option<Type> {
     Some(match type_ {
         Type::TypeParameter(name) => match substitutions.get(name) {
@@ -83,6 +107,7 @@ pub(super) fn substitute_type_within(
                 inner,
                 substitutions,
                 budget,
+                results,
             )?))
         }
         Type::Optional(inner) => {
@@ -91,16 +116,18 @@ pub(super) fn substitute_type_within(
                 inner,
                 substitutions,
                 budget,
+                results,
             )?))
         }
         Type::Future(output, error) => {
             charge(budget, 1)?;
-            let output = substitute_type_within(output, substitutions, budget)?;
+            let output = substitute_type_within(output, substitutions, budget, results)?;
             let error = match error {
                 Some(error) => Some(Box::new(substitute_type_within(
                     error,
                     substitutions,
                     budget,
+                    results,
                 )?)),
                 None => None,
             };
@@ -111,7 +138,7 @@ pub(super) fn substitute_type_within(
             Type::Tuple(
                 elements
                     .iter()
-                    .map(|element| substitute_type_within(element, substitutions, budget))
+                    .map(|element| substitute_type_within(element, substitutions, budget, results))
                     .collect::<Option<Vec<_>>>()?,
             )
         }
@@ -120,18 +147,39 @@ pub(super) fn substitute_type_within(
             let arguments = application
                 .arguments
                 .iter()
-                .map(|argument| substitute_type_within(argument, substitutions, budget))
+                .map(|argument| substitute_type_within(argument, substitutions, budget, results))
                 .collect::<Option<Vec<_>>>()?;
             Type::GenericStruct(Box::new(GenericStructApplication {
                 declaration: application.declaration.clone(),
                 arguments,
             }))
         }
+        // A synthetic `Result` keeps its payloads in its components. Its rebuild lives in a
+        // helper: the recursion below must keep a small native frame (reduced-stack tests).
+        Type::Enum(name) => substitute_result_within(name, type_, substitutions, budget, results)?,
         _ => {
             charge(budget, 1)?;
             type_.clone()
         }
     })
+}
+
+/// Substitutes the components of a synthetic `Result` and interns the result. A `Result`
+/// without components (generic calls) is kept as it is.
+fn substitute_result_within(
+    name: &str,
+    type_: &Type,
+    substitutions: &HashMap<String, Type>,
+    budget: &mut usize,
+    results: &mut impl SyntheticResults,
+) -> Option<Type> {
+    charge(budget, 1)?;
+    let Some((success, failure)) = results.result_components(name) else {
+        return Some(type_.clone());
+    };
+    let success = substitute_type_within(&success, substitutions, budget, results)?;
+    let failure = substitute_type_within(&failure, substitutions, budget, results)?;
+    Some(results.result_of(success, failure))
 }
 
 fn charge(budget: &mut usize, cost: usize) -> Option<()> {

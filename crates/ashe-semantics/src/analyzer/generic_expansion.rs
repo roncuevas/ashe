@@ -466,11 +466,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             self.generic_structs.failures += 1;
             return;
         }
-        let substituted = substitute_type_within(
-            field_type,
-            &substitutions,
-            &mut self.generic_structs.substitution_budget,
-        );
+        // The budget is moved out of the registry while the analyzer rebuilds any synthetic
+        // `Result` in the field, because both borrow `self`.
+        let mut budget = self.generic_structs.substitution_budget;
+        let substituted = substitute_type_within(field_type, &substitutions, &mut budget, self);
+        self.generic_structs.substitution_budget = budget;
         let Some(substituted) = substituted else {
             self.report_limit(
                 &declaration,

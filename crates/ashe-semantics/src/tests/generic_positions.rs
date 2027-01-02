@@ -481,3 +481,27 @@ fn a_template_hidden_in_a_result_argument_is_reported_in_each_function() {
     ));
     assert_eq!(constraint_count(&found), 2, "{found:?}");
 }
+
+#[test]
+fn a_result_field_of_a_concrete_instance_is_checked_with_its_substituted_payload() {
+    // `Outer<Int>` substitutes `T` inside its Result field, so the payload is `Holder<Int>`,
+    // which conforms. An unsubstituted `Holder<T>` would wrongly report `T` as unbounded.
+    let conforming = kinds(
+        "struct Holder<U: Copyable> { value: U } struct Outer<T: Copyable> { value: Result<Holder<T>, BoundsError> } fn f(x: own Outer<Int>) { } fn main() { }",
+    );
+    assert_eq!(constraint_count(&conforming), 0, "{conforming:?}");
+    assert!(other_kinds(&conforming).is_empty(), "{conforming:?}");
+    // With `Outer<Box<Int>>` the payload is `Holder<Box<Int>>`: the substituted argument must
+    // be the one reported, and `Box<Int>` is not Copyable.
+    let violating = kinds(
+        "struct Box<T> { value: T } struct Holder<U: Copyable> { value: U } struct Outer<T> { value: Result<Holder<T>, BoundsError> } fn f(x: own Outer<Box<Int>>) { } fn main() { }",
+    );
+    assert!(
+        violating.iter().any(|kind| matches!(
+            kind,
+            SemanticErrorKind::TypeDoesNotConform { type_: Type::GenericStruct(application), .. }
+                if application.declaration == "Box"
+        )),
+        "{violating:?}"
+    );
+}
