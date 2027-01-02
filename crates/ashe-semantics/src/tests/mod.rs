@@ -163,7 +163,7 @@ fn loop_and_catch_shadowing_mask_only_the_scoped_borrow() {
     analyze_source(loop_case)
         .expect("the loop Int is independent of the outer mutable String borrow");
 
-    let catch_case = r#"enum Failure { case failed } fn fail() throws Failure -> Int { throw Failure.failed() } fn consume_error<T>(value: own T) {} fn observe<T: Copyable>(value: borrow String, later: copy T) {} fn main() { const value = "outer" observe(value, unsafe { do { const result = try fail() } catch value { consume_error(value) } }) }"#;
+    let catch_case = r#"enum Failure { case failed } fn fail() throws Failure -> Int { throw Failure.failed() } fn consume_error<T>(value: own T) {} fn observe<T: Copyable>(value: borrow String, later: copy T) {} fn main() { const value = "outer" observe(value, unsafe { do { const result = try fail() } catch value { consume_error(value) } 0 }) }"#;
     analyze_source(catch_case).expect("the caught error is independent of the outer String borrow");
 
     for source in [

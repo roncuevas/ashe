@@ -264,6 +264,27 @@ The value is evaluated first, then the other locals are destroyed in reverse ord
 exit. Binding a `Unit` value is a diagnostic. A block that never completes contributes no
 type; with no type from context it is a diagnostic.
 
+**Divergent expressions (accepted direction, not implemented).** Divergence is a property of
+any expression, not a special case of `unsafe`: an expression that always leaves (`return`,
+`throw`, `break`, `continue`) is never `Unit`, fits any expected type, initializes nothing, and
+counts for definite return. So this will be valid:
+
+```ashe
+fn example() -> Int {
+    const r: Int = unsafe {
+        return 7
+    }
+    r
+}
+```
+
+Until then it is rejected. EXPR-01a only keeps the report clean: one primary diagnostic
+(`expected type Int, found Unit`, or `semantic.cannot_infer_block_type` without an
+annotation), without a derived `semantic.missing_return`. A diverging block that is a whole
+statement, such as `unsafe { return 7 }` as the last line of a function returning `Int`, still
+reports `semantic.missing_return`. Accepting these forms is one change to typing and definite
+return, and belongs with value blocks (proposed card: BLOCK-02).
+
 ### 4.5 Trailing closures
 
 - `f(a) { ... }`, or `f { ... }` when the closure is the only argument. One trailing closure;
@@ -595,6 +616,7 @@ one. Existing codes keep their meaning and are not renamed.
 | `semantic.cannot_infer_closure_parameter` | error | closures |
 | `semantic.closure_capture_unsupported` | error | closures stage 1 |
 | `semantic.unit_value_binding` | error | EXPR-01a |
+| `semantic.unit_value_use` | error | EXPR-01a (argument, array element, interpolation) |
 | `semantic.cannot_infer_block_type` | error | EXPR-01a |
 | `semantic.type_mismatch` (existing) + note "this final expression is the return value" | error | implicit return |
 | `semantic.missing_return` (existing) | error | implicit return |

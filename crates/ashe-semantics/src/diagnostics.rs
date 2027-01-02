@@ -30,6 +30,9 @@ pub enum SemanticErrorKind {
     DuplicateFunction(String),
     UnsupportedForeignDeclaration(String),
     UnsafeCallRequired(String),
+    UnitValueBinding,
+    UnitValueUse,
+    CannotInferBlockType,
     DuplicateForeignSymbol(String),
     InvalidExport(String),
     DuplicateExportSymbol(String),
@@ -256,6 +259,15 @@ impl SemanticError {
             }
             SemanticErrorKind::UnsupportedForeignDeclaration(reason) => {
                 format!("unsupported foreign declaration: {reason}")
+            }
+            SemanticErrorKind::UnitValueBinding => {
+                "cannot bind a `Unit` value; write the expression as a statement".to_owned()
+            }
+            SemanticErrorKind::UnitValueUse => {
+                "this expression has no value (`Unit`) and cannot be used here".to_owned()
+            }
+            SemanticErrorKind::CannotInferBlockType => {
+                "this block never completes, so it has no value".to_owned()
             }
             SemanticErrorKind::UnsafeCallRequired(name) => {
                 format!("calling foreign function `{name}` requires an `unsafe` block")

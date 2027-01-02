@@ -51,6 +51,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     (None, _) => None,
                 };
 
+                // `const _ = f()` binds nothing: it is lowered to an expression statement.
+                let discards = matches!(binding.pattern, BindingPattern::Discard { .. });
+                if !is_async_child && !discards {
+                    self.require_value(&binding.initializer, SemanticErrorKind::UnitValueBinding);
+                }
                 match &binding.pattern {
                     BindingPattern::Tuple { .. } => {
                         self.bind_pattern(

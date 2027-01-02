@@ -48,7 +48,7 @@ get their own modules (closures, diagnostics, block values).
 | AI-LINE | Token bridge, layout printer, equivalence check and the `code` of AI-5.2b edits keep significant line breaks | with LINE-01 (same release) | corpus round-trips under the new rules |
 | RET-01 | Implicit return for plain final expressions | LINE-01, EXPR-01a | design §5.2 |
 | BLOCK-01 | Behaviour-preserving rename `UnsafeBlock` → `Block` | #244 merged (same files) | identical IR for the corpus |
-| BLOCK-02 | Bare blocks: value and statement | BLOCK-01, LINE-01 | design §4.2, §4.4 |
+| BLOCK-02 | Bare blocks: value and statement; divergent expressions in typing and definite return | BLOCK-01, LINE-01 | design §4.2, §4.4 |
 | UNSAFE-01 | `semantic.unnecessary_unsafe`; migrate tests that use `unsafe` as a block | BLOCK-02, DIAG-01 | design §6; suite without warnings |
 | IF-01 | `if` expression, including as a final value | RET-01, BLOCK-02 (same value blocks) | design §5.3 |
 | SWITCH-01 | `switch` expression over enums (CORE-7 with the amended decision 10) | IF-01 | design §5.4 |

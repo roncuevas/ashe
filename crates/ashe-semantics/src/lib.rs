@@ -522,11 +522,29 @@ fn is_comparable(type_: &Type) -> bool {
     )
 }
 
-fn block_definitely_returns(block: &ashe_ast::Block) -> bool {
-    block.statements.iter().any(statement_definitely_returns)
+/// `counts` picks which returning value blocks, as in `const r = unsafe { return 7 }`,
+/// also count. The language does not accept them as leaving the function yet (#241),
+/// so definite return only counts the ones that already have their own report.
+fn block_definitely_returns(
+    block: &ashe_ast::Block,
+    counts: &dyn Fn(&ashe_ast::Expression) -> bool,
+) -> bool {
+    block
+        .statements
+        .iter()
+        .any(|statement| statement_definitely_returns(statement, counts))
 }
 
-fn statement_definitely_returns(statement: &Statement) -> bool {
+fn statement_definitely_returns(
+    statement: &Statement,
+    counts: &dyn Fn(&ashe_ast::Expression) -> bool,
+) -> bool {
+    let returns = |block: &ashe_ast::Block| block_definitely_returns(block, counts);
+    let value_returns = |value: &ashe_ast::Expression| {
+        // Inside a counted block, nested ones need no report of their own.
+        matches!(&value.kind, ashe_ast::ExpressionKind::UnsafeBlock(block)
+            if counts(value) && block_definitely_returns(block, &|_| true))
+    };
     match statement {
         Statement::Return { .. } => true,
         Statement::Throw { .. } => true,
@@ -539,20 +557,18 @@ fn statement_definitely_returns(statement: &Statement) -> bool {
             then_block,
             else_block: Some(else_block),
             ..
-        } => block_definitely_returns(then_block) && block_definitely_returns(else_block),
+        } => returns(then_block) && returns(else_block),
         Statement::DoCatch {
             body, catch_body, ..
-        } => block_definitely_returns(body) && block_definitely_returns(catch_body),
-        Statement::DoWhile { body, .. } => block_definitely_returns(body),
+        } => returns(body) && returns(catch_body),
+        Statement::DoWhile { body, .. } => returns(body),
         Statement::Switch { cases, .. } => {
-            !cases.is_empty()
-                && cases
-                    .iter()
-                    .all(|case| block_definitely_returns(&case.body))
+            !cases.is_empty() && cases.iter().all(|case| returns(&case.body))
         }
-        Statement::Binding(_)
-        | Statement::Assignment(_)
-        | Statement::If { .. }
+        Statement::Binding(binding) => value_returns(&binding.initializer),
+        Statement::Assignment(assignment) => value_returns(&assignment.value),
+        Statement::Expression(value) => value_returns(value),
+        Statement::If { .. }
         | Statement::IfLet { .. }
         | Statement::While { .. }
         | Statement::ForInRange { .. }
@@ -560,8 +576,7 @@ fn statement_definitely_returns(statement: &Statement) -> bool {
         | Statement::Break { .. }
         | Statement::Continue { .. }
         | Statement::TaskGroup { .. }
-        | Statement::Task { .. }
-        | Statement::Expression(_) => false,
+        | Statement::Task { .. } => false,
     }
 }
 
