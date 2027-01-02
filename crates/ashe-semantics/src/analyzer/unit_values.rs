@@ -23,16 +23,31 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 .collect(),
             _ => return,
         };
+        // A wrong arity, an unknown callee and the like already explain the
+        // expression; a second report about its operands would only follow from it.
+        if self.has_error_within(expression.span) {
+            return;
+        }
         for operand in operands {
             self.require_value(operand, SemanticErrorKind::UnitValueUse);
         }
     }
 
-    /// Reports `operand` when it has no value, unless something else already did.
+    fn has_error_within(&self, span: Span) -> bool {
+        self.errors
+            .iter()
+            .any(|error| error.span.start >= span.start && error.span.end <= span.end)
+    }
+
+    /// Reports `operand` when it has no value, unless an error inside it, or on
+    /// it, already did.
     pub(super) fn require_value(&mut self, operand: &Expression, kind: SemanticErrorKind) {
-        if self.expression_types.get(&operand.span) != Some(&Type::Unit)
-            || self.errors.iter().any(|error| error.span == operand.span)
-        {
+        if self.expression_types.get(&operand.span) != Some(&Type::Unit) {
+            return;
+        }
+        // `[u(), u()]` is two independent mistakes, so operands are only checked
+        // against errors of their own.
+        if self.has_error_within(operand.span) {
             return;
         }
         let kind = if never_completes(operand) {

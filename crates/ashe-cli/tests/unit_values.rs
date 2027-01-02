@@ -35,6 +35,14 @@ const REJECTED: &[(&str, &str)] = &[
     ("do { const r = try failing() } catch error {}", BINDING),
     ("taskgroup { const r = await quiet() }", BINDING),
     ("print(u())", USE),
+    // One primary error; the `Unit` operands add nothing to it.
+    ("missing(u())", "semantic.unknown_function"),
+    ("print(u(), u())", "semantic.argument_count"),
+    (
+        "const r = unsafe { missing() }",
+        "semantic.unknown_function",
+    ),
+    ("print(unsafe { missing() })", "semantic.unknown_function"),
     ("print(unsafe { const a = 1 })", USE),
     ("const r = [u()]", USE),
     ("print(\"value \\(u())\")", USE),
