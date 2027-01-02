@@ -430,3 +430,35 @@ decode.four:
 }
 
 "#;
+
+/// Destroys every element but the one at `%taken`, then releases the storage
+/// with no elements left. An array holding futures has exactly one owner.
+pub(super) const ARRAY_TAKE_RUNTIME: &str = r#"define internal void @ashe.array.take(ptr %data, i64 %length, i64 %stride, ptr %drop_element, i64 %taken) {
+entry:
+  %header = getelementptr i8, ptr %data, i64 -16
+  %references = load i64, ptr %header
+  %unique = icmp eq i64 %references, 1
+  br i1 %unique, label %loop, label %failed
+failed:
+  call void @abort()
+  unreachable
+loop:
+  %index = phi i64 [ 0, %entry ], [ %next_index, %step ]
+  %finished = icmp uge i64 %index, %length
+  br i1 %finished, label %release, label %check
+check:
+  %is_taken = icmp eq i64 %index, %taken
+  br i1 %is_taken, label %step, label %drop
+drop:
+  %offset = mul i64 %index, %stride
+  %element = getelementptr i8, ptr %data, i64 %offset
+  call void %drop_element(ptr %element)
+  br label %step
+step:
+  %next_index = add i64 %index, 1
+  br label %loop
+release:
+  call void @ashe_array_release(ptr %data, i64 0, i64 %stride, ptr %drop_element)
+  ret void
+}
+"#;

@@ -35,3 +35,10 @@ Run semantic and frontend tests with:
 ```sh
 cargo test -p ashe-semantics
 ```
+
+## Approved, not implemented: final-expression values
+
+Decided on 2027-01-01 (#241). The value of a function, closure, block, property or branch body
+is its final expression; `return` keeps its meaning; a function without `->` stays `Unit`.
+Until implemented, value functions require `return` on every path. See
+[`CORE_EXPRESSIONS_DESIGN.md` §5](CORE_EXPRESSIONS_DESIGN.md#5-value-producing-constructs-and-implicit-return-d3-d4).
