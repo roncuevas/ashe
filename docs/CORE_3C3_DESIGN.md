@@ -491,9 +491,9 @@ Legend: **Yes** (implemented and tested), **Planned** (3c-3), **No** (3c-4 or la
 | Constructor in a generic body (template) | Yes | **Accepted** as a template (3c-3.2, §7.2); expansion only validates | No | No | No | No |
 | Scalar field read on a concrete instance | Yes | **Integrated** (3c-3.3, PR #238 merged as `c8ae1c1`, analysis only, §6.6) | No | n/a (scalar) | No | No |
 | Managed field read, nested field, field move, field mutation, field borrow | Yes | **Temporarily blocked** with diagnostic (§6.2) | No | No | No | No |
-| Instance parameter, return, local in concrete function | Yes | **Accepted**, but the signature is not validated before the body (**gap**, closed by 3c-3.4, §16) | No | Partial: non-`Copyable` rules only | No | No |
-| Expression statement with an instance value | Yes | **Accepted** (**gap**); **temporarily blocked** by 3c-3.4 (P2, §16) | No | No | No | No |
-| `async` function, task body with instances | Yes | **Accepted** (**gap**); **temporarily blocked** by 3c-3.4 (P3, §16) | No | No | No | No |
+| Instance parameter, return, local in concrete function | Yes | **Accepted**, and validated in the function's budget context before its body (3c-3.4, §16.8) | No | Partial: non-`Copyable` rules only | No | No |
+| Expression statement with an instance value | Yes | **Temporarily blocked** by 3c-3.4 (P2, §16.8) | No | No | No | No |
+| `async` function, task body with instances | Yes | **Temporarily blocked** by 3c-3.4 (P3, §16.8); the existing borrow rule is unchanged | No | No | No | No |
 | FFI function with an instance parameter | Yes | **Blocked** by the existing scalar-only FFI rules (ABI) | No | No | No | No |
 | Instance-typed value in IR or backend | n/a | n/a | No | No | **Unreachable** (`lower.rs:674`) | No |
 
@@ -578,7 +578,7 @@ Each stage is a separate PR, validated on `main` before the next starts, with th
 | **3c-3.1** | Restore D-G3 literal contextualization for generic **function** calls (`const v: Int8 = identity(1)`). Prerequisite. | `analyzer/generic_calls.rs`, `generic_inference.rs` | `identity(1)` into `Int8` accepted; `identity(300)` into `Int8` reports range error; existing generic tests unchanged |
 | **3c-3.2** | Constructor inference and instance registration for `StructLiteral` with generic declarations (§4.3, §2.4). Analysis only. Boundary still reports at the end. | `analyzer/expressions.rs` (StructLiteral arm), `generic_structs.rs`, `diagnostics.rs` (new evidence-conflict diagnostic), `analyzer/types.rs` | Positive and negative tests of §3.1 and §3.4; no IR change |
 | **3c-3.3** | Scalar field reads on concrete instances; blocked diagnostics of §6.2 | `analyzer/expressions.rs` (member access), `analyzer/generic_fields.rs`, `diagnostics.rs` (`semantic.generic_field_unsupported`) | Tests of §6.2 rows; Copyable and move rules unchanged. **Status: integrated (PR #238, `c8ae1c1`), see §6.6.** |
-| **3c-3.4** | Signature validation inside the function budget context (P4, §16.4); temporary blocking with `semantic.generic_position_unsupported` of async and task bodies, and of expression statements, that contain instances (P1–P3, §16). Templates are already accepted (3.2) and are not changed. | `analyzer/statement_bindings.rs` (`check_function`), `analyzer/statements.rs` (expression statements), the task and async body paths (exact location to confirm when implementing), `diagnostics.rs`, `ashe-cli/src/diagnostics.rs` | Tests of §16.5; every blocked position reports in analysis, independent of the boundary (§16.6); no IR change, `lower.rs` unchanged |
+| **3c-3.4** | **Status: implemented (analysis only), see §16.8.** Signature validation inside the function budget context (P4, §16.4); temporary blocking with `semantic.generic_position_unsupported` of async and task bodies, and of expression statements, that contain instances (P1–P3, §16). Templates are already accepted (3.2) and are not changed. | `analyzer/statement_bindings.rs` (`check_function`), `analyzer/statements.rs` (expression statements), the task and async body paths (exact location to confirm when implementing), `diagnostics.rs`, `ashe-cli/src/diagnostics.rs` | Tests of §16.5; every blocked position reports in analysis, independent of the boundary (§16.6); no IR change, `lower.rs` unchanged |
 | **3c-3.5** | Narrow the boundary to blocked uses only (§8.2); filter generic declaration templates out of concrete struct lowering (`lower.rs` struct loop and `lower/declarations.rs::type_name`, which today reports `UnsupportedType` for an unsubstituted `T`), so an unused generic declaration is accepted by `check` and `build` with a regression test; harden `lower.rs:674` into a `LoweringError`. Programs with no instance use report no boundary; a valid but blocked instance use reports the boundary at that use (this corrects an earlier wording that said valid programs without blocked uses still report it) | `analyzer/declarations.rs`, `ashe-ir/src/lower.rs`, `ashe-ir/src/lower/declarations.rs`, `ashe-cli/src/diagnostics.rs` (if a new code) | Valid programs with no blocked use still report the boundary; lowering error reachable only by test injection |
 
 **CORE-3c-3.1 status: Integrated.** PR #202 merged into `main` as `f6fc387fa2e49887323f71bbe30e055771260831`, from head `d6bcf40f0c5b069e5e01ca3abe56aed48128efb4`. The merge tree is identical to that head.
@@ -765,3 +765,25 @@ Mutation checks to run when implementing: (1) remove the blocks, and the last ro
 - **P5.** §8.1, §10, §13 and §15 are corrected, and §8.1 separates the four states.
 
 Not covered by this section: mutation, borrow and move of fields (CORE-3c-4); the removal of the boundary (CORE-3c-3.5); the cost of computing keys and cloning arguments (measured later, no interning or caches; see the scalability item of §9).
+
+### 16.8 Implementation record (CORE-3c-3.4)
+
+Status: **implemented, analysis only**, in PR for `impl/core-3c-3-4`. No IR, layout, ABI, lowering or code generation changed, and `lower.rs` is unchanged.
+
+- **Signatures (P4, alternative A):** `check_function` validates each parameter and return type after it fixes the constraints and the function's budget context, and before its body. One context covers signature and body.
+- **Blocked positions (P1, P2, P3):** `semantic.generic_position_unsupported` for an async parameter or return type (`AsyncSignature`), a local or construction inside an async function or task body (`AsyncOrTaskBody`; a task body shares the async flag), and an expression statement whose value is an instance (`ExpressionStatement`). Each use is reported once: a span that already holds a report is not reported again.
+- **Annotations:** a `const` annotation is validated like any other use, so an unused annotated local reports an unmet bound.
+- **Soundness fix found by the tests:** a template instance such as `Box<T>` has the same key for every function that names its parameter `T`. Its bounds belong to the function that declares them. The first implementation cached it across functions, so `fn a<T: Marker>` followed by `fn c<T>` let the unbounded `c` pass. Template instances now check their bounds on every use, and a violation is remembered per function only.
+- **Failed concrete instances:** a concrete instance that violates a bound is registered as `Failed`, so later uses stay silent. This also applies to constructors, which previously repeated the same error at each construction.
+
+**Tests:** 26 semantic tests in `crates/ashe-semantics/src/tests/generic_positions.rs` cover every row of §16.5, including the discriminant case (two signature instances and one body instance under a limit of two, reported once). 3 CLI tests in `crates/ashe-cli/tests/generic_positions.rs` check that the blocked positions report beside the boundary, that nothing executes, and that the non-generic control checks. Full workspace, Debug: 1595 passed, 0 failed, before the CLI file was added.
+
+**Mutation checks (all detected):** no signature validation (10 tests fail); concrete failures not registered (3 fail); template failures reported per use (1 fails); expression-statement block removed (2 fail); template bounds taken from the cache (2 fail, including the cross-function soundness test).
+
+**Limits, stated honestly:**
+
+- A template bound violation is reported once per function that names the instance, not once per program. Two functions with the same bound therefore report the same template violation twice. This is deliberate: the bounds are a property of each function.
+- A parameter that is both `borrow` in an async function and an instance reports both the existing borrow rule and the instance block. They are independent restrictions.
+- Enums, tuples and arrays that contain instances are validated, but only the blocked positions above are blocked. No composite operation is enabled: validating a type does not enable its operations.
+- The boundary is not removed here (CORE-3c-3.5). The blocked positions are reported by the analysis itself, so they will still fail `check`, `build` and `run` once the boundary narrows.
+
