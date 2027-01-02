@@ -1,6 +1,6 @@
 # AI-5.2b: node handles and edit operations (pre-implementation specification)
 
-**Status:** experimental, implemented in `benchmarks/ai-native/representations/`. Scope approved on 2027-01-01, after AI-5.2a (#229). Measured results are in section 15.
+**Status:** experimental, implemented in `benchmarks/ai-native/representations/`. Scope approved on 2027-01-01, after AI-5.2a (#229). Measured results are in section 15. **Closed:** integrated through PR #243 at `b0bb09b9b2dd1f53808cebd9268573d104f283f6`, with the exceptions of section 15.
 
 **In:** `replace`, `insert`, `delete` over one file; a localized view of one declaration with its node ids; structural and semantic validation; comment preservation; exact preservation of unaffected bytes; result returned, nothing written. **Out:** AI-5.2c, updated-id replies, `rename` and other intent operations, semantic expectations, multi-file requests, any compact form or second representation, changes under `crates/`.
 
@@ -353,7 +353,9 @@ macOS ARM64, `rustc` 1.100.1, release builds, Apple Silicon host shared with oth
 | `view` minus `fmt --check`, ms, 16x | 2.0 | 0.07 [-3.14, 3.10] inconclusive | -0.79 [-5.92, 3.04] inconclusive |
 | `view` minus `fmt --check`, ms, 1x | 2.0 | -0.54 [-0.76, -0.03] met | -0.32 [-2.65, 2.38] inconclusive |
 
-Review found that the harness of both campaigns took the first response of `apply` as its oracle and only looked for `"status":"applied"`. It now works out the expected source and digests itself and checks the views. Run once for the outputs alone on the same fixtures, the tool passes; the campaigns were not repeated. The binary checked differs from the measured one by a source comment.
+Review found that the harness of both campaigns took the first response of `apply` as its oracle and only looked for `"status":"applied"`. It now works out the expected source and digests itself and checks the views. Run once for the outputs alone on the same fixtures, the tool passes; the campaigns were not repeated. The binary checked is not the measured one: besides a source comment, it links the compiler crates merged from `main` after the campaigns.
+
+The harness still has one limit: for the localized view it accepts any contiguous run of the file's lines, so it does not establish that the declaration shown is the one requested. A separate check on the same fixtures, outside any timing, required exactly the requested function with its margins.
 
 **Not met on the 12,801-line file:**
 

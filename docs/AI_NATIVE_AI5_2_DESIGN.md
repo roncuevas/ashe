@@ -1,6 +1,6 @@
 # AI-5.2 design: experimental representations, conversion and equivalence
 
-**Status:** general direction approved by the user on 2026-12-31, with the decisions of section 10. Only AI-5.2a is authorized, after AI-5.1 is closed and this document is merged. Nothing here is implemented, no representation is selected and no agent was run. It details phase 5.2 of [`AI_NATIVE_AI5_DESIGN.md`](AI_NATIVE_AI5_DESIGN.md), whose decisions stand. Scripts, raw output and examples are in [`research/AI5_2_EVIDENCE.md`](research/AI5_2_EVIDENCE.md).
+**Status:** general direction approved by the user on 2026-12-31, with the decisions of section 10. AI-5.2a (section 12) and AI-5.2b ([protocol](AI_NATIVE_AI5_2B_PROTOCOL.md)) are implemented and closed; 5.2c is [proposed](AI_NATIVE_AI5_2C_DESIGN.md) and not authorized. No representation is selected and no agent was run. It details phase 5.2 of [`AI_NATIVE_AI5_DESIGN.md`](AI_NATIVE_AI5_DESIGN.md), whose decisions stand. Scripts, raw output and examples are in [`research/AI5_2_EVIDENCE.md`](research/AI5_2_EVIDENCE.md).
 
 Claims are marked **[M]** measured, **[I]** inferred, **[H]** hypothesis not tested.
 
