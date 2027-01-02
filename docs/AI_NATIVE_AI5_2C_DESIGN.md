@@ -1,6 +1,6 @@
 # AI-5.2c design: the complete agent representation
 
-**Status:** slice 5.2c-1, the codec contract and G1-complete, is implemented in `benchmarks/ai-native/representations/` (section 10); G1.1-E and aliases are not. No grammar is selected and no agent was run. It details slice 5.2c of [`AI_NATIVE_AI5_2_DESIGN.md`](AI_NATIVE_AI5_2_DESIGN.md), whose decisions D9 to D11 stand. Evaluation is local, deterministic and costs nothing.
+**Status:** slice 5.2c-1, the codec contract and G1-complete, is closed with the exceptions of section 10; G1.1-E and aliases are not implemented. No grammar is selected and no agent was run. It details slice 5.2c of [`AI_NATIVE_AI5_2_DESIGN.md`](AI_NATIVE_AI5_2_DESIGN.md), whose decisions D9 to D11 stand. Evaluation is local, deterministic and costs nothing.
 
 Claims are marked **[M]** measured, **[I]** inferred, **[H]** hypothesis not tested. Sections 2 to 7 are the design as proposed; the figures in them predate any decoder. Section 10 says what the decoder of G1-complete showed.
 
@@ -262,6 +262,10 @@ Two measurements are kept:
 | [`ai5-2c-codec-2027-01-01-with-emission.json`](../benchmarks/ai-native/results/ai5-2c-codec-2027-01-01-with-emission.json) | Code emission included, load average near 15 | **Not valid for C10**: emission, shared by both sides, dilutes the ratio. Kept as the record of the first run |
 
 Their token counts, instruction counts and source hashes are identical, so C9 holds in both.
+
+### Closure
+
+5.2c-1 was closed on 2027-01-02, merged through [#255](https://github.com/roncuevas/ashe/pull/255) (`f2479fb`). Ubuntu 24.04, Fedora 44 and the four fuzzers passed on `main`. The exceptions of C4 and C5 and the reduced scope of C8 were accepted. The figures above belong to the code that was measured, not to the merged one: C10 ran a binary without the two fixes of positions, and the compiler of `main` had moved by the merge. Those files stay as they are.
 
 ### What this leaves
 
