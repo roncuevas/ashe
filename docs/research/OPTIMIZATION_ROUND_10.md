@@ -30,16 +30,32 @@ The raw artifact is [`round10-query-allocations-rust11001.json`](../../benchmark
 
 | Workload | Query p50, baseline → candidate | Allocation calls, baseline → candidate | Requested bytes, baseline → candidate | Process RSS p50, baseline → candidate |
 | --- | ---: | ---: | ---: | ---: |
-| 100 files, symbols | 0.184 → 0.171 ms | 4,607 → 3,809 | 413,982 → 406,800 | 5.70 → 5.72 MiB |
-| 1,000 files, symbols | 1.707 → 1.575 ms | 46,010 → 38,012 | 3,657,102 → 3,585,120 | 26.63 → 27.76 MiB |
-| 10,000 files, symbols | 31.001 → 25.413 ms | 460,014 → 380,016 | 46,776,222 → 46,056,240 | 250.78 → 250.11 MiB |
-| 100 files, references | 0.037 → 0.031 ms | 99 → 98 | 18,665 → 13,409 | 5.72 → 5.72 MiB |
-| 1,000 files, references | 0.203 → 0.175 ms | 99 → 98 | 256,745 → 172,769 | 28.27 → 27.44 MiB |
-| 10,000 files, references | 2.013 → 1.710 ms | 99 → 98 | 2,034,409 → 1,362,657 | 254.29 → 252.61 MiB |
+| 100 files, symbols | 0.184 → 0.164 ms | 4,607 → 3,809 | 413,982 → 406,800 | 5.70 → 5.72 MiB |
+| 1,000 files, symbols | 1.658 → 1.521 ms | 46,010 → 38,012 | 3,657,102 → 3,585,120 | 27.77 → 27.77 MiB |
+| 10,000 files, symbols | 17.324 → 16.276 ms | 460,014 → 380,016 | 46,776,222 → 46,056,240 | 249.05 → 250.03 MiB |
+| 100 files, references | 0.036 → 0.031 ms | 99 → 98 | 18,665 → 13,409 | 5.72 → 5.72 MiB |
+| 1,000 files, references | 0.197 → 0.169 ms | 99 → 98 | 256,745 → 172,769 | 28.27 → 28.27 MiB |
+| 10,000 files, references | 2.018 → 1.668 ms | 99 → 98 | 2,034,409 → 1,362,657 | 253.59 → 252.56 MiB |
 
-At 10,000 files, symbol enumeration requests 79,998 fewer allocations and 719,982 fewer bytes. The allocation reduction is consistent at all three sizes. Its paired latency interval includes zero for this seven-pair run, so this is an allocation result, not a general latency claim. At 10,000 files, the one-reference query requests 671,752 fewer bytes and has a lower paired query-time median; its short-run latency interval does not establish a service guarantee. The exact paired intervals and p95 samples are in the raw file.
+At 10,000 files, symbol enumeration requests 79,998 fewer allocations and 719,982 fewer bytes. The allocation reduction is consistent at all three sizes. The paired median latency deltas are −0.020 ms [−0.046, −0.009] at 100 files, −0.139 ms [−0.285, −0.113] at 1,000, and −1.086 ms [−1.381, −0.663] at 10,000. Reference lookup requests 671,752 fewer bytes at 10,000 files; its paired latency delta there is −0.386 ms [−0.623, −0.237]. Those intervals come from seven pairs and support these exact workloads only, not a service guarantee. The raw file contains the p95 values and every paired sample.
 
 RSS varies with process and snapshot loading. It is not query-only RSS, retained snapshot memory, or allocator live bytes. The probe records requested bytes cumulatively, and times answer and snapshot destruction separately. It does not count frees or derive live bytes. Those limits are preserved in the raw report.
+
+Exact measurement command (run from the candidate worktree):
+
+```sh
+RUSTUP_TOOLCHAIN=1.100.1 python3 benchmarks/query-infra/allocations.py \
+  --baseline-bin /private/tmp/ashe-u10-round10-baseline-target-final/release/allocation_probe \
+  --candidate-bin /private/tmp/ashe-u10-round10-candidate-target-final/release/allocation_probe \
+  --baseline-tree /private/tmp/ashe-u10-baseline --candidate-tree . \
+  --baseline-revision 37cbf3b8952baba1659b8002dce709e593d21dcf \
+  --candidate-revision 73ccb99a71e7becc5654d4418c4978b125c209e4 \
+  --sizes 100,1000,10000 --declarations 4 --operations symbols,references \
+  --pairs 7 --warmups 2 --seed 10103 \
+  --output benchmarks/results/round10-query-allocations-rust11001.json
+```
+
+The raw JSON SHA-256 is `b6aa43f06e14ccd8c9b457d8e4218b092a30f548a99c904f3d8cf78745233e6e`. Baseline and candidate binary SHA-256 values are `89db6049160f32ac6b1e5650c1ffef425aa62692bb59a4610f2741add97b52b4` and `635ed8ceb1d2b0fdb5618483d333dddbd4d890109babb7849052a064e18b3203` respectively. Candidate source hashes and fixture hashes are in that JSON.
 
 ## Correctness and security evidence
 

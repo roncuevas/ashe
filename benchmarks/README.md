@@ -96,12 +96,14 @@ snapshot loading and is reported separately. See
 [`OPTIMIZATION_ROUND_10.md`](../docs/research/OPTIMIZATION_ROUND_10.md) for
 the controlled comparison, raw results, and limits.
 
-To reproduce, copy the candidate benchmark harness into the baseline worktree
-so both binaries use the same probe source, then build into separate target
+To reproduce, copy the candidate probe source into the baseline worktree so
+both binaries use the same probe source, then build into separate target
 directories:
 
 ```sh
-cp -R benchmarks/query-infra /path/to/baseline/benchmarks/query-infra
+mkdir -p /path/to/baseline/benchmarks/query-infra/src/bin
+cp benchmarks/query-infra/src/bin/allocation_probe.rs \
+  /path/to/baseline/benchmarks/query-infra/src/bin/allocation_probe.rs
 RUSTUP_TOOLCHAIN=1.100.1 CARGO_TARGET_DIR=/tmp/ashe-u10-before \
   cargo build --locked --release --manifest-path /path/to/baseline/benchmarks/query-infra/Cargo.toml \
   --bin allocation_probe
