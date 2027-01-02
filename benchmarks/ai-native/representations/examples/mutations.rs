@@ -64,10 +64,17 @@ impl Form {
             .filter(|p| matches!(p.kind, PieceKind::Token(_) | PieceKind::Error))
             .map(|p| (p.span.start, p.span.end))
             .collect();
+        let (_, index) = NodeIndex::parse(source).unwrap();
+        // The `case` of an enum, which G1-complete omits: in agent text its
+        // place is that of the name it is read before.
+        let in_enum = |at: usize| {
+            let mut enums = index.nodes().iter().filter(|n| n.kind == NodeKind::Enum);
+            enums.any(|n| (n.range.start..n.range.end).contains(&at))
+        };
         let mut at: HashSet<usize> = lex(source)
             .unwrap()
             .iter()
-            .filter(|t| substituted(t.kind))
+            .filter(|t| substituted(t.kind) || t.kind == TokenKind::Case && in_enum(t.span.start))
             .map(|t| place(t.span.start))
             .collect();
         if agent {
@@ -77,7 +84,6 @@ impl Form {
         let targeted = (0..tokens.len())
             .filter(|&i| at.contains(&tokens[i].0))
             .collect();
-        let (_, index) = NodeIndex::parse(source).unwrap();
         let declarations = index
             .nodes()
             .iter()

@@ -236,7 +236,7 @@ The braces of `struct`, `protocol`, `enum` and `foreign` are not statement posit
 | Minimal | 32,211 | 0 | 85.6 % | 10.5 % | 3.8 % | 4 |
 | G1-complete | 32,189 | 0.1 % | 85.7 % | 10.3 % | 3.8 % | 15 |
 
-Over the constructs the form writes differently, other-AST acceptances are 5.8 % for human source and 5.6 % for G1-complete. **G1-complete takes this damage as Ashe does: no measurable benefit and no measurable cost.** No compiler panic was seen. None of this is an agent error rate.
+Over the constructs the form writes differently, other-AST acceptances are 5.7 % for human source (2,773 mutants) and 5.8 % for G1-complete (2,806). An omitted enum `case` counts as its keyword in human source and as the name it precedes in agent text. The first run of this comparison left `case` out (5.8 % and 5.6 %); the table of every token did not change. **G1-complete takes this damage as Ashe does: no measurable benefit and no measurable cost.** No compiler panic was seen. None of this is an agent error rate.
 
 **C9 [M].** Source tokens against human, `cl100k` / `o200k` / Qwen: G1-complete −19.3 / −19.0 / −15.8 % on the 85 sources and −23.4 / −23.6 / −22.9 % on the generated XL project; minimal layout is within 0.9 points of it everywhere. The instructions of G1-complete are 149 tokens against 14 for minimal layout. They mention neither the escape of a name `E`, `f` or `k`, nor that `case` stays before a comment; no source outside the written cases needs either.
 
