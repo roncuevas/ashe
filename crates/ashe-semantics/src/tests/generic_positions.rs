@@ -574,3 +574,17 @@ fn a_growing_result_argument_hits_the_depth_limit_on_a_reduced_stack() {
         "{found:?}"
     );
 }
+
+#[test]
+fn an_invalid_application_inside_an_array_is_reported_once_per_instance() {
+    // The array elements are checked without expansion; the invalid `Box<Plain>` is recorded
+    // on its first check, so the second parameter is silent, as for a direct application.
+    let inside_array = kinds(&format!(
+        "{MARKED}fn f(a: own Array<Box<Plain>>, b: own Array<Box<Plain>>) {{ }}\nfn main() {{ }}\n"
+    ));
+    assert_eq!(constraint_count(&inside_array), 1, "{inside_array:?}");
+    let direct = kinds(&format!(
+        "{MARKED}fn f(a: own Box<Plain>, b: own Box<Plain>) {{ }}\nfn main() {{ }}\n"
+    ));
+    assert_eq!(constraint_count(&direct), 1, "{direct:?}");
+}

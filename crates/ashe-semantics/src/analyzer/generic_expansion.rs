@@ -144,7 +144,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     declaration,
                     arguments,
                 } => {
-                    self.check_generic_arguments(&declaration, &arguments, span);
+                    self.check_constraints(declaration, arguments, span);
                 }
                 Work::Instantiate {
                     declaration,
@@ -333,6 +333,41 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 );
             }
             _ => {}
+        }
+    }
+
+    /// Checks the bounds of one application that is not expanded, once per instance: a
+    /// concrete instance that already failed is silent, and a template failure is reported once
+    /// per function, as in `instantiate` (CORE-3c-3.4).
+    fn check_constraints(&mut self, declaration: String, arguments: Vec<Type>, span: Span) {
+        let templated = arguments
+            .iter()
+            .any(|argument| self.is_template_type(argument));
+        if templated {
+            let application = Type::GenericStruct(Box::new(GenericStructApplication {
+                declaration: declaration.clone(),
+                arguments: arguments.clone(),
+            }));
+            if self.template_failure_reported(&application) {
+                return;
+            }
+            if !self.check_generic_arguments(&declaration, &arguments, span) {
+                self.record_failed_instance(&application);
+            }
+            return;
+        }
+        let key = self.instance_key(&arguments);
+        if matches!(
+            self.generic_structs.instances.get(&key),
+            Some(InstanceState::Failed)
+        ) {
+            self.generic_structs.failures += 1;
+            return;
+        }
+        if !self.check_generic_arguments(&declaration, &arguments, span) {
+            self.generic_structs
+                .instances
+                .insert(key, InstanceState::Failed);
         }
     }
 
