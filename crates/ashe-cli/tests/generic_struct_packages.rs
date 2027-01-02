@@ -1,7 +1,8 @@
 //! CORE-3c-3.2 across modules and packages: constructors of generic structs resolve through
 //! imports, respect visibility, keep same-spelled declarations apart, and follow the alias rules.
-//! Until CORE-3c-3.3 every generic declaration still reports the temporary boundary, so an
-//! accepted construction is observed as "only the boundary", as in the single-file tests.
+//! Until CORE-3c-3.5 every generic declaration still reports the temporary boundary, so an
+//! accepted construction or scalar field read is observed as "only the boundary", as in the
+//! single-file tests.
 
 mod common;
 
@@ -12,6 +13,7 @@ use std::process::{Command, Output};
 use common::Ordering;
 
 const BOUNDARY: &str = "semantic.generic_declaration_unsupported";
+const FIELD: &str = "semantic.generic_field_unsupported";
 
 struct Project(PathBuf);
 
@@ -114,6 +116,45 @@ fn a_constructor_resolves_through_a_dependency_package() {
     );
     let output = project.check();
     assert!(only_boundary(&output), "{:?}", codes(&output));
+}
+
+#[test]
+fn a_scalar_field_read_of_an_imported_instance_is_only_the_boundary() {
+    let project = Project::new();
+    project.manifest(&[]);
+    project.write("Sources/Boxes.ashe", BOX_PUBLIC);
+    project.write(
+        "Sources/main.ashe",
+        "import Boxes\nfn main() {\n    const b = Box(value: 1)\n    const v: Int = b.value\n}\n",
+    );
+    let output = project.check();
+    assert!(only_boundary(&output), "{:?}", codes(&output));
+}
+
+#[test]
+fn a_scalar_field_read_through_a_dependency_package_is_only_the_boundary() {
+    let project = Project::new();
+    project.manifest(&[("Lib", "deps/lib")]);
+    project.dependency("Lib", "deps/lib", BOX_PUBLIC);
+    project.write(
+        "Sources/main.ashe",
+        "import Lib.Boxes\nfn main() {\n    const b = Box(value: 1)\n    const v: Int = b.value\n}\n",
+    );
+    let output = project.check();
+    assert!(only_boundary(&output), "{:?}", codes(&output));
+}
+
+#[test]
+fn a_managed_field_read_of_an_imported_instance_adds_one_field_diagnostic() {
+    let project = Project::new();
+    project.manifest(&[]);
+    project.write("Sources/Boxes.ashe", BOX_PUBLIC);
+    project.write(
+        "Sources/main.ashe",
+        "import Boxes\nfn main() {\n    const b = Box(value: \"Ashe\")\n    const v = b.value\n}\n",
+    );
+    let output = project.check();
+    assert_eq!(codes(&output), [BOUNDARY, FIELD], "{:?}", codes(&output));
 }
 
 #[test]
