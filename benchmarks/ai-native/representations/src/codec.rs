@@ -42,21 +42,26 @@ impl fmt::Display for Diagnostic {
 #[derive(Debug)]
 pub struct Decoded {
     pub source: String,
-    /// Where each token of `source` starts, where it came from, and how much of
+    /// Where each piece of `source` starts, where it came from, and how much of
     /// it is the same text there.
     map: Vec<(usize, usize, usize)>,
+    /// Where the agent text ends.
+    end: usize,
 }
 
 impl Decoded {
     /// The offset in the agent text of `offset` of [`Self::source`]: the same
-    /// place inside a token both write alike, such as a string with its
-    /// interpolations, and otherwise the start of the token.
+    /// place inside what both write alike, such as a string, a comment or the
+    /// space between tokens; past it, its end; and in a token written otherwise,
+    /// the start of the token. The end of one text is the end of the other.
     pub fn agent_offset(&self, offset: usize) -> usize {
+        if offset >= self.source.len() {
+            return self.end;
+        }
         let at = self.map.partition_point(|&(start, ..)| start <= offset);
         at.checked_sub(1).map_or(0, |at| {
             let (start, from, same) = self.map[at];
-            let within = offset - start;
-            from + if within < same { within } else { 0 }
+            from + (offset - start).min(same)
         })
     }
 }
@@ -127,16 +132,25 @@ fn ashe(kind: TokenKind) -> Option<&'static str> {
 struct Output {
     source: String,
     map: Vec<(usize, usize, usize)>,
+    /// How many tokens have been written.
+    tokens: usize,
     state: State,
 }
 
 impl Output {
+    /// Writes what is not a token, as the agent wrote it at `from`.
+    fn copy(&mut self, text: &str, from: usize) {
+        self.map.push((self.source.len(), from, text.len()));
+        self.source.push_str(text);
+    }
+
     /// `same` is the length of `text` when the agent wrote it so, and 0 if not.
     fn token(&mut self, kind: TokenKind, text: &str, from: usize, same: usize, next: Next) {
         if !self.source.is_empty() && !self.source.ends_with(char::is_whitespace) {
             self.source.push(' ');
         }
         self.map.push((self.source.len(), from, same));
+        self.tokens += 1;
         self.source.push_str(text);
         self.state.advance(kind, text, next);
     }
@@ -153,6 +167,7 @@ fn translate(agent: &str) -> Result<(Decoded, Vec<(usize, usize)>), Diagnostic> 
     let mut out = Output {
         source: String::with_capacity(agent.len() * 2),
         map: Vec::new(),
+        tokens: 0,
         state: State::new(),
     };
     // Each `;`: where it stands, and how many tokens came before it.
@@ -162,7 +177,7 @@ fn translate(agent: &str) -> Result<(Decoded, Vec<(usize, usize)>), Diagnostic> 
     for (at, piece) in pieces.iter().enumerate() {
         let word = text(at);
         if following.peek().is_none_or(|&(_, next)| next != at) {
-            out.source.push_str(word);
+            out.copy(word, piece.span.start);
             continue;
         }
         let Some((nth, _)) = following.next() else {
@@ -197,7 +212,7 @@ fn translate(agent: &str) -> Result<(Decoded, Vec<(usize, usize)>), Diagnostic> 
                 }
             }
             _ if word == ";" => {
-                separators.push((from, out.map.len()));
+                separators.push((from, out.tokens));
                 out.state.separator();
             }
             _ if word == "`" => {
@@ -216,7 +231,8 @@ fn translate(agent: &str) -> Result<(Decoded, Vec<(usize, usize)>), Diagnostic> 
         }
     }
     let Output { source, map, .. } = out;
-    Ok((Decoded { source, map }, separators))
+    let end = agent.len();
+    Ok((Decoded { source, map, end }, separators))
 }
 
 /// [`translate`], and what only the parser can tell: the result parses, and

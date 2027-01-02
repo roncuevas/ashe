@@ -132,6 +132,9 @@ fn errors_are_placed_in_the_agent_text() {
     let parse = decode("f main(){c s=\"\"\"\nuno\nñ \\(1 + )\n\"\"\" print(s)}").unwrap_err();
     assert_eq!((parse.stage, parse.line), ("parse", 3), "{parse}");
     assert!(parse.column > 3, "{parse}");
+    // Cut off: reported where the text ends.
+    let cut = decode("f main(){\n\n\n").unwrap_err();
+    assert_eq!((cut.stage, cut.line, cut.column), ("parse", 4, 1), "{cut}");
     // And at the place of a check error, the same as in the human source.
     let agent = "f main(){c x:Bool=true c s=\"ñ \\(x + 1)\"print(s)}";
     let errors = check_agent(agent, Steps::All).unwrap_err();
@@ -187,6 +190,48 @@ fn damaged_text_is_refused_or_says_something() {
         check(&decoded.source, &again.source).unwrap_or_else(|e| panic!("{damaged}\n{e}"));
     }
     assert!(accepted > 0);
+}
+
+/// The map of positions, everywhere in every canonical text: what both write
+/// alike is found at the place it is mapped to, places never go back, and the
+/// two ends meet.
+#[test]
+fn positions_are_carried_everywhere() {
+    use ashe_lexer::{PieceKind, TokenKind, lex_lossless};
+    for (path, text) in corpus() {
+        let agent = encode(&text).unwrap();
+        // With and without the line break that ends the canonical text.
+        for agent in [agent.as_str(), agent.trim_end()] {
+            let decoded = decode(agent).unwrap();
+            let source = decoded.source.as_str();
+            let mut last = 0;
+            for offset in 0..=source.len() {
+                let mapped = decoded.agent_offset(offset);
+                assert!(mapped >= last, "{path}: {offset} goes back");
+                last = mapped;
+            }
+            assert_eq!(decoded.agent_offset(source.len()), agent.len(), "{path}");
+            for piece in lex_lossless(source).pieces() {
+                let alike = matches!(
+                    piece.kind,
+                    PieceKind::Comment
+                        | PieceKind::LineBreak
+                        | PieceKind::Token(TokenKind::StringLiteral | TokenKind::Identifier)
+                );
+                if alike {
+                    let (start, end) = (piece.span.start, piece.span.end);
+                    for offset in (start..end).filter(|&at| source.is_char_boundary(at)) {
+                        let mapped = decoded.agent_offset(offset);
+                        assert_eq!(
+                            agent[mapped..].chars().next(),
+                            source[offset..].chars().next(),
+                            "{path}: {offset}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The kind of each node in source order, and which of them holds it.
