@@ -201,6 +201,8 @@ C8 measures how forgiving a grammar is to corruption. It says nothing about whic
 
 ## 10. Results of 5.2c-1
 
+C8 to C10 were measured with the compiler crates of `main` at `defa37f` and `6506657`; `main` has moved since, and the tests, not the measurements, were repeated on it.
+
 ### Where the implementation departs from section 3.2
 
 | Rule | As implemented | Why |
