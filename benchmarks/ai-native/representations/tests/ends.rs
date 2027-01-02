@@ -171,3 +171,20 @@ fn the_forms_do_not_read_each_other() {
         );
     }
 }
+
+/// What a terminator does not catch: the `;` before `<` or `^` is also what
+/// makes it `return` or `throw`, and without it the operator can end where the
+/// remaining `;` stands.
+#[test]
+fn a_dropped_terminator_can_make_an_operator() {
+    for (two, one) in [
+        ("f main(){a=x;<y;}", "f main(){a=x<y;}"),
+        ("f main(){a=x;^y;}", "f main(){a=x^y;}"),
+    ] {
+        let two = decode(two, ENDS).unwrap_or_else(|e| panic!("{two}: {e}"));
+        let one = decode(one, ENDS).unwrap_or_else(|e| panic!("{one}: {e}"));
+        assert!(check(&two.source, &one.source).is_err(), "{}", one.source);
+    }
+    // Elsewhere the tokens and so the parse are the same, and the `;` is missed.
+    assert_eq!(stage(ENDS, "f main(){a=x;b()}"), "separator");
+}
