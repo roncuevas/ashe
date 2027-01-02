@@ -250,6 +250,8 @@ Over the constructs the form writes differently, other-AST acceptances are 5.8 %
 
 macOS ARM64 under a load average near 5. Whole-process times on a shared machine: the paired ratios are the result, the absolute times are not. Both processes read their text into tokens, node index and tree and run analysis and lowering; only the candidate decodes first. The ratio is against this tool's reading of human source, not against `ashe check`.
 
+Both runs predate a later fix of diagnostic positions inside string literals, which adds one number per token to the decoder's position map. It was not measured again: the intervals are far from the budget.
+
 Two measurements are kept:
 
 | File | Commands ran | Use |
