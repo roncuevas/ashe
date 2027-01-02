@@ -52,6 +52,8 @@ fn main() {
     u()
     unsafe { u() }
     unsafe { unsafe { u() } }
+    const _ = u()
+    const _ = unsafe { const a = 1 }
     for i in 0..<2 {
         unsafe { continue }
     }
@@ -159,7 +161,7 @@ fn unit_without_a_consumer_still_runs() {
         );
         assert_eq!(
             String::from_utf8_lossy(&output.stdout),
-            "1\n1\n1\n5\n3\n2\n2\n4\n"
+            "1\n1\n1\n1\n5\n3\n2\n2\n4\n"
         );
     }
     std::fs::remove_file(path).expect("remove source");

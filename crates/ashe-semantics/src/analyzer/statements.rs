@@ -33,7 +33,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     );
                 }
                 self.check_constant_overflows(&binding.initializer, symbols);
-                if !is_async_child {
+                // `const _ = f()` binds nothing: it is lowered to an expression statement.
+                let discards = matches!(binding.pattern, BindingPattern::Discard { .. });
+                if !is_async_child && !discards {
                     self.require_value(&binding.initializer, SemanticErrorKind::UnitValueBinding);
                 }
                 let binding_type = match (declared, inferred) {
