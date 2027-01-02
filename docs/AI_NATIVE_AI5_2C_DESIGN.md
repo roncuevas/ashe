@@ -1,8 +1,8 @@
 # AI-5.2c design: the complete agent representation
 
-**Status:** slice 5.2c-1 authorized (section 9); nothing here is implemented yet, no grammar is selected and no agent was run. It details slice 5.2c of [`AI_NATIVE_AI5_2_DESIGN.md`](AI_NATIVE_AI5_2_DESIGN.md), whose decisions D9 to D11 stand. Evaluation is local, deterministic and costs nothing.
+**Status:** slice 5.2c-1, the codec contract and G1-complete, is implemented in `benchmarks/ai-native/representations/` (section 10); G1.1-E and aliases are not. No grammar is selected and no agent was run. It details slice 5.2c of [`AI_NATIVE_AI5_2_DESIGN.md`](AI_NATIVE_AI5_2_DESIGN.md), whose decisions D9 to D11 stand. Evaluation is local, deterministic and costs nothing.
 
-Claims are marked **[M]** measured, **[I]** inferred, **[H]** hypothesis not tested. **No decoder exists, so no rule or benefit below has been checked by one.**
+Claims are marked **[M]** measured, **[I]** inferred, **[H]** hypothesis not tested. Sections 2 to 7 are the design as proposed; the figures in them predate any decoder. Section 10 says what the decoder of G1-complete showed.
 
 ## 1. Scope
 
@@ -198,3 +198,58 @@ C8 measures how forgiving a grammar is to corruption. It says nothing about whic
 | D21 | R5, structured declarations | Kept as an independent alternative; decided after the first representations are evaluated |
 | D22 | C10 budget | 1.5x on time and memory, as defined in section 7 |
 | D23 | Commit the measurement scripts | Yes, in a separate pull request, before the next comparison |
+
+## 10. Results of 5.2c-1
+
+### Where the implementation departs from section 3.2
+
+| Rule | As implemented | Why |
+|---|---|---|
+| `E`, `f` where a declaration starts | Also only when an identifier follows | A top-level expression body can hold a name `f` right where a declaration could start |
+| `;` | Accepted only where the parsed program has a statement, member or declaration start next, or before `}`, `case` or `default:` | Refuses `<;a()`, which would read as `return a()`, without copying the parser's rules |
+| Generic `>` before the arrow or `=` | Written joined (`>>`, `>=`) and split by the decoder | As 3.2 says nothing is added |
+
+The braces of `struct`, `protocol`, `enum` and `foreign` are not statement positions, so a field named `c` is written as it is. The `}` of `unsafe { }` ends an operand, not a block.
+
+### Criteria
+
+| | Result |
+|---|---|
+| C1 | Met: every source of the repository that parses, and the adversarial `tests/g1c.ashe` |
+| C2 | Met for the canonical text of each |
+| C3 | Met: `spelling` is an exhaustive match, and the coverage test fails for a token or node kind no source uses |
+| C4 | Met for the rules of G1-complete (`tests/codec.rs`) |
+| C5 | Met: rule or step, line and column of the agent text |
+| C6 | Met: 64 levels; #218 refused |
+| C7 | Met: 20,000 damaged texts, no panic, and every accepted one has a canonical form that says the same |
+| C8 | Measured, below; the comparison with G1.1-E is 5.2c-2 |
+| C9 | Measured, below |
+| C10 | Met |
+
+**C8 [M].** 85 sources that check, every single-token deletion, duplication and swap ([table](../benchmarks/ai-native/results/ai5-2c-mutations-2027-01-01.md)):
+
+| Form | Mutants | Rejected by codec | by parser | by semantics | Accepted, other AST | Accepted, same AST |
+|---|---|---|---|---|---|---|
+| Human | 32,244 | 0 | 85.6 % | 10.5 % | 3.8 % | 15 |
+| Minimal | 32,211 | 0 | 85.6 % | 10.5 % | 3.8 % | 4 |
+| G1-complete | 32,189 | 0.1 % | 85.7 % | 10.3 % | 3.8 % | 15 |
+
+Over the constructs the form writes differently, other-AST acceptances are 5.8 % for human source and 5.6 % for G1-complete. **G1-complete takes this damage as Ashe does: no measurable benefit and no measurable cost.** No compiler panic was seen. None of this is an agent error rate.
+
+**C9 [M].** Source tokens against human, `cl100k` / `o200k` / Qwen: G1-complete −19.3 / −19.0 / −15.8 % on the 85 sources and −23.4 / −23.6 / −22.9 % on the generated XL project; minimal layout is within 0.9 points of it everywhere. The instructions of G1-complete are 149 tokens against 14 for minimal layout. They do not mention the escape of a name `E` or `f`, which no source outside the adversarial one needs.
+
+**C10 [M].** `check-agent` against `check-source`, 30 paired rounds ([data](../benchmarks/ai-native/results/ai5-2c-codec-2027-01-01.json)):
+
+| Input | Wall time, ratio and 95 % interval | Peak memory |
+|---|---|---|
+| 85 sources | 0.99 [0.98, 1.02] | 0.97 [0.97, 0.98] |
+| L project | 1.02 [0.98, 1.07] | 0.92 [0.92, 0.92] |
+| XL project | 1.02 [1.00, 1.05] | 1.03 [1.00, 1.04] |
+
+macOS ARM64 under a load average near 15, so the ratios hold and the absolute times do not.
+
+### What this leaves
+
+- The grammar is 274 lines (`g1c.rs`) and the contract with encoder and decoder 440 (`codec.rs`); no rule parses expressions or resolves names.
+- G1-complete earns nothing over minimal layout in size or in how it takes damage. It is the base G1.1-E is compared with, not a recommendation.
+- #139 and #218 still exclude inputs.
