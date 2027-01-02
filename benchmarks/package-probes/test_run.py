@@ -24,6 +24,23 @@ class RequireCleanProbeTests(unittest.TestCase):
             run.require_clean_probe(result, "test probe")
 
 
+class PairingTests(unittest.TestCase):
+    def test_pairs_interleaved_variants_by_pair_id(self):
+        sequence = [
+            {"pair": 0, "variant": "candidate", "primary_ns": [14, 16]},
+            {"pair": 0, "variant": "baseline", "primary_ns": [10, 12]},
+            {"pair": 1, "variant": "baseline", "primary_ns": [20, 22]},
+            {"pair": 1, "variant": "candidate", "primary_ns": [26, 28]},
+        ]
+        self.assertEqual(run.paired_process_deltas(sequence), [4, 6])
+
+    def test_rejects_an_incomplete_pair(self):
+        with self.assertRaisesRegex(ValueError, "one sample from each variant"):
+            run.paired_process_deltas(
+                [{"pair": 0, "variant": "baseline", "primary_ns": [10]}]
+            )
+
+
 class ExpectedOutputTests(unittest.TestCase):
     def test_generated_manifest_has_an_independent_expected_output(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -44,6 +61,23 @@ class ExpectedOutputTests(unittest.TestCase):
                 expected_path.read_text(encoding="utf-8"),
                 run.expected_graph_output(graph, 3) + "\n",
             )
+
+    def test_deep_graph_fixture_contains_a_complete_chain(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            graph = Path(temporary) / "graph"
+            run.write_graph(graph, 4, "deep")
+            self.assertIn('package "Dep0" path "deps/dep-0"', (graph / "Package.ashe").read_text())
+            for index in range(4):
+                source = (graph / "deps" / f"dep-{index}" / "Package.ashe").read_text()
+                self.assertIn(f'package "Dep{index}"', source)
+                if index < 3:
+                    self.assertIn(
+                        f'package "Dep{index + 1}" path "../dep-{index + 1}"', source
+                    )
+                else:
+                    self.assertNotIn("dependencies", source)
+            expected = graph / "Package.ashe.expected"
+            self.assertTrue(expected.read_text(encoding="utf-8").strip())
 
     def test_equal_wrong_variant_outputs_are_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:

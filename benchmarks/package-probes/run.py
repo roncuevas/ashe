@@ -98,17 +98,31 @@ def write_manifest(path: Path, count: int) -> None:
     write_expected(path, expected_manifest_output(path))
 
 
-def write_graph(root: Path, count: int) -> None:
+def write_graph(root: Path, count: int, shape: str = "wide") -> None:
     deps = root / "deps"
     deps.mkdir(parents=True)
     for index in range(count):
         package = deps / f"dep-{index}"
         package.mkdir()
-        (package / "Package.ashe").write_text(
-            f'package "Dep{index}" {{ version "1" }}', encoding="utf-8"
+        dependency = (
+            f' dependencies {{ package "Dep{index + 1}" path "../dep-{index + 1}" }}'
+            if shape == "deep" and index + 1 < count
+            else ""
         )
-    write_manifest(root / "Package.ashe", count)
-    write_expected(root / "Package.ashe", expected_graph_output(root, count))
+        (package / "Package.ashe").write_text(
+            f'package "Dep{index}" {{ version "1"{dependency} }}', encoding="utf-8"
+        )
+    if shape == "deep":
+        (root / "Package.ashe").write_text(
+            'package "Root" { version "1" dependencies { package "Dep0" path "deps/dep-0" } }',
+            encoding="utf-8",
+        )
+        write_expected(root / "Package.ashe", expected_deep_graph_output(root, count))
+    elif shape == "wide":
+        write_manifest(root / "Package.ashe", count)
+        write_expected(root / "Package.ashe", expected_graph_output(root, count))
+    else:
+        raise ValueError(f"unknown graph shape: {shape}")
 
 
 def write_expected(input_path: Path, expected: str) -> None:
@@ -206,6 +220,60 @@ def expected_graph_output(root: Path, count: int) -> str:
     return f"{feed_text(state, lock_contents):016x}"
 
 
+def expected_deep_graph_output(root: Path, count: int) -> str:
+    names = ["Root", *(f"Dep{index}" for index in range(count))]
+    records = {}
+    edges = []
+    for index, name in enumerate(names):
+        dependency = None
+        if name == "Root":
+            dependency = ("Dep0", "deps/dep-0")
+        elif int(name[3:]) + 1 < count:
+            next_index = int(name[3:]) + 1
+            dependency = (f"Dep{next_index}", f"../dep-{next_index}")
+        source = f'package "{name}" {{ version "1"'
+        spans = []
+        if dependency:
+            dependency_name, dependency_path = dependency
+            source += f' dependencies {{ package "{dependency_name}" path "{dependency_path}" }}'
+            name_start = source.index(f'"{dependency_name}"')
+            path_start = source.index(f'"{dependency_path}"')
+            spans.append((dependency_name, dependency_path, name_start, name_start + len(dependency_name) + 2,
+                          path_start, path_start + len(dependency_path) + 2))
+        source += " }"
+        records[name] = (spans, root if name == "Root" else root / "deps" / f"dep-{name[3:]}")
+        if dependency:
+            edges.append((name, dependency[0], dependency[1]))
+
+    state = feed_text(FNV_OFFSET, "Root")
+    for name in sorted(names):
+        spans, package_root = records[name]
+        state = feed_text(state, name)
+        state = feed_text(state, "1")
+        state = feed_text(state, str(package_root.resolve()))
+        for dependency_name, dependency_path, start, end, path_start, path_end in spans:
+            state = feed_text(state, dependency_name)
+            state = feed_text(state, dependency_path)
+            for value in (start, end, path_start, path_end):
+                state = feed(state, value.to_bytes(8, "little"))
+    edges.sort()
+    for source, target, dependency_path in edges:
+        state = feed_text(state, source)
+        state = feed_text(state, target)
+        state = feed_text(state, dependency_path)
+    for name in sorted(names):
+        state = feed_text(state, name)
+        for dependency_name, *_ in records[name][0]:
+            state = feed_text(state, dependency_name)
+    lock_contents = "ashe-lock 1\n"
+    lock_contents += "".join(f'package "{name}" version "1"\n' for name in sorted(names))
+    lock_contents += "".join(
+        f'dependency "{source}" -> "{target}" path "{dependency_path}"\n'
+        for source, target, dependency_path in edges
+    )
+    return f"{feed_text(state, lock_contents):016x}"
+
+
 def expected_path(mode: str, input_path: Path) -> Path:
     if mode == "graph":
         return input_path / "Package.ashe.expected"
@@ -288,7 +356,8 @@ def verify_exact_output(binaries: dict[str, Path], mode: str, input_path: Path) 
         require_clean_probe(result, f"{variant} exact-output probe")
         if result.stdout != expected:
             raise RuntimeError(
-                f"{variant} output differs from fixture expectation for {mode}:{input_path.name}"
+                f"{variant} output differs from fixture expectation for {mode}:{input_path.name}: "
+                f"expected {expected.strip()}, got {result.stdout.strip()}"
             )
         outputs[variant] = result.stdout
     if outputs["baseline"] != outputs["candidate"]:
@@ -315,12 +384,24 @@ def bootstrap_median_interval(samples: list[float], seed: int, draws: int = 10_0
     return [percentile(medians, 0.025), percentile(medians, 0.975)]
 
 
+def paired_process_deltas(sequence: list[dict[str, object]]) -> list[float]:
+    pairs: dict[int, dict[str, float]] = {}
+    for sample in sequence:
+        pairs.setdefault(int(sample["pair"]), {})[str(sample["variant"])] = statistics.median(
+            sample["primary_ns"]
+        )
+    if any(set(values) != {"baseline", "candidate"} for values in pairs.values()):
+        raise ValueError("each benchmark pair must contain one sample from each variant")
+    return [pairs[pair]["candidate"] - pairs[pair]["baseline"] for pair in sorted(pairs)]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, default=ROOT)
     parser.add_argument("--manifest-sizes", default="100,1000,5000")
     parser.add_argument("--graph-sizes", default="100,500,1000")
+    parser.add_argument("--graph-shapes", default="wide")
     parser.add_argument("--pairs", type=int, default=7)
     parser.add_argument("--warmups", type=int, default=2)
     parser.add_argument("--samples", type=int, default=5)
@@ -344,19 +425,22 @@ def main() -> int:
         fixtures = temporary_path / "fixtures"
         fixtures.mkdir()
         manifests: dict[int, Path] = {}
-        graphs: dict[int, Path] = {}
+        graphs: dict[str, Path] = {}
         for count in manifest_sizes:
             path = fixtures / f"manifest-{count}.ashe"
             write_manifest(path, count)
             manifests[count] = path
-        for count in graph_sizes:
-            path = fixtures / f"graph-{count}"
-            write_graph(path, count)
-            graphs[count] = path
+        graph_shapes = [shape for shape in args.graph_shapes.split(",") if shape]
+        for shape in graph_shapes:
+            for count in graph_sizes:
+                path = fixtures / f"graph-{shape}-{count}"
+                write_graph(path, count, shape)
+                graphs[f"{shape}:{count}"] = path
 
         for mode, inputs in (("manifest", manifests), ("graph", graphs)):
             for count, input_path in inputs.items():
-                raw[f"{mode}:{count}"] = {"sequence": [], "variants": {}}
+                key = f"graph:{count}" if mode == "graph" else f"{mode}:{count}"
+                raw[key] = {"sequence": [], "variants": {}}
                 exact_output_sha256 = verify_exact_output(binaries, mode, input_path)
                 for _ in range(args.pairs):
                     order = ["baseline", "candidate"]
@@ -365,7 +449,7 @@ def main() -> int:
                         result, rss, fingerprint = measured(
                             binaries[variant], mode, input_path, args.warmups, args.samples
                         )
-                        experiment = raw[f"{mode}:{count}"]
+                        experiment = raw[key]
                         record = experiment["variants"].setdefault(
                             variant, {"primary_ns": [], "teardown_ns": [], "rss_bytes": [], "fingerprints": []}
                         )
@@ -393,12 +477,12 @@ def main() -> int:
 
                 fingerprints = {
                     fingerprint
-                    for record in raw[f"{mode}:{count}"]["variants"].values()
+                    for record in raw[key]["variants"].values()
                     for fingerprint in record["fingerprints"]
                 }
                 if len(fingerprints) != 1:
                     raise RuntimeError(f"baseline/candidate outputs differ for {mode}:{count}: {fingerprints}")
-                raw[f"{mode}:{count}"]["exact_output_sha256"] = exact_output_sha256
+                raw[key]["exact_output_sha256"] = exact_output_sha256
 
         summary = {}
         for key, experiment in raw.items():
@@ -422,9 +506,7 @@ def main() -> int:
                         else None
                     ),
                 }
-            baseline_samples = summary[key]["baseline"]["per_process_p50_ns"]
-            candidate_samples = summary[key]["candidate"]["per_process_p50_ns"]
-            paired_deltas = [candidate - baseline for baseline, candidate in zip(baseline_samples, candidate_samples)]
+            paired_deltas = paired_process_deltas(experiment["sequence"])
             summary[key]["paired_candidate_minus_baseline_ns"] = {
                 "samples": paired_deltas,
                 "median": statistics.median(paired_deltas),
@@ -455,22 +537,23 @@ def main() -> int:
                 for count, path in manifests.items()
             }
             | {
-                f"graph:{count}": hashlib.sha256(
+                f"graph:{name}": hashlib.sha256(
                     b"".join(
-                        sorted(p.read_bytes() for p in graphs[count].rglob("Package.ashe"))
+                        sorted(p.read_bytes() for p in path.rglob("Package.ashe"))
                     )
                 ).hexdigest()
-                for count in graph_sizes
+                for name, path in graphs.items()
             }
             | {
-                f"graph:{count}:expected": digest(
-                    graphs[count] / "Package.ashe.expected"
+                f"graph:{name}:expected": digest(
+                    path / "Package.ashe.expected"
                 )
-                for count in graph_sizes
+                for name, path in graphs.items()
             },
             "parameters": {
                 "manifest_sizes": manifest_sizes,
                 "graph_sizes": graph_sizes,
+                "graph_shapes": graph_shapes,
                 "pairs": args.pairs,
                 "warmups": args.warmups,
                 "samples_per_process": args.samples,
