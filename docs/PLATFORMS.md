@@ -61,7 +61,7 @@ The workflows in [`.github/workflows/`](../.github/workflows/) are the source of
 
 | Job | Pull request to `main` | Push to `main` | Manual dispatch | Required check |
 |---|---|---|---|---|
-| `Ubuntu 24.04 x86_64 checks` | yes | yes | yes | yes |
+| `Ubuntu 24.04 x86_64 checks` | yes | no | yes | yes |
 | `Fedora 44 Linux checks` (container) | no | yes | yes | no |
 | `lexer`, `parser`, `package_manifest` (libFuzzer) | yes | yes | no | yes |
 

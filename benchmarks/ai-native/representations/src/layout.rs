@@ -8,16 +8,16 @@ use ashe_lexer::{TokenKind, lex};
 use crate::source::{Comment, Source, Token, optional_comma, starts_a_line};
 
 #[derive(Default)]
-struct Text(String);
+pub(crate) struct Text(pub String);
 
 impl Text {
-    fn new_line(&mut self) {
+    pub fn new_line(&mut self) {
         if !self.0.is_empty() && !self.0.ends_with('\n') {
             self.0.push('\n');
         }
     }
 
-    fn blank_line(&mut self) {
+    pub fn blank_line(&mut self) {
         self.new_line();
         if !self.0.is_empty() && !self.0.ends_with("\n\n") {
             self.0.push('\n');
@@ -26,7 +26,7 @@ impl Text {
 
     /// Writes comments where they were among the tokens. `blank` asks for an
     /// empty line above the first one that has its own line.
-    fn comments(&mut self, comments: &[Comment<'_>], mut blank: bool) {
+    pub fn comments(&mut self, comments: &[Comment<'_>], mut blank: bool) {
         for comment in comments {
             if comment.own_line {
                 if blank || comment.blank_before {

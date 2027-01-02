@@ -1,8 +1,8 @@
 # AI-5.2c design: the complete agent representation
 
-**Status:** slice 5.2c-1 authorized (section 9); nothing here is implemented yet, no grammar is selected and no agent was run. It details slice 5.2c of [`AI_NATIVE_AI5_2_DESIGN.md`](AI_NATIVE_AI5_2_DESIGN.md), whose decisions D9 to D11 stand. Evaluation is local, deterministic and costs nothing.
+**Status:** slice 5.2c-1, the codec contract and G1-complete, is implemented in `benchmarks/ai-native/representations/` (section 10); G1.1-E and aliases are not. No grammar is selected and no agent was run. It details slice 5.2c of [`AI_NATIVE_AI5_2_DESIGN.md`](AI_NATIVE_AI5_2_DESIGN.md), whose decisions D9 to D11 stand. Evaluation is local, deterministic and costs nothing.
 
-Claims are marked **[M]** measured, **[I]** inferred, **[H]** hypothesis not tested. **No decoder exists, so no rule or benefit below has been checked by one.**
+Claims are marked **[M]** measured, **[I]** inferred, **[H]** hypothesis not tested. Sections 2 to 7 are the design as proposed; the figures in them predate any decoder. Section 10 says what the decoder of G1-complete showed.
 
 ## 1. Scope
 
@@ -198,3 +198,73 @@ C8 measures how forgiving a grammar is to corruption. It says nothing about whic
 | D21 | R5, structured declarations | Kept as an independent alternative; decided after the first representations are evaluated |
 | D22 | C10 budget | 1.5x on time and memory, as defined in section 7 |
 | D23 | Commit the measurement scripts | Yes, in a separate pull request, before the next comparison |
+
+## 10. Results of 5.2c-1
+
+C8 to C10 were measured with the compiler crates of `main` at `defa37f` and `6506657`; `main` has moved since, and the tests, not the measurements, were repeated on it.
+
+### Where the implementation departs from section 3.2
+
+| Rule | As implemented | Why |
+|---|---|---|
+| `E`, `f` where a declaration starts | Also only when an identifier follows | A top-level expression body can hold a name `f` right where a declaration could start |
+| `;` | Accepted only where the parsed program has a statement, member or declaration start next, or before `}`, `case` or `default:` | Refuses `<;a()`, which would read as `return a()`, without copying the parser's rules |
+| Generic `>` before the arrow or `=` | Written joined (`>>`, `>=`) and split by the decoder | As 3.2 says nothing is added |
+
+**When an enum keeps `case`.** The canonical text omits it unless a comment, on its own line or at the end of one, stands between `case` and the name: the comment belongs inside that case, and without the keyword it would come to lead it. A comment before `case` keeps its owner either way and does not keep the word. The decoder accepts `case` written or omitted and never adds a second one; a `case` the rule would omit is accepted and reported as not canonical (D15).
+
+The braces of `struct`, `protocol`, `enum` and `foreign` are not statement positions, so a field named `c` is written as it is. The `}` of `unsafe { }` ends an operand, not a block.
+
+### Criteria
+
+| | Result |
+|---|---|
+| C1 | Met: the 99 tracked sources that parse, `tests/g1c.ashe` among them. The other 9 `.ashe` files are package manifests and fuzz inputs |
+| C2 | Met for the canonical text of each, and with a comment in every gap between tokens of the two written case files |
+| C3 | Met: `spelling` is an exhaustive match, and the coverage test fails for a token or node kind no source uses |
+| C4 | **Met with an exception.** Every rule has a case it decides. A misplaced `;` is refused, but dropping a required one is not always: before `<` or `^`, or after a bare `<`, what is left is another valid text (`a=x;<y` and `a=x<y`) |
+| C5 | **Met with an exception.** Errors carry the step and a line and column of the agent text, and the map of positions is checked at every offset of every canonical text. A limit (nesting, #218) gives the line and column 1; a parse error names the parser's error, not a rule of the codec |
+| C6 | Met: 64 levels; #218 refused |
+| C7 | Met: 20,000 damaged texts, no panic, and every accepted one has a canonical form that says the same |
+| C8 | **Measured on the 85 sources that check**, not every corpus file: a mutant of one that already fails cannot be classified. The comparison with G1.1-E is 5.2c-2 |
+| C9 | Measured, below. The instructions measured omit two rules, both about rare text |
+| C10 | Met on the 85 sources that check and the two generated projects |
+
+**C8 [M].** 85 sources that check, every single-token deletion, duplication and swap ([table](../benchmarks/ai-native/results/ai5-2c-mutations-2027-01-01.md)):
+
+| Form | Mutants | Rejected by codec | by parser | by semantics | Accepted, other AST | Accepted, same AST |
+|---|---|---|---|---|---|---|
+| Human | 32,244 | 0 | 85.6 % | 10.5 % | 3.8 % | 15 |
+| Minimal | 32,211 | 0 | 85.6 % | 10.5 % | 3.8 % | 4 |
+| G1-complete | 32,189 | 0.1 % | 85.7 % | 10.3 % | 3.8 % | 15 |
+
+Over the constructs the form writes differently, other-AST acceptances are 5.7 % for human source (2,773 mutants) and 5.8 % for G1-complete (2,806). An omitted enum `case` counts as its keyword in human source and as the name it precedes in agent text. The first run of this comparison left `case` out (5.8 % and 5.6 %); the table of every token did not change. **G1-complete takes this damage as Ashe does: no measurable benefit and no measurable cost.** No compiler panic was seen. None of this is an agent error rate.
+
+**C9 [M].** Source tokens against human, `cl100k` / `o200k` / Qwen: G1-complete −19.3 / −19.0 / −15.8 % on the 85 sources and −23.4 / −23.6 / −22.9 % on the generated XL project; minimal layout is within 0.9 points of it everywhere. The instructions of G1-complete are 149 tokens against 14 for minimal layout. They mention neither the escape of a name `E`, `f` or `k`, nor that `case` stays before a comment; no source outside the written cases needs either.
+
+**C10 [M].** `check-agent` against `check-source`, both with `--no-emit` (parsing, analysis and lowering; no code generation), 30 paired rounds ([data](../benchmarks/ai-native/results/ai5-2c-codec-2027-01-01.json)):
+
+| Input | Wall time, ratio and 95 % interval | Peak memory |
+|---|---|---|
+| 85 sources | 1.00 [0.99, 1.01] | 1.01 [1.00, 1.02] |
+| L project | 1.06 [1.01, 1.09] | 1.04 [1.03, 1.04] |
+| XL project | 1.09 [1.06, 1.15] | 1.14 [1.14, 1.15] |
+
+macOS ARM64 under a load average near 5. Whole-process times on a shared machine: the paired ratios are the result, the absolute times are not. Both processes read their text into tokens, node index and tree and run analysis and lowering; only the candidate decodes first. The ratio is against this tool's reading of human source, not against `ashe check`.
+
+Both runs predate two later fixes of diagnostic positions, which make the decoder's position map hold one more number per token and an entry for each copied space, line break and comment. It was not measured again: the highest bound above is 1.15 against a budget of 1.5.
+
+Two measurements are kept:
+
+| File | Commands ran | Use |
+|---|---|---|
+| [`ai5-2c-codec-2027-01-01.json`](../benchmarks/ai-native/results/ai5-2c-codec-2027-01-01.json) | `--no-emit`, no code generation | **Valid for C10** |
+| [`ai5-2c-codec-2027-01-01-with-emission.json`](../benchmarks/ai-native/results/ai5-2c-codec-2027-01-01-with-emission.json) | Code emission included, load average near 15 | **Not valid for C10**: emission, shared by both sides, dilutes the ratio. Kept as the record of the first run |
+
+Their token counts, instruction counts and source hashes are identical, so C9 holds in both.
+
+### What this leaves
+
+- The grammar is 274 lines (`g1c.rs`) and the contract with encoder and decoder 460 (`codec.rs`); no rule parses expressions or resolves names.
+- G1-complete earns nothing over minimal layout in size or in how it takes damage. It is the base G1.1-E is compared with, not a recommendation.
+- #139 and #218 still exclude inputs.
