@@ -85,6 +85,48 @@ and the `query-infra-round4-types-*.json` files under `results/`.
 Round 5 adds mixed-query and threshold-boundary samples, with the cumulative
 assessment in [`QUERY_PERFORMANCE_ROUND_5.md`](../docs/research/QUERY_PERFORMANCE_ROUND_5.md).
 
+Round 10 adds an allocator-counting probe for isolated symbol enumeration and
+reference lookup. It builds each project fixture before timing, starts the
+counter only around the query, fingerprints the complete result, and times
+answer and snapshot destruction separately. The probe is a separate benchmark
+binary with its own `System` forwarding allocator; production binaries have no
+instrumentation. Requested bytes are cumulative successful allocation and
+reallocation requests, not live or retained memory. Process RSS includes
+snapshot loading and is reported separately. See
+[`OPTIMIZATION_ROUND_10.md`](../docs/research/OPTIMIZATION_ROUND_10.md) for
+the controlled comparison, raw results, and limits.
+
+To reproduce, copy the candidate probe source into the baseline worktree so
+both binaries use the same probe source, then build into separate target
+directories:
+
+```sh
+mkdir -p /path/to/baseline/benchmarks/query-infra/src/bin
+cp benchmarks/query-infra/src/bin/allocation_probe.rs \
+  /path/to/baseline/benchmarks/query-infra/src/bin/allocation_probe.rs
+RUSTUP_TOOLCHAIN=1.100.1 CARGO_TARGET_DIR=/tmp/ashe-u10-before \
+  cargo build --locked --release --manifest-path /path/to/baseline/benchmarks/query-infra/Cargo.toml \
+  --bin allocation_probe
+RUSTUP_TOOLCHAIN=1.100.1 CARGO_TARGET_DIR=/tmp/ashe-u10-after \
+  cargo build --locked --release --manifest-path benchmarks/query-infra/Cargo.toml \
+  --bin allocation_probe
+RUSTUP_TOOLCHAIN=1.100.1 python3 benchmarks/query-infra/allocations.py \
+  --baseline-bin /tmp/ashe-u10-before/release/allocation_probe \
+  --candidate-bin /tmp/ashe-u10-after/release/allocation_probe \
+  --baseline-tree /path/to/baseline --candidate-tree . \
+  --baseline-revision BASE_SHA --candidate-revision CANDIDATE_SHA \
+  --sizes 100,1000,10000 --declarations 4 --operations symbols,references \
+  --pairs 7 --warmups 2 --output benchmarks/results/round10-query-allocations.json
+```
+
+The fixture is written before each operation's samples. Every isolated process
+loads a fresh snapshot before allocation counters start; therefore query
+allocation counts exclude loading, while RSS includes it. The recorded
+destruction timers are descriptive wall-clock samples and do not include
+allocator counters. `resource.getrusage` reports process maximum RSS, not
+snapshot-retained memory. These distinctions prevent comparing the metrics as
+though they described the same interval.
+
 The `types` workload uses typed generic initializers and `--metric type-batch`
 to compare repeated `Snapshot::types` queries. `--questions` selects how many
 files are queried in each batch (bounded by the root package's fixture files).
