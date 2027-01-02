@@ -10,6 +10,8 @@ mod request;
 mod splice;
 mod verify;
 
+pub(crate) use verify::{check, lower};
+
 use serde::Serialize;
 
 pub use request::MAX_REQUEST;

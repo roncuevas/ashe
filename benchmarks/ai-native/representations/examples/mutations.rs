@@ -1,0 +1,278 @@
+//! C8 of AI-5.2c: every single-token deletion, duplication and swap of
+//! neighbours, over each form of each source that checks. No model is called:
+//! the counts say how a grammar takes damage, not what an agent gets wrong.
+//!
+//! `cargo run --release --example mutations` from the package directory.
+
+#[path = "../tests/common/mod.rs"]
+mod common;
+
+use std::collections::HashSet;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use ashe_ast::{Program, Span};
+use ashe_lexer::{PieceKind, TokenKind, lex, lex_lossless};
+use ashe_parser::{NodeIndex, NodeKind};
+use ashe_representations::{Steps, check_agent, check_source, compact, decode, encode, print};
+
+const FORMS: [&str; 3] = ["human", "minimal", "g1-complete"];
+const OUTCOMES: [&str; 7] = [
+    "codec",
+    "parser",
+    "semantic",
+    "other AST",
+    "same AST",
+    "panic",
+    "in declaration",
+];
+
+/// What the form writes differently: the constructs compared side by side.
+fn substituted(kind: TokenKind) -> bool {
+    use TokenKind::*;
+    matches!(
+        kind,
+        Fn | Enum | Throws | Arrow | If | Throw | Return | Do | Const | Try | Catch
+    )
+}
+
+struct Form {
+    text: String,
+    agent: bool,
+    /// Byte ranges of the tokens.
+    tokens: Vec<(usize, usize)>,
+    /// Tokens of a substituted construct, or that only the form writes.
+    targeted: HashSet<usize>,
+    /// Where each top-level declaration starts.
+    declarations: Vec<usize>,
+    program: Program,
+}
+
+fn cleared(source: &str) -> Option<Program> {
+    let mut program = ashe_parser::parse(source).ok()?;
+    program.for_each_span(&mut |span: &mut Span| *span = Span { start: 0, end: 0 });
+    Some(program)
+}
+
+impl Form {
+    fn new(text: String, agent: bool) -> Self {
+        let decoded = agent.then(|| decode(&text).expect("canonical text"));
+        let source = decoded.as_ref().map_or(text.as_str(), |d| &d.source);
+        let place = |at: usize| decoded.as_ref().map_or(at, |d| d.agent_offset(at));
+        let tokens: Vec<(usize, usize)> = lex_lossless(&text)
+            .pieces()
+            .iter()
+            .filter(|p| matches!(p.kind, PieceKind::Token(_) | PieceKind::Error))
+            .map(|p| (p.span.start, p.span.end))
+            .collect();
+        let (_, index) = NodeIndex::parse(source).unwrap();
+        // The `case` of an enum, which G1-complete omits: in agent text its
+        // place is that of the name it is read before.
+        let in_enum = |at: usize| {
+            let mut enums = index.nodes().iter().filter(|n| n.kind == NodeKind::Enum);
+            enums.any(|n| (n.range.start..n.range.end).contains(&at))
+        };
+        let mut at: HashSet<usize> = lex(source)
+            .unwrap()
+            .iter()
+            .filter(|t| substituted(t.kind) || t.kind == TokenKind::Case && in_enum(t.span.start))
+            .map(|t| place(t.span.start))
+            .collect();
+        if agent {
+            let own = |&&(a, b): &&(usize, usize)| matches!(&text[a..b], ";" | "`");
+            at.extend(tokens.iter().filter(own).map(|&(a, _)| a));
+        }
+        let targeted = (0..tokens.len())
+            .filter(|&i| at.contains(&tokens[i].0))
+            .collect();
+        let declarations = index
+            .nodes()
+            .iter()
+            .filter(|node| {
+                let parent = node.parent.and_then(|id| index.node(id));
+                parent.is_some_and(|parent| parent.kind == NodeKind::Program)
+            })
+            .map(|node| place(node.range.start))
+            .collect();
+        let program = cleared(source).unwrap();
+        Self {
+            text,
+            agent,
+            tokens,
+            targeted,
+            declarations,
+            program,
+        }
+    }
+
+    fn declaration(&self, offset: usize) -> usize {
+        self.declarations.partition_point(|&start| start <= offset)
+    }
+
+    /// The text with the tokens `first..=last` replaced by the tokens `with`,
+    /// with a space only where two newly adjacent ones would read as one.
+    fn replaced(&self, first: usize, last: usize, with: &[usize]) -> String {
+        let word = |i: usize| &self.text[self.tokens[i].0..self.tokens[i].1];
+        let mut out = self.text[..self.tokens[first].0].to_owned();
+        // The token `out` ends with.
+        let mut end = first.checked_sub(1);
+        for (n, &i) in with.iter().enumerate() {
+            if n > 0 && first != last {
+                out.push_str(&self.text[self.tokens[first].1..self.tokens[last].0]);
+            }
+            let new = end.is_some_and(|end| end + 1 != i && fuses(word(end), word(i)));
+            if new && !out.ends_with(char::is_whitespace) {
+                out.push(' ');
+            }
+            out.push_str(word(i));
+            end = Some(i);
+        }
+        let after = &self.text[self.tokens[last].1..];
+        let joined = end.is_some_and(|end| {
+            end != last && last + 1 < self.tokens.len() && fuses(word(end), word(last + 1))
+        });
+        if joined && !out.ends_with(char::is_whitespace) && !after.starts_with(char::is_whitespace)
+        {
+            out.push(' ');
+        }
+        out.push_str(after);
+        out
+    }
+
+    /// The outcome of the damaged text, and whether a rejection points into
+    /// the declaration damaged.
+    fn judge(&self, mutant: &str, at: usize) -> (usize, bool) {
+        let checked = catch_unwind(AssertUnwindSafe(|| {
+            if self.agent {
+                check_agent(mutant, Steps::All)
+            } else {
+                check_source(mutant, Steps::All)
+            }
+        }));
+        let Ok(checked) = checked else {
+            return (5, false);
+        };
+        match checked {
+            Err(errors) => {
+                let error = &errors[0];
+                let stage = match error.stage {
+                    "parse" => 1,
+                    "lexical" if !self.agent => 1,
+                    "analyze" | "lower" | "emit" => 2,
+                    _ => 0,
+                };
+                let line: usize = mutant
+                    .split_inclusive('\n')
+                    .take(error.line - 1)
+                    .map(str::len)
+                    .sum();
+                let offset = line
+                    + mutant[line..]
+                        .chars()
+                        .take(error.column - 1)
+                        .map(char::len_utf8)
+                        .sum::<usize>();
+                // Back to the place in the undamaged text.
+                let offset = if offset > at {
+                    (offset + self.text.len())
+                        .saturating_sub(mutant.len())
+                        .max(at)
+                } else {
+                    offset
+                };
+                (stage, self.declaration(offset) == self.declaration(at))
+            }
+            Ok(()) => {
+                let source = if self.agent {
+                    decode(mutant).expect("checked").source
+                } else {
+                    mutant.to_owned()
+                };
+                let same = cleared(&source).is_some_and(|program| program == self.program);
+                (if same { 4 } else { 3 }, false)
+            }
+        }
+    }
+}
+
+fn fuses(left: &str, right: &str) -> bool {
+    let together = [left, right].concat();
+    let lossless = lex_lossless(&together);
+    !matches!(lossless.pieces(), [first, _] if first.span.end == left.len())
+}
+
+#[derive(Clone, Copy, Default)]
+struct Tally {
+    mutants: usize,
+    outcomes: [usize; 7],
+}
+
+fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
+    let mut totals = [[[Tally::default(); 3]; 2]; 3];
+    let mut files = 0;
+    for (_, text) in common::corpus() {
+        let Ok(human) = print(&text) else { continue };
+        if check_source(&human, Steps::All).is_err() {
+            continue;
+        }
+        files += 1;
+        let forms = [
+            Form::new(human, false),
+            Form::new(compact(&text).unwrap(), false),
+            Form::new(encode(&text).unwrap(), true),
+        ];
+        for (form, totals) in forms.iter().zip(&mut totals) {
+            let word = |i: usize| &form.text[form.tokens[i].0..form.tokens[i].1];
+            for i in 0..form.tokens.len() {
+                let mut mutants = vec![
+                    (0, i, form.replaced(i, i, &[])),
+                    (1, i, form.replaced(i, i, &[i, i])),
+                ];
+                if i + 1 < form.tokens.len() && word(i) != word(i + 1) {
+                    mutants.push((2, i + 1, form.replaced(i, i + 1, &[i + 1, i])));
+                }
+                for (kind, other, mutant) in mutants {
+                    let (outcome, local) = form.judge(&mutant, form.tokens[i].0);
+                    let targeted = form.targeted.contains(&i) || form.targeted.contains(&other);
+                    for scope in totals.iter_mut().take(1 + usize::from(targeted)) {
+                        let tally = &mut scope[kind];
+                        tally.mutants += 1;
+                        tally.outcomes[outcome] += 1;
+                        tally.outcomes[6] += usize::from(local);
+                    }
+                }
+            }
+        }
+    }
+    println!("sources that check: {files}");
+    for (scope, title) in ["every token", "substituted constructs"].iter().enumerate() {
+        println!("\n## {title}\n");
+        println!("| form | mutation | mutants | {} |", OUTCOMES.join(" | "));
+        println!("|---|---|---|{}", "---|".repeat(OUTCOMES.len()));
+        for (form, totals) in FORMS.iter().zip(&totals) {
+            let mut all = Tally::default();
+            for (kind, name) in ["delete", "duplicate", "swap", "all"].iter().enumerate() {
+                let tally = totals[scope].get(kind).copied().unwrap_or(all);
+                all.mutants += if kind < 3 { tally.mutants } else { 0 };
+                for (sum, n) in all.outcomes.iter_mut().zip(tally.outcomes) {
+                    *sum += if kind < 3 { n } else { 0 };
+                }
+                let rejected = tally.outcomes[..3].iter().sum::<usize>();
+                let cells: Vec<String> = tally
+                    .outcomes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &n)| {
+                        let of = if i == 6 { rejected } else { tally.mutants };
+                        format!("{n} ({:.1} %)", 100.0 * n as f64 / of.max(1) as f64)
+                    })
+                    .collect();
+                println!(
+                    "| {form} | {name} | {} | {} |",
+                    tally.mutants,
+                    cells.join(" | ")
+                );
+            }
+        }
+    }
+}
