@@ -1,6 +1,6 @@
 #[cfg(test)]
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
@@ -71,14 +71,16 @@ pub fn resolve_graph_with_policy(
 ) -> Result<PackageGraph, PackageError> {
     let mut resolver = Resolver {
         packages: BTreeMap::new(),
-        edges: BTreeSet::new(),
+        edges: Vec::new(),
         direct_dependencies: BTreeMap::new(),
         stack: Vec::new(),
         policy,
     };
     let root_name = resolver.visit(root, None)?;
     let packages = resolver.packages.into_values().collect::<Vec<_>>();
-    let edges = resolver.edges.into_iter().collect::<Vec<_>>();
+    let mut edges = resolver.edges;
+    edges.sort_unstable();
+    edges.dedup();
     let lock_contents = render_lockfile(&packages, &edges);
     Ok(PackageGraph {
         root_name,
@@ -130,7 +132,7 @@ pub fn update_lockfile(root: &Path, contents: &str, locked: bool) -> Result<(), 
 
 struct Resolver<'policy> {
     packages: BTreeMap<String, ResolvedPackage>,
-    edges: BTreeSet<DependencyEdge>,
+    edges: Vec<DependencyEdge>,
     direct_dependencies: BTreeMap<String, Vec<String>>,
     stack: Vec<String>,
     policy: &'policy AccessPolicy,
@@ -227,7 +229,7 @@ impl Resolver<'_> {
                 }),
             )?;
             direct_names.push(child_name.clone());
-            self.edges.insert(DependencyEdge {
+            self.edges.push(DependencyEdge {
                 from: name.clone(),
                 to: child_name,
                 path: normalized_path,

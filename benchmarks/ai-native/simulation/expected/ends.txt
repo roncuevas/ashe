@@ -1,0 +1,5 @@
+files 96 of 107
+minimal ends cl100k +1.7% o200k +1.5% qwen +1.3%
+minimal closers cl100k +2.0% o200k +1.9% qwen +1.6%
+g1-complete ends cl100k +1.7% o200k +1.7% qwen +1.4%
+g1-complete closers cl100k +2.0% o200k +2.0% qwen +1.6%
