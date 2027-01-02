@@ -46,7 +46,7 @@ Deferred and out of this line: the Ashe Source, Compact, Semantic, and Context a
 ### 1.3 Findings that correct or qualify the documents
 
 - **Ownership modes on parameters are implemented.** `SYNTAX.md` said they were not. A probe with `borrow mutable Array<Int>` and `own Array<Int>` parameters runs correctly (Appendix A, `ownership_params`). The statement has been corrected.
-- **Closures appear as valid syntax but are not implemented.** The closures section in `SYNTAX.md` is now labeled as a proposal.
+- **Closures appear as valid syntax but are not implemented.** The closures section in `SYNTAX.md` was then labeled as a proposal; on 2027-01-01 the direction was approved (still not implemented).
 - **`LANGUAGE_OVERVIEW.md` marks `Set` and `Dictionary` as design sketches,** which is accurate. The audit confirms they are absent.
 - **Typed `throws` exists, typed catch does not.** `throws MyError` with an enum error type is implemented (`SEMANTICS.md:3`). The catch binding is untyped and receives rendered text (`STATUS.md:89`, `SYNTAX.md`).
 - **`Std.Collections` is two functions** (`crates/ashe-loader/std/Collections.ashe`, 10 lines; moved from `crates/ashe-cli/std/` in PR #73): `isEmpty` and `first`, both over `Array<T>`. The bundled-standard-library mechanism works, but it does not yet provide any collection type.
@@ -92,7 +92,7 @@ Deferred and out of this line: the Ashe Source, Compact, Semantic, and Context a
 | 22 | `Int8…Int64`, `UInt8…UInt64`, `UInt` | X | `uint8`: "unknown type `UInt8`"; IR `Type` has none | CORE-2A |
 | 23 | `Float32` | X | `float32`: "unknown type `Float32`" | CORE-2B |
 | 24 | `Bytes` | X | V0.8_A_DATA_BOUNDARY.md:29; V0.9_IO0_PROVIDER_CONTRACT.md:73 | Independent public type is a design direction; public surface remains open. Cross-component contracts must be integrated in main (§15) |
-| 25 | Closures | X | `closure`, `map_closure` rejected | SYNTAX §Closures is a proposal |
+| 25 | Closures | X | `closure`, `map_closure` rejected | Approved 2027-01-01 (#241), not implemented; see SYNTAX §Closures |
 | 26 | Closure capture rules | D | MEMORY_MODEL.md "not yet decided" | Task captures are analyzed (`Analysis::task_captures`) |
 | 27 | Iteration | P | `for_in`; ranges (`range_half`) | No `Iterator` protocol |
 | 28 | Borrowing of fields/elements (mutation) | X | `field_index_write`, `borrow_mut_field` | Whole-local borrows implemented (`ownership_params`) |
