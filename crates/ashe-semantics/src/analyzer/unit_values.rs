@@ -24,8 +24,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             _ => return,
         };
         // A wrong arity, an unknown callee and the like already explain the
-        // expression; a second report about its operands would only follow from it.
-        if self.has_error_within(expression.span) {
+        // expression. An error inside one operand says nothing about the others.
+        let about_the_expression = self.errors.iter().any(|error| {
+            let within = |span: Span| error.span.start >= span.start && error.span.end <= span.end;
+            within(expression.span) && !operands.iter().any(|operand| within(operand.span))
+        });
+        if about_the_expression {
             return;
         }
         for operand in operands {
@@ -67,6 +71,6 @@ fn never_completes(expression: &Expression) -> bool {
     block.statements.iter().any(|statement| match statement {
         Statement::Break { .. } | Statement::Continue { .. } => true,
         Statement::Expression(value) => never_completes(value),
-        _ => crate::statement_definitely_returns(statement, true),
+        _ => crate::statement_definitely_returns(statement, &|_| true),
     })
 }

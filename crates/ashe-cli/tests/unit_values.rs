@@ -157,6 +157,33 @@ fn a_returning_value_block_is_reported_once() {
     }
 }
 
+/// An error elsewhere must not hide an independent one.
+const INDEPENDENT: &[(&str, &str, &str)] = &[
+    ("print(\"\\(nope) \\(u())\")", "semantic.unknown_name", USE),
+    ("const r = [nope, u()]", "semantic.unknown_name", USE),
+];
+
+#[test]
+fn an_unrelated_error_hides_nothing() {
+    for (index, (body, first, second)) in INDEPENDENT.iter().enumerate() {
+        let source = format!("{PRELUDE}fn main() {{\n{body}\n}}\n{EXTRA}");
+        let path = write(&format!("independent-{index}"), &source);
+        let output = ashe("check", &path, &["--diagnostics", "json"]);
+        let report = String::from_utf8_lossy(&output.stderr);
+        assert!(report.contains(first), "{body}: {report}");
+        assert!(report.contains(second), "{body}: {report}");
+        std::fs::remove_file(path).ok();
+    }
+    // `missing_return` stays when the other error is not the returning block's.
+    let source = "fn f() -> Int {\nunsafe { return 7 }\nprint(nope)\n}\nfn main() { print(f()) }\n";
+    let path = write("independent-return", source);
+    let output = ashe("check", &path, &["--diagnostics", "json"]);
+    let report = String::from_utf8_lossy(&output.stderr);
+    assert!(report.contains("semantic.unknown_name"), "{report}");
+    assert!(report.contains("semantic.missing_return"), "{report}");
+    std::fs::remove_file(path).ok();
+}
+
 #[test]
 fn check_rejects_a_value_that_does_not_exist() {
     for (index, (body, code)) in REJECTED.iter().enumerate() {

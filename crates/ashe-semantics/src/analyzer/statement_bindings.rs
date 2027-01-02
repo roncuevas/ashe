@@ -54,10 +54,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
         if signature.has_return_annotation
             && signature.return_type.is_some()
-            && !block_definitely_returns(&function.body, false)
-            // Noise when a returning value block already got its own report.
-            && !(block_definitely_returns(&function.body, true)
-                && self.has_error_within(function.body.span))
+            // A returning value block that was reported explains the missing return.
+            && !block_definitely_returns(&function.body, &|value| self.has_error_within(value.span))
         {
             self.error(SemanticErrorKind::MissingReturn, function.body.span);
         }

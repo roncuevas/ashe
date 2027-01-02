@@ -522,21 +522,28 @@ fn is_comparable(type_: &Type) -> bool {
     )
 }
 
-/// With `through_values`, also counts a value block that returns, as in
-/// `const r = unsafe { return 7 }`. The language does not accept that as leaving
-/// the function yet (#241); it only decides which reports would be noise.
-fn block_definitely_returns(block: &ashe_ast::Block, through_values: bool) -> bool {
+/// `counts` picks which returning value blocks, as in `const r = unsafe { return 7 }`,
+/// also count. The language does not accept them as leaving the function yet (#241),
+/// so definite return only counts the ones that already have their own report.
+fn block_definitely_returns(
+    block: &ashe_ast::Block,
+    counts: &dyn Fn(&ashe_ast::Expression) -> bool,
+) -> bool {
     block
         .statements
         .iter()
-        .any(|statement| statement_definitely_returns(statement, through_values))
+        .any(|statement| statement_definitely_returns(statement, counts))
 }
 
-fn statement_definitely_returns(statement: &Statement, through_values: bool) -> bool {
-    let returns = |block: &ashe_ast::Block| block_definitely_returns(block, through_values);
+fn statement_definitely_returns(
+    statement: &Statement,
+    counts: &dyn Fn(&ashe_ast::Expression) -> bool,
+) -> bool {
+    let returns = |block: &ashe_ast::Block| block_definitely_returns(block, counts);
     let value_returns = |value: &ashe_ast::Expression| {
-        through_values
-            && matches!(&value.kind, ashe_ast::ExpressionKind::UnsafeBlock(block) if returns(block))
+        // Inside a counted block, nested ones need no report of their own.
+        matches!(&value.kind, ashe_ast::ExpressionKind::UnsafeBlock(block)
+            if counts(value) && block_definitely_returns(block, &|_| true))
     };
     match statement {
         Statement::Return { .. } => true,
