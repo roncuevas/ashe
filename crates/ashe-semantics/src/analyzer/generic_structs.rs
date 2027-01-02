@@ -386,10 +386,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             self.generic_structs.failures += 1;
             return false;
         }
-        if !arguments
-            .iter()
-            .all(|argument| nesting_within(argument, MAX_ARGUMENT_DEPTH))
-        {
+        if !arguments.iter().all(|argument| {
+            nesting_within(argument, MAX_ARGUMENT_DEPTH, &|name| {
+                self.synthetic_result_depth(name)
+            })
+        }) {
             self.report_limit(
                 declaration,
                 span,

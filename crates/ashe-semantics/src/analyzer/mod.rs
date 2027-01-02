@@ -43,6 +43,17 @@ pub(crate) fn analyze_with_specialization_digest(
     analyzer.run()
 }
 
+/// What a synthetic `Result` holds, recorded once when it is created.
+#[derive(Clone, Copy, Default)]
+pub(super) struct SyntheticResultInfo {
+    /// A component contains a generic struct instance.
+    pub(super) generic_instance: bool,
+    /// A component contains a type parameter.
+    pub(super) template: bool,
+    /// Levels of nesting, counting the `Result` itself.
+    pub(super) depth: usize,
+}
+
 #[derive(Clone)]
 pub(super) struct Analyzer<'source, 'program> {
     source: &'source str,
@@ -78,6 +89,9 @@ pub(super) struct Analyzer<'source, 'program> {
     /// Inverse of `result_enum_names`: components by synthetic name, for
     /// constant-time canonical identity of Result arguments.
     result_enum_components: HashMap<String, (Type, Type)>,
+    /// Per synthetic `Result`, fixed when it is created. Predicates over a shared `Result` read
+    /// these instead of walking its components again.
+    result_enum_info: HashMap<String, SyntheticResultInfo>,
     struct_names: HashSet<String>,
     struct_fields: HashMap<String, Vec<(String, Type)>>,
     type_alias_declarations: HashMap<String, TypeAliasDecl>,
@@ -91,6 +105,13 @@ pub(super) struct Analyzer<'source, 'program> {
     current_equatable_parameters: HashSet<String>,
     current_protocol_constraints: BTreeMap<String, Vec<String>>,
     generic_structs: generic_structs::GenericStructs,
+    /// Spans that already hold a `semantic.generic_position_unsupported` report, so one use
+    /// is reported once even when two checks reach it (CORE-3c-3.4).
+    generic_position_spans: HashSet<(usize, usize)>,
+    /// Template instances whose bound violation was reported in a function, keyed by that
+    /// function and the instance key. Within one function the bounds are fixed, so a repeated
+    /// use is silent; another function has its own bounds and reports its own violation.
+    reported_template_failures: HashSet<(String, Vec<u8>)>,
     generic_instances: Vec<GenericInstance>,
     generic_instance_indices: Option<HashMap<(String, Vec<u8>), usize>>,
     /// Canonical key of every registered specialization name. Detects a name
@@ -139,6 +160,7 @@ mod ffi;
 mod generic_calls;
 mod generic_expansion;
 mod generic_fields;
+mod generic_positions;
 mod generic_struct_literals;
 mod generic_structs;
 mod generics;
@@ -286,6 +308,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             synthetic_enums,
             result_enum_names: HashMap::new(),
             result_enum_components: HashMap::new(),
+            result_enum_info: HashMap::new(),
             struct_names: HashSet::new(),
             struct_fields: HashMap::new(),
             type_alias_declarations: HashMap::new(),
@@ -299,6 +322,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             current_equatable_parameters: HashSet::new(),
             current_protocol_constraints: BTreeMap::new(),
             generic_structs: generic_structs::GenericStructs::default(),
+            generic_position_spans: HashSet::new(),
+            reported_template_failures: HashSet::new(),
             generic_instances: Vec::new(),
             generic_instance_indices: None,
             specialized_name_keys: HashMap::new(),

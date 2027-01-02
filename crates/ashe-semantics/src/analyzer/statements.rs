@@ -21,6 +21,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     .type_annotation
                     .as_ref()
                     .and_then(|type_name| self.resolve_type(type_name));
+                if let (Some(type_name), Some(declared)) = (&binding.type_annotation, &declared) {
+                    self.check_applications(declared.clone(), type_name.span, true);
+                }
                 let inferred =
                     self.expression_type_expected(&binding.initializer, symbols, declared.as_ref());
                 if is_async_child
@@ -77,6 +80,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                                 _ => None,
                             };
                             // Keep invalidly typed bindings in scope to avoid cascaded unknown-name errors.
+                            self.block_instance_local(
+                                binding_type.as_ref(),
+                                binding.initializer.span,
+                            );
                             let definition = self.define(name, false, *span);
                             symbols.insert(
                                 name.clone(),
@@ -173,6 +180,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     }
                     None => None,
                 };
+                // The unwrapped local is a binding like any other: blocked in async bodies.
+                self.block_instance_local(unwrapped.as_ref(), value.span);
                 let mut then_symbols = symbols.clone();
                 let definition = self.define(name, false, *target_span);
                 then_symbols.insert(
@@ -299,6 +308,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 // The body may reassign mutable bindings before any later iteration.
                 clear_mutable_constants(symbols);
                 let mut body_symbols = symbols.clone();
+                self.block_instance_local(Some(&element_type), *span);
                 let definition = self.define(
                     name,
                     false,
@@ -589,7 +599,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 clear_mutable_constants(symbols);
             }
             Statement::Expression(expression) => {
-                self.expression_type(expression, symbols);
+                if let Some(type_) = self.expression_type(expression, symbols)
+                    && matches!(type_, Type::GenericStruct(_))
+                {
+                    self.block_generic_position(
+                        crate::GenericPosition::ExpressionStatement,
+                        type_,
+                        expression.span,
+                    );
+                }
                 self.check_constant_overflows(expression, symbols);
             }
         }

@@ -11,7 +11,7 @@ mod source_position;
 
 use analyzer::Analyzer;
 pub use analyzer::is_valid_portable_c_identifier;
-pub use diagnostics::{InstantiationLimit, SemanticError, SemanticErrorKind};
+pub use diagnostics::{GenericPosition, InstantiationLimit, SemanticError, SemanticErrorKind};
 use generic_inference::*;
 use recording::{DefinitionId, Recorder};
 pub use recording::{

@@ -72,22 +72,79 @@ impl Work {
 }
 
 impl<'source, 'program> Analyzer<'source, 'program> {
+    /// Whether `instance` is registered as failed, so that its repeated uses stay silent.
+    pub(super) fn is_failed_instance(&self, instance: &Type) -> bool {
+        let key = self.instance_key(std::slice::from_ref(instance));
+        matches!(
+            self.generic_structs.instances.get(&key),
+            Some(InstanceState::Failed)
+        )
+    }
+
+    /// Whether `type_` mentions a type parameter, looking through synthetic `Result` components.
+    /// The plain `contains_type_parameter` cannot see inside them.
+    pub(super) fn is_template_type(&self, type_: &Type) -> bool {
+        match type_ {
+            Type::TypeParameter(_) => true,
+            Type::Array(inner) | Type::Optional(inner) => self.is_template_type(inner),
+            Type::Future(output, error) => {
+                self.is_template_type(output)
+                    || error
+                        .as_deref()
+                        .is_some_and(|error| self.is_template_type(error))
+            }
+            Type::Tuple(elements) => elements
+                .iter()
+                .any(|element| self.is_template_type(element)),
+            Type::GenericStruct(application) => application
+                .arguments
+                .iter()
+                .any(|argument| self.is_template_type(argument)),
+            Type::Enum(name) => self.synthetic_result_info(name).template,
+            _ => false,
+        }
+    }
+
+    /// Whether a bound violation of this template instance was already reported in the
+    /// current function, where its bounds are fixed.
+    pub(super) fn template_failure_reported(&self, instance: &Type) -> bool {
+        let key = self.instance_key(std::slice::from_ref(instance));
+        self.reported_template_failures
+            .contains(&(self.current_function_name.clone(), key))
+    }
+
+    /// Records a violated bound. A concrete instance becomes `Failed` in the registry, so that
+    /// every later use is silent. A template instance is recorded for the current function
+    /// only, because its bounds belong to that function.
+    pub(super) fn record_failed_instance(&mut self, instance: &Type) {
+        let key = self.instance_key(std::slice::from_ref(instance));
+        if self.is_template_type(instance) {
+            self.reported_template_failures
+                .insert((self.current_function_name.clone(), key));
+        } else {
+            self.generic_structs
+                .instances
+                .insert(key, InstanceState::Failed);
+        }
+    }
+
     /// Checks every application in `type_`, expanding the ones reached `inline`.
     /// Returns whether no failure was reported while checking it.
     pub(super) fn check_applications(&mut self, type_: Type, span: Span, inline: bool) -> bool {
         let failures_before = self.generic_structs.failures;
         let mut pending = Vec::new();
+        let mut visited_results = HashSet::new();
         self.schedule(&mut pending, Work::Check { type_, inline }, span);
         while let Some(work) = pending.pop() {
             match work {
                 Work::Check { type_, inline } => {
-                    self.visit(type_, inline, span, &mut pending);
+                    self.visit(type_, inline, span, &mut pending, &mut visited_results);
                 }
                 Work::Constraints {
                     declaration,
                     arguments,
                 } => {
-                    self.check_generic_arguments(&declaration, &arguments, span);
+                    self.check_constraints(declaration, arguments, span);
                 }
                 Work::Instantiate {
                     declaration,
@@ -152,7 +209,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
     /// Visits one type: the applications under it are scheduled, the others are
     /// skipped. Arguments of an application are charged before anything else.
-    fn visit(&mut self, type_: Type, inline: bool, span: Span, pending: &mut Vec<Work>) {
+    fn visit(
+        &mut self,
+        type_: Type,
+        inline: bool,
+        span: Span,
+        pending: &mut Vec<Work>,
+        visited_results: &mut HashSet<(String, bool)>,
+    ) {
         match type_ {
             Type::GenericStruct(application) => {
                 let GenericStructApplication {
@@ -200,6 +264,32 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     span,
                 );
             }
+            Type::Enum(name) => {
+                // A synthetic `Result` holds its components: their applications are checked too.
+                // Results are shared by name, so each is walked once per validation and mode:
+                // an unshared walk doubles with every level of a chain of aliases.
+                if !visited_results.insert((name.clone(), inline)) {
+                    return;
+                }
+                if let Some((success, failure)) = self.synthetic_result_components(&name) {
+                    self.schedule(
+                        pending,
+                        Work::Check {
+                            type_: failure,
+                            inline,
+                        },
+                        span,
+                    );
+                    self.schedule(
+                        pending,
+                        Work::Check {
+                            type_: success,
+                            inline,
+                        },
+                        span,
+                    );
+                }
+            }
             Type::Tuple(elements) => {
                 for element in elements.into_iter().rev() {
                     self.schedule(
@@ -246,6 +336,41 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
     }
 
+    /// Checks the bounds of one application that is not expanded, once per instance: a
+    /// concrete instance that already failed is silent, and a template failure is reported once
+    /// per function, as in `instantiate` (CORE-3c-3.4).
+    fn check_constraints(&mut self, declaration: String, arguments: Vec<Type>, span: Span) {
+        let templated = arguments
+            .iter()
+            .any(|argument| self.is_template_type(argument));
+        if templated {
+            let application = Type::GenericStruct(Box::new(GenericStructApplication {
+                declaration: declaration.clone(),
+                arguments: arguments.clone(),
+            }));
+            if self.template_failure_reported(&application) {
+                return;
+            }
+            if !self.check_generic_arguments(&declaration, &arguments, span) {
+                self.record_failed_instance(&application);
+            }
+            return;
+        }
+        let key = self.instance_key(&arguments);
+        if matches!(
+            self.generic_structs.instances.get(&key),
+            Some(InstanceState::Failed)
+        ) {
+            self.generic_structs.failures += 1;
+            return;
+        }
+        if !self.check_generic_arguments(&declaration, &arguments, span) {
+            self.generic_structs
+                .instances
+                .insert(key, InstanceState::Failed);
+        }
+    }
+
     /// Registers one instance, once, and schedules its expansion. The arguments were
     /// charged when the application was visited.
     fn instantiate(
@@ -270,6 +395,25 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
             _ => return,
         };
+        // A template instance (its arguments mention a type parameter) checks its bounds on
+        // every use: its bounds belong to the declaring function, so a cached state from
+        // another function with other bounds must not decide it (CORE-3c-3.4).
+        let templated = arguments
+            .iter()
+            .any(|argument| self.is_template_type(argument));
+        if templated {
+            let application = Type::GenericStruct(Box::new(GenericStructApplication {
+                declaration: declaration.clone(),
+                arguments: arguments.clone(),
+            }));
+            if self.template_failure_reported(&application) {
+                return;
+            }
+            if !self.check_generic_arguments(&declaration, &arguments, span) {
+                self.record_failed_instance(&application);
+                return;
+            }
+        }
         match self.generic_structs.instances.get(&key) {
             Some(InstanceState::InProgress) => {
                 self.error(
@@ -286,7 +430,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
             None => {}
         }
-        if !self.check_generic_arguments(&declaration, &arguments, span) {
+        if !templated && !self.check_generic_arguments(&declaration, &arguments, span) {
+            // A concrete instance that violates a bound is Failed, so a later use is silent.
+            self.generic_structs
+                .instances
+                .insert(key, InstanceState::Failed);
             return;
         }
         if self.generic_structs.context_instances >= self.generic_structs.unique_instance_limit {
@@ -361,11 +509,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             self.generic_structs.failures += 1;
             return;
         }
-        let substituted = substitute_type_within(
-            field_type,
-            &substitutions,
-            &mut self.generic_structs.substitution_budget,
-        );
+        // The budget is moved out of the registry while the analyzer rebuilds any synthetic
+        // `Result` in the field, because both borrow `self`.
+        let mut budget = self.generic_structs.substitution_budget;
+        let substituted = substitute_type_within(field_type, &substitutions, &mut budget, self);
+        self.generic_structs.substitution_budget = budget;
         let Some(substituted) = substituted else {
             self.report_limit(
                 &declaration,

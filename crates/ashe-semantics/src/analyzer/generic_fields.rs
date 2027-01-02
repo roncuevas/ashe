@@ -69,7 +69,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             .zip(application.arguments.iter().cloned())
             .collect();
         let mut budget = MAX_SUBSTITUTION_WORK;
-        let Some(field_type) = substitute_type_within(declared, &substitutions, &mut budget) else {
+        let Some(field_type) = substitute_type_within(declared, &substitutions, &mut budget, self)
+        else {
             self.report_limit(
                 &declaration,
                 span,
