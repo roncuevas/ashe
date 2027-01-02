@@ -116,29 +116,11 @@ impl Written {
                 parent.is_some_and(|parent| parent.kind == NodeKind::Program)
             })
             .collect();
+        // What only the form writes: the tokens no decoded token comes from.
         let mut own = HashSet::new();
-        if let Some(form) = form {
-            let word = |&(a, b): &(usize, usize)| &text[a..b];
-            own.extend(
-                tokens
-                    .iter()
-                    .filter(|token| matches!(word(token), ";" | "`"))
-                    .map(|&(a, _)| a),
-            );
-            // The token after the `}` that ends a declaration with a name.
-            let named = top.iter().filter(|node| {
-                form.closers
-                    && matches!(
-                        node.kind,
-                        NodeKind::Function | NodeKind::Enum | NodeKind::Struct | NodeKind::Protocol
-                    )
-                    && source[..node.range.end].ends_with('}')
-            });
-            for node in named {
-                let brace = place(node.range.end - 1);
-                let name = tokens.iter().find(|&&(a, _)| a > brace);
-                own.insert(name.expect("a closing name").0);
-            }
+        if form.is_some() {
+            let read = places(&|_| true);
+            own.extend(tokens.iter().map(|&(a, _)| a).filter(|a| !read.contains(a)));
         }
         at.extend(&own);
         let indexes = |at: &HashSet<usize>| {
@@ -342,5 +324,22 @@ fn main() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn an_expression_body_ending_in_a_brace_has_no_closing_name() {
+    let form = Form {
+        ends: false,
+        closers: true,
+    };
+    for source in [
+        "fn f() -> Int = unsafe { 1 }\n",
+        "fn f() -> Int = unsafe { 1 }\nfn g() {}\n",
+    ] {
+        let written = Written::new(encode(source, form).unwrap(), Some(form));
+        let word = |&i: &usize| &written.text[written.tokens[i].0..written.tokens[i].1];
+        let added: Vec<&str> = written.added.iter().map(word).collect();
+        assert_eq!(added, vec!["g"; source.matches("fn g").count()]);
     }
 }

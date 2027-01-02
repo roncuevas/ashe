@@ -21,6 +21,15 @@ serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 sha2 = { version = "=0.11.3", default-features = false }
 
+# The measuring programs have their own tests.
+[[example]]
+name = "mutations"
+test = true
+
+[[example]]
+name = "original_g1"
+test = true
+
 # The tests edit every unit of every source of the repository, thousands of
 # times the work of one call; unoptimized they take a quarter of an hour.
 [profile.test]

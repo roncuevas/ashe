@@ -13,7 +13,8 @@ text (`check-agent`) with one reading the canonical human source
 round and paired by it. Neither includes encoding, printing or code generation:
 all run analysis and lowering with `--no-emit`.
 
-Usage, with `benchmarks/requirements-tokenizers.txt` installed:
+Usage, with `benchmarks/requirements-tokenizers.txt` installed and `cargo build
+--release --bins --examples` run in this package:
 measure_codec.py --tool ashe-representations --output OUT.json
 """
 
@@ -24,7 +25,6 @@ import hashlib
 import json
 import os
 import platform
-import re
 import statistics
 import subprocess
 import sys
@@ -49,8 +49,6 @@ AGENT = {"g1-complete": [], "g1c+ends": ["--ends"], "g1c+closers": ["--closers"]
          "g1.1-e": ["--ends", "--closers"]}
 # The human source first: the ratios are against it.
 COMMANDS = {"human": ("check-source", []), **{form: ("check-agent", flags) for form, flags in AGENT.items()}}
-# A string or a comment, kept, or what G1-complete adds to G1.
-ADDITIONS = re.compile(r'("""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|//[^\n]*)|[;`]')
 
 
 def text_of(tool: Path, arguments: list[str]) -> str | None:
@@ -71,7 +69,8 @@ def forms(tool: Path, path: Path, work: Path, name: str) -> dict[str, Path] | No
         written[form].write_text(text, encoding="utf-8")
     if text_of(tool, ["check-source", str(written["human"])]) is None:
         return None
-    original = ADDITIONS.sub(lambda found: found[1] or "", written["g1-complete"].read_text(encoding="utf-8"))
+    original = subprocess.run([str(tool.parent / "examples" / "original_g1"), str(written["g1-complete"])],
+                              capture_output=True, text=True, check=True).stdout
     written["g1"] = work / f"{name}.g1"
     written["g1"].write_text(original, encoding="utf-8")
     return written

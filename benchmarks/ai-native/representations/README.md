@@ -65,6 +65,7 @@ The line rule is an exhaustive match over `NodeKind`, and the coverage test list
 cargo test --manifest-path benchmarks/ai-native/representations/Cargo.toml --locked
 ASHE=$PWD/target/release/ashe cargo test --manifest-path benchmarks/ai-native/representations/Cargo.toml --locked --lib -- --ignored parity
 cargo run --release --manifest-path benchmarks/ai-native/representations/Cargo.toml --example mutations
+cargo build --release --manifest-path benchmarks/ai-native/representations/Cargo.toml --bins --examples
 python3 benchmarks/ai-native/representations/measure_codec.py --tool benchmarks/ai-native/representations/target/release/ashe-representations --output OUT.json
 python3 benchmarks/ai-native/representations/measure_edit.py --ashe target/release/ashe --tool benchmarks/ai-native/representations/target/release/ashe-representations --output OUT.json
 python3 benchmarks/ai-native/representations/measure.py --ashe target/release/ashe --tool benchmarks/ai-native/representations/target/release/ashe-representations --output OUT.json
