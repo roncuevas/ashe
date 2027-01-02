@@ -128,6 +128,16 @@ fn errors_are_placed_in_the_agent_text() {
     let parse = decode("f main(){\nc x=)}").unwrap_err();
     assert_eq!((parse.stage, parse.line, parse.column), ("parse", 2, 5));
     assert!(check_agent("f main(){c x=1 print(x)}", Steps::All).is_ok());
+    // Inside an interpolation, on a later line of a multiline string.
+    let parse = decode("f main(){c s=\"\"\"\nuno\nñ \\(1 + )\n\"\"\" print(s)}").unwrap_err();
+    assert_eq!((parse.stage, parse.line), ("parse", 3), "{parse}");
+    assert!(parse.column > 3, "{parse}");
+    // And at the place of a check error, the same as in the human source.
+    let agent = "f main(){c x:Bool=true c s=\"ñ \\(x + 1)\"print(s)}";
+    let errors = check_agent(agent, Steps::All).unwrap_err();
+    let at = agent.find("x + 1").unwrap();
+    let column = agent[..at].chars().count() + 1;
+    assert_eq!(errors[0].column, column, "{}", errors[0]);
 }
 
 #[test]

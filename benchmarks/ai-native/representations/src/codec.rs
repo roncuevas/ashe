@@ -42,15 +42,22 @@ impl fmt::Display for Diagnostic {
 #[derive(Debug)]
 pub struct Decoded {
     pub source: String,
-    /// Where each token of `source` starts, and where it came from.
-    map: Vec<(usize, usize)>,
+    /// Where each token of `source` starts, where it came from, and how much of
+    /// it is the same text there.
+    map: Vec<(usize, usize, usize)>,
 }
 
 impl Decoded {
-    /// The offset in the agent text of the token at `offset` of [`Self::source`].
+    /// The offset in the agent text of `offset` of [`Self::source`]: the same
+    /// place inside a token both write alike, such as a string with its
+    /// interpolations, and otherwise the start of the token.
     pub fn agent_offset(&self, offset: usize) -> usize {
-        let at = self.map.partition_point(|&(start, _)| start <= offset);
-        at.checked_sub(1).map_or(0, |at| self.map[at].1)
+        let at = self.map.partition_point(|&(start, ..)| start <= offset);
+        at.checked_sub(1).map_or(0, |at| {
+            let (start, from, same) = self.map[at];
+            let within = offset - start;
+            from + if within < same { within } else { 0 }
+        })
     }
 }
 
@@ -119,16 +126,17 @@ fn ashe(kind: TokenKind) -> Option<&'static str> {
 
 struct Output {
     source: String,
-    map: Vec<(usize, usize)>,
+    map: Vec<(usize, usize, usize)>,
     state: State,
 }
 
 impl Output {
-    fn token(&mut self, kind: TokenKind, text: &str, from: usize, next: Next) {
+    /// `same` is the length of `text` when the agent wrote it so, and 0 if not.
+    fn token(&mut self, kind: TokenKind, text: &str, from: usize, same: usize, next: Next) {
         if !self.source.is_empty() && !self.source.ends_with(char::is_whitespace) {
             self.source.push(' ');
         }
-        self.map.push((self.source.len(), from));
+        self.map.push((self.source.len(), from, same));
         self.source.push_str(text);
         self.state.advance(kind, text, next);
     }
@@ -178,13 +186,14 @@ fn translate(agent: &str) -> Result<(Decoded, Vec<(usize, usize)>), Diagnostic> 
                     && out.state.bare_case()
                     && !out.state.follows_case()
                 {
-                    out.token(TokenKind::Case, "case", from, next);
+                    out.token(TokenKind::Case, "case", from, 0, next);
                 }
                 let changed = read.0 != kind || read.1.is_some();
                 let first = ashe(read.0).filter(|_| changed).unwrap_or(word);
-                out.token(read.0, first, from, next);
+                let same = if changed { 0 } else { word.len() };
+                out.token(read.0, first, from, same, next);
                 if let Some(second) = read.1 {
-                    out.token(second, ashe(second).unwrap_or_default(), from, next);
+                    out.token(second, ashe(second).unwrap_or_default(), from, 0, next);
                 }
             }
             _ if word == ";" => {
@@ -202,7 +211,7 @@ fn translate(agent: &str) -> Result<(Decoded, Vec<(usize, usize)>), Diagnostic> 
                 }
                 escaped = true;
             }
-            _ if word == "$" => out.token(TokenKind::Try, "try", from, next),
+            _ if word == "$" => out.token(TokenKind::Try, "try", from, 0, next),
             _ => return fail("lexical", "not a token of the form"),
         }
     }
