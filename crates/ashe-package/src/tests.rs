@@ -58,6 +58,17 @@ fn resolves_transitive_local_dependencies_and_renders_stable_lockfile() {
     let repeated = resolve_graph(directory.root()).expect("repeat graph resolution");
     assert_eq!(graph, repeated);
     assert_eq!(graph.packages.len(), 3);
+    assert_eq!(
+        graph
+            .packages
+            .iter()
+            .find(|package| package.manifest.name == "Demo")
+            .unwrap()
+            .manifest
+            .dependencies[0]
+            .name,
+        "Shared"
+    );
     assert_eq!(graph.direct_dependencies["Demo"], ["Shared"]);
     assert_eq!(graph.direct_dependencies["Shared"], ["Math"]);
     assert_eq!(

@@ -5,10 +5,15 @@
 //! layout. [`print`] writes them as human source and [`compact`] as the fewest
 //! bytes. Neither builds an AST of its own: both write text the existing parser
 //! reads, and nothing is returned unless [`check`] accepts it.
+//!
+//! [`view`] and [`apply`] are AI-5.2b: edits by node handle over one text.
 
 mod check;
+mod edit;
 mod layout;
 mod source;
+mod units;
+mod view;
 
 use std::fmt;
 
@@ -16,7 +21,11 @@ use ashe_fmt::FormatError;
 use ashe_parser::FrontendError;
 
 pub use check::{Difference, check};
+pub use edit::{
+    Adjustment, Applied, Changed, Code, MAX_REQUEST, Outcome, Rejection, Removed, Response, apply,
+};
 pub use source::MAX_NESTING;
+pub use view::{Candidate, Selection, ViewError, view};
 
 /// Why nothing is written.
 #[derive(Debug)]

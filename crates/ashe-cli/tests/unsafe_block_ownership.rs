@@ -141,19 +141,18 @@ fn a_block_value_does_not_take_a_child_handle() {
     }
 }
 
-/// Whether a use that only reads, such as awaiting a repeatable future, takes
-/// the value is not decided: the backend still refuses a second owner.
+/// A use that only reads, such as awaiting a repeatable future, takes the value
+/// too: a future cannot be copied out of its block (#207).
 #[test]
-fn a_reading_use_of_a_block_is_still_refused() {
-    let source = source(&plain("const f = ready()\n return await unsafe { f }"));
-    let ast = ashe_parser::parse(&source).expect("source parses");
-    let analysis = ashe_semantics::analyze(&source, &ast).expect("source checks");
-    let program = ashe_ir::lower(&ast, &analysis).expect("source lowers");
-    let errors = ashe_codegen_llvm::emit(&program).expect_err("a retained future is refused");
-    assert!(
-        format!("{errors:?}").contains("cannot be retained"),
-        "{errors:?}"
+fn a_reading_use_of_a_block_takes_the_value() {
+    runs(
+        &plain("const f = ready()\n return await unsafe { f }"),
+        &["7"],
     );
+    let errors = rejected(&plain(
+        "const f = ready()\n const v = await unsafe { f }\n return await f",
+    ));
+    assert!(errors[0].contains("moved"), "{errors:?}");
 }
 
 #[test]
