@@ -2,6 +2,7 @@
 //! programs (contract sections 6 and 8).
 
 use std::cell::OnceCell;
+use std::cmp::Ordering;
 
 use ashe_ast::{Span, Visibility};
 use ashe_modules::ModuleSource;
@@ -19,20 +20,29 @@ pub(crate) fn package_declarations(modules: &[ModuleSource], package: &str) -> V
         push_module(module, &OnceCell::new(), &mut records);
     }
     records.sort_by(|left, right| {
-        (
-            &left.id.package,
-            left.id.module_text(),
-            &left.file,
-            left.range.start,
-        )
-            .cmp(&(
-                &right.id.package,
-                right.id.module_text(),
-                &right.file,
-                right.range.start,
-            ))
+        left.id
+            .package
+            .cmp(&right.id.package)
+            .then_with(|| module_text_cmp(&left.id.module, &right.id.module))
+            .then_with(|| left.file.cmp(&right.file))
+            .then_with(|| left.range.start.cmp(&right.range.start))
     });
     records
+}
+
+fn module_text_cmp(left: &[String], right: &[String]) -> Ordering {
+    fn bytes(segments: &[String]) -> impl Iterator<Item = u8> + '_ {
+        segments
+            .iter()
+            .enumerate()
+            .flat_map(move |(index, segment)| {
+                segment
+                    .bytes()
+                    .chain((index + 1 < segments.len()).then_some(b'.'))
+            })
+    }
+
+    bytes(left).cmp(bytes(right))
 }
 
 /// Every top-level declaration of one module. `positions` belongs to the
@@ -191,5 +201,36 @@ fn record(
         location: positions
             .get_or_init(|| Positions::new(&module.source))
             .location(&module.source, declaration.span.start),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::module_text_cmp;
+
+    #[test]
+    fn module_text_comparison_matches_joined_string_order() {
+        let paths = [
+            vec![],
+            vec!["a".to_owned()],
+            vec!["a".to_owned(), "b".to_owned()],
+            vec!["a.b".to_owned()],
+            vec!["a".to_owned(), "".to_owned()],
+            vec!["a-b".to_owned()],
+            vec!["a_b".to_owned()],
+            vec!["a0".to_owned()],
+            vec!["A".to_owned()],
+            vec!["é".to_owned()],
+        ];
+
+        for left in &paths {
+            for right in &paths {
+                assert_eq!(
+                    module_text_cmp(left, right),
+                    left.join(".").cmp(&right.join(".")),
+                    "left={left:?}, right={right:?}",
+                );
+            }
+        }
     }
 }
