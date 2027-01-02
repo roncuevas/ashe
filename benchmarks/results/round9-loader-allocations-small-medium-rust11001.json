@@ -1,0 +1,3266 @@
+{
+  "binaries": {
+    "baseline": {
+      "sha256": "78db3e250401d35fafaf0db9235de52fbc6885fdef02be04bff71cb445e73c56"
+    },
+    "candidate": {
+      "sha256": "d7db2fbd9401a0be33c8e430144bd0abe7d012e4b8936c3baadffb1a54b79687"
+    }
+  },
+  "host": {
+    "machine": "arm64",
+    "platform": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+    "python": "3.14.7"
+  },
+  "parameters": {
+    "fixture_creation_measured": false,
+    "load_timing": "inside probe, around load_project_sources",
+    "pairs": 21,
+    "seed": 9103,
+    "sizes": [
+      10,
+      100,
+      1000
+    ],
+    "standard_import": false,
+    "warmups": 2
+  },
+  "probe_source_sha256": "df5a75b1db767165e9029df49797caaee77b459cdd30fbc5926db81fd27f6fb8",
+  "run_script_sha256": "b6034de24b29d28231b80170714209457027efa1c87c3b25763f3d1b558aa692",
+  "sampling": {
+    "bootstrap_repetitions": 5000,
+    "median_interval_confidence": 0.95
+  },
+  "toolchain": {
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "trees": {
+    "baseline": {
+      "path": "/private/tmp/ashe-u9-final-baseline",
+      "project_rs_sha256": "adee86c84633c474527662d69b118842e264f7b08703d54ccc3f1a676e89dc9c",
+      "revision": "573c61f4fbfa313a37661f3f66df8ab82e0a84a0",
+      "status": [],
+      "working_tree_dirty": false
+    },
+    "candidate": {
+      "path": "/private/tmp/ashe-u9-final-candidate",
+      "project_rs_sha256": "4757d2ab1e297a5b2cbd4985f89d4547b4d921fa5f0ee6f4bb089fa3477ce3b7",
+      "revision": "c847a683d2aba0f034ebf4bdc37f48f5db0f767b",
+      "status": [],
+      "working_tree_dirty": false
+    }
+  },
+  "workloads": {
+    "10": {
+      "expected": {
+        "modules": 11,
+        "root_matches": true
+      },
+      "fixture_sha256": "1032b7b6167342e536765a73a74f00734a260ec09bd6ed59a9ab2c3523087ed2",
+      "paired_deltas": [
+        {
+          "allocations": -23,
+          "elapsed_ns": -456250,
+          "pair": 0,
+          "process_elapsed_ns": -1243292,
+          "requested_bytes": -868,
+          "rss_max_bytes": 16384
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": -22334,
+          "pair": 1,
+          "process_elapsed_ns": 2109917,
+          "requested_bytes": -868,
+          "rss_max_bytes": 0
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": 145083,
+          "pair": 2,
+          "process_elapsed_ns": 204374,
+          "requested_bytes": -868,
+          "rss_max_bytes": 32768
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": -17917,
+          "pair": 3,
+          "process_elapsed_ns": 1861000,
+          "requested_bytes": -868,
+          "rss_max_bytes": 0
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": -1228667,
+          "pair": 4,
+          "process_elapsed_ns": -1116000,
+          "requested_bytes": -868,
+          "rss_max_bytes": 0
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": -60959,
+          "pair": 5,
+          "process_elapsed_ns": 3104208,
+          "requested_bytes": -868,
+          "rss_max_bytes": -32768
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": 673667,
+          "pair": 6,
+          "process_elapsed_ns": 7405667,
+          "requested_bytes": -868,
+          "rss_max_bytes": 16384
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": 224209,
+          "pair": 7,
+          "process_elapsed_ns": -1808167,
+          "requested_bytes": -868,
+          "rss_max_bytes": -16384
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": -613916,
+          "pair": 8,
+          "process_elapsed_ns": 298792,
+          "requested_bytes": -868,
+          "rss_max_bytes": 0
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": 351709,
+          "pair": 9,
+          "process_elapsed_ns": 1117667,
+          "requested_bytes": -868,
+          "rss_max_bytes": 32768
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": 146001,
+          "pair": 10,
+          "process_elapsed_ns": -1114166,
+          "requested_bytes": -868,
+          "rss_max_bytes": 32768
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": 217834,
+          "pair": 11,
+          "process_elapsed_ns": 68042,
+          "requested_bytes": -868,
+          "rss_max_bytes": 32768
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": -210292,
+          "pair": 12,
+          "process_elapsed_ns": 4372208,
+          "requested_bytes": -868,
+          "rss_max_bytes": 0
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": 82583,
+          "pair": 13,
+          "process_elapsed_ns": 3467167,
+          "requested_bytes": -868,
+          "rss_max_bytes": 16384
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": 764041,
+          "pair": 14,
+          "process_elapsed_ns": 2906541,
+          "requested_bytes": -868,
+          "rss_max_bytes": 32768
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": 250457,
+          "pair": 15,
+          "process_elapsed_ns": 264125,
+          "requested_bytes": -868,
+          "rss_max_bytes": 0
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": -953625,
+          "pair": 16,
+          "process_elapsed_ns": -3347874,
+          "requested_bytes": -868,
+          "rss_max_bytes": 16384
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": -393417,
+          "pair": 17,
+          "process_elapsed_ns": -262708,
+          "requested_bytes": -868,
+          "rss_max_bytes": -16384
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": -146250,
+          "pair": 18,
+          "process_elapsed_ns": -1027917,
+          "requested_bytes": -868,
+          "rss_max_bytes": 0
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": -1133708,
+          "pair": 19,
+          "process_elapsed_ns": 296583,
+          "requested_bytes": -868,
+          "rss_max_bytes": 0
+        },
+        {
+          "allocations": -23,
+          "elapsed_ns": -371626,
+          "pair": 20,
+          "process_elapsed_ns": -2273708,
+          "requested_bytes": -868,
+          "rss_max_bytes": 32768
+        }
+      ],
+      "samples": [
+        {
+          "allocations": 690,
+          "elapsed_ns": 2193125,
+          "modules": 11,
+          "pair": 0,
+          "process_elapsed_ns": 6636375,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2080768,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 1736875,
+          "modules": 11,
+          "pair": 0,
+          "process_elapsed_ns": 5393083,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 1685666,
+          "modules": 11,
+          "pair": 1,
+          "process_elapsed_ns": 7673708,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 1708000,
+          "modules": 11,
+          "pair": 1,
+          "process_elapsed_ns": 5563791,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 1794083,
+          "modules": 11,
+          "pair": 2,
+          "process_elapsed_ns": 5763334,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 1939166,
+          "modules": 11,
+          "pair": 2,
+          "process_elapsed_ns": 5967708,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2129920,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 1712417,
+          "modules": 11,
+          "pair": 3,
+          "process_elapsed_ns": 5469250,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2080768,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 1694500,
+          "modules": 11,
+          "pair": 3,
+          "process_elapsed_ns": 7330250,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2080768,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 2017958,
+          "modules": 11,
+          "pair": 4,
+          "process_elapsed_ns": 8389917,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 3246625,
+          "modules": 11,
+          "pair": 4,
+          "process_elapsed_ns": 9505917,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 2479042,
+          "modules": 11,
+          "pair": 5,
+          "process_elapsed_ns": 8345042,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2129920,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 2418083,
+          "modules": 11,
+          "pair": 5,
+          "process_elapsed_ns": 11449250,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 2251375,
+          "modules": 11,
+          "pair": 6,
+          "process_elapsed_ns": 9581458,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2064384,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 2925042,
+          "modules": 11,
+          "pair": 6,
+          "process_elapsed_ns": 16987125,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2080768,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 1759708,
+          "modules": 11,
+          "pair": 7,
+          "process_elapsed_ns": 9454125,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 1983917,
+          "modules": 11,
+          "pair": 7,
+          "process_elapsed_ns": 7645958,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2080768,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 2372833,
+          "modules": 11,
+          "pair": 8,
+          "process_elapsed_ns": 6428458,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 1758917,
+          "modules": 11,
+          "pair": 8,
+          "process_elapsed_ns": 6727250,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 2457292,
+          "modules": 11,
+          "pair": 9,
+          "process_elapsed_ns": 7987500,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2113536,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 2105583,
+          "modules": 11,
+          "pair": 9,
+          "process_elapsed_ns": 6869833,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2080768,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 1777792,
+          "modules": 11,
+          "pair": 10,
+          "process_elapsed_ns": 9833542,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2129920,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 1631791,
+          "modules": 11,
+          "pair": 10,
+          "process_elapsed_ns": 10947708,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 1748250,
+          "modules": 11,
+          "pair": 11,
+          "process_elapsed_ns": 6381250,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2064384,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 1966084,
+          "modules": 11,
+          "pair": 11,
+          "process_elapsed_ns": 6449292,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 2041750,
+          "modules": 11,
+          "pair": 12,
+          "process_elapsed_ns": 11097583,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 2252042,
+          "modules": 11,
+          "pair": 12,
+          "process_elapsed_ns": 6725375,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 2147375,
+          "modules": 11,
+          "pair": 13,
+          "process_elapsed_ns": 11308209,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2080768,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 2064792,
+          "modules": 11,
+          "pair": 13,
+          "process_elapsed_ns": 7841042,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2064384,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 1576417,
+          "modules": 11,
+          "pair": 14,
+          "process_elapsed_ns": 6237500,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2064384,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 2340458,
+          "modules": 11,
+          "pair": 14,
+          "process_elapsed_ns": 9144041,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 1749334,
+          "modules": 11,
+          "pair": 15,
+          "process_elapsed_ns": 6270458,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 1999791,
+          "modules": 11,
+          "pair": 15,
+          "process_elapsed_ns": 6534583,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 3235208,
+          "modules": 11,
+          "pair": 16,
+          "process_elapsed_ns": 9848666,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2113536,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 2281583,
+          "modules": 11,
+          "pair": 16,
+          "process_elapsed_ns": 6500792,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2129920,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 1690750,
+          "modules": 11,
+          "pair": 17,
+          "process_elapsed_ns": 5883417,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2080768,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 2084167,
+          "modules": 11,
+          "pair": 17,
+          "process_elapsed_ns": 6146125,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 2132375,
+          "modules": 11,
+          "pair": 18,
+          "process_elapsed_ns": 6764041,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 2278625,
+          "modules": 11,
+          "pair": 18,
+          "process_elapsed_ns": 7791958,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 3352958,
+          "modules": 11,
+          "pair": 19,
+          "process_elapsed_ns": 8120792,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 2219250,
+          "modules": 11,
+          "pair": 19,
+          "process_elapsed_ns": 8417375,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 690,
+          "elapsed_ns": 2285292,
+          "modules": 11,
+          "pair": 20,
+          "process_elapsed_ns": 8783917,
+          "requested_bytes": 75114,
+          "root_matches": true,
+          "rss_max_bytes": 2097152,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 667,
+          "elapsed_ns": 1913666,
+          "modules": 11,
+          "pair": 20,
+          "process_elapsed_ns": 6510209,
+          "requested_bytes": 74246,
+          "root_matches": true,
+          "rss_max_bytes": 2129920,
+          "variant": "candidate"
+        }
+      ],
+      "summary": {
+        "allocations": {
+          "baseline": {
+            "p50": 690,
+            "p95": 690,
+            "samples": [
+              690,
+              690,
+              690,
+              690,
+              690,
+              690,
+              690,
+              690,
+              690,
+              690,
+              690,
+              690,
+              690,
+              690,
+              690,
+              690,
+              690,
+              690,
+              690,
+              690,
+              690
+            ]
+          },
+          "candidate": {
+            "p50": 667,
+            "p95": 667,
+            "samples": [
+              667,
+              667,
+              667,
+              667,
+              667,
+              667,
+              667,
+              667,
+              667,
+              667,
+              667,
+              667,
+              667,
+              667,
+              667,
+              667,
+              667,
+              667,
+              667,
+              667,
+              667
+            ]
+          },
+          "paired_delta": {
+            "median": -23,
+            "p95": -23,
+            "samples": [
+              -23,
+              -23,
+              -23,
+              -23,
+              -23,
+              -23,
+              -23,
+              -23,
+              -23,
+              -23,
+              -23,
+              -23,
+              -23,
+              -23,
+              -23,
+              -23,
+              -23,
+              -23,
+              -23,
+              -23,
+              -23
+            ]
+          }
+        },
+        "elapsed_ns": {
+          "baseline": {
+            "p50": 2105583,
+            "p95": 3246625,
+            "samples": [
+              2193125,
+              1708000,
+              1794083,
+              1712417,
+              3246625,
+              2479042,
+              2251375,
+              1759708,
+              2372833,
+              2105583,
+              1631791,
+              1748250,
+              2252042,
+              2064792,
+              1576417,
+              1749334,
+              3235208,
+              2084167,
+              2278625,
+              3352958,
+              2285292
+            ]
+          },
+          "candidate": {
+            "p50": 1999791,
+            "p95": 2457292,
+            "samples": [
+              1736875,
+              1685666,
+              1939166,
+              1694500,
+              2017958,
+              2418083,
+              2925042,
+              1983917,
+              1758917,
+              2457292,
+              1777792,
+              1966084,
+              2041750,
+              2147375,
+              2340458,
+              1999791,
+              2281583,
+              1690750,
+              2132375,
+              2219250,
+              1913666
+            ]
+          },
+          "paired_delta": {
+            "bootstrap_95_ci_median": {
+              "confidence": 0.95,
+              "high": 146001,
+              "low": -371626,
+              "repetitions": 5000
+            },
+            "median": -22334,
+            "p95": 673667,
+            "samples": [
+              -456250,
+              -22334,
+              145083,
+              -17917,
+              -1228667,
+              -60959,
+              673667,
+              224209,
+              -613916,
+              351709,
+              146001,
+              217834,
+              -210292,
+              82583,
+              764041,
+              250457,
+              -953625,
+              -393417,
+              -146250,
+              -1133708,
+              -371626
+            ]
+          }
+        },
+        "process_elapsed_ns": {
+          "baseline": {
+            "p50": 6869833,
+            "p95": 9848666,
+            "samples": [
+              6636375,
+              5563791,
+              5763334,
+              5469250,
+              9505917,
+              8345042,
+              9581458,
+              9454125,
+              6428458,
+              6869833,
+              10947708,
+              6381250,
+              6725375,
+              7841042,
+              6237500,
+              6270458,
+              9848666,
+              6146125,
+              7791958,
+              8120792,
+              8783917
+            ]
+          },
+          "candidate": {
+            "p50": 7645958,
+            "p95": 11449250,
+            "samples": [
+              5393083,
+              7673708,
+              5967708,
+              7330250,
+              8389917,
+              11449250,
+              16987125,
+              7645958,
+              6727250,
+              7987500,
+              9833542,
+              6449292,
+              11097583,
+              11308209,
+              9144041,
+              6534583,
+              6500792,
+              5883417,
+              6764041,
+              8417375,
+              6510209
+            ]
+          },
+          "paired_delta": {
+            "median": 264125,
+            "p95": 4372208,
+            "samples": [
+              -1243292,
+              2109917,
+              204374,
+              1861000,
+              -1116000,
+              3104208,
+              7405667,
+              -1808167,
+              298792,
+              1117667,
+              -1114166,
+              68042,
+              4372208,
+              3467167,
+              2906541,
+              264125,
+              -3347874,
+              -262708,
+              -1027917,
+              296583,
+              -2273708
+            ]
+          }
+        },
+        "requested_bytes": {
+          "baseline": {
+            "p50": 75114,
+            "p95": 75114,
+            "samples": [
+              75114,
+              75114,
+              75114,
+              75114,
+              75114,
+              75114,
+              75114,
+              75114,
+              75114,
+              75114,
+              75114,
+              75114,
+              75114,
+              75114,
+              75114,
+              75114,
+              75114,
+              75114,
+              75114,
+              75114,
+              75114
+            ]
+          },
+          "candidate": {
+            "p50": 74246,
+            "p95": 74246,
+            "samples": [
+              74246,
+              74246,
+              74246,
+              74246,
+              74246,
+              74246,
+              74246,
+              74246,
+              74246,
+              74246,
+              74246,
+              74246,
+              74246,
+              74246,
+              74246,
+              74246,
+              74246,
+              74246,
+              74246,
+              74246,
+              74246
+            ]
+          },
+          "paired_delta": {
+            "median": -868,
+            "p95": -868,
+            "samples": [
+              -868,
+              -868,
+              -868,
+              -868,
+              -868,
+              -868,
+              -868,
+              -868,
+              -868,
+              -868,
+              -868,
+              -868,
+              -868,
+              -868,
+              -868,
+              -868,
+              -868,
+              -868,
+              -868,
+              -868,
+              -868
+            ]
+          }
+        },
+        "rss_max_bytes": {
+          "baseline": {
+            "p50": 2097152,
+            "p95": 2113536,
+            "samples": [
+              2080768,
+              2097152,
+              2097152,
+              2080768,
+              2097152,
+              2129920,
+              2064384,
+              2097152,
+              2097152,
+              2080768,
+              2097152,
+              2064384,
+              2097152,
+              2064384,
+              2064384,
+              2097152,
+              2113536,
+              2097152,
+              2097152,
+              2097152,
+              2097152
+            ]
+          },
+          "candidate": {
+            "p50": 2097152,
+            "p95": 2129920,
+            "samples": [
+              2097152,
+              2097152,
+              2129920,
+              2080768,
+              2097152,
+              2097152,
+              2080768,
+              2080768,
+              2097152,
+              2113536,
+              2129920,
+              2097152,
+              2097152,
+              2080768,
+              2097152,
+              2097152,
+              2129920,
+              2080768,
+              2097152,
+              2097152,
+              2129920
+            ]
+          },
+          "paired_delta": {
+            "bootstrap_95_ci_median": {
+              "confidence": 0.95,
+              "high": 16384,
+              "low": 0,
+              "repetitions": 5000
+            },
+            "median": 0,
+            "p95": 32768,
+            "samples": [
+              16384,
+              0,
+              32768,
+              0,
+              0,
+              -32768,
+              16384,
+              -16384,
+              0,
+              32768,
+              32768,
+              32768,
+              0,
+              16384,
+              32768,
+              0,
+              16384,
+              -16384,
+              0,
+              0,
+              32768
+            ]
+          }
+        }
+      }
+    },
+    "100": {
+      "expected": {
+        "modules": 101,
+        "root_matches": true
+      },
+      "fixture_sha256": "ea0608125a1065e8dff8981c25d6b700714c9104d5d23b2f36fa89a5616d7a7f",
+      "paired_deltas": [
+        {
+          "allocations": -218,
+          "elapsed_ns": 2767708,
+          "pair": 0,
+          "process_elapsed_ns": 362541,
+          "requested_bytes": -12376,
+          "rss_max_bytes": -16384
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": 3393625,
+          "pair": 1,
+          "process_elapsed_ns": 3134208,
+          "requested_bytes": -12376,
+          "rss_max_bytes": 49152
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": 2824792,
+          "pair": 2,
+          "process_elapsed_ns": 5633209,
+          "requested_bytes": -12376,
+          "rss_max_bytes": -32768
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": -2066834,
+          "pair": 3,
+          "process_elapsed_ns": -3629250,
+          "requested_bytes": -12376,
+          "rss_max_bytes": -65536
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": -1510750,
+          "pair": 4,
+          "process_elapsed_ns": -1129916,
+          "requested_bytes": -12376,
+          "rss_max_bytes": 16384
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": -4136292,
+          "pair": 5,
+          "process_elapsed_ns": -3616874,
+          "requested_bytes": -12376,
+          "rss_max_bytes": 0
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": -56832,
+          "pair": 6,
+          "process_elapsed_ns": -47666,
+          "requested_bytes": -12376,
+          "rss_max_bytes": 0
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": 2616292,
+          "pair": 7,
+          "process_elapsed_ns": 3815709,
+          "requested_bytes": -12376,
+          "rss_max_bytes": -16384
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": -281417,
+          "pair": 8,
+          "process_elapsed_ns": 593917,
+          "requested_bytes": -12376,
+          "rss_max_bytes": 16384
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": -1253417,
+          "pair": 9,
+          "process_elapsed_ns": -391958,
+          "requested_bytes": -12376,
+          "rss_max_bytes": 32768
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": 3084625,
+          "pair": 10,
+          "process_elapsed_ns": 3124333,
+          "requested_bytes": -12376,
+          "rss_max_bytes": 81920
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": -2832500,
+          "pair": 11,
+          "process_elapsed_ns": -2630541,
+          "requested_bytes": -12376,
+          "rss_max_bytes": -16384
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": -327792,
+          "pair": 12,
+          "process_elapsed_ns": -410208,
+          "requested_bytes": -12376,
+          "rss_max_bytes": 32768
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": -3214709,
+          "pair": 13,
+          "process_elapsed_ns": -3733874,
+          "requested_bytes": -12376,
+          "rss_max_bytes": 32768
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": 970875,
+          "pair": 14,
+          "process_elapsed_ns": 907417,
+          "requested_bytes": -12376,
+          "rss_max_bytes": -16384
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": -234458,
+          "pair": 15,
+          "process_elapsed_ns": -3718542,
+          "requested_bytes": -12376,
+          "rss_max_bytes": -49152
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": -4572334,
+          "pair": 16,
+          "process_elapsed_ns": -4883625,
+          "requested_bytes": -12376,
+          "rss_max_bytes": -32768
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": -4449000,
+          "pair": 17,
+          "process_elapsed_ns": -4620875,
+          "requested_bytes": -12376,
+          "rss_max_bytes": -65536
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": -4880459,
+          "pair": 18,
+          "process_elapsed_ns": -9175333,
+          "requested_bytes": -12376,
+          "rss_max_bytes": 0
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": -3821292,
+          "pair": 19,
+          "process_elapsed_ns": -6975041,
+          "requested_bytes": -12376,
+          "rss_max_bytes": -32768
+        },
+        {
+          "allocations": -218,
+          "elapsed_ns": -2105583,
+          "pair": 20,
+          "process_elapsed_ns": -2919500,
+          "requested_bytes": -12376,
+          "rss_max_bytes": 0
+        }
+      ],
+      "samples": [
+        {
+          "allocations": 6426,
+          "elapsed_ns": 21379292,
+          "modules": 101,
+          "pair": 0,
+          "process_elapsed_ns": 28309417,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2637824,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 24147000,
+          "modules": 101,
+          "pair": 0,
+          "process_elapsed_ns": 28671958,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2621440,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 24537250,
+          "modules": 101,
+          "pair": 1,
+          "process_elapsed_ns": 30260500,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2670592,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 21143625,
+          "modules": 101,
+          "pair": 1,
+          "process_elapsed_ns": 27126292,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2621440,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 15875333,
+          "modules": 101,
+          "pair": 2,
+          "process_elapsed_ns": 20531083,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2637824,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 18700125,
+          "modules": 101,
+          "pair": 2,
+          "process_elapsed_ns": 26164292,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2605056,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 19320708,
+          "modules": 101,
+          "pair": 3,
+          "process_elapsed_ns": 23796875,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2588672,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 21387542,
+          "modules": 101,
+          "pair": 3,
+          "process_elapsed_ns": 27426125,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2654208,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 16128792,
+          "modules": 101,
+          "pair": 4,
+          "process_elapsed_ns": 19987083,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2588672,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 14618042,
+          "modules": 101,
+          "pair": 4,
+          "process_elapsed_ns": 18857167,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2605056,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 18132917,
+          "modules": 101,
+          "pair": 5,
+          "process_elapsed_ns": 21841458,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2605056,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 13996625,
+          "modules": 101,
+          "pair": 5,
+          "process_elapsed_ns": 18224584,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2605056,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 14860916,
+          "modules": 101,
+          "pair": 6,
+          "process_elapsed_ns": 18843708,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2588672,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 14804084,
+          "modules": 101,
+          "pair": 6,
+          "process_elapsed_ns": 18796042,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2588672,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 15626375,
+          "modules": 101,
+          "pair": 7,
+          "process_elapsed_ns": 19314916,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2654208,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 18242667,
+          "modules": 101,
+          "pair": 7,
+          "process_elapsed_ns": 23130625,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2637824,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 17103084,
+          "modules": 101,
+          "pair": 8,
+          "process_elapsed_ns": 20923167,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2605056,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 16821667,
+          "modules": 101,
+          "pair": 8,
+          "process_elapsed_ns": 21517084,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2621440,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 16004375,
+          "modules": 101,
+          "pair": 9,
+          "process_elapsed_ns": 21827875,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2637824,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 17257792,
+          "modules": 101,
+          "pair": 9,
+          "process_elapsed_ns": 22219833,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2605056,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 16944083,
+          "modules": 101,
+          "pair": 10,
+          "process_elapsed_ns": 20711708,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2654208,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 13859458,
+          "modules": 101,
+          "pair": 10,
+          "process_elapsed_ns": 17587375,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2572288,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 18618875,
+          "modules": 101,
+          "pair": 11,
+          "process_elapsed_ns": 22335916,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2637824,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 15786375,
+          "modules": 101,
+          "pair": 11,
+          "process_elapsed_ns": 19705375,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2621440,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 13986667,
+          "modules": 101,
+          "pair": 12,
+          "process_elapsed_ns": 17757167,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2621440,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 14314459,
+          "modules": 101,
+          "pair": 12,
+          "process_elapsed_ns": 18167375,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2588672,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 15263208,
+          "modules": 101,
+          "pair": 13,
+          "process_elapsed_ns": 18897667,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2637824,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 18477917,
+          "modules": 101,
+          "pair": 13,
+          "process_elapsed_ns": 22631541,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2605056,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 15406167,
+          "modules": 101,
+          "pair": 14,
+          "process_elapsed_ns": 19107042,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2588672,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 14435292,
+          "modules": 101,
+          "pair": 14,
+          "process_elapsed_ns": 18199625,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2605056,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 16283083,
+          "modules": 101,
+          "pair": 15,
+          "process_elapsed_ns": 24015375,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2670592,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 16048625,
+          "modules": 101,
+          "pair": 15,
+          "process_elapsed_ns": 20296833,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2621440,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 19038167,
+          "modules": 101,
+          "pair": 16,
+          "process_elapsed_ns": 23241292,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2654208,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 14465833,
+          "modules": 101,
+          "pair": 16,
+          "process_elapsed_ns": 18357667,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2621440,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 19594250,
+          "modules": 101,
+          "pair": 17,
+          "process_elapsed_ns": 23714333,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2654208,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 15145250,
+          "modules": 101,
+          "pair": 17,
+          "process_elapsed_ns": 19093458,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2588672,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 15870750,
+          "modules": 101,
+          "pair": 18,
+          "process_elapsed_ns": 20778167,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2621440,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 20751209,
+          "modules": 101,
+          "pair": 18,
+          "process_elapsed_ns": 29953500,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2621440,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 22667750,
+          "modules": 101,
+          "pair": 19,
+          "process_elapsed_ns": 29795458,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2654208,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 18846458,
+          "modules": 101,
+          "pair": 19,
+          "process_elapsed_ns": 22820417,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2621440,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 6426,
+          "elapsed_ns": 19704833,
+          "modules": 101,
+          "pair": 20,
+          "process_elapsed_ns": 24675000,
+          "requested_bytes": 752568,
+          "root_matches": true,
+          "rss_max_bytes": 2621440,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 6208,
+          "elapsed_ns": 17599250,
+          "modules": 101,
+          "pair": 20,
+          "process_elapsed_ns": 21755500,
+          "requested_bytes": 740192,
+          "root_matches": true,
+          "rss_max_bytes": 2621440,
+          "variant": "candidate"
+        }
+      ],
+      "summary": {
+        "allocations": {
+          "baseline": {
+            "p50": 6426,
+            "p95": 6426,
+            "samples": [
+              6426,
+              6426,
+              6426,
+              6426,
+              6426,
+              6426,
+              6426,
+              6426,
+              6426,
+              6426,
+              6426,
+              6426,
+              6426,
+              6426,
+              6426,
+              6426,
+              6426,
+              6426,
+              6426,
+              6426,
+              6426
+            ]
+          },
+          "candidate": {
+            "p50": 6208,
+            "p95": 6208,
+            "samples": [
+              6208,
+              6208,
+              6208,
+              6208,
+              6208,
+              6208,
+              6208,
+              6208,
+              6208,
+              6208,
+              6208,
+              6208,
+              6208,
+              6208,
+              6208,
+              6208,
+              6208,
+              6208,
+              6208,
+              6208,
+              6208
+            ]
+          },
+          "paired_delta": {
+            "median": -218,
+            "p95": -218,
+            "samples": [
+              -218,
+              -218,
+              -218,
+              -218,
+              -218,
+              -218,
+              -218,
+              -218,
+              -218,
+              -218,
+              -218,
+              -218,
+              -218,
+              -218,
+              -218,
+              -218,
+              -218,
+              -218,
+              -218,
+              -218,
+              -218
+            ]
+          }
+        },
+        "elapsed_ns": {
+          "baseline": {
+            "p50": 18132917,
+            "p95": 21387542,
+            "samples": [
+              21379292,
+              21143625,
+              15875333,
+              21387542,
+              16128792,
+              18132917,
+              14860916,
+              15626375,
+              17103084,
+              17257792,
+              13859458,
+              18618875,
+              14314459,
+              18477917,
+              14435292,
+              16283083,
+              19038167,
+              19594250,
+              20751209,
+              22667750,
+              19704833
+            ]
+          },
+          "candidate": {
+            "p50": 16004375,
+            "p95": 24147000,
+            "samples": [
+              24147000,
+              24537250,
+              18700125,
+              19320708,
+              14618042,
+              13996625,
+              14804084,
+              18242667,
+              16821667,
+              16004375,
+              16944083,
+              15786375,
+              13986667,
+              15263208,
+              15406167,
+              16048625,
+              14465833,
+              15145250,
+              15870750,
+              18846458,
+              17599250
+            ]
+          },
+          "paired_delta": {
+            "bootstrap_95_ci_median": {
+              "confidence": 0.95,
+              "high": -56832,
+              "low": -2832500,
+              "repetitions": 5000
+            },
+            "median": -1253417,
+            "p95": 3084625,
+            "samples": [
+              2767708,
+              3393625,
+              2824792,
+              -2066834,
+              -1510750,
+              -4136292,
+              -56832,
+              2616292,
+              -281417,
+              -1253417,
+              3084625,
+              -2832500,
+              -327792,
+              -3214709,
+              970875,
+              -234458,
+              -4572334,
+              -4449000,
+              -4880459,
+              -3821292,
+              -2105583
+            ]
+          }
+        },
+        "process_elapsed_ns": {
+          "baseline": {
+            "p50": 22335916,
+            "p95": 29795458,
+            "samples": [
+              28309417,
+              27126292,
+              20531083,
+              27426125,
+              19987083,
+              21841458,
+              18843708,
+              19314916,
+              20923167,
+              22219833,
+              17587375,
+              22335916,
+              18167375,
+              22631541,
+              18199625,
+              24015375,
+              23241292,
+              23714333,
+              29953500,
+              29795458,
+              24675000
+            ]
+          },
+          "candidate": {
+            "p50": 20711708,
+            "p95": 28671958,
+            "samples": [
+              28671958,
+              30260500,
+              26164292,
+              23796875,
+              18857167,
+              18224584,
+              18796042,
+              23130625,
+              21517084,
+              21827875,
+              20711708,
+              19705375,
+              17757167,
+              18897667,
+              19107042,
+              20296833,
+              18357667,
+              19093458,
+              20778167,
+              22820417,
+              21755500
+            ]
+          },
+          "paired_delta": {
+            "median": -1129916,
+            "p95": 3815709,
+            "samples": [
+              362541,
+              3134208,
+              5633209,
+              -3629250,
+              -1129916,
+              -3616874,
+              -47666,
+              3815709,
+              593917,
+              -391958,
+              3124333,
+              -2630541,
+              -410208,
+              -3733874,
+              907417,
+              -3718542,
+              -4883625,
+              -4620875,
+              -9175333,
+              -6975041,
+              -2919500
+            ]
+          }
+        },
+        "requested_bytes": {
+          "baseline": {
+            "p50": 752568,
+            "p95": 752568,
+            "samples": [
+              752568,
+              752568,
+              752568,
+              752568,
+              752568,
+              752568,
+              752568,
+              752568,
+              752568,
+              752568,
+              752568,
+              752568,
+              752568,
+              752568,
+              752568,
+              752568,
+              752568,
+              752568,
+              752568,
+              752568,
+              752568
+            ]
+          },
+          "candidate": {
+            "p50": 740192,
+            "p95": 740192,
+            "samples": [
+              740192,
+              740192,
+              740192,
+              740192,
+              740192,
+              740192,
+              740192,
+              740192,
+              740192,
+              740192,
+              740192,
+              740192,
+              740192,
+              740192,
+              740192,
+              740192,
+              740192,
+              740192,
+              740192,
+              740192,
+              740192
+            ]
+          },
+          "paired_delta": {
+            "median": -12376,
+            "p95": -12376,
+            "samples": [
+              -12376,
+              -12376,
+              -12376,
+              -12376,
+              -12376,
+              -12376,
+              -12376,
+              -12376,
+              -12376,
+              -12376,
+              -12376,
+              -12376,
+              -12376,
+              -12376,
+              -12376,
+              -12376,
+              -12376,
+              -12376,
+              -12376,
+              -12376,
+              -12376
+            ]
+          }
+        },
+        "rss_max_bytes": {
+          "baseline": {
+            "p50": 2621440,
+            "p95": 2654208,
+            "samples": [
+              2637824,
+              2621440,
+              2637824,
+              2654208,
+              2588672,
+              2605056,
+              2588672,
+              2654208,
+              2605056,
+              2605056,
+              2572288,
+              2637824,
+              2588672,
+              2605056,
+              2605056,
+              2670592,
+              2654208,
+              2654208,
+              2621440,
+              2654208,
+              2621440
+            ]
+          },
+          "candidate": {
+            "p50": 2621440,
+            "p95": 2654208,
+            "samples": [
+              2621440,
+              2670592,
+              2605056,
+              2588672,
+              2605056,
+              2605056,
+              2588672,
+              2637824,
+              2621440,
+              2637824,
+              2654208,
+              2621440,
+              2621440,
+              2637824,
+              2588672,
+              2621440,
+              2621440,
+              2588672,
+              2621440,
+              2621440,
+              2621440
+            ]
+          },
+          "paired_delta": {
+            "bootstrap_95_ci_median": {
+              "confidence": 0.95,
+              "high": 16384,
+              "low": -16384,
+              "repetitions": 5000
+            },
+            "median": 0,
+            "p95": 49152,
+            "samples": [
+              -16384,
+              49152,
+              -32768,
+              -65536,
+              16384,
+              0,
+              0,
+              -16384,
+              16384,
+              32768,
+              81920,
+              -16384,
+              32768,
+              32768,
+              -16384,
+              -49152,
+              -32768,
+              -65536,
+              0,
+              -32768,
+              0
+            ]
+          }
+        }
+      }
+    },
+    "1000": {
+      "expected": {
+        "modules": 1001,
+        "root_matches": true
+      },
+      "fixture_sha256": "0ffa7d502936425c488fee1d793ff631ea99b87ecaf72a3735cd4dbf48955130",
+      "paired_deltas": [
+        {
+          "allocations": -2157,
+          "elapsed_ns": 1774001,
+          "pair": 0,
+          "process_elapsed_ns": 2086833,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -196608
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": -2405751,
+          "pair": 1,
+          "process_elapsed_ns": -2514500,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -245760
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": -8631708,
+          "pair": 2,
+          "process_elapsed_ns": -9197584,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -262144
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": 2237667,
+          "pair": 3,
+          "process_elapsed_ns": 2534417,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -229376
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": -1891792,
+          "pair": 4,
+          "process_elapsed_ns": -1279792,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -163840
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": -10086834,
+          "pair": 5,
+          "process_elapsed_ns": -9466125,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -180224
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": 10813291,
+          "pair": 6,
+          "process_elapsed_ns": 10736916,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -196608
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": -3693125,
+          "pair": 7,
+          "process_elapsed_ns": -3725375,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -180224
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": -998167,
+          "pair": 8,
+          "process_elapsed_ns": -1742374,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -114688
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": -2730916,
+          "pair": 9,
+          "process_elapsed_ns": -2513542,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -163840
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": -245458,
+          "pair": 10,
+          "process_elapsed_ns": 190500,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -180224
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": -931542,
+          "pair": 11,
+          "process_elapsed_ns": -736250,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -147456
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": 9997125,
+          "pair": 12,
+          "process_elapsed_ns": 11388125,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -131072
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": -63086417,
+          "pair": 13,
+          "process_elapsed_ns": -72360625,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -311296
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": 19521958,
+          "pair": 14,
+          "process_elapsed_ns": 13645625,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -262144
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": -30327042,
+          "pair": 15,
+          "process_elapsed_ns": -30237167,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -180224
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": 7289374,
+          "pair": 16,
+          "process_elapsed_ns": 7690000,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -147456
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": -33508874,
+          "pair": 17,
+          "process_elapsed_ns": -34319167,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -196608
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": 27355333,
+          "pair": 18,
+          "process_elapsed_ns": 27536166,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -114688
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": -17286625,
+          "pair": 19,
+          "process_elapsed_ns": -17159916,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -163840
+        },
+        {
+          "allocations": -2157,
+          "elapsed_ns": -2041625,
+          "pair": 20,
+          "process_elapsed_ns": -3573457,
+          "requested_bytes": -122216,
+          "rss_max_bytes": -262144
+        }
+      ],
+      "samples": [
+        {
+          "allocations": 63561,
+          "elapsed_ns": 184554458,
+          "modules": 1001,
+          "pair": 0,
+          "process_elapsed_ns": 188559709,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5652480,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 186328459,
+          "modules": 1001,
+          "pair": 0,
+          "process_elapsed_ns": 190646542,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5455872,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 185592708,
+          "modules": 1001,
+          "pair": 1,
+          "process_elapsed_ns": 189863958,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5390336,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 187998459,
+          "modules": 1001,
+          "pair": 1,
+          "process_elapsed_ns": 192378458,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5636096,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 195768541,
+          "modules": 1001,
+          "pair": 2,
+          "process_elapsed_ns": 200288625,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5652480,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 187136833,
+          "modules": 1001,
+          "pair": 2,
+          "process_elapsed_ns": 191091041,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5390336,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 187562500,
+          "modules": 1001,
+          "pair": 3,
+          "process_elapsed_ns": 191868167,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5390336,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 185324833,
+          "modules": 1001,
+          "pair": 3,
+          "process_elapsed_ns": 189333750,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5619712,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 188659292,
+          "modules": 1001,
+          "pair": 4,
+          "process_elapsed_ns": 193077625,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5406720,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 190551084,
+          "modules": 1001,
+          "pair": 4,
+          "process_elapsed_ns": 194357417,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5570560,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 187382708,
+          "modules": 1001,
+          "pair": 5,
+          "process_elapsed_ns": 191975917,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5406720,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 197469542,
+          "modules": 1001,
+          "pair": 5,
+          "process_elapsed_ns": 201442042,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5586944,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 197033916,
+          "modules": 1001,
+          "pair": 6,
+          "process_elapsed_ns": 201386958,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5373952,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 186220625,
+          "modules": 1001,
+          "pair": 6,
+          "process_elapsed_ns": 190650042,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5570560,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 196696917,
+          "modules": 1001,
+          "pair": 7,
+          "process_elapsed_ns": 201451667,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5586944,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 193003792,
+          "modules": 1001,
+          "pair": 7,
+          "process_elapsed_ns": 197726292,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5406720,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 197456208,
+          "modules": 1001,
+          "pair": 8,
+          "process_elapsed_ns": 202127333,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5603328,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 196458041,
+          "modules": 1001,
+          "pair": 8,
+          "process_elapsed_ns": 200384959,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5488640,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 193785625,
+          "modules": 1001,
+          "pair": 9,
+          "process_elapsed_ns": 197982875,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5586944,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 191054709,
+          "modules": 1001,
+          "pair": 9,
+          "process_elapsed_ns": 195469333,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5423104,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 187647750,
+          "modules": 1001,
+          "pair": 10,
+          "process_elapsed_ns": 192379917,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5406720,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 187893208,
+          "modules": 1001,
+          "pair": 10,
+          "process_elapsed_ns": 192189417,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5586944,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 184937917,
+          "modules": 1001,
+          "pair": 11,
+          "process_elapsed_ns": 189267875,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5636096,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 184006375,
+          "modules": 1001,
+          "pair": 11,
+          "process_elapsed_ns": 188531625,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5488640,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 182282250,
+          "modules": 1001,
+          "pair": 12,
+          "process_elapsed_ns": 186357750,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5636096,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 192279375,
+          "modules": 1001,
+          "pair": 12,
+          "process_elapsed_ns": 197745875,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5505024,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 209455875,
+          "modules": 1001,
+          "pair": 13,
+          "process_elapsed_ns": 213958542,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5439488,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 272542292,
+          "modules": 1001,
+          "pair": 13,
+          "process_elapsed_ns": 286319167,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5750784,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 253541500,
+          "modules": 1001,
+          "pair": 14,
+          "process_elapsed_ns": 264583750,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5701632,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 273063458,
+          "modules": 1001,
+          "pair": 14,
+          "process_elapsed_ns": 278229375,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5439488,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 223329042,
+          "modules": 1001,
+          "pair": 15,
+          "process_elapsed_ns": 227621750,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5603328,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 193002000,
+          "modules": 1001,
+          "pair": 15,
+          "process_elapsed_ns": 197384583,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5423104,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 203290791,
+          "modules": 1001,
+          "pair": 16,
+          "process_elapsed_ns": 207797958,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5406720,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 196001417,
+          "modules": 1001,
+          "pair": 16,
+          "process_elapsed_ns": 200107958,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5554176,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 185480334,
+          "modules": 1001,
+          "pair": 17,
+          "process_elapsed_ns": 189580583,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5406720,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 218989208,
+          "modules": 1001,
+          "pair": 17,
+          "process_elapsed_ns": 223899750,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5603328,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 206804833,
+          "modules": 1001,
+          "pair": 18,
+          "process_elapsed_ns": 211342791,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5455872,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 179449500,
+          "modules": 1001,
+          "pair": 18,
+          "process_elapsed_ns": 183806625,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5570560,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 190084083,
+          "modules": 1001,
+          "pair": 19,
+          "process_elapsed_ns": 194177541,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5570560,
+          "variant": "baseline"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 172797458,
+          "modules": 1001,
+          "pair": 19,
+          "process_elapsed_ns": 177017625,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5406720,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 61404,
+          "elapsed_ns": 181341250,
+          "modules": 1001,
+          "pair": 20,
+          "process_elapsed_ns": 185602084,
+          "requested_bytes": 7104886,
+          "root_matches": true,
+          "rss_max_bytes": 5341184,
+          "variant": "candidate"
+        },
+        {
+          "allocations": 63561,
+          "elapsed_ns": 183382875,
+          "modules": 1001,
+          "pair": 20,
+          "process_elapsed_ns": 189175541,
+          "requested_bytes": 7227102,
+          "root_matches": true,
+          "rss_max_bytes": 5603328,
+          "variant": "baseline"
+        }
+      ],
+      "summary": {
+        "allocations": {
+          "baseline": {
+            "p50": 63561,
+            "p95": 63561,
+            "samples": [
+              63561,
+              63561,
+              63561,
+              63561,
+              63561,
+              63561,
+              63561,
+              63561,
+              63561,
+              63561,
+              63561,
+              63561,
+              63561,
+              63561,
+              63561,
+              63561,
+              63561,
+              63561,
+              63561,
+              63561,
+              63561
+            ]
+          },
+          "candidate": {
+            "p50": 61404,
+            "p95": 61404,
+            "samples": [
+              61404,
+              61404,
+              61404,
+              61404,
+              61404,
+              61404,
+              61404,
+              61404,
+              61404,
+              61404,
+              61404,
+              61404,
+              61404,
+              61404,
+              61404,
+              61404,
+              61404,
+              61404,
+              61404,
+              61404,
+              61404
+            ]
+          },
+          "paired_delta": {
+            "median": -2157,
+            "p95": -2157,
+            "samples": [
+              -2157,
+              -2157,
+              -2157,
+              -2157,
+              -2157,
+              -2157,
+              -2157,
+              -2157,
+              -2157,
+              -2157,
+              -2157,
+              -2157,
+              -2157,
+              -2157,
+              -2157,
+              -2157,
+              -2157,
+              -2157,
+              -2157,
+              -2157,
+              -2157
+            ]
+          }
+        },
+        "elapsed_ns": {
+          "baseline": {
+            "p50": 190551084,
+            "p95": 253541500,
+            "samples": [
+              184554458,
+              187998459,
+              195768541,
+              185324833,
+              190551084,
+              197469542,
+              186220625,
+              196696917,
+              197456208,
+              193785625,
+              187893208,
+              184937917,
+              182282250,
+              272542292,
+              253541500,
+              223329042,
+              196001417,
+              218989208,
+              179449500,
+              190084083,
+              183382875
+            ]
+          },
+          "candidate": {
+            "p50": 188659292,
+            "p95": 209455875,
+            "samples": [
+              186328459,
+              185592708,
+              187136833,
+              187562500,
+              188659292,
+              187382708,
+              197033916,
+              193003792,
+              196458041,
+              191054709,
+              187647750,
+              184006375,
+              192279375,
+              209455875,
+              273063458,
+              193002000,
+              203290791,
+              185480334,
+              206804833,
+              172797458,
+              181341250
+            ]
+          },
+          "paired_delta": {
+            "bootstrap_95_ci_median": {
+              "confidence": 0.95,
+              "high": 1774001,
+              "low": -3693125,
+              "repetitions": 5000
+            },
+            "median": -1891792,
+            "p95": 19521958,
+            "samples": [
+              1774001,
+              -2405751,
+              -8631708,
+              2237667,
+              -1891792,
+              -10086834,
+              10813291,
+              -3693125,
+              -998167,
+              -2730916,
+              -245458,
+              -931542,
+              9997125,
+              -63086417,
+              19521958,
+              -30327042,
+              7289374,
+              -33508874,
+              27355333,
+              -17286625,
+              -2041625
+            ]
+          }
+        },
+        "process_elapsed_ns": {
+          "baseline": {
+            "p50": 194357417,
+            "p95": 264583750,
+            "samples": [
+              188559709,
+              192378458,
+              200288625,
+              189333750,
+              194357417,
+              201442042,
+              190650042,
+              201451667,
+              202127333,
+              197982875,
+              192189417,
+              189267875,
+              186357750,
+              286319167,
+              264583750,
+              227621750,
+              200107958,
+              223899750,
+              183806625,
+              194177541,
+              189175541
+            ]
+          },
+          "candidate": {
+            "p50": 193077625,
+            "p95": 213958542,
+            "samples": [
+              190646542,
+              189863958,
+              191091041,
+              191868167,
+              193077625,
+              191975917,
+              201386958,
+              197726292,
+              200384959,
+              195469333,
+              192379917,
+              188531625,
+              197745875,
+              213958542,
+              278229375,
+              197384583,
+              207797958,
+              189580583,
+              211342791,
+              177017625,
+              185602084
+            ]
+          },
+          "paired_delta": {
+            "median": -1742374,
+            "p95": 13645625,
+            "samples": [
+              2086833,
+              -2514500,
+              -9197584,
+              2534417,
+              -1279792,
+              -9466125,
+              10736916,
+              -3725375,
+              -1742374,
+              -2513542,
+              190500,
+              -736250,
+              11388125,
+              -72360625,
+              13645625,
+              -30237167,
+              7690000,
+              -34319167,
+              27536166,
+              -17159916,
+              -3573457
+            ]
+          }
+        },
+        "requested_bytes": {
+          "baseline": {
+            "p50": 7227102,
+            "p95": 7227102,
+            "samples": [
+              7227102,
+              7227102,
+              7227102,
+              7227102,
+              7227102,
+              7227102,
+              7227102,
+              7227102,
+              7227102,
+              7227102,
+              7227102,
+              7227102,
+              7227102,
+              7227102,
+              7227102,
+              7227102,
+              7227102,
+              7227102,
+              7227102,
+              7227102,
+              7227102
+            ]
+          },
+          "candidate": {
+            "p50": 7104886,
+            "p95": 7104886,
+            "samples": [
+              7104886,
+              7104886,
+              7104886,
+              7104886,
+              7104886,
+              7104886,
+              7104886,
+              7104886,
+              7104886,
+              7104886,
+              7104886,
+              7104886,
+              7104886,
+              7104886,
+              7104886,
+              7104886,
+              7104886,
+              7104886,
+              7104886,
+              7104886,
+              7104886
+            ]
+          },
+          "paired_delta": {
+            "median": -122216,
+            "p95": -122216,
+            "samples": [
+              -122216,
+              -122216,
+              -122216,
+              -122216,
+              -122216,
+              -122216,
+              -122216,
+              -122216,
+              -122216,
+              -122216,
+              -122216,
+              -122216,
+              -122216,
+              -122216,
+              -122216,
+              -122216,
+              -122216,
+              -122216,
+              -122216,
+              -122216,
+              -122216
+            ]
+          }
+        },
+        "rss_max_bytes": {
+          "baseline": {
+            "p50": 5603328,
+            "p95": 5701632,
+            "samples": [
+              5652480,
+              5636096,
+              5652480,
+              5619712,
+              5570560,
+              5586944,
+              5570560,
+              5586944,
+              5603328,
+              5586944,
+              5586944,
+              5636096,
+              5636096,
+              5750784,
+              5701632,
+              5603328,
+              5554176,
+              5603328,
+              5570560,
+              5570560,
+              5603328
+            ]
+          },
+          "candidate": {
+            "p50": 5406720,
+            "p95": 5488640,
+            "samples": [
+              5455872,
+              5390336,
+              5390336,
+              5390336,
+              5406720,
+              5406720,
+              5373952,
+              5406720,
+              5488640,
+              5423104,
+              5406720,
+              5488640,
+              5505024,
+              5439488,
+              5439488,
+              5423104,
+              5406720,
+              5406720,
+              5455872,
+              5406720,
+              5341184
+            ]
+          },
+          "paired_delta": {
+            "bootstrap_95_ci_median": {
+              "confidence": 0.95,
+              "high": -163840,
+              "low": -196608,
+              "repetitions": 5000
+            },
+            "median": -180224,
+            "p95": -114688,
+            "samples": [
+              -196608,
+              -245760,
+              -262144,
+              -229376,
+              -163840,
+              -180224,
+              -196608,
+              -180224,
+              -114688,
+              -163840,
+              -180224,
+              -147456,
+              -131072,
+              -311296,
+              -262144,
+              -180224,
+              -147456,
+              -196608,
+              -114688,
+              -163840,
+              -262144
+            ]
+          }
+        }
+      }
+    }
+  }
+}
