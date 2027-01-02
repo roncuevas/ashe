@@ -4,6 +4,48 @@
 
 The request-scoped query benchmark and comparison commands are documented in [`QUERY_PERFORMANCE_ROUND_2.md`](../docs/research/QUERY_PERFORMANCE_ROUND_2.md). It covers 100, 1,000 and 10,000 source modules, permissive/restrictive policies, symbols with and without uses, and missing symbols. It records interleaved raw samples, p50/p95, paired bootstrap intervals and process peak RSS. Its loader phases are public-API boundaries; discovery, filesystem calls, lexing and parsing are not individually instrumented.
 
+### Loader allocation probe
+
+`loader-allocations/` builds an isolated executable against each supplied
+worktree. Its counting allocator is linked only into that benchmark executable;
+fixture creation is outside the timed load. It checks process success, empty
+stderr, the root identity and module count before storing samples. Allocation
+counts include `alloc`, `alloc_zeroed` and `realloc`; requested bytes are
+cumulative request sizes, not live or retained bytes. RSS is the child process
+maximum and cannot be attributed to a specific loader phase. The reported load
+timer surrounds `load_project_sources` while the counting allocator is active,
+so it is diagnostic and not production latency.
+
+Run from the candidate worktree with two clean worktrees built using the same
+toolchain:
+
+```sh
+RUSTUP_TOOLCHAIN=1.100.1 python3 benchmarks/loader-allocations/run.py \
+  --baseline /path/to/main-worktree \
+  --candidate /path/to/candidate-worktree \
+  --sizes 10,100,1000 --pairs 21 --warmups 2 --seed 9103 \
+  --output benchmarks/results/loader-allocations-small-medium.json
+
+RUSTUP_TOOLCHAIN=1.100.1 python3 benchmarks/loader-allocations/run.py \
+  --baseline /path/to/main-worktree \
+  --candidate /path/to/candidate-worktree \
+  --sizes 10000 --pairs 21 --warmups 2 --seed 9106 \
+  --output benchmarks/results/loader-allocations-10000.json
+
+RUSTUP_TOOLCHAIN=1.100.1 python3 benchmarks/loader-allocations/run.py \
+  --baseline /path/to/main-worktree \
+  --candidate /path/to/candidate-worktree \
+  --sizes 10,1000 --pairs 21 --warmups 2 --seed 9105 \
+  --standard-import --output benchmarks/results/loader-allocations-std.json
+```
+
+Each raw report records worktree revisions and source hashes, binary hashes,
+fixture hashes, raw paired samples, p50/p95, RSS, and seeded bootstrap intervals
+for paired median latency and RSS deltas. These are single-host descriptive
+measurements, not universal budgets. See
+[`OPTIMIZATION_ROUND_9.md`](../docs/research/OPTIMIZATION_ROUND_9.md) for the
+round's results and limitations.
+
 ### Repeated query lookups
 
 `query-infra/` compares package query snapshots and repeated semantic reference
