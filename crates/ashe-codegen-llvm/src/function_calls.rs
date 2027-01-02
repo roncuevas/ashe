@@ -1,6 +1,6 @@
 use super::function_operators::float_llvm_type;
 use super::*;
-use crate::function_lending::is_lendable_element;
+use crate::function_lending::is_temporary_element;
 use ashe_ir::IntegerKind;
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
@@ -148,7 +148,7 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             let lent = matches!(
                 signature.parameter_ownership.get(index),
                 None | Some(ParameterOwnership::Borrow)
-            ) && is_lendable_element(argument);
+            ) && is_temporary_element(argument);
             let value = if lent {
                 self.lend(argument).0
             } else {
