@@ -461,6 +461,7 @@ impl<'a> Index<'a> {
                 .collect(),
             parsed_names: modules
                 .iter()
+                .filter(|module| module.names.is_none())
                 .map(|module| (module.display_path.as_str(), OnceCell::new()))
                 .collect(),
             positions,
@@ -911,7 +912,15 @@ mod tests {
             module("unqueried", "public fn other() -> Int { return 2 }"),
         ];
         let index = Index::new(&modules, "Demo");
-        let parsed = |path: &str| index.parsed_names[path].get().is_some();
+        let parsed = |path: &str| {
+            index
+                .parsed_names
+                .get(path)
+                .is_some_and(|names| names.get().is_some())
+        };
+        assert!(!index.parsed_names.contains_key("Sources/recorded.ashe"));
+        assert!(index.parsed_names.contains_key("Sources/queried.ashe"));
+        assert!(index.parsed_names.contains_key("Sources/unqueried.ashe"));
         let start = |name: &str| {
             let record = index
                 .records

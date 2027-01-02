@@ -1,4 +1,5 @@
 use super::*;
+use crate::function_lending::is_temporary_element;
 use ashe_ir::IntegerKind;
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
@@ -413,37 +414,50 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
     ) -> Value {
         self.temporary_cleanup_scopes
             .push(TemporaryCleanupScope::default());
-        let (element, array_temporary) = self.array_element(expression, target, index);
-        if target.ownership == ValueOwnership::Owned
-            && self.module.contains_owned_storage(&element.type_)
-        {
-            self.retain_owned_value(&element.type_, &element.operand);
+        // An element that cannot be retained changes owner instead. Its array
+        // has to be owned here, not borrowed from an outer temporary.
+        let taken = is_temporary_element(expression);
+        let (array, array_temporary) = if taken {
+            self.temporary(target)
+        } else {
+            self.lend(target)
+        };
+        let (element, position) = self.array_element(expression, &array, target.span, index);
+        if taken {
+            self.take_array_element(&array, &position);
+            self.mark_temporary_dropped(array_temporary);
+        } else {
+            if target.ownership == ValueOwnership::Owned
+                && self.module.contains_owned_storage(&element.type_)
+            {
+                self.retain_owned_value(&element.type_, &element.operand);
+            }
+            self.drop_temporary(array_temporary);
         }
-        self.drop_temporary(array_temporary);
         self.finish_temporary_cleanup_scope();
         element
     }
 
-    /// Reads an element without retaining it. The array stays a pending
-    /// temporary, if it is one, of the caller's cleanup scope.
+    /// Reads an element of `array` without retaining it, after checking the
+    /// index. Also returns the evaluated index.
     pub(super) fn array_element(
         &mut self,
         expression: &Expression,
-        target: &Expression,
+        array: &Value,
+        target_span: Span,
         index: &Expression,
-    ) -> (Value, Option<TemporaryId>) {
-        let (array, array_temporary) = self.lend(target);
+    ) -> (Value, String) {
         let subscript = self.expression(index);
         let Type::Array(element_type) = &array.type_ else {
             self.report(
                 CodegenErrorKind::UnsupportedExpression("subscript target is not an array"),
-                target.span,
+                target_span,
             );
             let value = Value {
                 type_: expression.type_.clone(),
                 operand: "undef".to_owned(),
             };
-            return (value, array_temporary);
+            return (value, subscript.operand);
         };
         let aggregate_type = llvm_type(&array.type_).expect("array has LLVM representation");
         let data = self.temp();
@@ -498,6 +512,6 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
             type_: (**element_type).clone(),
             operand: value,
         };
-        (element, array_temporary)
+        (element, subscript.operand)
     }
 }

@@ -1,5 +1,5 @@
 use super::*;
-use crate::function_lending::is_lendable_element;
+use crate::function_lending::is_temporary_element;
 use ashe_ir::IntegerKind;
 
 impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
@@ -171,9 +171,11 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                 self.subscript(expression, target, index)
             }
             ExpressionKind::MemberAccess { target, member } => {
-                // A temporary reached through a lendable element stays whole
-                // until this member has been read from it.
-                let lent = is_lendable_element(target);
+                // A temporary reached through such an element stays whole until
+                // this member has been read from it, unless the member itself
+                // has to be taken out.
+                let taken = is_temporary_element(expression);
+                let lent = !taken && is_temporary_element(target);
                 let (base, aggregate) = if lent {
                     self.temporary_cleanup_scopes
                         .push(TemporaryCleanupScope::default());
@@ -203,7 +205,9 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
                     }
                     Type::Tuple(_) => {
                         let element = self.tuple_element(expression, &base, member);
-                        if target.ownership == ashe_ir::ValueOwnership::Owned {
+                        if taken {
+                            self.drop_other_elements(&base, member);
+                        } else if target.ownership == ashe_ir::ValueOwnership::Owned {
                             if self.module.contains_owned_storage(&element.type_) {
                                 self.retain_owned_value(&element.type_, &element.operand);
                             }
