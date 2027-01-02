@@ -401,6 +401,12 @@ impl<'function, 'module, 'debug> FunctionEmitter<'function, 'module, 'debug> {
         for statement in body {
             self.statement(statement);
         }
+        // A body that always leaves can still be followed by a value. That code is
+        // unreachable, and it needs a block of its own to be valid IR.
+        if self.terminated && value.is_some() {
+            let label = self.label("unsafe.unreachable");
+            self.start_block(&label);
+        }
         let result = value.map_or_else(
             || Value {
                 type_: Type::Unit,
