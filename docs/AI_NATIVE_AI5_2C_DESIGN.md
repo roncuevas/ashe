@@ -1,6 +1,6 @@
 # AI-5.2c design: the complete agent representation
 
-**Status:** proposal. Nothing here is implemented or authorized, no grammar is selected and no agent was run. It details slice 5.2c of [`AI_NATIVE_AI5_2_DESIGN.md`](AI_NATIVE_AI5_2_DESIGN.md), whose decisions D9 to D11 stand. Evaluation is local, deterministic and costs nothing.
+**Status:** slice 5.2c-1 authorized (section 9); nothing here is implemented yet, no grammar is selected and no agent was run. It details slice 5.2c of [`AI_NATIVE_AI5_2_DESIGN.md`](AI_NATIVE_AI5_2_DESIGN.md), whose decisions D9 to D11 stand. Evaluation is local, deterministic and costs nothing.
 
 Claims are marked **[M]** measured, **[I]** inferred, **[H]** hypothesis not tested. **No decoder exists, so no rule or benefit below has been checked by one.**
 
@@ -20,12 +20,14 @@ Out of this slice, each a later line of its own: updating handles after an edit,
 | G1 | −18.6 % | 86 |
 | G1-complete | −18.5 % | 162 |
 | G1.1-A | −18.1 % | 45 |
-| G1-complete with aliases, tokenizer-chosen (upper bound) | −23.4 % | 223 |
-| G1-complete with aliases, fixed rule | −20.4 % | 223 |
+| G1-complete with aliases, tokenizer-chosen (upper bound) | −23.3 % | 223 |
+| G1-complete with aliases, fixed rule | −20.3 % | 223 |
 | Explicit statement ends, added to G1-complete | +1.7 % (+1.4 to +1.7 % across tokenizers) over G1-complete | not written |
 | Named declaration closers, added to G1-complete | +2.0 % (+1.6 to +2.0 %) over G1-complete | not written |
 
-**[M]** Almost all the saving is layout, which 5.2a already gives without a grammar. The word substitutions add under one point. With target-only reading, the instructions of G1-complete make `modify` 44 % dearer than human source. The alias gain is 5.5 points at best on the corpus and about none on the generated projects, where the fixed rule does worse than minimal layout.
+**[M]** Almost all the saving is layout, which 5.2a already gives without a grammar. The word substitutions add under one point. With target-only reading, the instructions of G1-complete make `modify` 44 % dearer than human source. The alias gain is 5.4 points at best on the corpus and about none on the generated projects, where the fixed rule does worse than minimal layout.
+
+The two alias rows were corrected on 2027-01-01: the first figures, −23.4 % and −20.4 %, came from a script that dropped imports from the aliased forms and counted that as saving.
 
 **[I]** Size does not justify a decoder. A form has to earn it by preventing errors or by making writing more reliable, and that has to be stated as something a local test can refute.
 
@@ -51,6 +53,8 @@ G1 with the fewest repairs that make it total. Every Ashe token not listed is wr
 The decoder keeps a stack of open braces and their kind, whether it is in a signature, the depth of generic angles there, and the previous token. It parses no expression and builds no tree.
 
 A **statement position** is inside a body and after `{`, the `}` of a block, `;`, the `:` of a switch label, or a token that ends an operand.
+
+A modifier (`async`, a visibility, `unsafe`, `@export(…)`) keeps the position it has for the word after it: `async c x` is `async const x`, and `public f` is `public fn`.
 
 | # | Ambiguity | Rule | Added to the text |
 |---|---|---|---|
@@ -122,7 +126,7 @@ Every conversion is checked by the four checks of 5.2a (tokens, comments by owne
 | Textual, human | Never: layout is rebuilt by the policy of 5.2a |
 | Non-canonical agent text | Accepted with an informative diagnostic (D15), or rejected |
 
-**Node correspondence.** Equal token and comment sequences give equal `NodeIndex`, so the k-th node is the k-th node: a handle means the same in both forms, for one file digest. A diagnostic goes token → span map → agent range, and is compared by node, not by offset. An alias table adds no node.
+**Node correspondence.** Equal token and comment sequences give equal `NodeIndex`, so the k-th node of one form corresponds to the k-th node of the other. This is not handle identity: each representation has its own text and digest, a handle is valid only for the snapshot it was read from, and a correspondence between two snapshots is computed and validated, never assumed. A diagnostic goes token → span map → agent range, and is compared by node, not by offset. An alias table adds no node.
 
 ## 5. Structural errors
 
@@ -157,35 +161,40 @@ Fixed before implementing.
 
 | | Criterion |
 |---|---|
-| C1 | Every corpus file 5.2a accepts goes human → agent → human with the four checks passing |
+| C1 | Every corpus file 5.2a accepts goes human → agent → human with equal tokens and values, AST without positions, nodes, names, comment text and owner, and declaration order |
 | C2 | Agent → human → agent is byte-identical for every one |
-| C3 | Every construct and every `TokenKind` is covered; a new one fails the tests |
+| C3 | Every supported construct has its own case, beyond what the corpus happens to hold, and every `TokenKind` is covered; a new one fails the tests |
 | C4 | Each rule of 3.2 and each addition of G1.1-E has a case it decides and a mutation it rejects |
-| C5 | A decode error names the rule and the agent-text position; a check error maps back to it |
+| C5 | A decode error names the rule and the agent-text position; a check diagnostic is reported at an agent-text position |
 | C6 | Nesting is bounded; files with comments in interpolations are refused (#218) |
 | C7 | A bounded deterministic fuzz run: no panic, no non-canonical round trip claimed |
-| C8 | **Mutation measure:** every single-token deletion, duplication and swap of neighbours in every corpus file, for human, minimal, G1-complete and G1.1-E. Reported: rejected by the decoder, rejected by `check`, **accepted with a different program**, accepted with the same one; and for rejections, whether the error falls in the mutated declaration |
+| C8 | **Mutation measure:** every single-token deletion, duplication and swap of neighbours in every corpus file, and mutations of the equivalent constructs of each form. Reported per form: rejected by the codec, by the parser, by semantic analysis; accepted with a different AST; accepted with no semantic difference the available oracles show. Counts and rates over the mutations of that form; for rejections, whether the error falls in the mutated declaration. A different AST is not necessarily different behaviour, and none of this is an agent error rate |
 | C9 | Token cost of source and instructions with the three tokenizers, per form |
-| C10 | Time and peak memory of decode plus check against `check` of the human source: at most 1.5x, as for 5.2b; a crossing interval is inconclusive |
+| C10 | Wall time and peak memory, as defined below: at most 1.5x |
+
+**What C10 measures.** Two processes of the same release binary over the same program. Baseline: read the canonical human source, parse and check it. Candidate: read the agent text, decode it, then parse and check the result. Encoding, printing and code generation are outside both. Inputs are every corpus file and the large generated projects of the simulation. Rounds interleave the two and pair them; reported are p50 of each and a 95 % bootstrap interval of the median ratio. The budget is met if the whole interval is at or under 1.5, exceeded if it is all above, inconclusive otherwise.
+
+C1 to C7, C9 and C10 apply to 5.2c-1. What compares with G1.1-E is judged in 5.2c-2.
 
 C8 measures how forgiving a grammar is to corruption. It says nothing about which mistakes a model makes, and is not success with agents.
 
-**Selection.** None in 5.2c. A form is not preferred for tokens alone: G1.1-E costs more than G1-complete and could still be the better candidate.
+**Selection.** None in 5.2c. A form is not preferred for tokens alone: G1.1-E costs more than G1-complete and could still be the better candidate. It is not dropped on one measure either: where errors are reported, recovery, codec complexity and total instruction cost count too.
 
 ## 8. Limits
 
 - #139: no decoder makes deep input safe; agent text is not trusted input.
 - #218: equivalence is not claimed for comments inside interpolations.
 - One file; no imports are resolved.
-- The corpus is small programs. The token figures come from scripts that are local and not committed.
+- The corpus is small programs. The token figures of sections 2 and 3 are reproduced by [`benchmarks/ai-native/simulation/`](../benchmarks/ai-native/simulation/README.md); those of 3.3 and 3.4 on one program by [`AI5_2_EVIDENCE.md`](research/AI5_2_EVIDENCE.md).
+- #139 and #218 exclude inputs, so coverage of Ashe is not universal.
 
-## 9. Decisions to take
+## 9. Decisions
 
-| # | Question | Recommendation |
+| # | Question | Decision (2027-01-01) |
 |---|---|---|
-| D18 | Authorize 5.2c-1 (contract and G1-complete) | Yes: it is approved as a direction (D11) and builds what every later form needs |
-| D19 | Take G1.1-E to a decoder as 5.2c-2 | Yes, judged by C8; drop it if C8 shows no difference |
-| D20 | Aliases | Not now: the gain depends on repetition and the risk is a silent wrong name |
-| D21 | R5, structured declarations | Keep on record; decide after C8 |
-| D22 | C10 budget | 1.5x, as above |
-| D23 | Commit the measurement scripts | Yes, in a separate pull request, so that the figures can be reproduced |
+| D18 | Authorize 5.2c-1 (contract and G1-complete) | Approved: the common contract and G1-complete, the first functional experimental representation |
+| D19 | Take G1.1-E to a decoder as 5.2c-2 | Approved as a later direction, in its own pull request after 5.2c-1 closes |
+| D20 | Aliases | Postponed; alternatives and measurements stay on record |
+| D21 | R5, structured declarations | Kept as an independent alternative; decided after the first representations are evaluated |
+| D22 | C10 budget | 1.5x on time and memory, as defined in section 7 |
+| D23 | Commit the measurement scripts | Yes, in a separate pull request, before the next comparison |

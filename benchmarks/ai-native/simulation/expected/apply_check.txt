@@ -1,0 +1,3 @@
+over the limit: 193 operations; exit 1 ; keys ['errors', 'status', 'version'] ; codes ['edit.invalid_request'] ; file unchanged True
+{"equal": 37, "different": 0, "rejected": 1}
+rejected ('XL rename', 'edit.invalid_request', '1 to 64 operations')
