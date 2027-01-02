@@ -20,12 +20,14 @@ Out of this slice, each a later line of its own: updating handles after an edit,
 | G1 | −18.6 % | 86 |
 | G1-complete | −18.5 % | 162 |
 | G1.1-A | −18.1 % | 45 |
-| G1-complete with aliases, tokenizer-chosen (upper bound) | −23.4 % | 223 |
-| G1-complete with aliases, fixed rule | −20.4 % | 223 |
+| G1-complete with aliases, tokenizer-chosen (upper bound) | −23.3 % | 223 |
+| G1-complete with aliases, fixed rule | −20.3 % | 223 |
 | Explicit statement ends, added to G1-complete | +1.7 % (+1.4 to +1.7 % across tokenizers) over G1-complete | not written |
 | Named declaration closers, added to G1-complete | +2.0 % (+1.6 to +2.0 %) over G1-complete | not written |
 
-**[M]** Almost all the saving is layout, which 5.2a already gives without a grammar. The word substitutions add under one point. With target-only reading, the instructions of G1-complete make `modify` 44 % dearer than human source. The alias gain is 5.5 points at best on the corpus and about none on the generated projects, where the fixed rule does worse than minimal layout.
+**[M]** Almost all the saving is layout, which 5.2a already gives without a grammar. The word substitutions add under one point. With target-only reading, the instructions of G1-complete make `modify` 44 % dearer than human source. The alias gain is 5.4 points at best on the corpus and about none on the generated projects, where the fixed rule does worse than minimal layout.
+
+The two alias rows were corrected on 2027-01-01: the first figures, −23.4 % and −20.4 %, came from a script that dropped imports from the aliased forms and counted that as saving.
 
 **[I]** Size does not justify a decoder. A form has to earn it by preventing errors or by making writing more reliable, and that has to be stated as something a local test can refute.
 

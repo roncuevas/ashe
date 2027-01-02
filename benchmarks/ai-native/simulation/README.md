@@ -51,7 +51,9 @@ To measure another commit, change `MEASURED` and write a new `corpus.sha256`; th
 
 ## Results
 
-On the corpus of `run.py` (95 parsed files), `o200k` tokens against human source: minimal layout −17.9 %, G1 −18.6 %, G1-complete −18.5 %, G1.1-A −18.1 %, aliases −23.4 % (chosen with the tokenizer) and −20.4 % (fixed rule). On the corpus of `ends.py` (96 parsed ASCII files), explicit ends add 1.4 to 1.7 % and named closers 1.6 to 2.0 % to G1-complete. The two rows were measured on different corpora and are not one series.
+On the corpus of `run.py` (95 parsed files), `o200k` tokens against human source: minimal layout −17.9 %, G1 −18.6 %, G1-complete −18.5 %, G1.1-A −18.1 %, aliases −23.3 % (chosen with the tokenizer) and −20.3 % (fixed rule). On the corpus of `ends.py` (96 parsed ASCII files), explicit ends add 1.4 to 1.7 % and named closers 1.6 to 2.0 % to G1-complete. The two rows were measured on different corpora and are not one series.
+
+The first local run reported −23.4 % and −20.4 % for aliases: the aliased forms dropped everything between declarations, imports included. `reps.py` now keeps it and asserts that no token is lost.
 
 ## Accounting
 

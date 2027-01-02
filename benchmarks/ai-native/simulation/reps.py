@@ -176,8 +176,11 @@ class Source:
     def _aliased(self, pieces, bound):
         """One table per top-level declaration. `bound` chooses aliases with a
         tokenizer in hand; otherwise: 8 or more characters, used 3 or more times."""
-        out = []
-        for x, y, _ in self.tops:
+        out, done, heads = [], 0, 0
+        for x, y, _ in sorted(self.tops):
+            # Imports and modifiers stand between declarations.
+            out += [p for p in pieces if done <= p[1] < x]
+            done = y
             part = [p for p in pieces if x <= p[1] < y]
             if not part:
                 continue
@@ -203,7 +206,10 @@ class Source:
                     body = part
                 else:
                     body = [head] + body
+                    heads += 1
             out += body
+        out += [p for p in pieces if p[1] >= done]
+        assert len(out) - heads == len(pieces), "the aliased form lost or repeated a token"
         return out
 
     def whole(self, form):
