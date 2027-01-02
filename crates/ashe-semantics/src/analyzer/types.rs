@@ -188,11 +188,16 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
 
         let name = format!("__AsheResult{}", self.result_enum_names.len());
-        let markers = (
-            self.contains_generic_struct(&success) || self.contains_generic_struct(&failure),
-            self.is_template_type(&success) || self.is_template_type(&failure),
+        let depth = 1 + nesting_depth(&success, &|name| self.synthetic_result_depth(name)).max(
+            nesting_depth(&failure, &|name| self.synthetic_result_depth(name)),
         );
-        self.result_enum_markers.insert(name.clone(), markers);
+        let info = SyntheticResultInfo {
+            generic_instance: self.contains_generic_struct(&success)
+                || self.contains_generic_struct(&failure),
+            template: self.is_template_type(&success) || self.is_template_type(&failure),
+            depth,
+        };
+        self.result_enum_info.insert(name.clone(), info);
         self.result_enum_components
             .insert(name.clone(), key.clone());
         self.result_enum_names.insert(key, name.clone());

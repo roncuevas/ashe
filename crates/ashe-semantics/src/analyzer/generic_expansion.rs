@@ -100,7 +100,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 .arguments
                 .iter()
                 .any(|argument| self.is_template_type(argument)),
-            Type::Enum(name) => self.synthetic_result_markers(name).1,
+            Type::Enum(name) => self.synthetic_result_info(name).template,
             _ => false,
         }
     }

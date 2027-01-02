@@ -17,12 +17,13 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         self.result_enum_components.get(name).cloned()
     }
 
-    /// `(contains a generic struct instance, contains a type parameter)` of a synthetic `Result`.
-    pub(super) fn synthetic_result_markers(&self, name: &str) -> (bool, bool) {
-        self.result_enum_markers
-            .get(name)
-            .copied()
-            .unwrap_or((false, false))
+    pub(super) fn synthetic_result_info(&self, name: &str) -> SyntheticResultInfo {
+        self.result_enum_info.get(name).copied().unwrap_or_default()
+    }
+
+    /// The nesting depth of a synthetic `Result`, or `None` for any other name.
+    pub(super) fn synthetic_result_depth(&self, name: &str) -> Option<usize> {
+        self.result_enum_info.get(name).map(|info| info.depth)
     }
 
     /// Returns the deterministic name of the specialization of `function_name`
@@ -208,7 +209,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 impl<'source, 'program> SyntheticResults for Analyzer<'source, 'program> {
     fn result_components(&self, name: &str) -> Option<(Type, Type)> {
         // A Result without a type parameter is the same after any substitution.
-        if !self.synthetic_result_markers(name).1 {
+        if !self.synthetic_result_info(name).template {
             return None;
         }
         self.synthetic_result_components(name)

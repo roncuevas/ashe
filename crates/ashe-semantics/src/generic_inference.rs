@@ -213,7 +213,13 @@ pub(super) fn charge_type_nodes(type_: &Type, budget: &mut usize) -> Option<()> 
 
 /// Whether the nesting of `type_` is at most `levels`. Its recursion is bounded
 /// by `levels`, not by the size of the type.
-pub(super) fn nesting_within(type_: &Type, levels: usize) -> bool {
+/// Whether `type_` nests at most `levels` deep. A synthetic `Result` counts as a level, with the
+/// depth recorded for it (`results`), so a chain of rebuilt `Result`s cannot pass the limit.
+pub(super) fn nesting_within(
+    type_: &Type,
+    levels: usize,
+    results: &dyn Fn(&str) -> Option<usize>,
+) -> bool {
     let children: Vec<&Type> = match type_ {
         Type::Array(inner) | Type::Optional(inner) => vec![inner],
         Type::Future(output, error) => std::iter::once(output.as_ref())
@@ -221,6 +227,7 @@ pub(super) fn nesting_within(type_: &Type, levels: usize) -> bool {
             .collect(),
         Type::Tuple(elements) => elements.iter().collect(),
         Type::GenericStruct(application) => application.arguments.iter().collect(),
+        Type::Enum(name) => return results(name).is_none_or(|depth| depth <= levels),
         _ => return true,
     };
     if levels == 0 {
@@ -228,7 +235,28 @@ pub(super) fn nesting_within(type_: &Type, levels: usize) -> bool {
     }
     children
         .into_iter()
-        .all(|child| nesting_within(child, levels - 1))
+        .all(|child| nesting_within(child, levels - 1, results))
+}
+
+/// The nesting depth of `type_`, counting each container and synthetic `Result` as a level.
+/// Walks the tree of `type_` once; a `Result` contributes its recorded depth.
+pub(super) fn nesting_depth(type_: &Type, results: &dyn Fn(&str) -> Option<usize>) -> usize {
+    let deepest = |types: &mut dyn Iterator<Item = &Type>| {
+        types
+            .map(|child| nesting_depth(child, results))
+            .max()
+            .unwrap_or(0)
+    };
+    match type_ {
+        Type::Array(inner) | Type::Optional(inner) => 1 + nesting_depth(inner, results),
+        Type::Future(output, error) => {
+            1 + deepest(&mut std::iter::once(output.as_ref()).chain(error.as_deref()))
+        }
+        Type::Tuple(elements) => 1 + deepest(&mut elements.iter()),
+        Type::GenericStruct(application) => 1 + deepest(&mut application.arguments.iter()),
+        Type::Enum(name) => results(name).unwrap_or(0),
+        _ => 0,
+    }
 }
 
 pub(super) fn contains_type_parameter(type_: &Type) -> bool {

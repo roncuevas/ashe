@@ -6,8 +6,8 @@
 
 use super::generic_struct_identity::real_kinds;
 use super::*;
-use crate::GenericPosition;
 use crate::analyzer::analyze_with_unique_instance_limit;
+use crate::{GenericPosition, InstantiationLimit};
 
 const MARKED: &str =
     "protocol Marker {} struct Box<T: Marker> { value: T } struct Plain { value: Int } ";
@@ -550,4 +550,27 @@ fn a_result_without_type_parameters_is_not_walked_by_a_generic_field() {
     ));
     assert_eq!(limit_count(&found), 0, "{found:?}");
     assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_growing_result_argument_hits_the_depth_limit_on_a_reduced_stack() {
+    // Each instance wraps its argument in one more `Result`. The depth limit must see through
+    // the synthetic `Result`, so the analysis reports it without a native overflow.
+    let handle = std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(|| {
+            kinds("struct Grow<T> { value: T, next: Grow<Result<T, BoundsError>> } fn main() { }")
+        })
+        .expect("spawn a thread with a reduced stack");
+    let found = handle.join().expect("the analysis must not overflow");
+    assert!(
+        found.iter().any(|kind| matches!(
+            kind,
+            SemanticErrorKind::InstantiationLimitExceeded {
+                limit: InstantiationLimit::ArgumentDepth(64),
+                ..
+            }
+        )),
+        "{found:?}"
+    );
 }
