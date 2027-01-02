@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 """C9 and C10 of AI-5.2c (`docs/AI_NATIVE_AI5_2C_DESIGN.md`, section 7).
 
-C9 counts the tokens of each form of every source that checks, and of the
-instructions of each form. C10 compares, on the same program, one process of the
-same binary reading the agent text (`check-agent`) with one reading the
-canonical human source (`check-source`): wall time and peak memory, interleaved
-and paired by round. Neither includes encoding, printing or code generation: both
-run analysis and lowering with `--no-emit`.
+Every form goes through the same binary over the same sources: human, minimal,
+G1-complete, and G1-complete with terminators, closing names and both (G1.1-E).
 
-Usage, with `benchmarks/requirements-tokenizers.txt` installed:
+C9 counts the tokens of each form of every source that checks, and of the
+instructions of each form. The original G1 has no decoder: its text is that of
+G1-complete without the `;` and escapes G1-complete adds, and only its size is
+counted. C10 compares, on the same program, one process reading a form's agent
+text (`check-agent`) with one reading the canonical human source
+(`check-source`): wall time and peak memory, every command interleaved in each
+round and paired by it. Neither includes encoding, printing or code generation:
+all run analysis and lowering with `--no-emit`.
+
+Usage, with `benchmarks/requirements-tokenizers.txt` installed and `cargo build
+--release --bins --examples` run in this package:
 measure_codec.py --tool ashe-representations --output OUT.json
 """
 
@@ -17,6 +23,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import platform
 import statistics
 import subprocess
@@ -29,32 +36,43 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parent.parent))
 sys.path.insert(0, str(HERE.parent / "simulation"))
+sys.path.insert(0, str(HERE))
 import response_analysis  # noqa: E402
 from measure_responses import run  # noqa: E402
 from projects import SIZES, generate  # noqa: E402
-from prompts import FORMS  # noqa: E402
+from instructions import FORMS  # noqa: E402
+from prompts import FORMS as PUBLISHED  # noqa: E402
 from reps import REPO, tokenizers  # noqa: E402
 
 BUDGET = 1.5
-COMMANDS = {"human": "check-source", "agent": "check-agent"}
+AGENT = {"g1-complete": [], "g1c+ends": ["--ends"], "g1c+closers": ["--closers"],
+         "g1.1-e": ["--ends", "--closers"]}
+# The human source first: the ratios are against it.
+COMMANDS = {"human": ("check-source", []), **{form: ("check-agent", flags) for form, flags in AGENT.items()}}
 
 
-def text_of(tool: Path, command: str, path: Path) -> str | None:
-    done = subprocess.run([str(tool), command, str(path)], capture_output=True, text=True)
+def text_of(tool: Path, arguments: list[str]) -> str | None:
+    done = subprocess.run([str(tool), *arguments], capture_output=True, text=True)
     return done.stdout if done.returncode == 0 else None
 
 
 def forms(tool: Path, path: Path, work: Path, name: str) -> dict[str, Path] | None:
-    """The human, compact and agent files of a source, if it checks."""
+    """A file of every form of a source, if it checks."""
+    commands = {"human": ["print"], "minimal": ["compact"],
+                **{form: ["encode", *flags] for form, flags in AGENT.items()}}
     written = {}
-    for form, command in (("human", "print"), ("minimal", "compact"), ("agent", "encode")):
-        text = text_of(tool, command, path)
+    for form, (command, *flags) in commands.items():
+        text = text_of(tool, [command, str(path), *flags])
         if text is None:
             return None
         written[form] = work / f"{name}.{form}"
         written[form].write_text(text, encoding="utf-8")
-    if text_of(tool, "check-source", written["human"]) is None:
+    if text_of(tool, ["check-source", str(written["human"])]) is None:
         return None
+    original = subprocess.run([str(tool.parent / "examples" / "original_g1"), str(written["g1-complete"])],
+                              capture_output=True, text=True, check=True).stdout
+    written["g1"] = work / f"{name}.g1"
+    written["g1"].write_text(original, encoding="utf-8")
     return written
 
 
@@ -86,47 +104,58 @@ def main() -> int:
         tokens = {}
         for label, files in inputs.items():
             tokens[label] = {
-                form: {name: sum(f(file[key].read_text(encoding="utf-8")) for file in files)
+                form: {name: sum(f(file[form].read_text(encoding="utf-8")) for file in files)
                        for name, f in count.items()}
-                for form, key in (("human", "human"), ("minimal", "minimal"), ("g1-complete", "agent"))}
-        instructions = {form: {name: f(FORMS[form]) for name, f in count.items()}
-                        for form in ("human", "minimal", "g1-complete")}
+                for form in ("human", "minimal", "g1", *AGENT)}
+        # The original G1 keeps its published text: it is not complete and cannot be.
+        texts = {**FORMS, "g1": PUBLISHED["g1"]}
+        instructions = {form: {name: f(text) for name, f in count.items()}
+                        for form, text in texts.items()}
+
+        load = [os.getloadavg()]
 
         timings = {label: {form: [] for form in COMMANDS} for label in inputs}
         for round_ in range(args.rounds):
-            order = list(COMMANDS)[:: 1 if round_ % 2 == 0 else -1]
+            names = list(COMMANDS)
+            turn = round_ % len(names)
+            order = (names[turn:] + names[:turn])[:: 1 if round_ % 2 == 0 else -1]
             for label, files in inputs.items():
                 spent = {form: [0, 0] for form in COMMANDS}
                 for file in files:
                     for form in order:
-                        measured = run([str(tool), COMMANDS[form], str(file[form]), "--no-emit"])
+                        command, flags = COMMANDS[form]
+                        # The human form is the canonical source; each other is its own text.
+                        measured = run([str(tool), command, str(file[form]), *flags, "--no-emit"])
                         if measured["stdout"]:
                             raise SystemExit(f"{label}: a check printed something")
                         spent[form][0] += measured["wall_ns"]
                         spent[form][1] = max(spent[form][1], measured["peak_rss"])
                 for form, (wall, rss) in spent.items():
                     timings[label][form].append({"wall_ns": wall, "peak_rss": rss})
+        load.append(os.getloadavg())
 
     measures = {}
     for label in inputs:
-        for field in ("wall_ns", "peak_rss"):
-            def ratio(at, label=label, field=field):
-                value = {form: statistics.median(timings[label][form][i][field] for i in at)
-                         for form in COMMANDS}
-                return value["agent"] / value["human"]
+        for form in AGENT:
+            for field in ("wall_ns", "peak_rss"):
+                def ratio(at, label=label, form=form, field=field):
+                    value = {name: statistics.median(timings[label][name][i][field] for i in at)
+                             for name in ("human", form)}
+                    return value[form] / value["human"]
 
-            low, high = response_analysis.interval(ratio, args.rounds)
-            verdict = "met" if high <= BUDGET else "exceeded" if low > BUDGET else "inconclusive"
-            measures[f"{field} {label}"] = {
-                "estimate": ratio(range(args.rounds)), "ci95": [low, high], "verdict": verdict,
-                "p50": {form: statistics.median(s[field] for s in timings[label][form])
-                        for form in COMMANDS}}
+                low, high = response_analysis.interval(ratio, args.rounds)
+                verdict = "met" if high <= BUDGET else "exceeded" if low > BUDGET else "inconclusive"
+                measures[f"{field} {label} {form}"] = {
+                    "estimate": ratio(range(args.rounds)), "ci95": [low, high], "verdict": verdict,
+                    "p50": {name: statistics.median(s[field] for s in timings[label][name])
+                            for name in ("human", form)}}
     report = {
         "captured": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "host": {"platform": platform.platform(), "machine": platform.machine()},
         "rustc": subprocess.run(["rustc", "--version"], capture_output=True, text=True).stdout.strip(),
         "tool_sha256": hashlib.sha256(tool.read_bytes()).hexdigest(),
-        "budget": BUDGET, "rounds": args.rounds, "sources": hashes,
+        "budget": BUDGET, "rounds": args.rounds, "load_average": load, "sources": hashes,
+        "instruction_text": texts,
         "files": {label: len(files) for label, files in inputs.items()},
         "tokens": tokens, "instructions": instructions, "measures": measures, "timings": timings,
     }

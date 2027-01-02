@@ -8,12 +8,14 @@
 //!
 //! [`view`] and [`apply`] are AI-5.2b: edits by node handle over one text.
 //!
-//! [`encode`], [`decode`] and [`check_agent`] are AI-5.2c: G1-complete, an
-//! experimental agent form that becomes Ashe tokens for the existing parser.
+//! [`encode`], [`decode`] and [`check_agent`] are AI-5.2c: G1-complete and the
+//! additions of G1.1-E ([`Form`]), experimental agent forms that become Ashe
+//! tokens for the existing parser.
 
 mod check;
 mod codec;
 mod edit;
+mod encode;
 mod g1c;
 mod layout;
 mod source;
@@ -26,10 +28,11 @@ use ashe_fmt::FormatError;
 use ashe_parser::FrontendError;
 
 pub use check::{Difference, check};
-pub use codec::{Decoded, Diagnostic, Steps, check_agent, check_source, decode, encode};
+pub use codec::{Decoded, Diagnostic, Form, Steps, check_agent, check_source, decode};
 pub use edit::{
     Adjustment, Applied, Changed, Code, MAX_REQUEST, Outcome, Rejection, Removed, Response, apply,
 };
+pub use encode::encode;
 pub use source::MAX_NESTING;
 pub use view::{Candidate, Selection, ViewError, view};
 
