@@ -384,6 +384,32 @@ For `e.f` with `e: Box<X>`:
 - Identity of `e`'s type is the canonical key (§2.3). An alias normalizes to the same key (CORE-3a alias normalization). Two spellings of one instance therefore give the same field types.
 - Aliases cannot carry type parameters (`SYNTAX.md`). `typealias IntBox = Box<Int>` is legal; `typealias Alias<T> = Box<T>` is out of scope and remains a diagnostic.
 
+### 6.6 Status and decisions of CORE-3c-3.3
+
+**CORE-3c-3.3 status: Implemented (analysis only).** Scalar field reads of concrete instances are typed at the substituted field type. Every other read reports `semantic.generic_field_unsupported`. The generic declaration boundary is unchanged (§8.2).
+
+- **Enabled:** integers of every width and signedness, `Float32`, `Float64`, `Bool` and `Char`. Eligibility is decided by the resolved type (`Type::Integer`, `Type::Float32`, …), so transparent aliases are enabled through the type they denote. No new protocol or type hierarchy represents the restriction.
+- **Blocked with `semantic.generic_field_unsupported`:** optional (scalar or managed), tuple, `String`, `Array`, `Future`, nominal composite and enum fields, nested instances, and any read from a template whose arguments contain a type parameter (`b.value` with `b: Box<T>`, even for a scalar field).
+- **Registry and budget:** a read of an instance that is already resolved registers nothing and consumes no instantiation budget. The substitution of the field is charged to a private budget of the same size as one expansion, so it cannot depend on the context. An instance that is not yet registered (for example one that arrives as a parameter type) is validated and registered once by its first read, by the same path as any other application.
+- **Failed instances:** a read of an instance whose error was already reported is silent, so no secondary diagnostic follows.
+- **Moves and roots:** a scalar read does not move the root. A read after the root was moved still reports the move, as for concrete structs.
+- **Diagnostics:** one `semantic.generic_field_unsupported` per blocked read, at the read. Blocked reads return no type, so their uses do not cascade. The declaration boundary is reported once per declaration, as before.
+
+**Decisions recorded for this stage (approved by the maintainer, D1–D4):**
+
+- **D1.** `semantic.generic_field_unsupported` is a new public code. It is temporary and is removed with the instance layout and ownership (CORE-3c-4).
+- **D2.** Managed fields are accepted on concrete structs and blocked on instances. This asymmetry is temporary and is not a language rule: it exists because instances have no retain, release or drop glue until CORE-3c-4. It must not be treated as permanent semantics.
+- **D3.** `Optional` fields stay deferred. `Copyable` does not imply a trivial representation or the absence of memory operations, so it does not decide eligibility by itself.
+- **D4.** The declaration boundary stays until CORE-3c-3.5. A field diagnostic may coexist with it because they are independent problems. A blocked read never produces a secondary or derived error.
+
+**Limits and not demonstrated here:**
+
+- Mutation, borrow of a field, move of a field and field reads in generic bodies are not enabled; they are blocked or unchanged from the existing rules (§6.2).
+- Reads that cross a task boundary follow the existing capture rules. The parity with concrete structs is tested for one scalar read in a `taskgroup` body; the other capture classes are not tested here.
+- Visibility follows the declaration rule of concrete structs. The field read of an imported concrete `public struct` was verified by probe before this stage; a regression test for it is not part of this stage.
+- Enum fields are blocked although they are not managed. Enabling them is a separate decision, not part of the D3 list.
+- Nothing reaches IR, layout or code generation. `lower.rs` keeps its `unreachable!` (§8.3).
+
 ### 6.5 Layout, offset and lowering
 
 - The **semantic** field resolution of this section is independent of the **physical** offset, which belongs to the layout of CORE-3c-4. Semantics never computes an offset and never names a struct type in LLVM.
@@ -444,7 +470,7 @@ Legend: **Yes** (implemented and tested), **Planned** (3c-3), **No** (3c-4 or la
 | Constructor with concrete arguments (`Box(value: 42)`) | Yes | **Planned** (3c-3.2) | No | No | No | No |
 | Literal contextualization in generic calls (`const v: Int8 = identity(1)`) | Yes | **Integrated** (3c-3.1, PR #202, restores D-G3) | n/a | n/a | n/a | Yes (for functions) once fixed |
 | Constructor in a generic body (template) | Yes | **Planned** (3c-3.4) | No | No | No | No |
-| Scalar field read on a concrete instance | Yes | **Planned** (3c-3.3) | No | n/a (scalar) | No | No |
+| Scalar field read on a concrete instance | Yes | **Integrated** (3c-3.3, analysis only, §6.6) | No | n/a (scalar) | No | No |
 | Managed field read, nested field, field move, field mutation, field borrow | Yes | No, **blocked** with diagnostic (§6.2) | No | No | No | No |
 | Instance parameter, return, local in concrete function | Yes | **Planned** (3c-3.4) | No | Partial: non-`Copyable` rules only | No | No |
 | Expression statement with an instance value | Yes | **Blocked** (§7.1) | No | No | No | No |
@@ -531,7 +557,7 @@ Each stage is a separate PR, validated on `main` before the next starts, with th
 | --- | --- | --- | --- |
 | **3c-3.1** | Restore D-G3 literal contextualization for generic **function** calls (`const v: Int8 = identity(1)`). Prerequisite. | `analyzer/generic_calls.rs`, `generic_inference.rs` | `identity(1)` into `Int8` accepted; `identity(300)` into `Int8` reports range error; existing generic tests unchanged |
 | **3c-3.2** | Constructor inference and instance registration for `StructLiteral` with generic declarations (§4.3, §2.4). Analysis only. Boundary still reports at the end. | `analyzer/expressions.rs` (StructLiteral arm), `generic_structs.rs`, `diagnostics.rs` (new evidence-conflict diagnostic), `analyzer/types.rs` | Positive and negative tests of §3.1 and §3.4; no IR change |
-| **3c-3.3** | Scalar field reads on concrete instances; blocked diagnostics of §6.2 | `analyzer/expressions.rs` (member access), `diagnostics.rs` (`semantic.generic_field_unsupported`), `move_analysis.rs` | Tests of §6.2 rows; Copyable and move rules unchanged |
+| **3c-3.3** | Scalar field reads on concrete instances; blocked diagnostics of §6.2 | `analyzer/expressions.rs` (member access), `analyzer/generic_fields.rs`, `diagnostics.rs` (`semantic.generic_field_unsupported`) | Tests of §6.2 rows; Copyable and move rules unchanged. **Status: implemented, see §6.6.** |
 | **3c-3.4** | Templates for constructions in generic bodies and validation of instance parameters/returns/locals in concrete functions (§7.1) | `analyzer/generics.rs`, `signatures.rs`, `statement_bindings.rs` | Tests of §7.1 rows; expansion validates without IR |
 | **3c-3.5** | Narrow the boundary to blocked uses only (§8.2); filter generic declaration templates out of concrete struct lowering (`lower.rs` struct loop and `lower/declarations.rs::type_name`, which today reports `UnsupportedType` for an unsubstituted `T`), so an unused generic declaration is accepted by `check` and `build` with a regression test; harden `lower.rs:674` into a `LoweringError`. Programs with no instance use report no boundary; a valid but blocked instance use reports the boundary at that use (this corrects an earlier wording that said valid programs without blocked uses still report it) | `analyzer/declarations.rs`, `ashe-ir/src/lower.rs`, `ashe-ir/src/lower/declarations.rs`, `ashe-cli/src/diagnostics.rs` (if a new code) | Valid programs with no blocked use still report the boundary; lowering error reachable only by test injection |
 
@@ -626,7 +652,7 @@ Costs: 3c-3 adds one inference path and a field-typing path. **No performance cl
 ## 15. Open assumptions (to verify before the stage that depends on them)
 
 1. **Verified in 3c-3.2.** Imported constructor across **packages**: `generic_struct_packages.rs` (dependency package, homonyms, private).
-2. Field visibility of imported concrete structs under the same rule as §6.3. Verify before 3c-3.3.
+2. Field visibility of imported concrete structs under the same rule as §6.3. **Verified by probe on `main` before 3c-3.3** (`Geo.Point` with `Int` and `String` fields); not yet a regression test.
 3. **Decided in 3c-3.2.** Alias construction is rejected with the located `semantic.unknown_function` (existing code); see §3.6.
 4. The async and task restrictions of §7.1 are exactly the current conservative rules of the v0.4 approval; verify against `docs/CONCURRENCY.md` before 3c-3.4.
 5. Nested-constructor scaling (§9.1) is measured for functions only. It must be measured for constructors in 3c-3.2 before the regression threshold is fixed.
