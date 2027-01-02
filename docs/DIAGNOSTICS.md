@@ -40,7 +40,8 @@ The owner approved a design direction for informative traps in Debug and Release
 
 Decided on 2027-01-01 (#241). Warnings, related locations, notes, help and fixes are added to
 the compiler and exposed by a new `--diagnostics json-v2`. Version 1 above does not change: it
-keeps reporting errors only and writes nothing on success. Model, codes and strict mode:
+keeps reporting errors only and writes nothing on success. Warnings of dependency packages are
+hidden by default; their errors are always reported. Model, codes and strict mode:
 [`CORE_EXPRESSIONS_DESIGN.md` §7](CORE_EXPRESSIONS_DESIGN.md#7-diagnostics-d5-d6).
 
 ## Code Registry

@@ -208,3 +208,20 @@ frame pattern; at n=200 the build p50 was 4117 / 17692 ms (`Int`) and 4460 / 145
 The suite under the patch was not repeated.
 
 Not measured: Release builds, Linux, runtime memory, programs with loops or branches.
+
+## 5. Properties and constant evaluation (P4)
+
+Read on 2027-01-01 from the linked pages; input for a later design, not decisions.
+
+| Language | What the page says |
+| --- | --- |
+| Swift ([Properties](https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/Properties.md)) | Computed properties "calculate (rather than store) a value" and must be `var`; a getter without setter is read-only. A `let` struct instance cannot change even its `var` properties (classes differ). The part read says nothing about compile-time evaluation |
+| Rust ([constant evaluation](https://doc.rust-lang.org/reference/const_eval.html), [mutability](https://doc.rust-lang.org/reference/expressions.html#mutability)) | Const contexts accept a listed set of expressions and `const fn` calls; overflow or out-of-bounds there is a compile error. A field takes the mutability of its base place |
+| Zig ([comptime](https://ziglang.org/documentation/master/#comptime)) | Comptime code with run-time side effects or run-time dependencies is a compile error; evaluation is bounded by a branch quota (default 1000) |
+| C++ ([constexpr](https://en.cppreference.com/w/cpp/language/constexpr), [cv](https://en.cppreference.com/w/cpp/language/cv)) | `constexpr` functions are restricted and may also run at run time; a non-`mutable` member of a `const` object is `const` |
+
+Consequences to weigh then: Swift has no compile-time computed property, so Ashe's `const` form
+differs from it; Ashe needs rules for determinism, side effects, a termination bound and for
+arithmetic that would trap. Observed today: `2 * (width + width)` with `Float64` is rejected
+(`operator `*` cannot be applied to Int and Float64`), and there are no file-level constants
+(`expected a declaration, found Const`).

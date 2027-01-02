@@ -1,9 +1,9 @@
 # Expressions, closures, line breaks, diagnostics and `Future` ownership
 
-Status: **product decisions D1–D7 approved by the owner on 2027-01-01; nothing here is
-implemented.** The owner's clarifications of the same day settle P1, P2, P3, P5 and the JSON
-version. Implementation is not authorized (issue #241). The technical points are marked
-**[P*n*]** and listed with their status in [§10](#10-technical-decisions-p1p7).
+Status: **product decisions D1–D7 and P1–P7 approved by the owner on 2027-01-01; nothing here
+is implemented.** Only the two defect cards (EXPR-01a, FUT-FIX-01) are authorized, after this
+document merges; every other card needs its own authorization (#241). The technical points are
+marked **[P*n*]**, and what is still open is listed in [§10](#10-technical-decisions-p1p7).
 
 - Implementation plan, cards, compatibility, tests and risks:
   [`CORE_EXPRESSIONS_PLAN.md`](CORE_EXPRESSIONS_PLAN.md).
@@ -25,6 +25,11 @@ runtime cost; AI-Native compatibility.
 | D5 | Warnings, notes, help, secondary locations and safe fixes are part of the compiler |
 | D6 | `--deny-warnings` on `check` and `build`, after D5 |
 | D7 | Keep today's `Future` model; warn on a provable replay; a consuming `await` is not a goal |
+
+Approved with them: stored `var`/`const` fields, runtime `var` and compile-time `const`
+computed properties ([§5.5](#55-stored-and-computed-properties-p4)), dependency warnings hidden
+by default ([§7.5](#75-warnings-of-dependencies-p7)) and async/throwing closures postponed, not
+discarded ([§4.7](#47-later-async-and-throwing-closures-p6)).
 
 ## 2. Public semantics and internal detail
 
@@ -303,12 +308,27 @@ Rejected:
 ```ashe
 const sum = { a, b in a + b }                   // no context: types unknown
 const a = { const x = 1 }                       // binds Unit
-const f = { $0 } 
+const f = { $0 }                                // no context: `$0` has no type
 const g = { x in $0 }                           // `$0` with declared parameters
 items.each { break }                            // `break` cannot leave a closure
 ```
 
 Function types (`(Int) -> Int`) and closures are new: CORE-9 owns them.
+
+### 4.7 Later: async and throwing closures (P6)
+
+**Postponed, not discarded; no syntax or implementation is authorized.** Intended later:
+`async` closures, typed error propagation, async trailing closures, captures compatible with
+structured concurrency and concurrent functional APIs (`concurrentMap`, `concurrentForEach`).
+
+So that they extend the first closure design instead of replacing it:
+
+- A function type carries its effects (`async`, `throws E`) from CLOSURE-01, even while the
+  only accepted set is empty.
+- The capture mode is part of a closure's representation. Borrow captures (stage 2) cannot
+  cross a suspension or escape, so a closure run by a child task needs `copy` or `own`
+  captures, under the existing rule that rejects shared mutable captures.
+- How a header-less `{ await ... }` states or infers its effects is decided with that stage.
 
 ## 5. Value-producing constructs and implicit return (D3, D4)
 
@@ -333,6 +353,8 @@ not values.
 - An unreachable final expression is not type-checked against `T`; it is reported as
   unreachable.
 - Errors propagate as today: a final `try f()` propagates; `throw` completes no path.
+- A mismatch reports the expected and found types at the exact location, says that the final
+  expression is returned implicitly, and offers a fix only when it is correct and safe.
 
 ```ashe
 fn calculate(x: Int) -> Int {
@@ -400,29 +422,73 @@ case .err(e):
 }
 ```
 
-### 5.5 Computed properties
+### 5.5 Stored and computed properties (P4)
+
+Syntax and product direction **approved**; technical design pending, not implemented.
 
 ```ashe
 struct Rectangle {
-    width: Float64
-    height: Float64
+    var width: Float64                  // stored, mutable
+    var height: Float64
+    const id: Int                       // stored, fixed after initialization
 
-    var area: Float64 {
+    var area: Float64 {                 // computed at run time, read-only
+        width * height
+    }
+
+    var perimeter: Float64 {
+        2.0 * (width + height)          // `Int` and `Float64` do not mix
+    }
+}
+```
+
+**Stored.**
+
+- `var` is a mutable field, and the owner's mutability still applies: nothing changes through a
+  `const` binding or an immutable parameter.
+- `const` is fixed once initialized and cannot be reassigned, through any owner. For value
+  types this should also cover its parts (`r.fixed.x = 1` is rejected), as in Swift; assigning
+  the whole owner (`r = Rectangle(...)`) stays legal. *Both consequences are proposed.*
+- Both are initialized by the memberwise initializer and take part in equality and formatting.
+
+**Computed `var`.** No storage, even though it is spelled `var`; without a setter it cannot be
+assigned. Not in the memberwise initializer, equality or formatting. Evaluated on each access;
+no cache or observers. The body is a value body (§5.1). The receiver is CORE-4's implicit,
+immutably borrowed receiver; the result is owned, and returning a non-`Copyable` stored value
+out of the receiver is rejected. No `await` or `throws` in the first slice.
+
+**Computed `const`.** Allowed only when the whole value is known at compile time; no getter
+runs. A `const` stored field is still a run-time value:
+
+```ashe
+struct Rectangle {
+    var width: Float64
+    var height: Float64
+
+    const area: Float64 {               // error: depends on run-time values; use `var`
         width * height
     }
 }
 ```
 
-Stored fields stay `name: Type`; `var name: T { ... }` declares a computed, read-only
-property. The request's `var width: Float64` is not adopted: two spellings for a stored field
-add nothing **[P4]**, and the diagnostic for it should say how a field is written.
+**Immutable is not compile-time.** `const image = await downloadImage(url)` and
+`const result = calculate(input)` stay valid: those bindings are only immutable. The
+compile-time requirement applies to computed properties declared `const`.
 
-- No storage; not in the memberwise initializer, equality or formatting. Evaluated on each
-  access; no cache or observers.
-- The body is a value body (§5.1), so implicit return is the same as in functions.
-- The receiver is CORE-4's implicit, immutably borrowed receiver. The result is owned;
-  returning a non-`Copyable` stored value out of the receiver is rejected.
-- No `await` or `throws` in the first slice. Member visibility follows the rule in force.
+Which operations and functions a constant expression may use is a later design. No
+compile-time interpreter is introduced here. References for that design are in the
+[evidence](research/CORE_EXPRESSIONS_EVIDENCE.md#5-properties-and-constant-evaluation-p4).
+
+**Open (need the owner):**
+
+- **Bare `name: Type`.** Every existing struct uses it. Proposed: keep its current meaning,
+  which is that of `var`. Deprecating or removing it is not decided.
+- **A `const` computed property outside a type** (`const secondsPerDay: Int { ... }` at file
+  level). Ashe has no file-level constants or properties today, so this is a new declaration
+  kind with its own visibility, import and naming rules. Proposed: design it with constant
+  evaluation, after member properties.
+- Whether a `const` member is read through an instance only (proposed) or also through the
+  type; static members do not exist.
 
 Later, each separately: setters, `extension`, protocol `{ get }` satisfied by a computed
 property, async or fallible properties.
@@ -512,11 +578,11 @@ and configuration to the effective level; `--deny-warnings` is the only configur
 Per-code `--allow`/`--deny` or source annotations can be added there later **[P3]**. Neither
 is part of this design.
 
-Warnings of dependency packages are not reported **[P7]**.
-
 ### 7.4 Catalogue
 
-Codes below are proposed. Existing codes keep their meaning and are not renamed.
+The direction of these codes is approved, `semantic.detached_line` included: descriptive,
+stable once shipped and usable by tools. Exact spellings are fixed by the card that adds each
+one. Existing codes keep their meaning and are not renamed.
 
 | Code | Severity | Phase |
 | --- | --- | --- |
@@ -528,6 +594,7 @@ Codes below are proposed. Existing codes keep their meaning and are not renamed.
 | `semantic.cannot_infer_block_type` | error | EXPR-01a |
 | `semantic.type_mismatch` (existing) + note "this final expression is the return value" | error | implicit return |
 | `semantic.missing_return` (existing) | error | implicit return |
+| `semantic.const_property_not_constant` | error | computed `const` |
 | `semantic.detached_line` | warning | line breaks |
 | `semantic.unnecessary_unsafe` | warning | first warnings |
 | `semantic.future_replay` | warning | first warnings |
@@ -550,6 +617,19 @@ error[semantic.type_mismatch]: expected type String, found Int
 ```
 
 A conversion is suggested only when one exists and is correct.
+
+### 7.5 Warnings of dependencies (P7)
+
+- Warnings of the package being checked or built are reported.
+- Warnings of its dependencies are hidden by default, and `--deny-warnings` does not fail on
+  a hidden one. Errors in dependencies are always reported.
+- An option to audit dependency warnings is left for later; no flag is defined.
+- A warning belongs to the package that holds its source location, so one found in a
+  dependency's generic body is that dependency's.
+
+v0.5 supports only local path dependencies ([packages](PACKAGES_AND_MODULES.md)), so in a
+multi-package project the libraries next to the application count as dependencies and their
+warnings appear when each is checked itself. *This reading is proposed; confirm it.*
 
 ## 8. `Future` (D7)
 
@@ -591,6 +671,9 @@ for i in 0..<2 {
 }                        // although its second execution replays
 ```
 
+In a generic body a replay is reported only if the constraints guarantee it is allowed for
+every instantiation, and once.
+
 Under `--deny-warnings` a replay fails the build like any warning; an intentional one binds
 the result instead **[P3]**.
 
@@ -613,14 +696,18 @@ crosses a suspension.
 
 | | Question | Decision or proposal | Status |
 | --- | --- | --- | --- |
-| P1 | Closure types without context | Infer only from the evidence of §4.3; otherwise an error. `{ a, b in a + b }` needs a context or annotations; `{ $0 * 2 }` is `Int` by the literal default | **Approved** 2027-01-01 |
-| P2 | Line starting with `(` or `[` | Never a continuation; `semantic.detached_line` for likely accidents (§3.3) | **Approved** 2027-01-01 (warning rules are proposed) |
-| P3 | Replay under `--deny-warnings` | It fails the build; no per-code suppression now, configuration stays possible | **Approved** 2027-01-01 |
-| P4 | `var` on stored fields | Not accepted; the diagnostic shows `name: Type` | Proposed, open |
-| P5 | Is a call's `(` "parentheses" for D2? | Yes, operators may break inside | **Approved** 2027-01-01 |
-| P6 | `throws` and `async` closures | Outside closure stages 1 and 2. A `{ await ... }` trailing closure therefore waits for them | Proposed, open |
-| P7 | Warnings from dependencies | Not reported | Proposed, open |
+| P1 | Closure types without context | Infer only from the evidence of §4.3; otherwise an error. `{ a, b in a + b }` needs a context or annotations; `{ $0 * 2 }` is `Int` by the literal default | **Approved** |
+| P2 | Line starting with `(` or `[` | Never a continuation; `semantic.detached_line` for likely accidents (§3.3) | **Approved** |
+| P3 | Replay under `--deny-warnings` | It fails the build; no per-code suppression now, configuration stays possible | **Approved** |
+| P4 | Stored and computed properties | `var`/`const` stored; `var` computed at run time; `const` computed only at compile time (§5.5) | **Approved**; technical design pending |
+| P5 | Is a call's `(` "parentheses" for D2? | Yes, operators may break inside | **Approved** |
+| P6 | `throws` and `async` closures | Postponed, not discarded (§4.7). A `{ await ... }` trailing closure waits for them | **Approved** |
+| P7 | Warnings from dependencies | Hidden by default; errors always shown (§7.5) | **Approved** |
 
-Also approved on 2027-01-01: JSON v1 stays and the new contract is `--diagnostics json-v2`.
-Still proposals of this design, to be confirmed with the cards: the inferred return type of
-an `fn` literal without `->` (§4.3), the code names (§7.4) and the `detached_line` conditions.
+All approvals are the owner's, of 2027-01-01, which also settles: JSON v1 stays and the new
+contract is `--diagnostics json-v2`; an `fn` literal without `->` infers its return type while a
+named `fn` without it stays `Unit` (§4.3, §5.2); the direction of the codes (§7.4).
+
+Open, to be confirmed with the card that needs each one: the `detached_line` conditions (§3.3);
+the three property questions and the two `const` field consequences (§5.5); what counts as a
+dependency (§7.5).

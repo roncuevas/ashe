@@ -1,7 +1,9 @@
 # Implementation plan for the expression decisions
 
-Status: plan for [`CORE_EXPRESSIONS_DESIGN.md`](CORE_EXPRESSIONS_DESIGN.md) (#241). **No
-card is authorized yet**: functional work starts after the owner reviews the design.
+Status: plan for [`CORE_EXPRESSIONS_DESIGN.md`](CORE_EXPRESSIONS_DESIGN.md) (#241).
+**Authorized: EXPR-01a and FUT-FIX-01 only**, once this document is merged and `main` is green;
+each in its own PR, with regression tests, independent review and no new public behaviour, and
+merged only with further authorization. Every other card needs individual authorization.
 
 ## 1. Compiler impact
 
@@ -37,9 +39,9 @@ get their own modules (closures, diagnostics, block values).
 
 | Card | Work | Depends on | Done when |
 | --- | --- | --- | --- |
-| EXPR-01a (**P1**) | Reject in semantics (or compile correctly) every program of evidence §1.1: diverging blocks in any position, nested ones, `Unit` bindings | none | `ashe check` rejects each invalid one with a source location; none reaches clang |
-| FUT-FIX-01 (**P1**) | A program that creates a lazy future and contains no `await` passes `check` and fails to link (evidence §1.2) | none | builds and runs in Debug and Release; frame released |
-| DIAG-01 | Diagnostic model: severity, related locations, notes, help, fixes; text output. Delivers A10 | #238 merged (same files) | errors unchanged in v1 |
+| EXPR-01a (**P1**, authorized) | Reject in semantics (or compile correctly) every program of evidence §1.1: diverging blocks in any position, nested ones, `Unit` bindings | none | `ashe check` rejects each invalid one with a source location; none reaches clang |
+| FUT-FIX-01 (**P1**, authorized) | A program that creates a lazy future and contains no `await` passes `check` and fails to link (evidence §1.2) | none | builds and runs in Debug and Release; frame released |
+| DIAG-01 | Diagnostic model: severity, related locations, notes, help, fixes; text output. Delivers A10 | none left (#238 merged) | errors unchanged in v1 |
 | DIAG-02 | `--diagnostics json-v2`; update `validate_corpus.py`, `diagnostic-scaling/compare.py` and AI-Native to read it where wanted | DIAG-01 | v1 bytes identical on the corpus |
 | DIAG-03 | `--deny-warnings` | DIAG-01, first warning | §7.3 of the design |
 | LINE-01 | Line-break rules, diagnostics with fixes, formatter equivalence, audit re-run with the real parser | DIAG-01 for fixes | design §3 table; corpus unchanged |
@@ -55,7 +57,9 @@ get their own modules (closures, diagnostics, block values).
 | CLOSURE-02 | Trailing closures | CLOSURE-01, LINE-01 | design §4.5 |
 | CLOSURE-03 | Borrowing captures (CORE-9 stage 2) | CLOSURE-01 | non-escape proven; decision 9 |
 | CHAIN-01 | Leading-dot chains over methods | LINE-01, CORE-4, CORE-11 | design §3.2 |
-| PROP-01 | Read-only computed properties | CORE-4 receiver, RET-01 | design §5.5 |
+| PROP-00 | Stored `var`/`const` fields (parser, immutability, formatter, AI-Native) | the bare `name: Type` question | design §5.5 |
+| PROP-01 | Read-only computed `var` properties | CORE-4 receiver, RET-01, PROP-00 | design §5.5 |
+| PROP-02 | Compile-time computed `const` properties | constant-evaluation design (not written), PROP-00 | run-time dependencies rejected in semantics; no getter emitted |
 
 P1 for the two defect cards: the compiler accepts programs it cannot build. Neither is
 unsafe at run time, and neither depends on this design, so they can be authorized first.
@@ -64,14 +68,16 @@ Literal `case` patterns remain CORE-8. Warnings in the later phase get one card 
 
 ### Dependencies on active work
 
-Checked on 2027-01-01 against `main` `b0bb09b`; re-check before starting a card.
+Checked on 2027-01-01 against `main` `634bec9`; re-check before starting a card.
 
 | PR | Overlap |
 | --- | --- |
-| #238 CORE-3c-3.3 | Edits CLI and semantic `diagnostics.rs`, `analyzer/mod.rs`, `DIAGNOSTICS.md`: DIAG-01 starts after it |
+| #238 CORE-3c-3.3 (merged) | Added diagnostics in CLI and semantic `diagnostics.rs` and `analyzer/`; DIAG-01 starts from it. EXPR-01a edits the same semantic area |
 | #243 AI-5.2b (merged) | Splices the sender's `code` and lays it out with the 5.2a printer: code sent on one line can merge statements under D2 (AI-LINE), and new node kinds need handles |
-| #244 #207 step 2 | Edits `function_expressions.rs` and `CONCURRENCY.md`: BLOCK-01 starts after it |
-| #245 package RSS | No shared design area; re-check files before starting a card |
+| #244 #207 step 2 (open) | Edits `function_expressions.rs`, other codegen files and `CONCURRENCY.md`: BLOCK-01 starts after it, and EXPR-01a and FUT-FIX-01 must check it before touching codegen |
+| #245 package RSS (open) | No shared design area |
+| #246 AI-5.2c design (open) | Documentation only; its representations must keep significant line breaks once LINE-01 exists (AI-LINE) |
+| #248 CORE-3c-3.4 design (open) | Documentation only, in `CORE_3C3_DESIGN.md`; re-check when it adds code |
 | IO3 | Keeping the `await` model means no change for HTTP futures. Its provisional limits bound concurrent use (§4.2) |
 | A3 / A4 | Value blocks and branches add exit paths to A3's matrix; A4 verifies that no `Unit` value slot is emitted |
 
@@ -82,6 +88,7 @@ Checked on 2027-01-01 against `main` `b0bb09b`; re-check before starting a card.
 | Line breaks (D2) | Programs that split an operator across lines, or continue a line with `(`/`[`, stop compiling or change meaning |
 | `return` followed by a line break (D2) | Today `return`, newline, `7` returns 7. It becomes a bare `return` and an unreachable `7`: a compile error in a value function (`missing return value`), and in a `Unit` function a following `Unit` call stops running, reported as unreachable |
 | Braces, `$n`, `fn` literals, trailing closures | Syntax errors today, except a brace on the line after a call, which stays a block |
+| Stored `var`/`const` fields (P4) | `var`/`const` in a struct body is a syntax error today. Bare fields are unchanged unless the owner decides otherwise |
 | Implicit return (D4) | Only programs rejected today can start to compile |
 | `if`/`switch` as values | Statement forms unchanged |
 | Warnings | Exit status and v1 JSON unchanged without `--deny-warnings`; text output gains warnings on stderr |
@@ -206,7 +213,8 @@ const images = await urls.concurrentMap(limit: 20) {
 ```
 
 They belong to the concurrency roadmap with IO, not to EXPR or D7, and nothing here depends on
-them. Before either is designed: the approved v0.4 direction already has `parallelMap` and
+them. The current limits are not assumed to be defects: their reasons, costs and alternatives are
+to be studied with IO. Before either is designed: the approved v0.4 direction already has `parallelMap` and
 `parallel(workers: N)` for CPU work ([`CONCURRENCY.md`](CONCURRENCY.md)), so bounded I/O
 concurrency must be reconciled with those names; the second also needs async closures (P6),
 methods on collections (CORE-4, CORE-11) and a rule for partial failure and result order.
@@ -227,14 +235,18 @@ methods on collections (CORE-4, CORE-11) and a rule for partial failure and resu
 ## 6. Recommended order
 
 1. EXPR-01a and FUT-FIX-01 (defects; no design needed).
-2. DIAG-01 → DIAG-02 → FUT-01 → DIAG-03.
-3. LINE-01 with AI-LINE → RET-01.
-4. BLOCK-01 → BLOCK-02 → UNSAFE-01.
-5. IF-01 → SWITCH-01.
-6. CLOSURE-01 → CLOSURE-02 → CLOSURE-03.
-7. CHAIN-01 and PROP-01 after CORE-4.
+2. Diagnostic infrastructure: DIAG-01.
+3. DIAG-02 (JSON v2) → FUT-01 (the first warnings) → DIAG-03 (strict mode needs a warning).
+4. LINE-01 with AI-LINE.
+5. RET-01.
+6. BLOCK-01 → BLOCK-02.
+7. UNSAFE-01.
+8. IF-01 → SWITCH-01.
+9. CLOSURE-01 → CLOSURE-02 → CLOSURE-03.
+10. CHAIN-01 and PROP-00 → PROP-01 after CORE-4; PROP-02 after constant evaluation.
+11. Async closures and later optimizations, not planned as cards yet.
 
-Line rules come before every new brace form, so no later card has to redefine where an
+The order may change on technical evidence or real dependencies. Line rules come before every new brace form, so no later card has to redefine where an
 expression ends. Each card is one PR, authorized separately.
 
 ## 7. Repository rules

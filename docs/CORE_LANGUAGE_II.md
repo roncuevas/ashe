@@ -380,6 +380,13 @@ fn same<T: Equatable>(left: T, right: T) -> Bool {
 
 `Hashable` is builtin, so there is no `protocol Hashable` declaration in source. The conformance is explicit and derived.
 
+**Properties (CORE-4), approved 2027-01-01 (#241), not implemented:** stored fields take `var`
+(mutable, subject to the owner's mutability) or `const`; `var name: T { ... }` is computed at run
+time; `const name: T { ... }` is allowed only when known at compile time, which needs a
+constant-evaluation design that does not exist yet. The examples below use today's bare fields,
+whose future is open. Rules and open points:
+[`CORE_EXPRESSIONS_DESIGN.md` §5.5](CORE_EXPRESSIONS_DESIGN.md#55-stored-and-computed-properties-p4).
+
 **Methods and `mutating fn` (CORE-4):**
 
 ```ashe
@@ -550,7 +557,7 @@ Each stage is a finite slice with its own acceptance criteria (§12). Structural
 | **CORE-2A** | Fixed-width integers: `Int8…Int64`, `UInt8…UInt64`, `UInt`; compatibility with `Int`. | CORE-1 |
 | **CORE-2B** | `Float32`; `%`; `checkedRemainder`; float special values and precision rules. | CORE-2A for integer conversions |
 | **CORE-3** | Generic `struct` and `enum` declarations, monomorphized. Evaluate and decide the `Result` generalization. | CORE-1, CORE-2A |
-| **CORE-4** | Protocol method requirements, `Self`, `mutating fn`, methods in `struct`/`enum` bodies, static dispatch only. | CORE-3 |
+| **CORE-4** | Protocol method requirements, `Self`, `mutating fn`, methods in `struct`/`enum` bodies, static dispatch only; stored `var`/`const` fields and computed properties ([approved 2027-01-01](CORE_EXPRESSIONS_DESIGN.md#55-stored-and-computed-properties-p4), design pending). | CORE-3 |
 | **CORE-5** | Builtin `Hashable` (derived, explicit conformance); prelude design; `Set` and `Dictionary` in `Std.Collections`, internal until CORE-10a. | CORE-4 |
 | **CORE-6** | Typed catch, opt-in, compatibility-preserving. | CORE-1; independent of CORE-3 to CORE-5 |
 | **CORE-7** | `switch` as an expression with `case PATTERN:` branches. | CORE-1 |

@@ -350,4 +350,7 @@ Decided on 2027-01-01 (#241); the current compiler does not follow these yet. De
   trailing closures.
 - `if` and `switch` produce values; `switch` branches take several statements.
 - A function body returns its final expression.
-- `var name: T { ... }` declares a computed property.
+- Struct fields are declared `var name: T` (mutable) or `const name: T` (fixed after
+  initialization).
+- `var name: T { ... }` declares a read-only property computed at run time;
+  `const name: T { ... }` one whose value is known at compile time.

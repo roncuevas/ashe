@@ -186,11 +186,11 @@ ownership properties of a type, generics included. See [`A3_207_SCOPE.md`](resea
 
 ### Expressions, closures and diagnostics (approved design, not implemented)
 
-Product decisions were approved on 2027-01-01 (#241). Grammar and inference rules are under
-technical review and no implementation card is authorized. Order: defect fixes; diagnostic
+Product decisions were approved on 2027-01-01 (#241). Only the defect cards EXPR-01a and
+FUT-FIX-01 are authorized. Order: defect fixes; diagnostic
 infrastructure and warnings; line-break rules and implicit return; blocks and `unsafe`
-warnings; `if`/`switch` expressions (CORE-7); closures (CORE-9); method chains and computed
-properties after CORE-4. Cards, dependencies and gates:
+warnings; `if`/`switch` expressions (CORE-7); closures (CORE-9); method chains and stored and
+computed properties after CORE-4. Async and throwing closures are postponed, not discarded. Cards, dependencies and gates:
 [`CORE_EXPRESSIONS_PLAN.md`](CORE_EXPRESSIONS_PLAN.md).
 
 Deferred and not approved: bounded I/O concurrency over many inputs (`taskgroup(limit:)` or a
