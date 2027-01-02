@@ -472,21 +472,29 @@ This section is mandatory. It defines what the compiler may accept, and where `s
 
 ### 8.1 Capability matrix
 
-Legend: **Yes** (implemented and tested), **Planned** (3c-3), **No** (3c-4 or later), **n/a**.
+Each row uses one of four states, and they are not interchangeable:
+
+- **Accepted by the analyzer:** the form type-checks today. The declaration boundary may still refuse the program.
+- **Semantically supported:** the analysis is the final answer for the form under its declared rules.
+- **Temporarily blocked:** a use rejected by a diagnostic. It is unblocked when the operation is supported, not when a later stage starts.
+- **Not executable:** no layout, IR or code generation exists. The boundary and `lower.rs:674` cover it until the stage that adds them.
+
+Legend: **Yes** (implemented and tested), **Planned** (3c-3), **No** (3c-4 or later), **n/a**. Rows marked **gap** are accepted by the analyzer but must be blocked by 3c-3.4 (§16).
 
 | Feature | Syntactically accepted | Semantically valid | Layout available | Ownership available | Lowering available | Executable |
 | --- | --- | --- | --- | --- | --- | --- |
 | Declaration of a generic `struct` | Yes | Yes (3c-2: arity, constraints, field resolution) | No | No | No | No |
 | Application in concrete struct fields and enum payloads | Yes | Yes (3c-2) | No | No | No | No |
 | Application in array or future positions | Yes | Yes (3c-2: arity and constraints only) | No | No | No | No |
-| Constructor with concrete arguments (`Box(value: 42)`) | Yes | **Planned** (3c-3.2) | No | No | No | No |
+| Constructor with concrete arguments (`Box(value: 42)`) | Yes | **Accepted** (3c-3.2, §3.8) | No | No | No | No |
 | Literal contextualization in generic calls (`const v: Int8 = identity(1)`) | Yes | **Integrated** (3c-3.1, PR #202, restores D-G3) | n/a | n/a | n/a | Yes (for functions) once fixed |
-| Constructor in a generic body (template) | Yes | **Planned** (3c-3.4) | No | No | No | No |
-| Scalar field read on a concrete instance | Yes | **Integrated** (3c-3.3, analysis only, §6.6) | No | n/a (scalar) | No | No |
-| Managed field read, nested field, field move, field mutation, field borrow | Yes | No, **blocked** with diagnostic (§6.2) | No | No | No | No |
-| Instance parameter, return, local in concrete function | Yes | **Planned** (3c-3.4) | No | Partial: non-`Copyable` rules only | No | No |
-| Expression statement with an instance value | Yes | **Blocked** (§7.1) | No | No | No | No |
-| `async` function, task body or FFI with instances | Yes | **Blocked** (§7.1) | No | No | No | No |
+| Constructor in a generic body (template) | Yes | **Accepted** as a template (3c-3.2, §7.2); expansion only validates | No | No | No | No |
+| Scalar field read on a concrete instance | Yes | **Integrated** (3c-3.3, PR #238 merged as `c8ae1c1`, analysis only, §6.6) | No | n/a (scalar) | No | No |
+| Managed field read, nested field, field move, field mutation, field borrow | Yes | **Temporarily blocked** with diagnostic (§6.2) | No | No | No | No |
+| Instance parameter, return, local in concrete function | Yes | **Accepted**, but the signature is not validated before the body (**gap**, closed by 3c-3.4, §16) | No | Partial: non-`Copyable` rules only | No | No |
+| Expression statement with an instance value | Yes | **Accepted** (**gap**); **temporarily blocked** by 3c-3.4 (P2, §16) | No | No | No | No |
+| `async` function, task body with instances | Yes | **Accepted** (**gap**); **temporarily blocked** by 3c-3.4 (P3, §16) | No | No | No | No |
+| FFI function with an instance parameter | Yes | **Blocked** by the existing scalar-only FFI rules (ABI) | No | No | No | No |
 | Instance-typed value in IR or backend | n/a | n/a | No | No | **Unreachable** (`lower.rs:674`) | No |
 
 ### 8.2 Where the boundary stays
@@ -570,7 +578,7 @@ Each stage is a separate PR, validated on `main` before the next starts, with th
 | **3c-3.1** | Restore D-G3 literal contextualization for generic **function** calls (`const v: Int8 = identity(1)`). Prerequisite. | `analyzer/generic_calls.rs`, `generic_inference.rs` | `identity(1)` into `Int8` accepted; `identity(300)` into `Int8` reports range error; existing generic tests unchanged |
 | **3c-3.2** | Constructor inference and instance registration for `StructLiteral` with generic declarations (§4.3, §2.4). Analysis only. Boundary still reports at the end. | `analyzer/expressions.rs` (StructLiteral arm), `generic_structs.rs`, `diagnostics.rs` (new evidence-conflict diagnostic), `analyzer/types.rs` | Positive and negative tests of §3.1 and §3.4; no IR change |
 | **3c-3.3** | Scalar field reads on concrete instances; blocked diagnostics of §6.2 | `analyzer/expressions.rs` (member access), `analyzer/generic_fields.rs`, `diagnostics.rs` (`semantic.generic_field_unsupported`) | Tests of §6.2 rows; Copyable and move rules unchanged. **Status: integrated (PR #238, `c8ae1c1`), see §6.6.** |
-| **3c-3.4** | Templates for constructions in generic bodies and validation of instance parameters/returns/locals in concrete functions (§7.1) | `analyzer/generics.rs`, `signatures.rs`, `statement_bindings.rs` | Tests of §7.1 rows; expansion validates without IR |
+| **3c-3.4** | Signature validation inside the function budget context (P4, §16.4); temporary blocking with `semantic.generic_position_unsupported` of async and task bodies, and of expression statements, that contain instances (P1–P3, §16). Templates are already accepted (3.2) and are not changed. | `analyzer/statement_bindings.rs` (`check_function`), `analyzer/statements.rs` (expression statements), the task and async body paths (exact location to confirm when implementing), `diagnostics.rs`, `ashe-cli/src/diagnostics.rs` | Tests of §16.5; every blocked position reports in analysis, independent of the boundary (§16.6); no IR change, `lower.rs` unchanged |
 | **3c-3.5** | Narrow the boundary to blocked uses only (§8.2); filter generic declaration templates out of concrete struct lowering (`lower.rs` struct loop and `lower/declarations.rs::type_name`, which today reports `UnsupportedType` for an unsubstituted `T`), so an unused generic declaration is accepted by `check` and `build` with a regression test; harden `lower.rs:674` into a `LoweringError`. Programs with no instance use report no boundary; a valid but blocked instance use reports the boundary at that use (this corrects an earlier wording that said valid programs without blocked uses still report it) | `analyzer/declarations.rs`, `ashe-ir/src/lower.rs`, `ashe-ir/src/lower/declarations.rs`, `ashe-cli/src/diagnostics.rs` (if a new code) | Valid programs with no blocked use still report the boundary; lowering error reachable only by test injection |
 
 **CORE-3c-3.1 status: Integrated.** PR #202 merged into `main` as `f6fc387fa2e49887323f71bbe30e055771260831`, from head `d6bcf40f0c5b069e5e01ca3abe56aed48128efb4`. The merge tree is identical to that head.
@@ -636,7 +644,9 @@ Costs: 3c-3 adds one inference path and a field-typing path. **No performance cl
 | --- | --- | --- |
 | Syntax | `crates/ashe-parser/src/expressions.rs`, `crates/ashe-parser/src/lib.rs` | none (verified: generic struct names already reach `struct_names`) |
 | Modules | `crates/ashe-modules/src/resolver/rewrite.rs` | none expected; verify the imported generic path in a fixture |
-| Semantics | `crates/ashe-semantics/src/analyzer/expressions.rs`, `generic_calls.rs`, `generic_inference.rs`, `generic_structs.rs`, `generics.rs`, `types.rs`, `signatures.rs`, `statement_bindings.rs`, `declarations.rs`, `move_analysis.rs`, `diagnostics.rs` | constructor inference, field typing, templates, boundary narrowing |
+| Semantics | `crates/ashe-semantics/src/analyzer/expressions.rs`, `generic_calls.rs`, `generic_inference.rs`, `generic_structs.rs`, `generics.rs`, `types.rs`, `signatures.rs`, `statement_bindings.rs`, `statements.rs`, `declarations.rs`, `move_analysis.rs`, `diagnostics.rs` | constructor inference, field typing, templates, boundary narrowing |
+| Semantics, 3c-3.4 | `analyzer/statement_bindings.rs`, `analyzer/statements.rs`, async/task body path, `diagnostics.rs` (`semantic.generic_position_unsupported`) | signature validation in the function context; temporary blocks (§16) |
+| CLI, 3c-3.4 | `crates/ashe-cli/src/diagnostics.rs` | map `semantic.generic_position_unsupported` |
 | IR | `crates/ashe-ir/src/lower.rs` (line 674), `crates/ashe-ir/src/lower/declarations.rs` | 3c-3.5 only: `unreachable!` becomes `LoweringError` |
 | CLI | `crates/ashe-cli/src/diagnostics.rs` | map new codes |
 | Query | `crates/ashe-query/src/type_text.rs` | none (D7: query output is CORE-3c-5) |
@@ -666,5 +676,92 @@ Costs: 3c-3 adds one inference path and a field-typing path. **No performance cl
 1. **Verified in 3c-3.2.** Imported constructor across **packages**: `generic_struct_packages.rs` (dependency package, homonyms, private).
 2. Field visibility of imported concrete structs under the same rule as §6.3. **Verified by probe on `main` before 3c-3.3** (`Geo.Point` with `Int` and `String` fields); not yet a regression test.
 3. **Decided in 3c-3.2.** Alias construction is rejected with the located `semantic.unknown_function` (existing code); see §3.6.
-4. The async and task restrictions of §7.1 are exactly the current conservative rules of the v0.4 approval; verify against `docs/CONCURRENCY.md` before 3c-3.4.
+4. **Verified against `docs/CONCURRENCY.md` in the 3c-3.4 design review.** The rules there are narrower than §7.1 states: async functions accept `own` and valid `copy` parameters and reject `borrow` and `borrow mutable` (`AsyncFunctionRequiresOwnedParameters`). Nothing there mentions generic instances. The blocking of instances in async and task bodies in §7.1 is therefore a **temporary CORE-3c-3 restriction**, not a concurrency rule, and it lasts until the frame layout of instances exists (CORE-3c-4). It does not change the concurrency rules (§16.7, P3).
 5. Nested-constructor scaling (§9.1) is measured for functions only. It must be measured for constructors in 3c-3.2 before the regression threshold is fixed.
+6. **Verified by probe (analysis only, `main` at `8cb91af`).** Instances that appear only in a signature are neither validated nor charged to any budget. `fn show(b: own Box<Plain>)` with a non-conforming `Plain` reports nothing, and three signature instances under a unique-instance limit of 2 report nothing (the same three constructions in a body report `InstantiationLimitExceeded`). Closed by 3c-3.4 (§16.4).
+7. **Verified by probe.** A local annotation that is never used is not validated: `const b: Box<Plain>? = nil` reports nothing. Expected to be closed with the annotation path in 3c-3.4; the exact location is to confirm when implementing.
+
+---
+
+## 16. Design of CORE-3c-3.4 (approved conditions; implementation not authorized)
+
+Status: **design only.** The maintainer approved P1–P5 under the conditions below and authorized updating this proposal and preparing tests and the P4 alternatives. No compiler code for 3.4 exists. This section is based on `main` at `8cb91af`. CORE-3c-3.3 is in PR #238 and is not integrated yet, so §6.6 and the 3.3 rows describe a pending state.
+
+### 16.1 Blocked positions and their diagnostic (P1, P2)
+
+| Position | Today (analysis) | Rule in 3c-3.4 |
+| --- | --- | --- |
+| `async fn` with an instance parameter, return or local | Accepted (**gap**) | Temporarily blocked, `semantic.generic_position_unsupported` |
+| Body of `task` that constructs an instance (scalar field reads inside tasks follow the existing capture rules, §6.6) | Accepted (**gap**) | Temporarily blocked, same code |
+| Expression statement whose value is an instance (`Box(value: 1)`) | Accepted (**gap**) | Temporarily blocked (P2), same code. Justified by the absence of drop glue, not a language rule |
+| Instance parameter, return or local in a concrete non-async function | Accepted | Unchanged (semantic only) |
+| Generic body construction (template) | Accepted | Unchanged (semantic only, validated once) |
+| FFI with an instance | Rejected by scalar-only FFI rules | Unchanged |
+
+**Retirement of `semantic.generic_position_unsupported` (P1):** it is retired when the blocked operation is supported by analysis and lowering. It is not retired merely because CORE-3c-4 starts.
+
+### 16.2 Resolution order (verified in code)
+
+1. `begin_declaration` runs per generic declaration in `validate_generic_struct_declarations` and `check_concrete_applications`. It clears the registry and resets the budget.
+2. `collect_signatures` resolves parameter and return types with `resolve_type`. A generic application goes through `resolve_generic_application`, which does **not** call `check_applications`. It does no constraint check, no registration and no budget charge.
+3. `infer_expression_body_returns` may clone the analyzer (`probe = self.clone()`). Registrations and budget use inside a probe are discarded.
+4. The function loop in `run_recording` calls `begin_function_context` (budget reset, registry kept) and then `check_function`. `check_function` sets the generic constraint state from the signature, and then checks the body.
+5. Move analysis.
+
+Consequence: a signature instance is not validated, not registered and not charged until a body touches it (a constructor, a read or a return). P4 depends on this order.
+
+### 16.3 Budget context (P4)
+
+The approved direction is one budget context per function declaration, covering its signature and its body. The invariants are preserved under any alternative:
+
+- Canonical identity: the registry key does not change.
+- Deduplication between functions: an instance is registered once, and a later `Complete` reuse is free.
+- Single counting: each distinct instance is charged once, to the first context that registers it.
+- Limits 1024 (unique instances), 64 (argument depth) and 250 000 (substitution work) are unchanged.
+- Isolation: exhaustion in one function does not refuse another function. A `Failed` instance stays failed.
+
+### 16.4 P4 alternatives
+
+| Alternative | Description | Assessment |
+| --- | --- | --- |
+| **A (recommended)** | Validate the signature's applications inside `check_function`, after it sets the constraint state and after `begin_function_context`, and before the body statements. | One budget per function. No saved state, no global budget, no change of phase order. Effects: a function's signature diagnostics appear in its own phase, after the diagnostics of earlier functions (existing signature errors keep their phase). An instance shared by several functions is charged to the first one that mentions it. An invalid instance is reported once, by that first function. |
+| B | Validate in `collect_signatures`, saving each function's budget state (`context_instances`, `substitution_budget`, `exhausted`) and restoring it before the body. | Needs a saved state per function and a second reset path. Duplicates the context logic. Not recommended. |
+| C | A separate signature context and a separate body context. | Two budgets for one declaration, which contradicts the approved P4. Rejected. |
+| D | A global pre-pass over all signatures before any body. | A new global budget. Rejected by P4. |
+
+Alternative A is the one to implement after the maintainer confirms it. No implementation is started here.
+
+### 16.5 Discriminating tests (prepared; expected results)
+
+Limits use `analyze_with_unique_instance_limit`. Expected results today and under A:
+
+| Test | Source | Today | Under A |
+| --- | --- | --- | --- |
+| Signature constraint | `protocol Marker {} struct Box<T: Marker> {...}` with non-conforming `Plain`; `fn show(b: own Box<Plain>) {}` | none | `TypeDoesNotConform`, once |
+| Signature budget (**discriminates A from "no change"**) | limit 2; `fn f(a: own Box<A>, b: own Box<B>, c: own Box<C>) {}` | none | one `InstantiationLimitExceeded(UniqueInstances(2))` |
+| Body budget (**discriminates A from C**) | limit 2; `fn f(a: own Box<A>, b: own Box<B>) { const c = Box(value: C(v: 1)) }` | one limit error | one limit error. Under C this would pass, because the signature would use its own budget |
+| Isolation | limit 2; `fn f(a: own Box<A>, b: own Box<B>) {}` and `fn g(a: own Box<C>, b: own Box<D>, c: own Box<A>) {}` | OK | OK: `A` is reused without a charge, and `C`, `D` fit in `g`'s budget |
+| Sticky exhaustion per function | limit 2; three instances in one signature | none | one limit error, later uses silent |
+| Body deduplication | limit 1; `fn f(a: own Box<A>) { const b = Box(value: A(v: 1)) }` | OK | OK |
+| Unused annotation | `fn main() { const b: Box<Plain>? = nil }` with the constraint | none | `TypeDoesNotConform` |
+| Blocked forms without the boundary | programs with `async`, task, and expression statement uses, with the boundary diagnostic filtered out | accepted | one `generic_position_unsupported` per use |
+| Parity | the same positions with a concrete non-generic struct | OK | OK (no new diagnostic) |
+
+Mutation checks to run when implementing: (1) remove the blocks, and the last row fails; (2) validate signatures in `collect_signatures` without the per-function context, and the budget test fails; (3) alternative C, and the body-budget row fails.
+
+### 16.6 Safety of the boundary (security condition)
+
+- Each blocked position produces `semantic.generic_position_unsupported` during analysis, before the boundary is considered. When the boundary is reduced (CORE-3c-3.5), these programs must still fail `check`, `build` and `run`.
+- The 3c-3.4 acceptance test runs analysis and filters out only the boundary code, and each blocked position must still report its own diagnostic.
+- `lower.rs` is not modified in 3c-3.4. Its `unreachable!` stays until 3c-3.5 converts it only when analysis covers every instance form.
+- No layout, ABI, IR or code generation is added.
+
+### 16.7 Decisions and their limits (P1–P5)
+
+- **P1.** `semantic.generic_position_unsupported` is temporary. It is retired when the blocked operations are supported (§16.1).
+- **P2.** Expression statements whose value is an instance are blocked temporarily, because there is no drop glue. This is not a permanent rule of the language.
+- **P3.** Async and task blocks are blocked temporarily, as described above. No permanent restriction is added on concurrency, ownership, parameters or returns. The real rules in `docs/CONCURRENCY.md` are unchanged (§15 item 4).
+- **P4.** One budget context per function declaration. Alternatives in §16.4. A is recommended. Implementation waits for confirmation.
+- **P5.** §8.1, §10, §13 and §15 are corrected, and §8.1 separates the four states.
+
+Not covered by this section: mutation, borrow and move of fields (CORE-3c-4); the removal of the boundary (CORE-3c-3.5); the cost of computing keys and cloning arguments (measured later, no interning or caches; see the scalability item of §9).
