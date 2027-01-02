@@ -5,7 +5,8 @@ C9 counts the tokens of each form of every source that checks, and of the
 instructions of each form. C10 compares, on the same program, one process of the
 same binary reading the agent text (`check-agent`) with one reading the
 canonical human source (`check-source`): wall time and peak memory, interleaved
-and paired by round. Neither includes encoding, printing or code generation.
+and paired by round. Neither includes encoding, printing or code generation: both
+run analysis and lowering with `--no-emit`.
 
 Usage, with `benchmarks/requirements-tokenizers.txt` installed:
 measure_codec.py --tool ashe-representations --output OUT.json
@@ -98,7 +99,7 @@ def main() -> int:
                 spent = {form: [0, 0] for form in COMMANDS}
                 for file in files:
                     for form in order:
-                        measured = run([str(tool), COMMANDS[form], str(file[form])])
+                        measured = run([str(tool), COMMANDS[form], str(file[form]), "--no-emit"])
                         if measured["stdout"]:
                             raise SystemExit(f"{label}: a check printed something")
                         spent[form][0] += measured["wall_ns"]
