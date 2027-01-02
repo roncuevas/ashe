@@ -178,3 +178,9 @@ Formats Ashe sources in the one official style. There are no options. Without a 
 **Exit status.** 0: nothing to report. 1: with `--check`, files would change (they are listed); otherwise a file was refused or could not be written. 2: usage. `--check` writes nothing.
 
 **Limits.** Files that do not parse cannot be formatted. Very deeply nested expressions can exhaust the stack, as in `check` (#139); nothing is written then.
+
+## Approved, not implemented: warnings
+
+Decided on 2027-01-01 (#241): `--diagnostics json-v2` and `--deny-warnings` for `check` and
+`build` ([`CORE_EXPRESSIONS_DESIGN.md` §7](CORE_EXPRESSIONS_DESIGN.md#7-diagnostics-d5-d6)).
+Neither flag exists yet.

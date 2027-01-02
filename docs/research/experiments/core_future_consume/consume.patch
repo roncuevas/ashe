@@ -1,0 +1,12 @@
+--- a/crates/ashe-semantics/src/analyzer/protocols.rs
++++ b/crates/ashe-semantics/src/analyzer/protocols.rs
+@@ -20,6 +20,9 @@
+     }
+ 
+     pub(super) fn is_repeatable_future_type(&self, type_: &Type) -> bool {
++        if !type_.holds_future() || !cfg!(any()) {
++            return false;
++        }
+         let Type::Future(output, failure) = type_ else {
+             return false;
+         };
