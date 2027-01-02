@@ -449,9 +449,12 @@ struct Rectangle {
 - `const` is fixed once initialized and cannot be reassigned, through any owner. For value
   types this should also cover its parts (`r.fixed.x = 1` is rejected), as in Swift; assigning
   the whole owner (`r = Rectangle(...)`) stays legal. *Both consequences are proposed.*
-- Both are initialized by the memberwise initializer and take part in equality and formatting.
+- Both are stored fields, so they are initialized by the memberwise initializer and take part
+  in equality and formatting, as fields do today. *Proposed.*
 
-**Computed `var`.** No storage, even though it is spelled `var`; without a setter it cannot be
+**Computed `var`.** Approved: computed at run time, read-only without a setter, with ownership,
+borrowing, mutability and implicit return rules respected. The details that follow are
+*proposed* for the technical design. No storage, even though it is spelled `var`; without a setter it cannot be
 assigned. Not in the memberwise initializer, equality or formatting. Evaluated on each access;
 no cache or observers. The body is a value body (§5.1). The receiver is CORE-4's implicit,
 immutably borrowed receiver; the result is owned, and returning a non-`Copyable` stored value
@@ -556,7 +559,8 @@ the program's.
 | `run` | as today | same, written before the program starts; program output untouched | no |
 | `symbols`, `context`, `references`, `types`, `test`, `fmt` | unchanged | not added | no |
 
-Without a JSON flag, warnings of `check`, `build` and `run` go to stderr as text.
+Without a JSON flag, warnings of `check`, `build` and `run` go to stderr as text. In every form, only the warnings
+that are reported count: those of dependencies are hidden (§7.5).
 
 ### 7.3 Strict mode (D6)
 
