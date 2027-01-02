@@ -72,6 +72,39 @@ impl Work {
 }
 
 impl<'source, 'program> Analyzer<'source, 'program> {
+    /// Whether `instance` is registered as failed, so that its repeated uses stay silent.
+    pub(super) fn is_failed_instance(&self, instance: &Type) -> bool {
+        let key = self.instance_key(std::slice::from_ref(instance));
+        matches!(
+            self.generic_structs.instances.get(&key),
+            Some(InstanceState::Failed)
+        )
+    }
+
+    /// Whether a bound violation of this template instance was already reported in the
+    /// current function, where its bounds are fixed.
+    pub(super) fn template_failure_reported(&self, instance: &Type) -> bool {
+        let key = self.instance_key(std::slice::from_ref(instance));
+        self.reported_template_failures
+            .contains(&(self.current_function_name.clone(), key))
+    }
+
+    /// Records a violated bound. A concrete instance becomes `Failed` in the registry, so that
+    /// every later use is silent. A template instance is recorded for the current function
+    /// only, because its bounds belong to that function.
+    pub(super) fn record_failed_instance(&mut self, instance: &Type) {
+        let key = self.instance_key(std::slice::from_ref(instance));
+        if matches!(instance, Type::GenericStruct(application) if application.arguments.iter().any(contains_type_parameter))
+        {
+            self.reported_template_failures
+                .insert((self.current_function_name.clone(), key));
+        } else {
+            self.generic_structs
+                .instances
+                .insert(key, InstanceState::Failed);
+        }
+    }
+
     /// Checks every application in `type_`, expanding the ones reached `inline`.
     /// Returns whether no failure was reported while checking it.
     pub(super) fn check_applications(&mut self, type_: Type, span: Span, inline: bool) -> bool {
@@ -270,6 +303,23 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
             _ => return,
         };
+        // A template instance (its arguments mention a type parameter) checks its bounds on
+        // every use: its bounds belong to the declaring function, so a cached state from
+        // another function with other bounds must not decide it (CORE-3c-3.4).
+        let templated = arguments.iter().any(contains_type_parameter);
+        if templated {
+            let application = Type::GenericStruct(Box::new(GenericStructApplication {
+                declaration: declaration.clone(),
+                arguments: arguments.clone(),
+            }));
+            if self.template_failure_reported(&application) {
+                return;
+            }
+            if !self.check_generic_arguments(&declaration, &arguments, span) {
+                self.record_failed_instance(&application);
+                return;
+            }
+        }
         match self.generic_structs.instances.get(&key) {
             Some(InstanceState::InProgress) => {
                 self.error(
@@ -286,7 +336,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
             None => {}
         }
-        if !self.check_generic_arguments(&declaration, &arguments, span) {
+        if !templated && !self.check_generic_arguments(&declaration, &arguments, span) {
+            // A concrete instance that violates a bound is Failed, so a later use is silent.
+            self.generic_structs
+                .instances
+                .insert(key, InstanceState::Failed);
             return;
         }
         if self.generic_structs.context_instances >= self.generic_structs.unique_instance_limit {

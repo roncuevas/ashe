@@ -21,8 +21,22 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     .type_annotation
                     .as_ref()
                     .and_then(|type_name| self.resolve_type(type_name));
+                if let (Some(type_name), Some(declared)) = (&binding.type_annotation, &declared) {
+                    self.check_applications(declared.clone(), type_name.span, true);
+                }
                 let inferred =
                     self.expression_type_expected(&binding.initializer, symbols, declared.as_ref());
+                if self.current_function_is_async {
+                    for type_ in [declared.as_ref(), inferred.as_ref()].into_iter().flatten() {
+                        if Self::contains_generic_struct(type_) {
+                            self.block_generic_position(
+                                crate::GenericPosition::AsyncOrTaskBody,
+                                type_.clone(),
+                                binding.initializer.span,
+                            );
+                        }
+                    }
+                }
                 if is_async_child
                     && let Some(actual) = inferred.as_ref()
                     && !matches!(actual, Type::Future(..))
@@ -589,7 +603,15 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 clear_mutable_constants(symbols);
             }
             Statement::Expression(expression) => {
-                self.expression_type(expression, symbols);
+                if let Some(type_) = self.expression_type(expression, symbols)
+                    && matches!(type_, Type::GenericStruct(_))
+                {
+                    self.block_generic_position(
+                        crate::GenericPosition::ExpressionStatement,
+                        type_,
+                        expression.span,
+                    );
+                }
                 self.check_constant_overflows(expression, symbols);
             }
         }

@@ -48,6 +48,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
         }
 
+        self.check_signature_positions(function, signature);
         for statement in &function.body.statements {
             self.check_statement(statement, &mut symbols, signature);
         }

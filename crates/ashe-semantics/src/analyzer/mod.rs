@@ -91,6 +91,13 @@ pub(super) struct Analyzer<'source, 'program> {
     current_equatable_parameters: HashSet<String>,
     current_protocol_constraints: BTreeMap<String, Vec<String>>,
     generic_structs: generic_structs::GenericStructs,
+    /// Spans that already hold a `semantic.generic_position_unsupported` report, so one use
+    /// is reported once even when two checks reach it (CORE-3c-3.4).
+    generic_position_spans: HashSet<(usize, usize)>,
+    /// Template instances whose bound violation was reported in a function, keyed by that
+    /// function and the instance key. Within one function the bounds are fixed, so a repeated
+    /// use is silent; another function has its own bounds and reports its own violation.
+    reported_template_failures: HashSet<(String, Vec<u8>)>,
     generic_instances: Vec<GenericInstance>,
     generic_instance_indices: Option<HashMap<(String, Vec<u8>), usize>>,
     /// Canonical key of every registered specialization name. Detects a name
@@ -139,6 +146,7 @@ mod ffi;
 mod generic_calls;
 mod generic_expansion;
 mod generic_fields;
+mod generic_positions;
 mod generic_struct_literals;
 mod generic_structs;
 mod generics;
@@ -299,6 +307,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             current_equatable_parameters: HashSet::new(),
             current_protocol_constraints: BTreeMap::new(),
             generic_structs: generic_structs::GenericStructs::default(),
+            generic_position_spans: HashSet::new(),
+            reported_template_failures: HashSet::new(),
             generic_instances: Vec::new(),
             generic_instance_indices: None,
             specialized_name_keys: HashMap::new(),

@@ -113,13 +113,27 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             .iter()
             .map(|parameter| substitutions.get(parameter).cloned())
             .collect::<Option<Vec<_>>>()?;
-        if !self.check_generic_arguments(name, &resolved, span) {
-            return None;
-        }
         let result = Type::GenericStruct(Box::new(GenericStructApplication {
             declaration: name.to_owned(),
-            arguments: resolved,
+            arguments: resolved.clone(),
         }));
+        // A failed instance was reported at its first use, so this use stays silent.
+        if self.is_failed_instance(&result) || self.template_failure_reported(&result) {
+            return None;
+        }
+        if !self.check_generic_arguments(name, &resolved, span) {
+            self.record_failed_instance(&result);
+            return None;
+        }
+        // Blocked in async bodies and task bodies, which share `current_function_is_async`
+        // (CORE-3c-3.4, P3). The value stays typed, so its uses do not cascade.
+        if self.current_function_is_async {
+            self.block_generic_position(
+                crate::GenericPosition::AsyncOrTaskBody,
+                result.clone(),
+                span,
+            );
+        }
         // A constructed value is a whole instance, so it is expanded (and deduplicated) as such.
         if !self.check_applications(result.clone(), span, true) {
             return None;

@@ -424,6 +424,7 @@ mod generic_call_context;
 mod generic_declarations;
 mod generic_expansion;
 mod generic_field_reads;
+mod generic_positions;
 mod generic_struct_constructors;
 mod generic_struct_contexts;
 mod generic_struct_identity;

@@ -151,6 +151,13 @@ pub enum SemanticErrorKind {
         type_: Type,
         field_name: String,
     },
+    /// A generic struct instance in a position that CORE-3c-3.4 blocks temporarily: an async
+    /// signature, an async or task body, or an expression statement. Temporary: it is retired
+    /// when the blocked operation is supported by analysis and lowering (design §16.1, P1).
+    GenericPositionUnsupported {
+        position: GenericPosition,
+        type_: Type,
+    },
     DuplicateStructInitializerField(String),
     MissingStructFields(Vec<String>),
     RecursiveStruct(String),
@@ -488,6 +495,10 @@ impl SemanticError {
             SemanticErrorKind::GenericFieldUnsupported { type_, field_name } => format!(
                 "field `{field_name}` of `{type_}` is not supported yet: only scalar fields of concrete generic struct instances can be read"
             ),
+            SemanticErrorKind::GenericPositionUnsupported { position, type_ } => format!(
+                "generic struct instance `{type_}` is not supported yet in {}",
+                position.description()
+            ),
             SemanticErrorKind::DuplicateStructInitializerField(name) => {
                 format!("struct field `{name}` is initialized more than once")
             }
@@ -621,3 +632,24 @@ impl fmt::Display for Type {
 }
 
 impl std::error::Error for SemanticError {}
+
+/// The positions that CORE-3c-3.4 blocks for generic struct instances (design §16.1).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GenericPosition {
+    /// A parameter or return type of an `async` function.
+    AsyncSignature,
+    /// A local or a construction inside an `async` function or a `task` body.
+    AsyncOrTaskBody,
+    /// An expression statement whose value is an instance.
+    ExpressionStatement,
+}
+
+impl GenericPosition {
+    fn description(self) -> &'static str {
+        match self {
+            GenericPosition::AsyncSignature => "an async function signature",
+            GenericPosition::AsyncOrTaskBody => "an async function or task body",
+            GenericPosition::ExpressionStatement => "an expression statement",
+        }
+    }
+}
