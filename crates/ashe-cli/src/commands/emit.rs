@@ -215,8 +215,7 @@ pub(super) fn emit_source(
             exported_symbols.push(format!("{}_release", export.symbol));
         }
     }
-    let uses_async_runtime = llvm_ir.contains("call ptr @ashe_io_queue_create")
-        || llvm_ir.contains("call i1 @ashe_io_prepare_park(ptr");
+    let uses_async_runtime = ashe_codegen_llvm::requires_io_runtime(&llvm_ir);
     let uses_float64_text = llvm_ir.contains("call ptr @ashe_float64_text(");
     let uses_float32_text = llvm_ir.contains("call ptr @ashe_float32_text(");
     Some(EmittedModule {
