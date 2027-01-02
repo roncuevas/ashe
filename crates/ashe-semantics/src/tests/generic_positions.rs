@@ -387,3 +387,39 @@ fn non_generic_structs_have_the_same_positions_without_any_report() {
     );
     assert!(found.is_empty(), "{found:?}");
 }
+
+// --- Instances inside a synthetic `Result`, and optional bindings (review of PR #253) ----------
+
+#[test]
+fn an_instance_inside_a_result_parameter_of_an_async_function_is_blocked() {
+    let found = kinds(&format!(
+        "{BOX}async fn f(r: own Result<Box<A>, BoundsError>) {{ }}\nfn main() {{ }}\n"
+    ));
+    assert_eq!(
+        positions(&found),
+        vec![GenericPosition::AsyncSignature],
+        "{found:?}"
+    );
+    assert!(other_kinds(&found).is_empty(), "{found:?}");
+}
+
+#[test]
+fn an_unmet_bound_inside_a_result_parameter_is_reported_in_a_synchronous_function() {
+    let found = kinds(&format!(
+        "{MARKED}fn f(r: own Result<Box<Plain>, BoundsError>) {{ }}\nfn main() {{ }}\n"
+    ));
+    assert_eq!(constraint_count(&found), 1, "{found:?}");
+}
+
+#[test]
+fn an_optional_binding_of_an_instance_in_an_async_function_is_blocked() {
+    let found = kinds(&format!(
+        "{BOX}fn make() -> Box<A>? {{ return nil }}\nasync fn f() {{ if const b = make() {{ }} }}\nfn main() {{ }}\n"
+    ));
+    assert_eq!(
+        positions(&found),
+        vec![GenericPosition::AsyncOrTaskBody],
+        "{found:?}"
+    );
+    assert!(other_kinds(&found).is_empty(), "{found:?}");
+}

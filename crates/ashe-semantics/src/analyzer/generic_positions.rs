@@ -10,16 +10,28 @@ use super::*;
 use crate::GenericPosition;
 
 impl<'source, 'program> Analyzer<'source, 'program> {
-    /// Whether `type_` is, or contains, a generic struct instance.
-    pub(super) fn contains_generic_struct(type_: &Type) -> bool {
+    /// Whether `type_` is, or contains, a generic struct instance. A synthetic `Result` is
+    /// looked through its components, so an instance inside it is not hidden.
+    pub(super) fn contains_generic_struct(&self, type_: &Type) -> bool {
         match type_ {
             Type::GenericStruct(_) => true,
-            Type::Array(inner) | Type::Optional(inner) => Self::contains_generic_struct(inner),
+            Type::Array(inner) | Type::Optional(inner) => self.contains_generic_struct(inner),
             Type::Future(inner, error) => {
-                Self::contains_generic_struct(inner)
-                    || error.as_deref().is_some_and(Self::contains_generic_struct)
+                self.contains_generic_struct(inner)
+                    || error
+                        .as_deref()
+                        .is_some_and(|error| self.contains_generic_struct(error))
             }
-            Type::Tuple(elements) => elements.iter().any(Self::contains_generic_struct),
+            Type::Tuple(elements) => elements
+                .iter()
+                .any(|element| self.contains_generic_struct(element)),
+            Type::Enum(name) => {
+                self.synthetic_result_components(name)
+                    .is_some_and(|(success, failure)| {
+                        self.contains_generic_struct(&success)
+                            || self.contains_generic_struct(&failure)
+                    })
+            }
             _ => false,
         }
     }
@@ -54,7 +66,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 continue;
             };
             self.check_applications(type_.clone(), parameter.type_name.span, true);
-            if signature.is_async && Self::contains_generic_struct(type_) {
+            if signature.is_async && self.contains_generic_struct(type_) {
                 self.block_generic_position(
                     GenericPosition::AsyncSignature,
                     type_.clone(),
@@ -68,7 +80,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 .as_ref()
                 .map_or(function.span, |type_name| type_name.span);
             self.check_applications(return_type.clone(), span, true);
-            if signature.is_async && Self::contains_generic_struct(return_type) {
+            if signature.is_async && self.contains_generic_struct(return_type) {
                 self.block_generic_position(
                     GenericPosition::AsyncSignature,
                     return_type.clone(),

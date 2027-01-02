@@ -27,14 +27,18 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 let inferred =
                     self.expression_type_expected(&binding.initializer, symbols, declared.as_ref());
                 if self.current_function_is_async {
-                    for type_ in [declared.as_ref(), inferred.as_ref()].into_iter().flatten() {
-                        if Self::contains_generic_struct(type_) {
-                            self.block_generic_position(
-                                crate::GenericPosition::AsyncOrTaskBody,
-                                type_.clone(),
-                                binding.initializer.span,
-                            );
-                        }
+                    let instances: Vec<Type> = [declared.as_ref(), inferred.as_ref()]
+                        .into_iter()
+                        .flatten()
+                        .filter(|type_| self.contains_generic_struct(type_))
+                        .cloned()
+                        .collect();
+                    for type_ in instances {
+                        self.block_generic_position(
+                            crate::GenericPosition::AsyncOrTaskBody,
+                            type_,
+                            binding.initializer.span,
+                        );
                     }
                 }
                 if is_async_child
@@ -187,6 +191,17 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     }
                     None => None,
                 };
+                // The unwrapped local is a binding like any other: blocked in async bodies.
+                if self.current_function_is_async
+                    && let Some(type_) = unwrapped.as_ref()
+                    && self.contains_generic_struct(type_)
+                {
+                    self.block_generic_position(
+                        crate::GenericPosition::AsyncOrTaskBody,
+                        type_.clone(),
+                        value.span,
+                    );
+                }
                 let mut then_symbols = symbols.clone();
                 let definition = self.define(name, false, *target_span);
                 then_symbols.insert(

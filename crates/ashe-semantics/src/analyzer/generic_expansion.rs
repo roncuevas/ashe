@@ -233,6 +233,27 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     span,
                 );
             }
+            Type::Enum(name) => {
+                // A synthetic `Result` holds its components: their applications are checked too.
+                if let Some((success, failure)) = self.synthetic_result_components(&name) {
+                    self.schedule(
+                        pending,
+                        Work::Check {
+                            type_: failure,
+                            inline,
+                        },
+                        span,
+                    );
+                    self.schedule(
+                        pending,
+                        Work::Check {
+                            type_: success,
+                            inline,
+                        },
+                        span,
+                    );
+                }
+            }
             Type::Tuple(elements) => {
                 for element in elements.into_iter().rev() {
                     self.schedule(

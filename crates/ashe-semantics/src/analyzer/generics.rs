@@ -13,7 +13,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         })
     }
 
-    fn synthetic_result_components(&self, name: &str) -> Option<(Type, Type)> {
+    pub(super) fn synthetic_result_components(&self, name: &str) -> Option<(Type, Type)> {
         self.result_enum_components.get(name).cloned()
     }
 
