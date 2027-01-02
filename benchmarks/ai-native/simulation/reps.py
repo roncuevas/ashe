@@ -139,7 +139,7 @@ class Source:
                 if not (self._enum_case(a, k) or empty(i) or empty(i - 1))]
 
     def _g1_complete(self):
-        """The five repairs of the AI-5.2b design, section 3.2."""
+        """The five repairs of G1-complete: AI-5.2c design, section 3.2."""
         kinds = [k for *_, k in self.tokens]
         enums = [(x, y) for x, y, k in self.nodes if k == "Enum"]
         stmt = {x for x, _, k in self.nodes if k in ("Return", "Throw", "If", "IfLet", "Assignment", "ExpressionStatement")}

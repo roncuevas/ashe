@@ -319,7 +319,7 @@ def queries(size, base, blocks, row):
         result = ashe(root, *args)
         assert result.returncode == 0, (name, result.stdout[:1000])
         row("query", ("cli", name), "tool", cost("", TASKS["query"], [(" ".join(("ashe",) + args), result.stdout)]))
-    # Estimate: the view does not exist. Text written after the design's example.
+    # Estimate: the view does not exist. The text is a sketch written by hand.
     sketch = (f"fn gather{n}\n  count: own Int [signature]\n  call double{n}(value: count) own -> moved [signature]\n"
               f"  await double{n} suspends [syntax]\n  partial: borrows and copies not shown\n")
     row("ownership", ("estimate", "view"), "estimate", cost("", TASKS["ownership"], [("ownership gather", sketch)]))

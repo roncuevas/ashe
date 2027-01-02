@@ -65,7 +65,7 @@ On the corpus of `run.py` (95 parsed files), `o200k` tokens against human source
 - The generated projects are **repetitive**: equal lines in many blocks force long search anchors, which penalizes search/replace.
 - One file per project; no navigation between files, reasoning tokens or tool-call wrappers.
 - The compact forms have no decoder: nothing checks that they read back.
-- Handle ids in `run.py` are ordinals, not `NodeId`s, and its replies are written after the protocol document. `context.py` uses `NodeId`s.
+- Handle ids in `run.py` are ordinals, not `NodeId`s, and its replies are written after the handle protocol of the AI-5 design. `context.py` uses `NodeId`s.
 - Diagnostics are `ashe check` output on the human layout, whatever form the arm uses.
 - The scripted agent always picks the right place and writes the right code first time, except in the scripted failures.
 - `check.py` compares ignoring whitespace. In `run.py`, unified diff and handle requests are counted and never executed.
