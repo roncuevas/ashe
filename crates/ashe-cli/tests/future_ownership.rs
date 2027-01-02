@@ -172,6 +172,19 @@ async fn lent_member() -> Int {{
 async fn lent_index() -> Int {{
     return await [external([1])][await external([7]) - 14]
 }}
+async fn forward<T>(_ v: own T) -> T {{ return v }}
+async fn taken_element() -> Int {{
+    const f = [external([1]), external([2])][0]
+    return await f
+}}
+async fn taken_by_consuming_await() -> Int {{
+    const f = await [forward(external([1])), forward(external([2]))][0]
+    return await f
+}}
+async fn taken_after_index() -> Int {{
+    const f = [external([1])][await external([7]) - 14]
+    return await f
+}}
 async fn holder() -> Int {{
     const f = external([70])
     const h = f
@@ -283,6 +296,49 @@ fn cancellation_releases_a_temporary_whose_element_is_awaited() {
         ("lent_member", "drop 2\ndrop 1\ncancelled\n1\n"),
         // Suspended in the index: nothing has been read from the array yet.
         ("lent_index", "drop 7\ndrop array\ndrop 1\ncancelled\n1\n"),
+    ] {
+        with_external_wake(
+            &format!("async const c = {child}()\n async const broken = fail()"),
+            stdout,
+        );
+    }
+}
+
+/// The same, with the element taken out of the temporary first: the others die
+/// at the transfer, before any wake.
+#[test]
+fn an_external_wake_completes_an_await_on_a_taken_element() {
+    for (child, stdout) in [
+        ("taken_element", "drop 2\ndrop array\ndrop 1\n8\n0\n1\n"),
+        (
+            "taken_by_consuming_await",
+            "drop 2\ndrop array\ndrop 1\n8\n0\n1\n",
+        ),
+        ("taken_after_index", "drop 7\ndrop array\ndrop 1\n8\n0\n1\n"),
+    ] {
+        with_external_wake(
+            &format!("async const c = {child}()\n print(await c)"),
+            stdout,
+        );
+    }
+}
+
+#[test]
+fn cancellation_releases_a_taken_element_once() {
+    for (child, stdout) in [
+        (
+            "taken_element",
+            "drop 2\ndrop array\ndrop 1\ncancelled\n1\n",
+        ),
+        (
+            "taken_by_consuming_await",
+            "drop 2\ndrop array\ndrop 1\ncancelled\n1\n",
+        ),
+        // Suspended in the index: nothing has been taken yet.
+        (
+            "taken_after_index",
+            "drop 7\ndrop array\ndrop 1\ncancelled\n1\n",
+        ),
     ] {
         with_external_wake(
             &format!("async const c = {child}()\n async const broken = fail()"),
