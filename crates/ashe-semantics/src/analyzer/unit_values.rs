@@ -33,7 +33,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
     }
 
-    fn has_error_within(&self, span: Span) -> bool {
+    pub(super) fn has_error_within(&self, span: Span) -> bool {
         self.errors
             .iter()
             .any(|error| error.span.start >= span.start && error.span.end <= span.end)
@@ -67,6 +67,6 @@ fn never_completes(expression: &Expression) -> bool {
     block.statements.iter().any(|statement| match statement {
         Statement::Break { .. } | Statement::Continue { .. } => true,
         Statement::Expression(value) => never_completes(value),
-        _ => crate::statement_definitely_returns(statement),
+        _ => crate::statement_definitely_returns(statement, true),
     })
 }

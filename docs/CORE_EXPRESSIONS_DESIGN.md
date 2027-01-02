@@ -264,6 +264,27 @@ The value is evaluated first, then the other locals are destroyed in reverse ord
 exit. Binding a `Unit` value is a diagnostic. A block that never completes contributes no
 type; with no type from context it is a diagnostic.
 
+**Divergent expressions (accepted direction, not implemented).** Divergence is a property of
+any expression, not a special case of `unsafe`: an expression that always leaves (`return`,
+`throw`, `break`, `continue`) is never `Unit`, fits any expected type, initializes nothing, and
+counts for definite return. So this will be valid:
+
+```ashe
+fn example() -> Int {
+    const r: Int = unsafe {
+        return 7
+    }
+    r
+}
+```
+
+Until then it is rejected. EXPR-01a only keeps the report clean: one primary diagnostic
+(`expected type Int, found Unit`, or `semantic.cannot_infer_block_type` without an
+annotation), without a derived `semantic.missing_return`. A diverging block that is a whole
+statement, such as `unsafe { return 7 }` as the last line of a function returning `Int`, still
+reports `semantic.missing_return`. Accepting these forms is one change to typing and definite
+return, and belongs with value blocks (proposed card: BLOCK-02).
+
 ### 4.5 Trailing closures
 
 - `f(a) { ... }`, or `f { ... }` when the closure is the only argument. One trailing closure;

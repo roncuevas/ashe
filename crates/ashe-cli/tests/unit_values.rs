@@ -128,6 +128,35 @@ fn write(name: &str, source: &str) -> PathBuf {
     path
 }
 
+/// A value block that returns is not accepted as leaving the function yet, so
+/// `missing_return` stays, unless another report already covers the block.
+const RETURNING: &[(&str, &str)] = &[
+    (
+        "const r: Int = unsafe { return 7 }\nr",
+        "semantic.type_mismatch",
+    ),
+    ("const r = unsafe { return 7 }\nr", BLOCK),
+    (
+        "if true { const r = unsafe { return 1 } } else { return 2 }",
+        BLOCK,
+    ),
+    ("unsafe { return 7 }", "semantic.missing_return"),
+];
+
+#[test]
+fn a_returning_value_block_is_reported_once() {
+    for (index, (body, code)) in RETURNING.iter().enumerate() {
+        let source = format!("fn f() -> Int {{\n{body}\n}}\nfn main() {{ print(f()) }}\n");
+        let path = write(&format!("returning-{index}"), &source);
+        let output = ashe("check", &path, &["--diagnostics", "json"]);
+        let report = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{body}: accepted");
+        assert_eq!(report.matches("\"code\":").count(), 1, "{body}: {report}");
+        assert!(report.contains(code), "{body}: {report}");
+        std::fs::remove_file(path).ok();
+    }
+}
+
 #[test]
 fn check_rejects_a_value_that_does_not_exist() {
     for (index, (body, code)) in REJECTED.iter().enumerate() {
