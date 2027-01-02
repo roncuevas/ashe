@@ -1,0 +1,97 @@
+// G1-complete: the words E f c d k as names everywhere, and each place where
+// a symbol of the form could be read two ways. It parses; it does not check.
+typealias f = Int
+typealias E = Box<Int>
+fn f(f: Int) -> Int = f
+fn E(E: f) -> f = f(f: E)
+fn c(d k: Int, outer c: Int) -> Bool = k > f
+fn d() -> Box<Box<Int>> {
+    return
+}
+struct c { c: Int, d: Int, k: Int, E: Int, f: Int }
+enum k { case E case f(Int) case c(E, f) case d case k }
+fn k(c: borrow mutable c, d: own d) throws k -> c {
+    const c = 1
+    c = 2
+    c(c)
+    c.d = 3
+    d = c
+    d(d)
+    k = d
+    E = f
+    f(k)
+    if c {
+        return c
+    }
+    if const c = d {
+        return
+    }
+    while d {
+        break
+    }
+    for d in c {
+        continue
+    }
+    do {
+        c = try d
+    } catch k {
+        k = c
+    }
+    const (c, d) = (d, c)
+    const x = unsafe { c }
+    c = x
+    return
+}
+fn g() {
+    return
+    const c = 1
+}
+fn h(x: Int) {
+    switch x {
+    case _:
+        return
+    default:
+        c()
+    }
+}
+fn i() {
+    const a = unsafe { 1 }
+    return
+    do {
+    } while a < 2
+}
+fn j() {
+    unsafe { a() }
+    if a < b {
+        throw a
+    }
+    return
+    const a = 1
+}
+fn l() {
+    return
+    (a, b)
+}
+fn m(a: Int) -> Int = a ^ 2
+fn n() throws Box<Int> -> Int {
+    return 1
+}
+fn o() throws Box<Box<Int>> -> Int? {
+    return nil
+}
+fn p() -> Box<Int> = q
+foreign "C" from "m" {
+    fn f() -> Int?
+    fn E(c: Int)
+    async fn c() -> Box<Int>
+    fn d()
+}
+fn r(pair: (Int, Int)) {
+    print(pair.0)
+    print(pair . 1 . 0)
+    const y = x ?? 0
+    const z: Int? = nil
+    if z == nil {
+        return
+    }
+}

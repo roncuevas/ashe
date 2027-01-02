@@ -285,7 +285,7 @@ fn failed(stage: &'static str, message: String, line: usize, column: usize) -> R
 
 /// Step 8, the sequence of `ashe check`. Whether the file is a library is read
 /// from the original, so removing `main` does not turn it into one.
-pub(super) fn check(
+pub(crate) fn check(
     library: bool,
     text: &str,
     program: &ashe_ast::Program,

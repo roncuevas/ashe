@@ -1,14 +1,19 @@
-//! `print FILE`, `compact FILE`, `check FILE FILE`, `view FILE` or
-//! `apply FILE REQUEST`, to stdout. Nothing is written to a file.
+//! `print FILE`, `compact FILE`, `check FILE FILE`, `view FILE`,
+//! `apply FILE REQUEST`, `encode FILE`, `decode FILE`, `check-agent FILE` or
+//! `check-source FILE`, to stdout. Nothing is written to a file.
 
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
-use ashe_representations::{MAX_REQUEST, Outcome, Selection, apply, check, compact, print, view};
+use ashe_representations::{
+    Diagnostic, MAX_REQUEST, Outcome, Selection, apply, check, check_agent, check_source, compact,
+    decode, encode, print, view,
+};
 
 const USAGE: &str = "usage: print FILE | compact FILE | check ORIGINAL CONVERTED
        view FILE [--declaration NAME | --node ID --digest DIGEST]
-       apply FILE REQUEST.json|-";
+       apply FILE REQUEST.json|-
+       encode FILE | decode FILE\n       check-agent FILE | check-source FILE";
 
 fn read(path: &str) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))
@@ -25,6 +30,13 @@ fn request(path: &str) -> Result<Vec<u8>, String> {
     };
     read.map_err(|e| format!("{path}: {e}"))?;
     Ok(bytes)
+}
+
+fn diagnose(path: &str, result: Result<(), Vec<Diagnostic>>) -> Result<String, String> {
+    result.map(|()| String::new()).map_err(|errors| {
+        let lines: Vec<String> = errors.iter().map(|e| format!("{path}:{e}")).collect();
+        lines.join("\n")
+    })
 }
 
 /// The output, and whether it is a success.
@@ -51,6 +63,18 @@ fn run(arguments: &[&str]) -> Result<(String, bool), String> {
             let applied = matches!(response.outcome, Outcome::Applied(_));
             return Ok((response.to_json(), applied));
         }
+        ["encode", path] => encode(&read(path)?).map_err(|e| format!("{path}: {e}"))?,
+        ["decode", path] => {
+            let agent = read(path)?;
+            let decoded = decode(&agent).map_err(|e| format!("{path}:{e}"))?;
+            // Accepted, and said (D15).
+            if encode(&decoded.source).is_ok_and(|canonical| canonical != agent) {
+                eprintln!("{path}: not the canonical text");
+            }
+            print(&decoded.source).map_err(|e| format!("{path}: {e}"))?
+        }
+        ["check-agent", path] => diagnose(path, check_agent(&read(path)?))?,
+        ["check-source", path] => diagnose(path, check_source(&read(path)?))?,
         _ => return Err(USAGE.into()),
     };
     Ok((text, true))

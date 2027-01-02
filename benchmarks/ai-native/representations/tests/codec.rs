@@ -1,0 +1,180 @@
+//! AI-5.2c: every source goes through G1-complete and back.
+
+mod common;
+
+use ashe_representations::{check, check_agent, decode, encode, print};
+use common::corpus;
+
+#[test]
+fn every_source_goes_both_ways() {
+    let mut failures = Vec::new();
+    let corpus = corpus();
+    assert!(corpus.len() >= 90, "only {} sources found", corpus.len());
+    for (path, text) in &corpus {
+        // C1: `encode` returns only what decodes to the same program.
+        let agent = match encode(text) {
+            Ok(agent) => agent,
+            Err(refusal) => {
+                failures.push(format!("{path}: {refusal}"));
+                continue;
+            }
+        };
+        let decoded = decode(&agent).unwrap_or_else(|e| panic!("{path}: {e}"));
+        check(text, &decoded.source).unwrap_or_else(|e| panic!("{path}: {e}"));
+        // C2: agent to human and back gives the same bytes.
+        let human = print(&decoded.source).unwrap_or_else(|e| panic!("{path}: {e}"));
+        assert_eq!(encode(&human).unwrap(), agent, "{path}: agent text");
+        assert_eq!(encode(&decoded.source).unwrap(), agent, "{path}: unstable");
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+fn body(statements: &str) -> String {
+    format!("f main(){{{statements}}}")
+}
+
+fn stage(agent: &str) -> &'static str {
+    decode(agent).expect_err(agent).stage
+}
+
+/// What each rule decides.
+#[test]
+fn the_rules_decide() {
+    for (agent, human) in [
+        ("f main(){<}", "fn main() { return }"),
+        ("f main(){<x}", "fn main() { return x }"),
+        ("f main(){a=x<y}", "fn main() { a = x < y }"),
+        ("f main(){a=x;<y}", "fn main() { a = x return y }"),
+        ("f main(){<;a()}", "fn main() { return a() }"),
+        ("f main(){a=x^y;^e}", "fn main() { a = x ^ y throw e }"),
+        (
+            "f main(){c a:Int?=nil;?b{}}",
+            "fn main() { const a: Int? = nil if b {} }",
+        ),
+        (
+            "f main(){?c x=y{}?c{}}",
+            "fn main() { if const x = y {} if c {} }",
+        ),
+        ("f main(){c x=1`c=x}", "fn main() { const x = 1 c = x }"),
+        ("f main(){d{}k e{}}", "fn main() { do {} catch e {} }"),
+        ("f f(f:E)>f=f", "fn f(f: E) -> f = f"),
+        ("E E{f c}", "enum E { case f case c }"),
+        ("f g()!A<B>>C{}", "fn g() throws A<B> -> C {}"),
+        (
+            "f g<T>(a:A<B<T>>)>A<B>=a",
+            "fn g<T>(a: A<B<T>>) -> A<B> = a",
+        ),
+        ("f g()!A<B>>C<D>=x", "fn g() throws A<B> -> C<D> = x"),
+    ] {
+        // `<;a()` is the one of these the parser must refuse.
+        if agent.starts_with("f main(){<;") {
+            assert_eq!(stage(agent), "separator", "{agent}");
+            continue;
+        }
+        let decoded = decode(agent).unwrap_or_else(|e| panic!("{agent}: {e}"));
+        check(human, &decoded.source).unwrap_or_else(|e| panic!("{agent}: {e}"));
+        assert_eq!(encode(human).unwrap(), format!("{agent}\n"), "{human}");
+    }
+}
+
+/// Each addition of the form, taken away or misplaced, is refused.
+#[test]
+fn mutations_of_the_rules_are_refused() {
+    // The `;` before `if`, `throw` and `return`.
+    assert_eq!(stage(&body("a=x?b{}")), "parse");
+    // The escape: `c(x)` is a tuple pattern.
+    assert_eq!(stage(&body("c x=1`c(x)").replace('`', "")), "parse");
+    // A `;` where nothing ends.
+    assert_eq!(stage(&body("a=b;+1")), "separator");
+    assert_eq!(stage(&body("a(b;c)")), "parse");
+    assert_eq!(stage(&body("a=;b")), "separator");
+    assert_eq!(stage(&body("`x=1")), "escape");
+    assert_eq!(stage(&body("` c=1")), "escape");
+    assert_eq!(stage(&body("a=1`")), "escape");
+    assert_eq!(stage(&body("#[a=b]a=1")), "lexical");
+    assert_eq!(stage(&body("a=\"open")), "lexical");
+    // Each word or symbol where its rule does not reach.
+    for agent in [
+        "f main(){d{}x=1 k e{}}",
+        "f main(){a(c x=1)}",
+        "f main(){a(d{}k e{})}",
+        "f main(){a=$}",
+        "f g()>>C{}",
+        "f g()!>C{}",
+        "f (){}",
+        "E E{a case}",
+    ] {
+        assert_eq!(stage(agent), "parse", "{agent}");
+    }
+}
+
+#[test]
+fn accepted_but_not_canonical_text_says_the_same() {
+    for agent in ["f main(){a();}", "fn main(){a()}", "f main(){;a();;b()}"] {
+        let decoded = decode(agent).unwrap_or_else(|e| panic!("{agent}: {e}"));
+        assert_ne!(encode(&decoded.source).unwrap(), format!("{agent}\n"));
+    }
+}
+
+#[test]
+fn errors_are_placed_in_the_agent_text() {
+    let agent = "f main(){\nc s=\"ñ\" c x:Bool=s}";
+    let errors = check_agent(agent).unwrap_err();
+    let first = &errors[0];
+    let column = agent.lines().nth(1).unwrap().chars().position(|c| c == 'B');
+    assert_eq!((first.stage, first.line), ("analyze", 2), "{first}");
+    // At `s`, not where the longer human spelling would put it.
+    assert_eq!(first.column, column.unwrap() + "Bool=".len() + 1, "{first}");
+    let parse = decode("f main(){\nc x=)}").unwrap_err();
+    assert_eq!((parse.stage, parse.line, parse.column), ("parse", 2, 5));
+    assert!(check_agent("f main(){c x=1 print(x)}").is_ok());
+}
+
+#[test]
+fn deep_nesting_and_comments_in_interpolations_are_refused() {
+    let deep = body(&format!("a={}1{}", "(".repeat(80), ")".repeat(80)));
+    assert_eq!(stage(&deep), "limit");
+    assert_eq!(stage(&body("print(\"\\(a // b\n)\")")), "limit");
+}
+
+/// C7: damaged canonical text never panics, and whatever is still accepted has
+/// a canonical form that says the same.
+#[test]
+fn damaged_text_is_refused_or_says_something() {
+    const PIECES: [&str; 24] = [
+        ";", "`", "$", "#", "<", ">", "^", "?", "!", "c", "d", "k", "f", "E", "{", "}", "(", ")",
+        ":", "=", " ", "\n", "case ", "//x\n",
+    ];
+    let mut random = 0x2545_f491_4f6c_dd1d_u64;
+    let mut below = move |limit: usize| {
+        random ^= random << 13;
+        random ^= random >> 7;
+        random ^= random << 17;
+        (random % limit as u64) as usize
+    };
+    let texts: Vec<String> = corpus()
+        .iter()
+        .filter_map(|(_, text)| encode(text).ok())
+        .collect();
+    let mut accepted = 0;
+    for round in 0..20_000 {
+        let mut text: Vec<char> = texts[round % texts.len()].chars().collect();
+        for _ in 0..=below(3) {
+            let at = below(text.len());
+            match below(3) {
+                0 => drop(text.remove(at)),
+                1 => drop(text.splice(at..at, PIECES[below(PIECES.len())].chars())),
+                _ => drop(text.splice(at..=at, PIECES[below(PIECES.len())].chars())),
+            }
+        }
+        let damaged: String = text.into_iter().collect();
+        let Ok(decoded) = decode(&damaged) else {
+            continue;
+        };
+        accepted += 1;
+        let canonical = encode(&decoded.source).unwrap_or_else(|e| panic!("{damaged}\n{e}"));
+        let again = decode(&canonical).unwrap();
+        check(&decoded.source, &again.source).unwrap_or_else(|e| panic!("{damaged}\n{e}"));
+    }
+    assert!(accepted > 0);
+}
