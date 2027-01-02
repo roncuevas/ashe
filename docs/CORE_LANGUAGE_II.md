@@ -46,7 +46,7 @@ Deferred and out of this line: the Ashe Source, Compact, Semantic, and Context a
 ### 1.3 Findings that correct or qualify the documents
 
 - **Ownership modes on parameters are implemented.** `SYNTAX.md` said they were not. A probe with `borrow mutable Array<Int>` and `own Array<Int>` parameters runs correctly (Appendix A, `ownership_params`). The statement has been corrected.
-- **Closures appear as valid syntax but are not implemented.** The closures section in `SYNTAX.md` is now labeled as a proposal.
+- **Closures appear as valid syntax but are not implemented.** The closures section in `SYNTAX.md` was then labeled as a proposal; on 2027-01-01 the direction was approved (still not implemented).
 - **`LANGUAGE_OVERVIEW.md` marks `Set` and `Dictionary` as design sketches,** which is accurate. The audit confirms they are absent.
 - **Typed `throws` exists, typed catch does not.** `throws MyError` with an enum error type is implemented (`SEMANTICS.md:3`). The catch binding is untyped and receives rendered text (`STATUS.md:89`, `SYNTAX.md`).
 - **`Std.Collections` is two functions** (`crates/ashe-loader/std/Collections.ashe`, 10 lines; moved from `crates/ashe-cli/std/` in PR #73): `isEmpty` and `first`, both over `Array<T>`. The bundled-standard-library mechanism works, but it does not yet provide any collection type.
@@ -92,7 +92,7 @@ Deferred and out of this line: the Ashe Source, Compact, Semantic, and Context a
 | 22 | `Int8…Int64`, `UInt8…UInt64`, `UInt` | X | `uint8`: "unknown type `UInt8`"; IR `Type` has none | CORE-2A |
 | 23 | `Float32` | X | `float32`: "unknown type `Float32`" | CORE-2B |
 | 24 | `Bytes` | X | V0.8_A_DATA_BOUNDARY.md:29; V0.9_IO0_PROVIDER_CONTRACT.md:73 | Independent public type is a design direction; public surface remains open. Cross-component contracts must be integrated in main (§15) |
-| 25 | Closures | X | `closure`, `map_closure` rejected | SYNTAX §Closures is a proposal |
+| 25 | Closures | X | `closure`, `map_closure` rejected | Approved 2027-01-01 (#241), not implemented; see SYNTAX §Closures |
 | 26 | Closure capture rules | D | MEMORY_MODEL.md "not yet decided" | Task captures are analyzed (`Analysis::task_captures`) |
 | 27 | Iteration | P | `for_in`; ranges (`range_half`) | No `Iterator` protocol |
 | 28 | Borrowing of fields/elements (mutation) | X | `field_index_write`, `borrow_mut_field` | Whole-local borrows implemented (`ownership_params`) |
@@ -380,6 +380,13 @@ fn same<T: Equatable>(left: T, right: T) -> Bool {
 
 `Hashable` is builtin, so there is no `protocol Hashable` declaration in source. The conformance is explicit and derived.
 
+**Properties (CORE-4), approved 2027-01-01 (#241), not implemented:** stored fields take `var`
+(mutable, subject to the owner's mutability) or `const`; `var name: T { ... }` is computed at run
+time; `const name: T { ... }` is allowed only when known at compile time, which needs a
+constant-evaluation design that does not exist yet. The examples below use today's bare fields,
+whose future is open. Rules and open points:
+[`CORE_EXPRESSIONS_DESIGN.md` §5.5](CORE_EXPRESSIONS_DESIGN.md#55-stored-and-computed-properties-p4).
+
 **Methods and `mutating fn` (CORE-4):**
 
 ```ashe
@@ -454,7 +461,7 @@ const label = switch light {
 const doubled = values.map({ (value: Int) -> Int in value * 2 })
 ```
 
-The `$0` shorthand in the earlier sketch is not adopted (decision 8).
+The `$0` shorthand was not adopted at first; decision 8 was amended on 2027-01-01 and it is now approved (not implemented).
 
 **`defer` (CORE-12):**
 
@@ -550,7 +557,7 @@ Each stage is a finite slice with its own acceptance criteria (§12). Structural
 | **CORE-2A** | Fixed-width integers: `Int8…Int64`, `UInt8…UInt64`, `UInt`; compatibility with `Int`. | CORE-1 |
 | **CORE-2B** | `Float32`; `%`; `checkedRemainder`; float special values and precision rules. | CORE-2A for integer conversions |
 | **CORE-3** | Generic `struct` and `enum` declarations, monomorphized. Evaluate and decide the `Result` generalization. | CORE-1, CORE-2A |
-| **CORE-4** | Protocol method requirements, `Self`, `mutating fn`, methods in `struct`/`enum` bodies, static dispatch only. | CORE-3 |
+| **CORE-4** | Protocol method requirements, `Self`, `mutating fn`, methods in `struct`/`enum` bodies, static dispatch only; stored `var`/`const` fields and computed properties ([approved 2027-01-01](CORE_EXPRESSIONS_DESIGN.md#55-stored-and-computed-properties-p4), design pending). | CORE-3 |
 | **CORE-5** | Builtin `Hashable` (derived, explicit conformance); prelude design; `Set` and `Dictionary` in `Std.Collections`, internal until CORE-10a. | CORE-4 |
 | **CORE-6** | Typed catch, opt-in, compatibility-preserving. | CORE-1; independent of CORE-3 to CORE-5 |
 | **CORE-7** | `switch` as an expression with `case PATTERN:` branches. | CORE-1 |
@@ -614,9 +621,9 @@ Approved by the owner on 2026-12-23. Status column: **Approved** (as recommended
 | 6 | `Bytes` | Public independent type; may use `Array<UInt8>` internally provisionally; no layout/ABI commitment or permanent public typealias | Modified |
 | 7 | Typed catch | Untyped `catch error` unchanged; typed catch opt-in and additive; must match the single failure type; ambiguous bodies rejected | Modified (inference rule replaced for compatibility) |
 | 7a | Typed catch spelling | Not yet decided. Candidate: `catch error: ParseError` | Pending |
-| 8 | Closure syntax | Keep `{ (value: Int) -> Int in … }`; no `$0` in v1 | Approved |
+| 8 | Closure syntax | `{ (value: Int) -> Int in … }`, named parameters, `$n`, `fn` literals, contextual typing and trailing closures ([design](CORE_EXPRESSIONS_DESIGN.md#4-braces-closures-and-blocks-d1)); not implemented. Amended 2027-01-01 (#241); the original decision excluded `$0` from v1 | Modified |
 | 9 | Closure capture default | Borrow-only capture in stage 2 until an escape rule is proven | Approved |
-| 10 | `switch` expression | One expression per branch; `default:` required unless patterns are exhaustive | Approved |
+| 10 | `switch` expression | A branch takes several statements and its value is the final expression; `default:` required unless patterns are exhaustive; not implemented. Amended 2027-01-01 (#241); the original decision allowed one expression per branch | Modified |
 | 11 | `defer` and suspension | No `await` inside `defer` in v1 | Approved |
 | 12 | Receiver model | Swift-style `mutating fn` with implicit receiver; lowered internally to `borrow mutable self`; read methods borrow the receiver | Modified (from explicit `borrow mutable self` to implicit `mutating fn`) |
 | 13 | Remainder `%` | Trap semantics like division; `checkedRemainder` returns `Result` | Direction approved; implemented (`ce25237`) before the unary-minus change, whose interaction with `%` is specified in [the A1 specification](research/A1_UNARY_PRECEDENCE_SPEC.md) |

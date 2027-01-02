@@ -1,0 +1,12 @@
+# Standalone research tool for docs/CORE_EXPRESSIONS_PLAN.md §3; not a workspace member.
+[package]
+name = "linebreak-audit"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ashe-lexer = { path = "../../../../crates/ashe-lexer" }
+ashe-parser = { path = "../../../../crates/ashe-parser" }
+
+[workspace]
