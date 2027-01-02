@@ -34,17 +34,18 @@ fixture.
 
 | Files | Allocation calls, before → after | Cumulative requested bytes | Process RSS p50 | Latency p50 |
 | ---: | ---: | ---: | ---: | ---: |
-| 10 | 2,596 → 2,372 (−8.6%) | 414,147 → 383,365 (−7.4%) | 3.23 → 3.14 MiB | 0.683 → 0.699 ms |
-| 100 | 25,748 → 23,544 (−8.6%) | 3,885,494 → 3,582,642 (−7.8%) | 5.89 → 5.53 MiB | 3.683 → 3.588 ms |
-| 1,000 | 264,069 → 242,065 (−8.3%) | 39,082,965 → 36,059,413 (−7.7%) | 29.81 → 26.81 MiB | 41.23 → 46.12 ms |
-| 10,000 | 2,707,525 → 2,487,521 (−8.1%) | 425,754,884 → 395,524,332 (−7.1%) | 263.72 → 230.69 MiB | 726.81 → 602.41 ms |
+| 10 | 2,596 → 2,372 (−8.6%) | 414,147 → 383,365 (−7.4%) | 3.23 → 3.16 MiB | 0.721 → 0.844 ms |
+| 100 | 25,748 → 23,544 (−8.6%) | 3,885,494 → 3,582,642 (−7.8%) | 5.89 → 5.53 MiB | 5.069 → 4.977 ms |
+| 1,000 | 264,069 → 242,065 (−8.3%) | 39,082,965 → 36,059,413 (−7.7%) | 30.02 → 26.81 MiB | 48.83 → 47.40 ms |
+| 10,000 | 2,707,525 → 2,487,521 (−8.1%) | 425,754,884 → 395,524,332 (−7.1%) | 262.64 → 230.03 MiB | 595.18 → 533.69 ms |
 
 Allocation and requested-byte reductions are deterministic for these exact
 fixtures. The paired 95% bootstrap intervals for RSS deltas exclude zero at
 all sizes. Latency is not claimed as an improvement: the paired median
-intervals include zero at every size, and the 10,000-file p95 rose from 1.45 s
-to 1.61 s in this small sample. These process measurements do not establish
-live, retained or per-phase memory.
+intervals include zero at every size. At 10,000 files the p95 was 1.31 s
+before and 1.23 s after, but this small sample does not establish a tail-latency
+benefit. These process measurements do not establish live, retained or
+per-phase memory.
 
 ## Updated baseline and phase profile
 
@@ -143,7 +144,8 @@ two revisions):
 RUSTUP_TOOLCHAIN=1.100.1 python3 benchmarks/query-infra/allocations.py \
   --baseline-bin /private/tmp/ashe-u11-before-target/release/allocation_probe \
   --candidate-bin /private/tmp/ashe-u11-after-target/release/allocation_probe \
-  --baseline-tree /private/tmp/Ashe-U11-baseline --candidate-tree . \
+  --baseline-tree /private/tmp/Ashe-U11-baseline \
+  --candidate-tree /private/tmp/Ashe-U11-package-before \
   --baseline-revision 156266f3717d6c61cfc6bca944e2be4357419ad6 \
   --candidate-revision a8491af6295b86e886820df8c8dab0535873252d \
   --sizes 10,100,1000,10000 --declarations 4 --operations package-symbols \
@@ -163,7 +165,7 @@ RUSTUP_TOOLCHAIN=1.100.1 python3 benchmarks/package-probes/run.py \
 
 | Artifact | SHA-256 |
 | --- | --- |
-| [`round11-package-symbols-rust11001.json`](../../benchmarks/results/round11-package-symbols-rust11001.json) | `db7abb4a8363bb380a053a5f8140813892ff7b528011aa6f0292d840efebe66c` |
+| [`round11-package-symbols-rust11001.json`](../../benchmarks/results/round11-package-symbols-rust11001.json) | `57c89ab48843105c53b7692230625509a724a623b70ea53bd070e17f926a47ad` |
 | [`round11-cycle-state-rust11001.json`](../../benchmarks/results/round11-cycle-state-rust11001.json) | `a9e16cf8a3b09a45f6c594e9fa7f75a3597fd2461d1917f313ac478d96d5f8f8` |
 | [`round11-package-graph-baseline-rust11001.json`](../../benchmarks/results/round11-package-graph-baseline-rust11001.json) | `7ddc0a053add681265a92ff3459bc53d768b0e53c819a87ce6ad1d5ff00c47ea` |
 | [`round11-loader-reserve-rejected-rust11001.json`](../../benchmarks/results/round11-loader-reserve-rejected-rust11001.json) | `4a70d18f895b548c97397d8fc3a30a3ee3d7e7b9b40084063c75fccb0e1021a6` |
