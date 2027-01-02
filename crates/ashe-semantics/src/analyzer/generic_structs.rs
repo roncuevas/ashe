@@ -92,6 +92,8 @@ pub(super) struct GenericStructs {
     pub(super) failures: usize,
     /// Test hook: production uses [`MAX_UNIQUE_INSTANCES`].
     pub(super) unique_instance_limit: usize,
+    /// Test hook: production uses [`MAX_SUBSTITUTION_WORK`] for every context.
+    pub(super) substitution_work_limit: usize,
 }
 
 impl Default for GenericStructs {
@@ -105,6 +107,7 @@ impl Default for GenericStructs {
             exhausted: false,
             failures: 0,
             unique_instance_limit: MAX_UNIQUE_INSTANCES,
+            substitution_work_limit: MAX_SUBSTITUTION_WORK,
         }
     }
 }
@@ -125,7 +128,7 @@ impl GenericStructs {
 
     fn begin_context(&mut self) {
         self.context_instances = 0;
-        self.substitution_budget = MAX_SUBSTITUTION_WORK;
+        self.substitution_budget = self.substitution_work_limit;
         self.exhausted = false;
     }
 

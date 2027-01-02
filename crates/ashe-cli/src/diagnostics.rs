@@ -241,6 +241,7 @@ fn semantic_diagnostic(path: &Path, error: &SemanticError) -> Diagnostic {
         SemanticErrorKind::DuplicateStructField(_) => "semantic.duplicate_struct_field",
         SemanticErrorKind::UnknownStruct(_) => "semantic.unknown_struct",
         SemanticErrorKind::UnknownStructField { .. } => "semantic.unknown_struct_field",
+        SemanticErrorKind::GenericFieldUnsupported { .. } => "semantic.generic_field_unsupported",
         SemanticErrorKind::DuplicateStructInitializerField(_) => {
             "semantic.duplicate_struct_initializer_field"
         }
