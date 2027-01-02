@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
 use ashe_modules::ModuleSource;
-use ashe_query::{Facts, ReferenceQuery, Snapshot};
+use ashe_query::{Facts, ReferenceQuery, Snapshot, package_symbols};
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static ALLOCATIONS: AtomicU64 = AtomicU64::new(0);
@@ -59,42 +59,58 @@ fn main() {
     let root = args
         .next()
         .map(PathBuf::from)
-        .expect("usage: allocation_probe <package-root> <symbols|references>");
+        .expect("usage: allocation_probe <package-root> <symbols|references|package-symbols>");
     let operation = args
         .next()
         .and_then(|value| value.into_string().ok())
         .expect("operation is UTF-8");
     assert!(args.next().is_none(), "unexpected extra argument");
 
-    let facts = match operation.as_str() {
-        "symbols" => Facts::default(),
-        "references" => Facts {
-            references: true,
-            ..Facts::default()
-        },
-        _ => panic!("operation must be symbols or references"),
-    };
     let generated = |_: &Path, _: &str| Ok(Vec::<ModuleSource>::new());
-    let snapshot = match Snapshot::load(&root, &generated, facts) {
-        Ok(snapshot) => snapshot,
-        Err(_) => panic!("fixture snapshot loads"),
+    let (answer, snapshot, elapsed_ns) = if operation == "package-symbols" {
+        ALLOCATIONS.store(0, Ordering::Relaxed);
+        REQUESTED_BYTES.store(0, Ordering::Relaxed);
+        ACTIVE.store(true, Ordering::Relaxed);
+        let started = Instant::now();
+        let records = match package_symbols(&root, &generated) {
+            Ok(records) => records,
+            Err(_) => panic!("fixture package symbols resolve"),
+        };
+        let elapsed_ns = started.elapsed().as_nanos();
+        ACTIVE.store(false, Ordering::Relaxed);
+        (Answer::Symbols(records), None, elapsed_ns)
+    } else {
+        let facts = match operation.as_str() {
+            "symbols" => Facts::default(),
+            "references" => Facts {
+                references: true,
+                ..Facts::default()
+            },
+            _ => panic!("operation must be symbols, references, or package-symbols"),
+        };
+        let snapshot = match Snapshot::load(&root, &generated, facts) {
+            Ok(snapshot) => snapshot,
+            Err(_) => panic!("fixture snapshot loads"),
+        };
+        ALLOCATIONS.store(0, Ordering::Relaxed);
+        REQUESTED_BYTES.store(0, Ordering::Relaxed);
+        ACTIVE.store(true, Ordering::Relaxed);
+        let started = Instant::now();
+        let answer = match operation.as_str() {
+            "symbols" => Answer::Symbols(snapshot.symbols()),
+            "references" => {
+                let query = ReferenceQuery::Symbol("Root.file00000#function:symbol00000_00".to_owned());
+                match snapshot.references(&query) {
+                    Ok(references) => Answer::References(references),
+                    Err(_) => panic!("fixture symbol references resolve"),
+                }
+            }
+            _ => unreachable!(),
+        };
+        let elapsed_ns = started.elapsed().as_nanos();
+        ACTIVE.store(false, Ordering::Relaxed);
+        (answer, Some(snapshot), elapsed_ns)
     };
-    let query = ReferenceQuery::Symbol("Root.file00000#function:symbol00000_00".to_owned());
-
-    ALLOCATIONS.store(0, Ordering::Relaxed);
-    REQUESTED_BYTES.store(0, Ordering::Relaxed);
-    ACTIVE.store(true, Ordering::Relaxed);
-    let started = Instant::now();
-    let answer = match operation.as_str() {
-        "symbols" => Answer::Symbols(snapshot.symbols()),
-        "references" => match snapshot.references(&query) {
-            Ok(references) => Answer::References(references),
-            Err(_) => panic!("fixture symbol references resolve"),
-        },
-        _ => unreachable!(),
-    };
-    let elapsed_ns = started.elapsed().as_nanos();
-    ACTIVE.store(false, Ordering::Relaxed);
     let allocations = ALLOCATIONS.load(Ordering::Relaxed);
     let requested_bytes = REQUESTED_BYTES.load(Ordering::Relaxed);
     let (items, fingerprint, root_matches) = answer.fingerprint();
@@ -102,9 +118,13 @@ fn main() {
     let started = Instant::now();
     drop(answer);
     let answer_drop_ns = started.elapsed().as_nanos();
-    let started = Instant::now();
-    drop(snapshot);
-    let snapshot_drop_ns = started.elapsed().as_nanos();
+    let snapshot_drop_ns = if let Some(snapshot) = snapshot {
+        let started = Instant::now();
+        drop(snapshot);
+        started.elapsed().as_nanos()
+    } else {
+        0
+    };
 
     println!(
         "{{\"root_matches\":{root_matches},\"operation\":\"{}\",\"items\":{},\"fingerprint\":\"{fingerprint:016x}\",\"elapsed_ns\":{elapsed_ns},\"allocations\":{allocations},\"requested_bytes\":{requested_bytes},\"answer_drop_ns\":{answer_drop_ns},\"snapshot_drop_ns\":{snapshot_drop_ns}}}",

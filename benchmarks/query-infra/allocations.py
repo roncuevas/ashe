@@ -172,8 +172,8 @@ def main() -> int:
     operations = args.operations.split(",")
     if args.declarations <= 0 or args.pairs <= 0 or args.warmups < 0:
         parser.error("declarations and pairs must be positive; warmups must be non-negative")
-    if not set(operations) <= {"symbols", "references"}:
-        parser.error("operations must contain symbols and/or references")
+    if not set(operations) <= {"symbols", "references", "package-symbols"}:
+        parser.error("operations must contain symbols, references, and/or package-symbols")
 
     workloads: dict[str, object] = {}
     with tempfile.TemporaryDirectory(prefix="ashe-query-allocations-") as temporary:
@@ -181,7 +181,7 @@ def main() -> int:
             root = Path(temporary) / f"files-{files}"
             fixture_hash = write_fixture(root, files, args.declarations)
             for operation_index, operation in enumerate(operations):
-                expected_items = files * args.declarations if operation == "symbols" else 1
+                expected_items = 1 if operation == "references" else files * args.declarations
                 samples = compare(
                     args.baseline_bin,
                     args.candidate_bin,
@@ -216,19 +216,27 @@ def main() -> int:
             "warmups": args.warmups,
             "seed": args.seed,
             "fixture_creation_measured": False,
-            "allocator_scope": "query operation only; load happens before counters start",
-            "rss_scope": "isolated child process; includes snapshot load and query",
+            "allocator_scope_by_operation": {
+                "symbols": "query operation only; snapshot load happens before counters start",
+                "references": "query operation only; snapshot load happens before counters start",
+                "package-symbols": "package_symbols call including load, resolution, and semantic analysis",
+            },
+            "rss_scope": "isolated child process maximum; includes project loading and query work, not retained snapshot memory",
         },
         "trees": {
             "baseline": {
                 "revision": args.baseline_revision,
                 "binary_sha256": digest_file(args.baseline_bin),
+                "query_lib_sha256": digest_file(args.baseline_tree / "crates/ashe-query/src/lib.rs"),
+                "loader_graph_sources_sha256": digest_file(args.baseline_tree / "crates/ashe-loader/src/graph_sources.rs"),
                 "collect_sha256": digest_file(args.baseline_tree / "crates/ashe-query/src/collect.rs"),
                 "references_sha256": digest_file(args.baseline_tree / "crates/ashe-query/src/references.rs"),
             },
             "candidate": {
                 "revision": args.candidate_revision,
                 "binary_sha256": digest_file(args.candidate_bin),
+                "query_lib_sha256": digest_file(args.candidate_tree / "crates/ashe-query/src/lib.rs"),
+                "loader_graph_sources_sha256": digest_file(args.candidate_tree / "crates/ashe-loader/src/graph_sources.rs"),
                 "collect_sha256": digest_file(args.candidate_tree / "crates/ashe-query/src/collect.rs"),
                 "references_sha256": digest_file(args.candidate_tree / "crates/ashe-query/src/references.rs"),
             },
@@ -240,7 +248,8 @@ def main() -> int:
         "workloads": workloads,
         "limitations": [
             "requested bytes are cumulative allocator requests, not live or retained memory",
-            "RSS maximum includes fixture-independent process and snapshot-load memory; it is not query-only RSS",
+            "RSS maximum includes fixture-independent process and project-load memory; it is not query-only RSS",
+            "snapshot_drop_ns is zero for package-symbols because that API returns no snapshot",
             "p95 is descriptive for the recorded sample count and is not a statistical service guarantee",
         ],
     }

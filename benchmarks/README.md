@@ -127,6 +127,12 @@ allocator counters. `resource.getrusage` reports process maximum RSS, not
 snapshot-retained memory. These distinctions prevent comparing the metrics as
 though they described the same interval.
 
+Round 11 adds `package-symbols`, whose counters include project loading,
+resolution and analysis. It also records the source hash for
+`ashe-loader/src/graph_sources.rs`. The controlled comparison, phase-profile
+baseline, discarded resolver hypotheses and raw SHA-256 values are in
+[`OPTIMIZATION_ROUND_11.md`](../docs/research/OPTIMIZATION_ROUND_11.md).
+
 The `types` workload uses typed generic initializers and `--metric type-batch`
 to compare repeated `Snapshot::types` queries. `--questions` selects how many
 files are queried in each batch (bounded by the root package's fixture files).

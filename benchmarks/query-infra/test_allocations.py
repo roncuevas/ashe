@@ -36,6 +36,16 @@ class ProbeTests(unittest.TestCase):
         )
         self.assertEqual(result["allocations"], 12)
 
+    def test_accepts_complete_package_symbol_query_metrics(self):
+        result = allocations.parse_probe(
+            0,
+            '{"root_matches":true,"operation":"package-symbols","items":30,"fingerprint":"abc",'
+            '"elapsed_ns":10,"allocations":12,"requested_bytes":120,"answer_drop_ns":3,"snapshot_drop_ns":0}\n',
+            "",
+            {"root_matches": True, "operation": "package-symbols", "items": 30},
+        )
+        self.assertEqual(result["snapshot_drop_ns"], 0)
+
     def test_rejects_changed_query_output_and_stderr(self):
         with self.assertRaisesRegex(RuntimeError, "items mismatch"):
             allocations.parse_probe(
