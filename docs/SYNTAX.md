@@ -250,7 +250,7 @@ The condition sees enclosing bindings, not names declared in the body. In the pr
 
 ## Closures
 
-Proposal only: closures are not implemented, and the syntax below is not accepted by the current compiler. Stage plan and open decisions are in [`CORE_LANGUAGE_II.md`](CORE_LANGUAGE_II.md).
+Approved direction, not implemented: the syntax below is not accepted by the current compiler. Grammar and inference rules are in [`CORE_EXPRESSIONS_DESIGN.md`](CORE_EXPRESSIONS_DESIGN.md#4-braces-closures-and-blocks-d1); the stage plan is in [`CORE_LANGUAGE_II.md`](CORE_LANGUAGE_II.md).
 
 ```ashe
 const values = [1, 2, 3]
@@ -338,3 +338,19 @@ package MyProject {
 ```
 
 The manifest grammar and dependency source model remain to be implemented.
+
+## Approved, not implemented
+
+Decided on 2027-01-01 (#241); the current compiler does not follow these yet. Details in
+[`CORE_EXPRESSIONS_DESIGN.md`](CORE_EXPRESSIONS_DESIGN.md).
+
+- An operator does not continue an expression across lines outside parentheses; leading-dot
+  chains do.
+- `{ ... }` is a block value or statement; closures as above, `fn(x: Int) -> Int { ... }` and
+  trailing closures.
+- `if` and `switch` produce values; `switch` branches take several statements.
+- A function body returns its final expression.
+- Struct fields are declared `var name: T` (mutable) or `const name: T` (fixed after
+  initialization).
+- `var name: T { ... }` declares a read-only property computed at run time;
+  `const name: T { ... }` one whose value is known at compile time.

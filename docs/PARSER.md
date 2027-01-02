@@ -27,3 +27,9 @@ Switch branches use `case PATTERN:` and have unbraced bodies ending at the next 
 The AST crate does not depend on the lexer or LLVM. The parser depends on the AST and lexer crates; it preserves source spans and returns lexical or source-located syntax errors.
 
 Generic type parameters may have one or more protocol constraints separated by `&`, such as `fn compare<T: Equatable & Identifiable>(left: T, right: T)`. Protocol declarations accept get-only property requirements in the form `var name: Type { get }`. The parser records constraints and requirements in source order; semantic analysis checks every constraint. This is static constraint composition, not a protocol value or dynamic dispatch.
+
+## Approved, not implemented: line breaks
+
+Decided on 2027-01-01 (#241). Today line breaks have no meaning. The approved rule makes them
+end statements outside parentheses, with leading-dot chains as the only line-start
+continuation: [`CORE_EXPRESSIONS_DESIGN.md` §3](CORE_EXPRESSIONS_DESIGN.md#3-line-breaks-d2).
