@@ -1,25 +1,52 @@
-//! AI-5.2c: every source goes through G1-complete and back.
+//! AI-5.2c: every source goes through G1-complete, with and without the
+//! additions of G1.1-E, and back.
 
 mod common;
 
-use ashe_representations::{Steps, check, check_agent, decode, encode, print};
+use ashe_representations::{Decoded, Diagnostic, Form, Refusal, Steps, check, print};
 use common::corpus;
+
+const BASE: Form = form(false, false);
+
+/// G1-complete, and what G1.1-E adds, each on its own and together.
+const FORMS: [Form; 4] = [BASE, form(true, false), form(false, true), form(true, true)];
+
+const fn form(ends: bool, closers: bool) -> Form {
+    Form { ends, closers }
+}
+
+fn encode(source: &str) -> Result<String, Refusal> {
+    ashe_representations::encode(source, BASE)
+}
+
+fn decode(agent: &str) -> Result<Decoded, Diagnostic> {
+    ashe_representations::decode(agent, BASE)
+}
+
+fn check_agent(agent: &str, steps: Steps) -> Result<(), Vec<Diagnostic>> {
+    ashe_representations::check_agent(agent, BASE, steps)
+}
 
 #[test]
 fn every_source_goes_both_ways() {
     let mut failures = Vec::new();
     let corpus = corpus();
     assert!(corpus.len() >= 90, "only {} sources found", corpus.len());
-    for (path, text) in &corpus {
+    for (form, (path, text)) in FORMS
+        .iter()
+        .flat_map(|&form| corpus.iter().map(move |source| (form, source)))
+    {
+        let encode = |source: &str| ashe_representations::encode(source, form);
         // C1: `encode` returns only what decodes to the same program.
         let agent = match encode(text) {
             Ok(agent) => agent,
             Err(refusal) => {
-                failures.push(format!("{path}: {refusal}"));
+                failures.push(format!("{path} {form:?}: {refusal}"));
                 continue;
             }
         };
-        let decoded = decode(&agent).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let decoded =
+            ashe_representations::decode(&agent, form).unwrap_or_else(|e| panic!("{path}: {e}"));
         check(text, &decoded.source).unwrap_or_else(|e| panic!("{path}: {e}"));
         // C2: agent to human and back gives the same bytes.
         let human = print(&decoded.source).unwrap_or_else(|e| panic!("{path}: {e}"));
@@ -165,31 +192,36 @@ fn damaged_text_is_refused_or_says_something() {
         random ^= random << 17;
         (random % limit as u64) as usize
     };
-    let texts: Vec<String> = corpus()
-        .iter()
-        .filter_map(|(_, text)| encode(text).ok())
-        .collect();
-    let mut accepted = 0;
-    for round in 0..20_000 {
-        let mut text: Vec<char> = texts[round % texts.len()].chars().collect();
-        for _ in 0..=below(3) {
-            let at = below(text.len());
-            match below(3) {
-                0 => drop(text.remove(at)),
-                1 => drop(text.splice(at..at, PIECES[below(PIECES.len())].chars())),
-                _ => drop(text.splice(at..=at, PIECES[below(PIECES.len())].chars())),
+    let corpus = corpus();
+    for form in FORMS {
+        let encode = |source: &str| ashe_representations::encode(source, form);
+        let decode = |agent: &str| ashe_representations::decode(agent, form);
+        let texts: Vec<String> = corpus
+            .iter()
+            .filter_map(|(_, text)| encode(text).ok())
+            .collect();
+        let mut accepted = 0;
+        for round in 0..20_000 {
+            let mut text: Vec<char> = texts[round % texts.len()].chars().collect();
+            for _ in 0..=below(3) {
+                let at = below(text.len());
+                match below(3) {
+                    0 => drop(text.remove(at)),
+                    1 => drop(text.splice(at..at, PIECES[below(PIECES.len())].chars())),
+                    _ => drop(text.splice(at..=at, PIECES[below(PIECES.len())].chars())),
+                }
             }
+            let damaged: String = text.into_iter().collect();
+            let Ok(decoded) = decode(&damaged) else {
+                continue;
+            };
+            accepted += 1;
+            let canonical = encode(&decoded.source).unwrap_or_else(|e| panic!("{damaged}\n{e}"));
+            let again = decode(&canonical).unwrap();
+            check(&decoded.source, &again.source).unwrap_or_else(|e| panic!("{damaged}\n{e}"));
         }
-        let damaged: String = text.into_iter().collect();
-        let Ok(decoded) = decode(&damaged) else {
-            continue;
-        };
-        accepted += 1;
-        let canonical = encode(&decoded.source).unwrap_or_else(|e| panic!("{damaged}\n{e}"));
-        let again = decode(&canonical).unwrap();
-        check(&decoded.source, &again.source).unwrap_or_else(|e| panic!("{damaged}\n{e}"));
+        assert!(accepted > 0, "{form:?}");
     }
-    assert!(accepted > 0);
 }
 
 /// The map of positions, everywhere in every canonical text: what both write
@@ -198,11 +230,14 @@ fn damaged_text_is_refused_or_says_something() {
 #[test]
 fn positions_are_carried_everywhere() {
     use ashe_lexer::{PieceKind, TokenKind, lex_lossless};
-    for (path, text) in corpus() {
-        let agent = encode(&text).unwrap();
+    for (form, (path, text)) in FORMS
+        .iter()
+        .flat_map(|&form| corpus().into_iter().map(move |source| (form, source)))
+    {
+        let agent = ashe_representations::encode(&text, form).unwrap();
         // With and without the line break that ends the canonical text.
         for agent in [agent.as_str(), agent.trim_end()] {
-            let decoded = decode(agent).unwrap();
+            let decoded = ashe_representations::decode(agent, form).unwrap();
             let source = decoded.source.as_str();
             let mut last = 0;
             for offset in 0..=source.len() {
@@ -259,20 +294,23 @@ fn a_comment_anywhere_is_carried() {
                     continue;
                 }
                 accepted += 1;
-                let agent = match encode(&text) {
-                    Ok(agent) => agent,
-                    Err(refusal) => {
-                        let at: String = after.chars().take(12).collect();
-                        refused.insert(format!("before {at:?}: {refusal}"));
-                        continue;
-                    }
-                };
-                // Tokens, comments and their owners, nodes and AST; the parent
-                // of each node; and the same canonical bytes again.
-                let decoded = decode(&agent).unwrap();
-                check(&text, &decoded.source).unwrap();
-                assert_eq!(nodes(&text), nodes(&decoded.source), "{agent}");
-                assert_eq!(encode(&decoded.source).unwrap(), agent);
+                for form in FORMS {
+                    let encode = |source: &str| ashe_representations::encode(source, form);
+                    let agent = match encode(&text) {
+                        Ok(agent) => agent,
+                        Err(refusal) => {
+                            let at: String = after.chars().take(12).collect();
+                            refused.insert(format!("{form:?} before {at:?}: {refusal}"));
+                            continue;
+                        }
+                    };
+                    // Tokens, comments and their owners, nodes and AST; the
+                    // parent of each node; and the same canonical bytes again.
+                    let decoded = ashe_representations::decode(&agent, form).unwrap();
+                    check(&text, &decoded.source).unwrap();
+                    assert_eq!(nodes(&text), nodes(&decoded.source), "{agent}");
+                    assert_eq!(encode(&decoded.source).unwrap(), agent);
+                }
             }
         }
     }

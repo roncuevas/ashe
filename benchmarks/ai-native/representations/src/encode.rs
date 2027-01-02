@@ -1,11 +1,13 @@
 //! The canonical text of a form: the compact layout of the Ashe tokens with the
-//! spellings of G1-complete.
+//! spellings of G1-complete, and the terminators and closing names the form asks
+//! for.
 
 use std::collections::HashSet;
 
 use ashe_lexer::{PieceKind, TokenKind, lex_lossless};
+use ashe_parser::NodeKind;
 
-use crate::codec::decode;
+use crate::codec::{Form, decode, ends};
 use crate::g1c::{Next, State, reserved, spelling};
 use crate::layout::Text;
 use crate::source::{Source, optional_comma};
@@ -46,15 +48,21 @@ impl Writer {
     }
 }
 
-/// The canonical agent text: the compact layout with the spellings of the form.
-fn render(source: &Source<'_>) -> String {
+/// The canonical agent text of `source`.
+fn render(source: &Source<'_>, form: Form) -> String {
+    // Where a `;` follows the last token of a statement.
+    let terminated: HashSet<usize> = source
+        .index
+        .nodes()
+        .iter()
+        .filter(|node| form.ends && ends(node.kind))
+        .map(|node| node.range.end)
+        .collect();
     let bare: HashSet<usize> = source
         .index
         .nodes()
         .iter()
-        .filter(|node| {
-            node.kind == ashe_parser::NodeKind::Return && node.range.end - node.range.start == 6
-        })
+        .filter(|node| node.kind == NodeKind::Return && node.range.end - node.range.start == 6)
         .map(|node| node.range.start)
         .collect();
     let written: Vec<usize> = (0..source.tokens.len())
@@ -92,7 +100,7 @@ fn render(source: &Source<'_>) -> String {
         let lexed = lexed(word);
         let misread =
             |state: &State| lexed.is_some_and(|l| state.read(l, word, next) != (kind, None));
-        if misread(&state) && spelling(kind).is_some() {
+        if !form.ends && misread(&state) && spelling(kind).is_some() {
             out.word(";", None);
             state.separator();
         }
@@ -115,14 +123,20 @@ fn render(source: &Source<'_>) -> String {
             out.word(word, float.then_some(true).or(joined.then_some(false)));
         }
         state.advance(kind, token_at.text, next);
-        let ends = token(nth + 1).is_none_or(|following| {
+        let closed = token(nth + 1).is_none_or(|following| {
             matches!(following.kind, TokenKind::RightBrace | TokenKind::Case)
                 || following.text == "default"
                     && token(nth + 2).is_some_and(|after| after.kind == TokenKind::Colon)
         });
-        if bare.contains(&token_at.span.start) && !ends {
+        let bare = !form.ends && bare.contains(&token_at.span.start) && !closed;
+        if bare || terminated.contains(&token_at.span.end) {
             out.word(";", None);
             state.separator();
+        }
+        if form.closers
+            && let Some(name) = state.take_closer()
+        {
+            out.word(&name, None);
         }
     }
     out.text.comments(&source.rest, false);
@@ -130,11 +144,11 @@ fn render(source: &Source<'_>) -> String {
     out.text.0
 }
 
-/// G1-complete for `input`, returned only if decoding it says what `input` says.
-pub fn encode(input: &str) -> Result<String, Refusal> {
+/// `form` of `input`, returned only if decoding it says what `input` says.
+pub fn encode(input: &str, form: Form) -> Result<String, Refusal> {
     let source = Source::read(input)?;
-    let agent = render(&source);
-    let decoded = decode(&agent).map_err(Refusal::Agent)?;
+    let agent = render(&source, form);
+    let decoded = decode(&agent, form).map_err(Refusal::Agent)?;
     check::verify(source, &decoded.source)?;
     Ok(agent)
 }

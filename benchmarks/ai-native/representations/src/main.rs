@@ -1,20 +1,20 @@
 //! `print FILE`, `compact FILE`, `check FILE FILE`, `view FILE`,
 //! `apply FILE REQUEST`, `encode FILE`, `decode FILE`, `check-agent FILE` or
-//! `check-source FILE`, to stdout. Nothing is written to a file.
+//! `check-source FILE`, to stdout. `--ends` and `--closers` choose the form. Nothing is written to a file.
 
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
 use ashe_representations::{
-    Diagnostic, MAX_REQUEST, Outcome, Selection, Steps, apply, check, check_agent, check_source,
-    compact, decode, encode, print, view,
+    Diagnostic, Form, MAX_REQUEST, Outcome, Selection, Steps, apply, check, check_agent,
+    check_source, compact, decode, encode, print, view,
 };
 
 const USAGE: &str = "usage: print FILE | compact FILE | check ORIGINAL CONVERTED
        view FILE [--declaration NAME | --node ID --digest DIGEST]
        apply FILE REQUEST.json|-
-       encode FILE | decode FILE
-       check-agent FILE [--no-emit] | check-source FILE [--no-emit]";
+       encode FILE [--ends] [--closers] | decode FILE [--ends] [--closers]
+       check-agent FILE [--ends] [--closers] [--no-emit] | check-source FILE [--no-emit]";
 
 fn read(path: &str) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))
@@ -38,6 +38,18 @@ fn diagnose(path: &str, result: Result<(), Vec<Diagnostic>>) -> Result<String, S
         let lines: Vec<String> = errors.iter().map(|e| format!("{path}:{e}")).collect();
         lines.join("\n")
     })
+}
+
+fn form(flags: &[&str]) -> Result<Form, String> {
+    let mut form = Form::default();
+    for &flag in flags {
+        match flag {
+            "--ends" => form.ends = true,
+            "--closers" => form.closers = true,
+            _ => return Err(USAGE.into()),
+        }
+    }
+    Ok(form)
 }
 
 /// The output, and whether it is a success.
@@ -64,19 +76,24 @@ fn run(arguments: &[&str]) -> Result<(String, bool), String> {
             let applied = matches!(response.outcome, Outcome::Applied(_));
             return Ok((response.to_json(), applied));
         }
-        ["encode", path] => encode(&read(path)?).map_err(|e| format!("{path}: {e}"))?,
-        ["decode", path] => {
-            let agent = read(path)?;
-            let decoded = decode(&agent).map_err(|e| format!("{path}:{e}"))?;
+        ["encode", path, ref flags @ ..] => {
+            encode(&read(path)?, form(flags)?).map_err(|e| format!("{path}: {e}"))?
+        }
+        ["decode", path, ref flags @ ..] => {
+            let (agent, form) = (read(path)?, form(flags)?);
+            let decoded = decode(&agent, form).map_err(|e| format!("{path}:{e}"))?;
             // Accepted, and said (D15).
-            if encode(&decoded.source).is_ok_and(|canonical| canonical != agent) {
+            if encode(&decoded.source, form).is_ok_and(|canonical| canonical != agent) {
                 eprintln!("{path}: not the canonical text");
             }
             print(&decoded.source).map_err(|e| format!("{path}: {e}"))?
         }
-        ["check-agent", path] => diagnose(path, check_agent(&read(path)?, Steps::All))?,
-        ["check-agent", path, "--no-emit"] => {
-            diagnose(path, check_agent(&read(path)?, Steps::Check))?
+        ["check-agent", path, ref flags @ ..] => {
+            let (flags, steps) = match *flags {
+                [ref flags @ .., "--no-emit"] => (flags, Steps::Check),
+                ref flags => (flags, Steps::All),
+            };
+            diagnose(path, check_agent(&read(path)?, form(flags)?, steps))?
         }
         ["check-source", path] => diagnose(path, check_source(&read(path)?, Steps::All))?,
         ["check-source", path, "--no-emit"] => {

@@ -3,7 +3,8 @@
 //!
 //! The encoder and the decoder ask the same [`State`], so they cannot disagree.
 //! It keeps the open braces and their kind, whether it is in a signature, the
-//! depth of generic angles there and the previous token. It parses nothing.
+//! depth of generic angles there, the previous token and the name of the
+//! top-level declaration it is in. It parses nothing.
 
 use ashe_lexer::TokenKind;
 
@@ -106,6 +107,10 @@ pub(crate) struct State {
     /// A `case` or `default` of a switch waits for its `:`.
     label: bool,
     previous: Previous,
+    /// The name of the last top-level declaration whose body is not closed.
+    name: Option<String>,
+    /// That name, once its body has just closed.
+    closed: Option<String>,
 }
 
 impl State {
@@ -117,6 +122,8 @@ impl State {
             signature: None,
             label: false,
             previous: Previous::Start,
+            name: None,
+            closed: None,
         }
     }
 
@@ -204,6 +211,17 @@ impl State {
         self.previous = Previous::Separator;
     }
 
+    /// The name that closes the declaration whose body the last `}` closed
+    /// (G1.1-E). A `foreign` block and an expression body have none.
+    pub fn take_closer(&mut self) -> Option<String> {
+        self.closed.take()
+    }
+
+    /// The declaration whose body is still open.
+    pub fn open_declaration(&self) -> Option<&str> {
+        self.name.as_deref().filter(|_| !self.braces.is_empty())
+    }
+
     /// Takes an Ashe token.
     pub fn advance(&mut self, kind: TokenKind, text: &str, next: Next) {
         use TokenKind::*;
@@ -230,6 +248,10 @@ impl State {
                 if let Some((brace, parens)) = self.braces.pop() {
                     self.parens = parens;
                     previous = Previous::Closed(brace);
+                    let body = matches!(brace, Brace::Block | Brace::Enum | Brace::Fields);
+                    if body && self.braces.is_empty() {
+                        self.closed = self.name.take();
+                    }
                 }
                 self.signature = None;
             }
@@ -247,6 +269,15 @@ impl State {
             Colon if self.label && self.parens == 0 => {
                 self.label = false;
                 previous = Previous::Label;
+            }
+            Identifier
+                if self.braces.is_empty()
+                    && matches!(
+                        self.previous,
+                        Previous::Token(Fn | Enum | Struct | Protocol)
+                    ) =>
+            {
+                self.name = Some(text.to_owned());
             }
             _ => {}
         }
