@@ -221,7 +221,7 @@ The braces of `struct`, `protocol`, `enum` and `foreign` are not statement posit
 | C2 | Met for the canonical text of each, and with a comment in every gap between tokens of the two written case files |
 | C3 | Met: `spelling` is an exhaustive match, and the coverage test fails for a token or node kind no source uses |
 | C4 | **Met with an exception.** Every rule has a case it decides. A misplaced `;` is refused, but dropping a required one is not always: before `<` or `^`, or after a bare `<`, what is left is another valid text (`a=x;<y` and `a=x<y`) |
-| C5 | **Met with an exception.** Errors carry the step and a line and column of the agent text. A limit (nesting, #218) gives the line and column 1; a parse error names the parser's error, not a rule of the codec |
+| C5 | **Met with an exception.** Errors carry the step and a line and column of the agent text, and the map of positions is checked at every offset of every canonical text. A limit (nesting, #218) gives the line and column 1; a parse error names the parser's error, not a rule of the codec |
 | C6 | Met: 64 levels; #218 refused |
 | C7 | Met: 20,000 damaged texts, no panic, and every accepted one has a canonical form that says the same |
 | C8 | **Measured on the 85 sources that check**, not every corpus file: a mutant of one that already fails cannot be classified. The comparison with G1.1-E is 5.2c-2 |
@@ -250,7 +250,7 @@ Over the constructs the form writes differently, other-AST acceptances are 5.7 %
 
 macOS ARM64 under a load average near 5. Whole-process times on a shared machine: the paired ratios are the result, the absolute times are not. Both processes read their text into tokens, node index and tree and run analysis and lowering; only the candidate decodes first. The ratio is against this tool's reading of human source, not against `ashe check`.
 
-Both runs predate a later fix of diagnostic positions inside string literals, which adds one number per token to the decoder's position map. It was not measured again: the intervals are far from the budget.
+Both runs predate two later fixes of diagnostic positions, which make the decoder's position map hold one more number per token and an entry for each copied space, line break and comment. It was not measured again: the highest bound above is 1.15 against a budget of 1.5.
 
 Two measurements are kept:
 
