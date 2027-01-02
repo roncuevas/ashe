@@ -209,7 +209,7 @@ C8 measures how forgiving a grammar is to corruption. It says nothing about whic
 | `;` | Accepted only where the parsed program has a statement, member or declaration start next, or before `}`, `case` or `default:` | Refuses `<;a()`, which would read as `return a()`, without copying the parser's rules |
 | Generic `>` before the arrow or `=` | Written joined (`>>`, `>=`) and split by the decoder | As 3.2 says nothing is added |
 
-The `case` of an enum is also kept when a comment stands between it and the name, since without it the comment would change owner.
+**When an enum keeps `case`.** The canonical text omits it unless a comment, on its own line or at the end of one, stands between `case` and the name: the comment belongs inside that case, and without the keyword it would come to lead it. A comment before `case` keeps its owner either way and does not keep the word. The decoder accepts `case` written or omitted and never adds a second one; a `case` the rule would omit is accepted and reported as not canonical (D15).
 
 The braces of `struct`, `protocol`, `enum` and `foreign` are not statement positions, so a field named `c` is written as it is. The `}` of `unsafe { }` ends an operand, not a block.
 
@@ -217,16 +217,16 @@ The braces of `struct`, `protocol`, `enum` and `foreign` are not statement posit
 
 | | Result |
 |---|---|
-| C1 | Met: every source of the repository that parses, and the adversarial `tests/g1c.ashe` |
-| C2 | Met for the canonical text of each |
+| C1 | Met: the 99 tracked sources that parse, `tests/g1c.ashe` among them. The other 9 `.ashe` files are package manifests and fuzz inputs |
+| C2 | Met for the canonical text of each, and with a comment in every gap between tokens of the two written case files |
 | C3 | Met: `spelling` is an exhaustive match, and the coverage test fails for a token or node kind no source uses |
-| C4 | Met for the rules of G1-complete (`tests/codec.rs`) |
-| C5 | Met: rule or step, line and column of the agent text |
+| C4 | **Met with an exception.** Every rule has a case it decides. A misplaced `;` is refused, but dropping a required one is not always: before `<` or `^`, or after a bare `<`, what is left is another valid text (`a=x;<y` and `a=x<y`) |
+| C5 | **Met with an exception.** Errors carry the step and a line and column of the agent text. A limit (nesting, #218) gives the line and column 1; a parse error names the parser's error, not a rule of the codec |
 | C6 | Met: 64 levels; #218 refused |
 | C7 | Met: 20,000 damaged texts, no panic, and every accepted one has a canonical form that says the same |
-| C8 | Measured, below; the comparison with G1.1-E is 5.2c-2 |
-| C9 | Measured, below |
-| C10 | Met |
+| C8 | **Measured on the 85 sources that check**, not every corpus file: a mutant of one that already fails cannot be classified. The comparison with G1.1-E is 5.2c-2 |
+| C9 | Measured, below. The instructions measured omit two rules, both about rare text |
+| C10 | Met on the 85 sources that check and the two generated projects |
 
 **C8 [M].** 85 sources that check, every single-token deletion, duplication and swap ([table](../benchmarks/ai-native/results/ai5-2c-mutations-2027-01-01.md)):
 
@@ -238,7 +238,7 @@ The braces of `struct`, `protocol`, `enum` and `foreign` are not statement posit
 
 Over the constructs the form writes differently, other-AST acceptances are 5.8 % for human source and 5.6 % for G1-complete. **G1-complete takes this damage as Ashe does: no measurable benefit and no measurable cost.** No compiler panic was seen. None of this is an agent error rate.
 
-**C9 [M].** Source tokens against human, `cl100k` / `o200k` / Qwen: G1-complete −19.3 / −19.0 / −15.8 % on the 85 sources and −23.4 / −23.6 / −22.9 % on the generated XL project; minimal layout is within 0.9 points of it everywhere. The instructions of G1-complete are 149 tokens against 14 for minimal layout. They do not mention the escape of a name `E` or `f`, which no source outside the adversarial one needs.
+**C9 [M].** Source tokens against human, `cl100k` / `o200k` / Qwen: G1-complete −19.3 / −19.0 / −15.8 % on the 85 sources and −23.4 / −23.6 / −22.9 % on the generated XL project; minimal layout is within 0.9 points of it everywhere. The instructions of G1-complete are 149 tokens against 14 for minimal layout. They mention neither the escape of a name `E`, `f` or `k`, nor that `case` stays before a comment; no source outside the written cases needs either.
 
 **C10 [M].** `check-agent` against `check-source`, both with `--no-emit` (parsing, analysis and lowering; no code generation), 30 paired rounds ([data](../benchmarks/ai-native/results/ai5-2c-codec-2027-01-01.json)):
 
@@ -248,7 +248,16 @@ Over the constructs the form writes differently, other-AST acceptances are 5.8 %
 | L project | 1.06 [1.01, 1.09] | 1.04 [1.03, 1.04] |
 | XL project | 1.09 [1.06, 1.15] | 1.14 [1.14, 1.15] |
 
-macOS ARM64 under a load average near 5. Whole-process times on a shared machine: the paired ratios are the result, the absolute times are not.
+macOS ARM64 under a load average near 5. Whole-process times on a shared machine: the paired ratios are the result, the absolute times are not. Both processes read their text into tokens, node index and tree and run analysis and lowering; only the candidate decodes first. The ratio is against this tool's reading of human source, not against `ashe check`.
+
+Two measurements are kept:
+
+| File | Commands ran | Use |
+|---|---|---|
+| [`ai5-2c-codec-2027-01-01.json`](../benchmarks/ai-native/results/ai5-2c-codec-2027-01-01.json) | `--no-emit`, no code generation | **Valid for C10** |
+| [`ai5-2c-codec-2027-01-01-with-emission.json`](../benchmarks/ai-native/results/ai5-2c-codec-2027-01-01-with-emission.json) | Code emission included, load average near 15 | **Not valid for C10**: emission, shared by both sides, dilutes the ratio. Kept as the record of the first run |
+
+Their token counts, instruction counts and source hashes are identical, so C9 holds in both.
 
 ### What this leaves
 
