@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
 mod async_runtime;
+pub use async_runtime::requires_io_runtime;
 use async_runtime::*;
 
 use ashe_ir::Span;

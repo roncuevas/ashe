@@ -253,8 +253,7 @@ fn assert_sanitized_ir_execution(llvm_ir: &str, expected_stdout: &str) {
     let _llvm_file = BuiltFile(llvm_path.clone());
     let _c_file = BuiltFile(c_path.clone());
     fs::write(&llvm_path, instrumented_ir).expect("write sanitizer LLVM IR");
-    let uses_async_runtime = llvm_ir.contains("call ptr @ashe_io_queue_create")
-        || llvm_ir.contains("call i1 @ashe_io_prepare_park(ptr");
+    let uses_async_runtime = ashe_codegen_llvm::requires_io_runtime(llvm_ir);
     let uses_float64_text = llvm_ir.contains("call ptr @ashe_float64_text(");
     let uses_float32_text = llvm_ir.contains("call ptr @ashe_float32_text(");
     let needs_c_source = uses_async_runtime || uses_float64_text;

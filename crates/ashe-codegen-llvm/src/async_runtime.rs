@@ -4,6 +4,19 @@
 //! implementation is deliberately small and direct so it can be inlined; the
 //! synchronous-only module never emits this interface.
 
+/// Whether a module must be linked with the task runtime: it creates a task
+/// queue, parks on one, or has a coroutine `main` that the runtime drives. The
+/// interface below only defines helpers, so its mere presence does not count.
+pub fn requires_io_runtime(llvm_ir: &str) -> bool {
+    [
+        "call ptr @ashe_io_queue_create",
+        "call i1 @ashe_io_prepare_park(ptr",
+        "call i32 @ashe_io_wait_root()",
+    ]
+    .iter()
+    .any(|call| llvm_ir.contains(call))
+}
+
 pub(super) const FUTURE_IS_COMPLETE: &str = "@ashe_runtime_future_is_complete";
 pub(super) const FUTURE_POLL_ONCE: &str = "@ashe_runtime_future_poll_once";
 pub(super) const FUTURE_RESUME: &str = "@ashe_runtime_future_resume";
