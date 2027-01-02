@@ -28,6 +28,8 @@ const REJECTED: &[(&str, &str)] = &[
     ("const r = unsafe { const a = 1 }", BINDING),
     ("var r = unsafe { u() }", BINDING),
     ("const r = u()", BINDING),
+    // An annotation already reports the mismatch, and only that.
+    ("const r: Int = u()", "semantic.type_mismatch"),
     ("const r = print(1)", BINDING),
     ("const r = unsafe { if true { u() } }", BINDING),
     ("do { const r = try failing() } catch error {}", BINDING),
