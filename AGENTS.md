@@ -70,6 +70,7 @@ For compiler reuse, performance, tokenizer, or AI-facing tooling work, also read
 - Avoid unnecessary unsafe Rust. Any `unsafe` code requires a clear safety explanation.
 - Avoid global mutable compiler state.
 - Preserve cross-platform support for macOS Apple Silicon and Fedora Linux.
+- When you finish working in a dedicated worktree, remove that worktree and its build artifacts locally (such as its `target/` directory and temporary build outputs) as soon as they are no longer needed. Delete only the worktree and artifacts you created; never remove another agent's or the user's worktrees, uncommitted work, or shared caches.
 
 ## Modularization and file size
 - Review Rust source files above 1,000 lines, especially compiler backends, semantic analysis, and CLI integration tests; split code by cohesive responsibility or feature so contributors can navigate it without loading unrelated implementation context.
@@ -89,7 +90,7 @@ For compiler reuse, performance, tokenizer, or AI-facing tooling work, also read
 - Workspace: Cargo workspace.
 - Backend: textual LLVM IR compiled and linked by system Clang; 22.1.8 is used on macOS and in Ubuntu 24.04 and Fedora 44 CI, while native Fedora 45 provides 23.1.6. No Rust LLVM binding is selected or required. Record exact tool versions in benchmarks and compare only matching toolchains.
 - Verified development targets: macOS ARM64, Fedora 44 x86_64/aarch64 containers, and native Fedora 45 x86_64 for v0.1 closure. The native reports record Fedora 45, Clang 23.1.6, Rust/Cargo 1.100.1, and source commit `7e71afc`; see [`docs/performance.md`](docs/performance.md) and [`docs/PLATFORMS.md`](docs/PLATFORMS.md). GitHub Actions CI is Linux-only: run 49594865626 passed the Fedora 44 container checks on commit ab73a45, and fuzz run 49594864170 passed both Linux targets. No macOS runner is configured.
-- CI policy (details in [`docs/PLATFORMS.md`](docs/PLATFORMS.md#continuous-integration)): Ubuntu 24.04 x86_64 is the primary platform, on pull requests targeting `main` and pushes to `main`. Fedora 44 runs only on pushes to `main` and manual dispatch, so check the `main` run after a merge. The required checks are the Ubuntu job and the `lexer`, `parser` and `package_manifest` fuzzers. Only pushes to `main` save caches; pull requests and manual runs restore them. The Ubuntu and Fedora jobs set `CARGO_INCREMENTAL=0`. A push to a feature branch without a pull request triggers nothing. No macOS runner is configured.
+- CI policy (details in [`docs/PLATFORMS.md`](docs/PLATFORMS.md#continuous-integration)): Ubuntu 24.04 x86_64 runs on pull requests targeting `main` and manual dispatch. On pushes to `main`, only Fedora 44 runs (it also runs on manual dispatch), so check the `main` run after a merge. The required checks are the Ubuntu job and the `lexer`, `parser` and `package_manifest` fuzzers. Only pushes to `main` save caches; pull requests and manual runs restore them. The Ubuntu and Fedora jobs set `CARGO_INCREMENTAL=0`. A push to a feature branch without a pull request triggers nothing. No macOS runner is configured.
 - Frontend crates remain independent of LLVM-specific Rust bindings and must be testable without loading LLVM.
 
 ## Language design principles
