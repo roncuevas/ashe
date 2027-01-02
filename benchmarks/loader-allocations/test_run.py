@@ -73,6 +73,13 @@ class PairingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "one sample from each variant"):
             run.paired_deltas([{"pair": 0, "variant": "baseline", "allocations": 10}], ("allocations",))
 
+    def test_bootstrap_interval_is_repeatable_and_contains_median(self):
+        values = [5, 7, 8, 12, 15]
+        interval = run.bootstrap_median_interval(values, seed=11, repetitions=200)
+        self.assertEqual(interval, run.bootstrap_median_interval(values, seed=11, repetitions=200))
+        self.assertLessEqual(interval["low"], 8)
+        self.assertGreaterEqual(interval["high"], 8)
+
 
 if __name__ == "__main__":
     unittest.main()

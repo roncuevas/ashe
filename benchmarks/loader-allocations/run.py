@@ -42,6 +42,21 @@ def percentile(values: list[float], fraction: float) -> float:
     return sorted(values)[max(0, math.ceil(fraction * len(values)) - 1)]
 
 
+def bootstrap_median_interval(
+    values: list[int], seed: int, repetitions: int = 5000
+) -> dict[str, float | int]:
+    rng = random.Random(seed)
+    medians = sorted(
+        statistics.median(rng.choices(values, k=len(values))) for _ in range(repetitions)
+    )
+    return {
+        "confidence": 0.95,
+        "low": percentile(medians, 0.025),
+        "high": percentile(medians, 0.975),
+        "repetitions": repetitions,
+    }
+
+
 def tool_version(command: list[str]) -> str | None:
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     return (result.stdout or result.stderr).splitlines()[0] if result.returncode == 0 else None
@@ -203,6 +218,8 @@ def main() -> int:
         "toolchain": {"rustc": tool_version(["rustc", "--version"]), "cargo": tool_version(["cargo", "--version"])},
         "parameters": parameters,
         "probe_source_sha256": digest(PROBE),
+        "run_script_sha256": digest(Path(__file__)),
+        "sampling": {"bootstrap_repetitions": 5000, "median_interval_confidence": 0.95},
         "trees": {"baseline": tree_metadata(baseline), "candidate": tree_metadata(candidate)},
         "workloads": {},
     }
@@ -251,6 +268,10 @@ def main() -> int:
                     "p95": percentile(deltas, .95),
                     "samples": deltas,
                 }
+                if metric in ("elapsed_ns", "rss_max_bytes"):
+                    summary[metric]["paired_delta"]["bootstrap_95_ci_median"] = (
+                        bootstrap_median_interval(deltas, args.seed + int(count) + len(metric))
+                    )
             workload["summary"] = summary
             result["workloads"][str(count)] = workload
     args.output.parent.mkdir(parents=True, exist_ok=True)
