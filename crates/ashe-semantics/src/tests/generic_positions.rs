@@ -423,3 +423,51 @@ fn an_optional_binding_of_an_instance_in_an_async_function_is_blocked() {
     );
     assert!(other_kinds(&found).is_empty(), "{found:?}");
 }
+
+// --- Every binding site of an instance local (review of PR #253) ------------------------------
+
+#[test]
+fn a_loop_binding_of_an_instance_in_an_async_function_is_blocked() {
+    let found = kinds(&format!(
+        "{BOX}fn items() -> Array<Box<A>> {{ return [] }}\nasync fn f() {{ for b in items() {{ }} }}\nfn main() {{ }}\n"
+    ));
+    assert_eq!(
+        positions(&found),
+        vec![GenericPosition::AsyncOrTaskBody],
+        "{found:?}"
+    );
+    assert!(other_kinds(&found).is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_switch_payload_of_an_instance_in_an_async_function_is_blocked() {
+    let found = kinds(&format!(
+        "{BOX}enum Holder {{ case boxed(Box<A>) case idle }}\nasync fn f() {{ const h = Holder.idle switch h {{ case .boxed(value): print(0)  case .idle: print(1) }} }}\nfn main() {{ }}\n"
+    ));
+    assert_eq!(
+        positions(&found),
+        vec![GenericPosition::AsyncOrTaskBody],
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_tuple_destructuring_of_an_instance_in_an_async_function_is_blocked_once() {
+    let found = kinds(&format!(
+        "{BOX}fn pair() -> (Box<A>, Int) {{ return (Box(value: A(v: 1)), 2) }}\nasync fn f() {{ const (b, n) = pair() }}\nfn main() {{ }}\n"
+    ));
+    assert_eq!(
+        positions(&found),
+        vec![GenericPosition::AsyncOrTaskBody],
+        "{found:?}"
+    );
+    assert!(other_kinds(&found).is_empty(), "{found:?}");
+}
+
+#[test]
+fn the_same_loop_and_switch_outside_async_are_accepted() {
+    let found = kinds(&format!(
+        "{BOX}fn items() -> Array<Box<A>> {{ return [] }}\nenum Holder {{ case boxed(Box<A>) case idle }}\nfn f() {{ for b in items() {{ }} const h = Holder.idle switch h {{ case .boxed(value): print(0)  case .idle: print(1) }} }}\nfn main() {{ }}\n"
+    ));
+    assert!(found.is_empty(), "{found:?}");
+}

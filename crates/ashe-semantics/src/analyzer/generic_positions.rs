@@ -53,6 +53,17 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
     }
 
+    /// Blocks a local of an instance type introduced in an `async` function or a task body.
+    /// Every binding site calls this, so the rule does not depend on the syntax that binds it.
+    pub(super) fn block_instance_local(&mut self, type_: Option<&Type>, span: Span) {
+        if self.current_function_is_async
+            && let Some(type_) = type_
+            && self.contains_generic_struct(type_)
+        {
+            self.block_generic_position(GenericPosition::AsyncOrTaskBody, type_.clone(), span);
+        }
+    }
+
     /// Validates the generic applications of a signature in the current budget context and
     /// blocks instances in an `async` signature. Runs after the constraints of `check_function`
     /// are set, so a constraint on a type parameter is checked against the function's own bounds.

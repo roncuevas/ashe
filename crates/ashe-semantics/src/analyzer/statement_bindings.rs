@@ -176,6 +176,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 if symbols.contains_key(name) {
                     self.error(SemanticErrorKind::DuplicateName(name.clone()), *span);
                 } else {
+                    self.block_instance_local(type_, *span);
                     let definition = self.define(name, false, *span);
                     symbols.insert(
                         name.clone(),

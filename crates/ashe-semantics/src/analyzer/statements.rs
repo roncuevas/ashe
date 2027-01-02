@@ -26,21 +26,6 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 }
                 let inferred =
                     self.expression_type_expected(&binding.initializer, symbols, declared.as_ref());
-                if self.current_function_is_async {
-                    let instances: Vec<Type> = [declared.as_ref(), inferred.as_ref()]
-                        .into_iter()
-                        .flatten()
-                        .filter(|type_| self.contains_generic_struct(type_))
-                        .cloned()
-                        .collect();
-                    for type_ in instances {
-                        self.block_generic_position(
-                            crate::GenericPosition::AsyncOrTaskBody,
-                            type_,
-                            binding.initializer.span,
-                        );
-                    }
-                }
                 if is_async_child
                     && let Some(actual) = inferred.as_ref()
                     && !matches!(actual, Type::Future(..))
@@ -95,6 +80,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                                 _ => None,
                             };
                             // Keep invalidly typed bindings in scope to avoid cascaded unknown-name errors.
+                            self.block_instance_local(
+                                binding_type.as_ref(),
+                                binding.initializer.span,
+                            );
                             let definition = self.define(name, false, *span);
                             symbols.insert(
                                 name.clone(),
@@ -192,16 +181,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     None => None,
                 };
                 // The unwrapped local is a binding like any other: blocked in async bodies.
-                if self.current_function_is_async
-                    && let Some(type_) = unwrapped.as_ref()
-                    && self.contains_generic_struct(type_)
-                {
-                    self.block_generic_position(
-                        crate::GenericPosition::AsyncOrTaskBody,
-                        type_.clone(),
-                        value.span,
-                    );
-                }
+                self.block_instance_local(unwrapped.as_ref(), value.span);
                 let mut then_symbols = symbols.clone();
                 let definition = self.define(name, false, *target_span);
                 then_symbols.insert(
@@ -328,6 +308,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 // The body may reassign mutable bindings before any later iteration.
                 clear_mutable_constants(symbols);
                 let mut body_symbols = symbols.clone();
+                self.block_instance_local(Some(&element_type), *span);
                 let definition = self.define(
                     name,
                     false,
