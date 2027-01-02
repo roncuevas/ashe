@@ -471,3 +471,13 @@ fn the_same_loop_and_switch_outside_async_are_accepted() {
     ));
     assert!(found.is_empty(), "{found:?}");
 }
+
+#[test]
+fn a_template_hidden_in_a_result_argument_is_reported_in_each_function() {
+    // `Box<Result<T, E>>` hides `T` in a synthetic enum, and `Result` does not conform to `Marker`.
+    // Each function has its own bounds and reports its own violation: two reports, not one.
+    let found = kinds(&format!(
+        "{MARKED}fn a<T>(r: own Box<Result<T, BoundsError>>) {{ }}\nfn c<T>(r: own Box<Result<T, BoundsError>>) {{ }}\nfn main() {{ }}\n"
+    ));
+    assert_eq!(constraint_count(&found), 2, "{found:?}");
+}

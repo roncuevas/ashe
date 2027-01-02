@@ -81,6 +81,35 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         )
     }
 
+    /// Whether `type_` mentions a type parameter, looking through synthetic `Result` components.
+    /// The plain `contains_type_parameter` cannot see inside them.
+    pub(super) fn is_template_type(&self, type_: &Type) -> bool {
+        match type_ {
+            Type::TypeParameter(_) => true,
+            Type::Array(inner) | Type::Optional(inner) => self.is_template_type(inner),
+            Type::Future(output, error) => {
+                self.is_template_type(output)
+                    || error
+                        .as_deref()
+                        .is_some_and(|error| self.is_template_type(error))
+            }
+            Type::Tuple(elements) => elements
+                .iter()
+                .any(|element| self.is_template_type(element)),
+            Type::GenericStruct(application) => application
+                .arguments
+                .iter()
+                .any(|argument| self.is_template_type(argument)),
+            Type::Enum(name) => {
+                self.synthetic_result_components(name)
+                    .is_some_and(|(success, failure)| {
+                        self.is_template_type(&success) || self.is_template_type(&failure)
+                    })
+            }
+            _ => false,
+        }
+    }
+
     /// Whether a bound violation of this template instance was already reported in the
     /// current function, where its bounds are fixed.
     pub(super) fn template_failure_reported(&self, instance: &Type) -> bool {
@@ -94,8 +123,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     /// only, because its bounds belong to that function.
     pub(super) fn record_failed_instance(&mut self, instance: &Type) {
         let key = self.instance_key(std::slice::from_ref(instance));
-        if matches!(instance, Type::GenericStruct(application) if application.arguments.iter().any(contains_type_parameter))
-        {
+        if self.is_template_type(instance) {
             self.reported_template_failures
                 .insert((self.current_function_name.clone(), key));
         } else {
@@ -327,7 +355,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         // A template instance (its arguments mention a type parameter) checks its bounds on
         // every use: its bounds belong to the declaring function, so a cached state from
         // another function with other bounds must not decide it (CORE-3c-3.4).
-        let templated = arguments.iter().any(contains_type_parameter);
+        let templated = arguments
+            .iter()
+            .any(|argument| self.is_template_type(argument));
         if templated {
             let application = Type::GenericStruct(Box::new(GenericStructApplication {
                 declaration: declaration.clone(),
