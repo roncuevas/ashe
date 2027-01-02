@@ -691,6 +691,7 @@ struct ModuleEmitter {
     cancel_future_helpers: HashMap<(String, u128), String>,
     owned_storage_visiting: HashSet<Type>,
     value_glue_definitions: Vec<String>,
+    defines_array_take: bool,
     next_drop_glue: usize,
     next_retain_glue: usize,
 }
