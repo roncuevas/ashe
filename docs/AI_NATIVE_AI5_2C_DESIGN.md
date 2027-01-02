@@ -1,8 +1,8 @@
 # AI-5.2c design: the complete agent representation
 
-**Status:** slice 5.2c-1, the codec contract and G1-complete, is closed with the exceptions of section 10; G1.1-E and aliases are not implemented. No grammar is selected and no agent was run. It details slice 5.2c of [`AI_NATIVE_AI5_2_DESIGN.md`](AI_NATIVE_AI5_2_DESIGN.md), whose decisions D9 to D11 stand. Evaluation is local, deterministic and costs nothing.
+**Status:** slice 5.2c-1, the codec contract and G1-complete, is closed with the exceptions of section 10; slice 5.2c-2, the terminators and closing names of G1.1-E, is implemented and in review (section 11); aliases are not implemented. No grammar is selected and no agent was run. It details slice 5.2c of [`AI_NATIVE_AI5_2_DESIGN.md`](AI_NATIVE_AI5_2_DESIGN.md), whose decisions D9 to D11 stand. Evaluation is local, deterministic and costs nothing.
 
-Claims are marked **[M]** measured, **[I]** inferred, **[H]** hypothesis not tested. Sections 2 to 7 are the design as proposed; the figures in them predate any decoder. Section 10 says what the decoder of G1-complete showed.
+Claims are marked **[M]** measured, **[I]** inferred, **[H]** hypothesis not tested. Sections 2 to 7 are the design as proposed; the figures in them predate any decoder. Sections 10 and 11 say what the decoders showed.
 
 ## 1. Scope
 
@@ -271,4 +271,101 @@ Their token counts, instruction counts and source hashes are identical, so C9 ho
 
 - The grammar is 274 lines (`g1c.rs`) and the contract with encoder and decoder 460 (`codec.rs`); no rule parses expressions or resolves names.
 - G1-complete earns nothing over minimal layout in size or in how it takes damage. It is the base G1.1-E is compared with, not a recommendation.
+- #139 and #218 still exclude inputs.
+
+## 11. Results of 5.2c-2
+
+G1.1-E is two independent options of the same codec, so its two mechanisms are compared apart and together:
+
+| Form | Flags | Adds to G1-complete |
+|---|---|---|
+| G1-complete | none | |
+| G1c+ends | `--ends` | `;` after every statement that does not end with a block |
+| G1c+closers | `--closers` | The name after the `}` of a top-level declaration: `}parse` |
+| G1.1-E | both | Both |
+
+G1 as first written stays as an alternative. It has no decoder, so only its size is counted.
+
+Everything below was measured in one campaign, with the compiler of `main` at `f2479fb`, the 85 sources that check and the two generated projects. Human, minimal and G1-complete were measured again in it so that all forms share compiler, corpus and method; their C8 counts equal those of section 10. The files of 5.2c-1 are unchanged.
+
+### Departures from section 3.3
+
+| As designed | As implemented | Why |
+|---|---|---|
+| Every simple statement ends with `;` | Also `do … while`, and an `unsafe { }` used as a statement | `do … while` ends in its condition: without a `;` the next `<`, `^` or `?` could be read into it. Fields, imports and declarations take none |
+| Every top-level declaration closes with its name | Only one whose body is in braces | An expression body, a `typealias`, an `import` and a `foreign` block have no `}` to name, or no name |
+| The names are checked after the parse | Checked while braces are read | The state of the form already knows which brace ends a declaration, so a wrong name is reported before the parser sees it |
+
+An error of a closing name is reported at the `}`, inside the declaration. With closing names, a parse error while a declaration is open names it.
+
+### Criteria
+
+| | Result |
+|---|---|
+| C1, C2 | Met for the four forms on every source that parses |
+| C3 | Met: which node kinds take a `;` is an exhaustive match |
+| C4 | **Met with an exception.** A `;` where none belongs is refused. A missing one is refused except possibly before `<`, `^` or `?`, which the `;` is what makes `return`, `throw` and `if`: `a=x;<y;` without it is `a=x<y;`, which is valid. Elsewhere the tokens are the same without the `;`, so the parse is too and the `;` is missed. A closing name has no exception in the cases written |
+| C5 | Met with the exception of section 10 (limits and parse errors) |
+| C6, C7 | Met: the same bounds, and 20,000 damaged texts for each form without a panic |
+| C8 | Measured on the 85 sources that check, below |
+| C9 | Measured, below |
+| C10 | Met for the four forms |
+
+### C8 [M]
+
+[Table](../benchmarks/ai-native/results/ai5-2c2-mutations-2027-01-02.md). Every single-token deletion, duplication and swap:
+
+| Form | Mutants | Rejected by codec | by parser | by semantics | Accepted, other AST | Rejections inside the declaration |
+|---|---|---|---|---|---|---|
+| Human | 32,244 | 0 | 27,597 | 3,395 | 1,237 (3.8 %) | 99.3 % |
+| G1-complete | 32,189 | 27 | 27,587 | 3,325 | 1,235 (3.8 %) | 99.1 % |
+| G1c+ends | 35,380 | 6,696 | 26,590 | 1,209 | 881 (2.5 %) | 99.2 % |
+| G1c+closers | 32,750 | 1,322 | 26,853 | 3,325 | 1,235 (3.8 %) | 99.4 % |
+| G1.1-E | 35,941 | 7,857 | 25,990 | 1,209 | 881 (2.5 %) | 99.4 % |
+
+A form with more tokens has more mutants, which alone lowers its rates. On the same 10,933 deletions and 10,933 duplications of the tokens every form writes, other-AST acceptances are 1,159 (5.3 %) for G1-complete, 873 (4.0 %) with terminators, 1,159 with closing names and 873 with both. Human source has 11 mutants more of each kind, from tokens the lexer splits differently.
+
+Over the mutants of braces, rejections inside the damaged declaration are 92.2 % for G1-complete, 92.4 % with terminators, 95.4 % with closing names and 95.3 % with both.
+
+- **The terminators are what accepts less.** They take 354 fewer damaged texts as another program, about a quarter, and reject before semantic analysis much of what only the checker caught.
+- **The closing names accept no fewer.** They move rejections from the parser to the codec and place errors of braces somewhat better.
+- The stop rule of section 6, that G1.1-E accepts as many wrong mutants as the base, is not met.
+
+Of the hypothesis of section 3.3, the first half (fewer mistakes accepted as another program) holds for this measure, through the terminators alone; the second (errors inside the declaration) improves little over an already high base. None of this is an agent error rate: a model that writes the form may make other mistakes, including in the `;` and names the form asks for.
+
+### C9 [M]
+
+Source tokens against human source, `o200k` ([data](../benchmarks/ai-native/results/ai5-2c2-codec-2027-01-02.json), with `cl100k` and Qwen):
+
+| Form | 85 sources | XL project | Instructions |
+|---|---|---|---|
+| Minimal | −18.3 % | −22.8 % | 14 |
+| G1 | −19.0 % | −24.1 % | 73, incomplete |
+| G1-complete | −19.0 % | −23.6 % | 196 |
+| G1c+ends | −17.7 % | −21.3 % | 200 |
+| G1c+closers | −17.0 % | −17.3 % | 239 |
+| G1.1-E | −15.7 % | −15.0 % | 243 |
+
+Against G1-complete, on the 85 sources terminators cost +1.6 %, closing names +2.4 % and both +4.1 %; on the XL project +3.1 %, +8.2 % and +11.3 %. Section 2 expected about 2 % for each from the corpus; the closing names cost far more where declarations are many and short.
+
+The instructions are now complete against the rules of each codec, so G1-complete's grow from the 149 of section 10 to 196. Their text is in [`instructions.py`](../benchmarks/ai-native/representations/instructions.py); no model has been given them.
+
+### C10 [M]
+
+`check-agent` of each form against `check-source`, all with `--no-emit`, 30 paired rounds, every command interleaved in each. Wall time and peak memory, ratio:
+
+| Form | 85 sources | L project | XL project |
+|---|---|---|---|
+| G1-complete | 0.99 / 1.02 | 1.05 / 1.05 | 1.06 / 1.15 |
+| G1c+ends | 1.00 / 1.02 | 1.04 / 1.07 | 1.04 / 1.16 |
+| G1c+closers | 0.99 / 1.02 | 1.04 / 1.05 | 1.06 / 1.16 |
+| G1.1-E | 1.00 / 1.02 | 1.02 / 1.06 | 1.06 / 1.16 |
+
+The highest upper bound of a 95 % interval is 1.17, against a budget of 1.5. macOS ARM64, load average near 10 from other processes.
+
+### What this leaves
+
+- The two options add about 180 lines to the codec: `g1c.rs` 305, `codec.rs` 473, `encode.rs` 154. No rule parses expressions or resolves names; the terminators ask the existing node index where statements end.
+- Terminators buy fewer damaged texts accepted for +1.6 to +3.1 % of source. Closing names buy better placed errors of braces for +2.4 to +8.2 % and 39 more instruction tokens.
+- No form is selected or discarded. Whether a model writes any of them correctly is not measured, and is what would decide between them.
 - #139 and #218 still exclude inputs.
