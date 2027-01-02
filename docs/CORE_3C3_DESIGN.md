@@ -386,7 +386,7 @@ For `e.f` with `e: Box<X>`:
 
 ### 6.6 Status and decisions of CORE-3c-3.3
 
-**CORE-3c-3.3 status: Implemented (analysis only).** Scalar field reads of concrete instances are typed at the substituted field type. Every other read reports `semantic.generic_field_unsupported`. The generic declaration boundary is unchanged (§8.2).
+**CORE-3c-3.3 status: Integrated (analysis only), PR #238, merge `c8ae1c1` on `main`.** Scalar field reads of concrete instances are typed at the substituted field type. Every other read reports `semantic.generic_field_unsupported`. The generic declaration boundary is unchanged (§8.2).
 
 - **Enabled:** integers of every width and signedness, `Float32`, `Float64`, `Bool` and `Char`. Eligibility is decided by the resolved type (`Type::Integer`, `Type::Float32`, …), so transparent aliases are enabled through the type they denote. No new protocol or type hierarchy represents the restriction.
 - **Blocked with `semantic.generic_field_unsupported`:** optional (scalar or managed), tuple, `String`, `Array`, `Future`, nominal composite and enum fields, nested instances, and any read from a template whose arguments contain a type parameter (`b.value` with `b: Box<T>`, even for a scalar field).
@@ -409,6 +409,18 @@ For `e.f` with `e: Box<X>`:
 - Visibility follows the declaration rule of concrete structs. The field read of an imported concrete `public struct` was verified by probe before this stage; a regression test for it is not part of this stage.
 - Enum fields are blocked although they are not managed. Enabling them is a separate decision, not part of the D3 list.
 - Nothing reaches IR, layout or code generation. `lower.rs` keeps its `unreachable!` (§8.3).
+
+**Closure record (CORE-3c-3.3):**
+
+- **Integrated head:** PR #238 was merged with `--merge` and `--match-head-commit 6c4d9752cdca91df57248790dbaa9ee6c0255575` as the reviewed head. Merge commit on `main`: `c8ae1c1`. The head contained the latest `main` at that time (`b0bb09b`).
+- **Tests:** 21 semantic tests in `crates/ashe-semantics/src/tests/generic_field_reads.rs`, 3 CLI tests in `crates/ashe-cli/tests/generic_field_reads.rs`, and 3 package tests in `crates/ashe-cli/tests/generic_struct_packages.rs`. Post-merge `main`: Debug 1569 passed, 0 failed; Release 1569 passed, 0 failed; `fmt` and `clippy -D warnings` clean; no `.rs` file above 1000 lines.
+- **Mutation checks (both reverted, both caught):** (1) accepting every field type made 5 blocking tests fail; (2) re-validating a `Complete` instance on every read made the repeated-read budget test fail.
+- **Review:** an independent Codex CLI review (read-only sandbox, as the approved exception to the automated review) found one `nit` on `21497ee`: generic instance reads did not record the member reference. It was fixed in `62b775a`, and the independent review on `6c4d975` reported no findings. The automated Codex review on `27ab831` was clean, and it does not cover later heads.
+- **Accepted decisions:** D1 (`semantic.generic_field_unsupported`, temporary), D2 (managed fields accepted on concrete structs and blocked on instances, temporary), D3 (Optional deferred; all integer widths, `Float32`, `Float64`, `Bool` and `Char` enabled), D4 (declaration boundary kept until CORE-3c-3.5). The first read of an instance not yet registered validates and registers it, consuming its budget. Later reads reuse it without budget use.
+- **Temporary restrictions:** the restrictions in §6.2 and the list above. Nothing in this stage is permanent language policy.
+- **Pending cost (not measured):** each read computes the instance key and clones the arguments, in time proportional to the receiver's type size. It is not budgeted. It stays as scalability debt for the measurement phase (§9), with no interning, caches or new representations before measurement.
+- **Real coverage of capture rules:** one scalar read inside a `taskgroup` body is tested for parity with a concrete struct. Other capture classes are not validated by this stage; the existing rules apply to them unchanged.
+- **Extra decisions taken in review (not in the original matrix):** enums without managed fields stay blocked; a read that triggers the first registration of an instance is charged to the current function context.
 
 ### 6.5 Layout, offset and lowering
 
@@ -557,7 +569,7 @@ Each stage is a separate PR, validated on `main` before the next starts, with th
 | --- | --- | --- | --- |
 | **3c-3.1** | Restore D-G3 literal contextualization for generic **function** calls (`const v: Int8 = identity(1)`). Prerequisite. | `analyzer/generic_calls.rs`, `generic_inference.rs` | `identity(1)` into `Int8` accepted; `identity(300)` into `Int8` reports range error; existing generic tests unchanged |
 | **3c-3.2** | Constructor inference and instance registration for `StructLiteral` with generic declarations (§4.3, §2.4). Analysis only. Boundary still reports at the end. | `analyzer/expressions.rs` (StructLiteral arm), `generic_structs.rs`, `diagnostics.rs` (new evidence-conflict diagnostic), `analyzer/types.rs` | Positive and negative tests of §3.1 and §3.4; no IR change |
-| **3c-3.3** | Scalar field reads on concrete instances; blocked diagnostics of §6.2 | `analyzer/expressions.rs` (member access), `analyzer/generic_fields.rs`, `diagnostics.rs` (`semantic.generic_field_unsupported`) | Tests of §6.2 rows; Copyable and move rules unchanged. **Status: implemented, see §6.6.** |
+| **3c-3.3** | Scalar field reads on concrete instances; blocked diagnostics of §6.2 | `analyzer/expressions.rs` (member access), `analyzer/generic_fields.rs`, `diagnostics.rs` (`semantic.generic_field_unsupported`) | Tests of §6.2 rows; Copyable and move rules unchanged. **Status: integrated (PR #238, `c8ae1c1`), see §6.6.** |
 | **3c-3.4** | Templates for constructions in generic bodies and validation of instance parameters/returns/locals in concrete functions (§7.1) | `analyzer/generics.rs`, `signatures.rs`, `statement_bindings.rs` | Tests of §7.1 rows; expansion validates without IR |
 | **3c-3.5** | Narrow the boundary to blocked uses only (§8.2); filter generic declaration templates out of concrete struct lowering (`lower.rs` struct loop and `lower/declarations.rs::type_name`, which today reports `UnsupportedType` for an unsubstituted `T`), so an unused generic declaration is accepted by `check` and `build` with a regression test; harden `lower.rs:674` into a `LoweringError`. Programs with no instance use report no boundary; a valid but blocked instance use reports the boundary at that use (this corrects an earlier wording that said valid programs without blocked uses still report it) | `analyzer/declarations.rs`, `ashe-ir/src/lower.rs`, `ashe-ir/src/lower/declarations.rs`, `ashe-cli/src/diagnostics.rs` (if a new code) | Valid programs with no blocked use still report the boundary; lowering error reachable only by test injection |
 
