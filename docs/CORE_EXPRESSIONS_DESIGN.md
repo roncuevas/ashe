@@ -595,6 +595,7 @@ one. Existing codes keep their meaning and are not renamed.
 | `semantic.cannot_infer_closure_parameter` | error | closures |
 | `semantic.closure_capture_unsupported` | error | closures stage 1 |
 | `semantic.unit_value_binding` | error | EXPR-01a |
+| `semantic.unit_value_use` | error | EXPR-01a (argument, array element, interpolation) |
 | `semantic.cannot_infer_block_type` | error | EXPR-01a |
 | `semantic.type_mismatch` (existing) + note "this final expression is the return value" | error | implicit return |
 | `semantic.missing_return` (existing) | error | implicit return |

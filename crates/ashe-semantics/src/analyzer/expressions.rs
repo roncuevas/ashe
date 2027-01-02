@@ -845,6 +845,8 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
         };
 
+        self.check_value_operands(expression);
+
         if let Some(type_) = &result {
             let previous = self.expression_types.insert(expression.span, type_.clone());
             self.retyped |= previous.is_some();

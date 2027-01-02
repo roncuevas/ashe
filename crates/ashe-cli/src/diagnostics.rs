@@ -170,6 +170,9 @@ fn semantic_diagnostic(path: &Path, error: &SemanticError) -> Diagnostic {
             "semantic.unsupported_foreign_declaration"
         }
         SemanticErrorKind::UnsafeCallRequired(_) => "semantic.unsafe_call_required",
+        SemanticErrorKind::UnitValueBinding => "semantic.unit_value_binding",
+        SemanticErrorKind::UnitValueUse => "semantic.unit_value_use",
+        SemanticErrorKind::CannotInferBlockType => "semantic.cannot_infer_block_type",
         SemanticErrorKind::DuplicateForeignSymbol(_) => "semantic.duplicate_foreign_symbol",
         SemanticErrorKind::InvalidExport(_) => "semantic.invalid_export",
         SemanticErrorKind::DuplicateExportSymbol(_) => "semantic.duplicate_export_symbol",

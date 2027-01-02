@@ -33,6 +33,9 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                     );
                 }
                 self.check_constant_overflows(&binding.initializer, symbols);
+                if !is_async_child {
+                    self.require_value(&binding.initializer, SemanticErrorKind::UnitValueBinding);
+                }
                 let binding_type = match (declared, inferred) {
                     (Some(expected), Some(actual)) => {
                         if !is_assignable(&expected, &actual) {

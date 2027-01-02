@@ -1,0 +1,57 @@
+//! Positions that need a value. A `Unit` expression there would leave code
+//! generation with nothing to store or pass, so it is rejected here.
+
+use super::*;
+
+impl<'source, 'program> Analyzer<'source, 'program> {
+    /// Checks the operands of an expression that consumes each of them as a value.
+    /// Operators, conditions and annotated positions already reject `Unit`
+    /// through their own type checks.
+    pub(super) fn check_value_operands(&mut self, expression: &Expression) {
+        let operands: Vec<&Expression> = match &expression.kind {
+            ExpressionKind::Call { arguments, .. } => arguments.iter().collect(),
+            ExpressionKind::LabeledCall { arguments, .. } => {
+                arguments.iter().map(|argument| &argument.value).collect()
+            }
+            ExpressionKind::ArrayLiteral(elements) => elements.iter().collect(),
+            ExpressionKind::StringInterpolation(parts) => parts
+                .iter()
+                .filter_map(|part| match part {
+                    StringPart::Interpolation(value) => Some(value),
+                    _ => None,
+                })
+                .collect(),
+            _ => return,
+        };
+        for operand in operands {
+            self.require_value(operand, SemanticErrorKind::UnitValueUse);
+        }
+    }
+
+    /// Reports `operand` when it has no value, unless something else already did.
+    pub(super) fn require_value(&mut self, operand: &Expression, kind: SemanticErrorKind) {
+        if self.expression_types.get(&operand.span) != Some(&Type::Unit)
+            || self.errors.iter().any(|error| error.span == operand.span)
+        {
+            return;
+        }
+        let kind = if never_completes(operand) {
+            SemanticErrorKind::CannotInferBlockType
+        } else {
+            kind
+        };
+        self.error(kind, operand.span);
+    }
+}
+
+/// Whether a value block always leaves before producing its value.
+fn never_completes(expression: &Expression) -> bool {
+    let ExpressionKind::UnsafeBlock(block) = &expression.kind else {
+        return false;
+    };
+    block.statements.iter().any(|statement| match statement {
+        Statement::Break { .. } | Statement::Continue { .. } => true,
+        Statement::Expression(value) => never_completes(value),
+        _ => crate::statement_definitely_returns(statement),
+    })
+}
