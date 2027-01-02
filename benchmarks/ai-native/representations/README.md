@@ -35,7 +35,7 @@ cargo run ... -- check-source FILE.ashe
 
 - `encode` writes the canonical agent text, only if decoding it gives the same tokens, comments, nodes and syntax tree.
 - `decode` turns agent text into Ashe tokens for the existing parser and prints human source. Text that is accepted but not canonical is reported on stderr.
-- `check-agent` runs the steps of `ashe check`, each error at its line and column of the agent text. `check-source` is the same for Ashe source, without the decoder.
+- `check-agent` runs the steps of `ashe check`, each error at its line and column of the agent text. `check-source` is the same for Ashe source, without the decoder. With `--no-emit`, both stop before code generation, which is what C10 measures.
 
 The grammar is section 3.2 of the design with the departures of its section 10. It is `src/g1c.rs`; the contract (`encode`, `decode` with the place of each token, `check_agent`) is `src/codec.rs`. Agent text is not trusted input (#139).
 

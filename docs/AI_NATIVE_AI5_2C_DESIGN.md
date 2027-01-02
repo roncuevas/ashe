@@ -209,6 +209,8 @@ C8 measures how forgiving a grammar is to corruption. It says nothing about whic
 | `;` | Accepted only where the parsed program has a statement, member or declaration start next, or before `}`, `case` or `default:` | Refuses `<;a()`, which would read as `return a()`, without copying the parser's rules |
 | Generic `>` before the arrow or `=` | Written joined (`>>`, `>=`) and split by the decoder | As 3.2 says nothing is added |
 
+The `case` of an enum is also kept when a comment stands between it and the name, since without it the comment would change owner.
+
 The braces of `struct`, `protocol`, `enum` and `foreign` are not statement positions, so a field named `c` is written as it is. The `}` of `unsafe { }` ends an operand, not a block.
 
 ### Criteria
@@ -238,18 +240,18 @@ Over the constructs the form writes differently, other-AST acceptances are 5.8 %
 
 **C9 [M].** Source tokens against human, `cl100k` / `o200k` / Qwen: G1-complete −19.3 / −19.0 / −15.8 % on the 85 sources and −23.4 / −23.6 / −22.9 % on the generated XL project; minimal layout is within 0.9 points of it everywhere. The instructions of G1-complete are 149 tokens against 14 for minimal layout. They do not mention the escape of a name `E` or `f`, which no source outside the adversarial one needs.
 
-**C10 [M].** `check-agent` against `check-source`, 30 paired rounds ([data](../benchmarks/ai-native/results/ai5-2c-codec-2027-01-01.json)):
+**C10 [M].** `check-agent` against `check-source`, both with `--no-emit` (parsing, analysis and lowering; no code generation), 30 paired rounds ([data](../benchmarks/ai-native/results/ai5-2c-codec-2027-01-01.json)):
 
 | Input | Wall time, ratio and 95 % interval | Peak memory |
 |---|---|---|
-| 85 sources | 0.99 [0.98, 1.02] | 0.97 [0.97, 0.98] |
-| L project | 1.02 [0.98, 1.07] | 0.92 [0.92, 0.92] |
-| XL project | 1.02 [1.00, 1.05] | 1.03 [1.00, 1.04] |
+| 85 sources | 1.00 [0.99, 1.01] | 1.01 [1.00, 1.02] |
+| L project | 1.06 [1.01, 1.09] | 1.04 [1.03, 1.04] |
+| XL project | 1.09 [1.06, 1.15] | 1.14 [1.14, 1.15] |
 
-macOS ARM64 under a load average near 15, so the ratios hold and the absolute times do not.
+macOS ARM64 under a load average near 5. Whole-process times on a shared machine: the paired ratios are the result, the absolute times are not.
 
 ### What this leaves
 
-- The grammar is 274 lines (`g1c.rs`) and the contract with encoder and decoder 440 (`codec.rs`); no rule parses expressions or resolves names.
+- The grammar is 274 lines (`g1c.rs`) and the contract with encoder and decoder 460 (`codec.rs`); no rule parses expressions or resolves names.
 - G1-complete earns nothing over minimal layout in size or in how it takes damage. It is the base G1.1-E is compared with, not a recommendation.
 - #139 and #218 still exclude inputs.
