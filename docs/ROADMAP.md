@@ -184,6 +184,21 @@ ownership properties of a type, generics included. See [`A3_207_SCOPE.md`](resea
 | Cleanup scaling and verifier research findings | A2–A5 | A2 reproduces evidence; A3 compares representations; A4 defines IR checks; A5 validates the finite control-flow/resource matrix. |
 | Compiler, tooling and alternative-component opportunities from both studies | Existing roadmap/backlog entries for incremental invalidation, selective tests, alternate frontends, source maps, semantic identity, alternate backends, JIT, MLIR and progressive verification | Preserved as deferred options with trigger evidence; not automatically scheduled implementation. |
 
+### Expressions, closures and diagnostics (approved design, not implemented)
+
+Product decisions were approved on 2027-01-01 (#241). Only the defect cards EXPR-01a and
+FUT-FIX-01 are authorized. Order: defect fixes; diagnostic
+infrastructure and warnings; line-break rules and implicit return; blocks and `unsafe`
+warnings; `if`/`switch` expressions (CORE-7); closures (CORE-9); method chains and stored and
+computed properties after CORE-4. Async and throwing closures are postponed, not discarded. Cards, dependencies and gates:
+[`CORE_EXPRESSIONS_PLAN.md`](CORE_EXPRESSIONS_PLAN.md).
+
+Deferred and not approved: bounded I/O concurrency over many inputs (`taskgroup(limit:)` or a
+`concurrentMap(limit:)`), to be studied with IO and reconciled with the v0.4 `parallelMap` and
+`parallel(workers: N)` direction
+([reference scenario](CORE_EXPRESSIONS_PLAN.md#42-reference-scenario-1000-image-downloads)).
+Neither EXPR nor the `Future` decision depends on it.
+
 ### Other future architecture options
 
 Incremental compilation/invalidation and selective testing, alternate frontends/agent representation, source maps, snapshot-local identity separate from locations, alternative backends (including Cranelift), JIT, MLIR and progressive formal verification remain preserved options. Do not implement them without the trigger in their existing stage: representative edit traces and a clean-analysis oracle for incrementality; concrete agent-task benefit and source-map contract for an alternate frontend; backend-ceiling evidence and shared conformance tests for a backend/JIT; multiple real consumers for MLIR; and a bounded high-risk invariant for formal proof. Preserving current semantic/IR boundaries and source provenance is preparation, not speculative scaffolding.

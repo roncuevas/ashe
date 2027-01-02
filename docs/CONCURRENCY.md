@@ -98,6 +98,10 @@ const worker = Thread.spawn {
 worker.join()
 ```
 
+Decided on 2027-01-01 (#241): this `Future` model stays, and a consuming `await` is not a goal.
+Warnings for a provable replay and for a never-awaited future are approved and not implemented
+([`CORE_EXPRESSIONS_DESIGN.md` §8](CORE_EXPRESSIONS_DESIGN.md#8-future-d7)).
+
 ## Runtime direction
 - Use a scheduler and thread pool for Tasks and Actors.
 - Do not allocate one OS thread per Task or Actor.

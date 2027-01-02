@@ -358,7 +358,7 @@ fn load_sources(
         .packages
         .iter()
         .any(|package| package.manifest.name == "Std");
-    let mut direct_dependencies = graph.direct_dependencies.clone();
+    let mut direct_dependencies = graph.direct_dependencies;
     if !has_user_std_package && !requested_standard_modules.is_empty() {
         for dependencies in direct_dependencies.values_mut() {
             dependencies.push("Std".to_owned());
