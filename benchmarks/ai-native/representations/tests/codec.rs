@@ -179,6 +179,16 @@ fn damaged_text_is_refused_or_says_something() {
     assert!(accepted > 0);
 }
 
+/// The kind of each node in source order, and which of them holds it.
+fn nodes(source: &str) -> Vec<String> {
+    let (_, index) = ashe_parser::NodeIndex::parse(source).unwrap();
+    index
+        .nodes()
+        .iter()
+        .map(|node| format!("{:?} in {:?}", node.kind, node.parent))
+        .collect()
+}
+
 /// A comment in every gap between two tokens of the written cases: whatever
 /// the human printer accepts, the form accepts too.
 #[test]
@@ -194,13 +204,78 @@ fn a_comment_anywhere_is_carried() {
                     continue;
                 }
                 accepted += 1;
-                if let Err(refusal) = encode(&text) {
-                    let at: String = after.chars().take(12).collect();
-                    refused.insert(format!("before {at:?}: {refusal}"));
-                }
+                let agent = match encode(&text) {
+                    Ok(agent) => agent,
+                    Err(refusal) => {
+                        let at: String = after.chars().take(12).collect();
+                        refused.insert(format!("before {at:?}: {refusal}"));
+                        continue;
+                    }
+                };
+                // Tokens, comments and their owners, nodes and AST; the parent
+                // of each node; and the same canonical bytes again.
+                let decoded = decode(&agent).unwrap();
+                check(&text, &decoded.source).unwrap();
+                assert_eq!(nodes(&text), nodes(&decoded.source), "{agent}");
+                assert_eq!(encode(&decoded.source).unwrap(), agent);
             }
         }
     }
     assert!(accepted > 1000, "only {accepted}");
     assert!(refused.is_empty(), "{refused:#?}");
+}
+
+/// C10 measures `--no-emit`, and neither command may generate code with it. A
+/// symbol conflict is an error only emission reports, so it tells them apart.
+#[test]
+fn no_emit_generates_no_code() {
+    let source = "@export(abi: \"C\", name: \"ashe_impl_helper\")\npublic fn entry() -> Int { return 1 }\n\
+                  fn helper() -> Int { return 2 }\n";
+    let directory = std::env::temp_dir().join(format!("ashe-no-emit-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    for (command, text) in [
+        ("check-source", source.to_owned()),
+        ("check-agent", encode(source).unwrap()),
+    ] {
+        let path = directory.join(command);
+        std::fs::write(&path, text).unwrap();
+        let run = |flags: &[&str]| {
+            std::process::Command::new(env!("CARGO_BIN_EXE_ashe-representations"))
+                .arg(command)
+                .arg(&path)
+                .args(flags)
+                .output()
+                .unwrap()
+        };
+        let emitted = run(&[]);
+        let error = String::from_utf8_lossy(&emitted.stderr);
+        assert!(error.contains("FfiSymbolConflict"), "{command}: {error}");
+        assert!(run(&["--no-emit"]).status.success(), "{command}");
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// The two places of an enum `case`: omitted by the canonical text unless a
+/// comment stands before the name, and read either way.
+#[test]
+fn an_enum_case_is_read_with_or_without_its_keyword() {
+    for (human, keywords) in [
+        ("enum E { case a\n case b(Int) }", 0),
+        ("enum E { case\n// own line\na\n case b }", 1),
+        ("enum E { case // trailing\na\n case // two\nb(Int) }", 2),
+        ("enum E {\n// before it\ncase a }", 0),
+    ] {
+        let agent = encode(human).unwrap();
+        assert_eq!(agent.matches("case").count(), keywords, "{agent}");
+        let decoded = decode(&agent).unwrap();
+        check(human, &decoded.source).unwrap();
+        assert_eq!(encode(&decoded.source).unwrap(), agent);
+    }
+    // Accepted but not canonical: every keyword written, and only some.
+    for agent in ["E E{case a case b(Int)c}", "E E{a case b(Int)case c}"] {
+        let decoded = decode(agent).unwrap();
+        check("enum E { case a case b(Int) case c }", &decoded.source).unwrap();
+        assert_ne!(encode(&decoded.source).unwrap(), agent);
+    }
+    assert!(decode("E E{case case a}").is_err());
 }
