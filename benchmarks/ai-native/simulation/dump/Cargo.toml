@@ -1,0 +1,11 @@
+[package]
+name = "dump"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+ashe-lexer = { path = "../../../../crates/ashe-lexer" }
+ashe-parser = { path = "../../../../crates/ashe-parser" }
