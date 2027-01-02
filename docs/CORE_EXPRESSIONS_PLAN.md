@@ -41,7 +41,7 @@ get their own modules (closures, diagnostics, block values).
 | --- | --- | --- | --- |
 | EXPR-01a (**P1**, authorized) | Reject in semantics (or compile correctly) every program of evidence §1.1: diverging blocks in any position, nested ones, `Unit` bindings | none | `ashe check` rejects each invalid one with a source location; none reaches clang |
 | FUT-FIX-01 (**P1**, authorized) | A program that creates a lazy future and contains no `await` passes `check` and fails to link (evidence §1.2) | none | builds and runs in Debug and Release; frame released |
-| DIAG-01 | Diagnostic model: severity, related locations, notes, help, fixes; text output. Delivers A10 | none left (#238 merged) | errors unchanged in v1 |
+| DIAG-01 | Diagnostic model: severity, related locations, notes, help, fixes; text output. Delivers A10 | #253 merged (same files) | errors unchanged in v1 |
 | DIAG-02 | `--diagnostics json-v2`; update `validate_corpus.py`, `diagnostic-scaling/compare.py` and AI-Native to read it where wanted | DIAG-01 | v1 bytes identical on the corpus |
 | DIAG-03 | `--deny-warnings` | DIAG-01, first warning | §7.3 of the design |
 | LINE-01 | Line-break rules, diagnostics with fixes, formatter equivalence, audit re-run with the real parser | DIAG-01 for fixes | design §3 table; corpus unchanged |
@@ -68,16 +68,17 @@ Literal `case` patterns remain CORE-8. Warnings in the later phase get one card 
 
 ### Dependencies on active work
 
-Checked on 2027-01-01 against `main` `634bec9`; re-check before starting a card.
+Checked on 2027-01-01 against `main` `defa37f`; re-check before starting a card.
 
 | PR | Overlap |
 | --- | --- |
 | #238 CORE-3c-3.3 (merged) | Added diagnostics in CLI and semantic `diagnostics.rs` and `analyzer/`; DIAG-01 starts from it. EXPR-01a edits the same semantic area |
 | #243 AI-5.2b (merged) | Splices the sender's `code` and lays it out with the 5.2a printer: code sent on one line can merge statements under D2 (AI-LINE), and new node kinds need handles |
 | #244 #207 step 2 (open) | Edits `function_expressions.rs`, other codegen files and `CONCURRENCY.md`: BLOCK-01 starts after it, and EXPR-01a and FUT-FIX-01 must check it before touching codegen |
-| #245 package RSS (open) | No shared design area |
-| #246 AI-5.2c design (open) | Documentation only; its representations must keep significant line breaks once LINE-01 exists (AI-LINE) |
-| #248 CORE-3c-3.4 design (open) | Documentation only, in `CORE_3C3_DESIGN.md`; re-check when it adds code |
+| #245 package RSS, #246 AI-5.2c design (merged) | No code overlap; AI-5.2c representations must keep significant line breaks once LINE-01 exists (AI-LINE) |
+| #253 CORE-3c-3.4 (open) | Edits CLI and semantic `diagnostics.rs`, `analyzer/` and `DIAGNOSTICS.md`: DIAG-01 starts after it, and EXPR-01a must check it before touching semantics |
+| #254 loader perf (open) | No shared design area |
+| #255 AI-5.2c-1 (open) | Agent representation, codec and layout printer: AI-LINE covers them |
 | IO3 | Keeping the `await` model means no change for HTTP futures. Its provisional limits bound concurrent use (§4.2) |
 | A3 / A4 | Value blocks and branches add exit paths to A3's matrix; A4 verifies that no `Unit` value slot is emitted |
 
