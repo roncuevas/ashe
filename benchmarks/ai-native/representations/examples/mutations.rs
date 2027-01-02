@@ -13,7 +13,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use ashe_ast::{Program, Span};
 use ashe_lexer::{PieceKind, TokenKind, lex, lex_lossless};
 use ashe_parser::{NodeIndex, NodeKind};
-use ashe_representations::{check_agent, check_source, compact, decode, encode, print};
+use ashe_representations::{Steps, check_agent, check_source, compact, decode, encode, print};
 
 const FORMS: [&str; 3] = ["human", "minimal", "g1-complete"];
 const OUTCOMES: [&str; 7] = [
@@ -137,9 +137,9 @@ impl Form {
     fn judge(&self, mutant: &str, at: usize) -> (usize, bool) {
         let checked = catch_unwind(AssertUnwindSafe(|| {
             if self.agent {
-                check_agent(mutant)
+                check_agent(mutant, Steps::All)
             } else {
-                check_source(mutant)
+                check_source(mutant, Steps::All)
             }
         }));
         let Ok(checked) = checked else {
@@ -206,7 +206,7 @@ fn main() {
     let mut files = 0;
     for (_, text) in common::corpus() {
         let Ok(human) = print(&text) else { continue };
-        if check_source(&human).is_err() {
+        if check_source(&human, Steps::All).is_err() {
             continue;
         }
         files += 1;

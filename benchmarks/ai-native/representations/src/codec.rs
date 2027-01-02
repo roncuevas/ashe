@@ -274,15 +274,29 @@ pub fn decode(agent: &str) -> Result<Decoded, Diagnostic> {
     read(agent).map(|(decoded, _)| decoded)
 }
 
-/// The three steps of `ashe check` on a program already parsed from `source`,
-/// each error placed by `report`.
+/// How far [`check_agent`] and [`check_source`] go.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Steps {
+    /// Analysis and lowering: no code is generated. What C10 measures.
+    Check,
+    /// The three steps of `ashe check`, code emission included.
+    All,
+}
+
+/// `steps` on a program already parsed from `source`, each error placed by
+/// `report`.
 fn analyze(
     source: &str,
     program: &Program,
+    steps: Steps,
     report: impl Fn(&'static str, usize, &str) -> Diagnostic,
 ) -> Result<(), Vec<Diagnostic>> {
     let library = !program.functions.iter().any(|f| f.name == "main");
-    edit::check(library, source, program).map_err(|rejections| {
+    let checked = match steps {
+        Steps::Check => edit::lower(library, source, program).map(drop),
+        Steps::All => edit::check(library, source, program),
+    };
+    checked.map_err(|rejections| {
         rejections
             .into_iter()
             .map(|rejection| {
@@ -296,16 +310,19 @@ fn analyze(
 }
 
 /// What `ashe check` says of agent text, at its places.
-pub fn check_agent(agent: &str) -> Result<(), Vec<Diagnostic>> {
+pub fn check_agent(agent: &str, steps: Steps) -> Result<(), Vec<Diagnostic>> {
     let (decoded, program) = read(agent).map_err(|error| vec![error])?;
-    analyze(&decoded.source, &program, |stage, offset, message| {
-        diagnostic(stage, agent, decoded.agent_offset(offset), message)
-    })
+    analyze(
+        &decoded.source,
+        &program,
+        steps,
+        |stage, offset, message| diagnostic(stage, agent, decoded.agent_offset(offset), message),
+    )
 }
 
 /// [`check_agent`] for Ashe source: the same reading and the same steps without
 /// the decoder, which is what the decoder is measured against.
-pub fn check_source(text: &str) -> Result<(), Vec<Diagnostic>> {
+pub fn check_source(text: &str, steps: Steps) -> Result<(), Vec<Diagnostic>> {
     let source = Source::read(text).map_err(|refusal| {
         let (stage, offset) = match &refusal {
             Refusal::Invalid(FrontendError::Syntax(error)) => ("parse", error.span.start),
@@ -320,7 +337,7 @@ pub fn check_source(text: &str) -> Result<(), Vec<Diagnostic>> {
         };
         vec![diagnostic(stage, text, offset, &refusal.to_string())]
     })?;
-    analyze(text, &source.program, |stage, offset, message| {
+    analyze(text, &source.program, steps, |stage, offset, message| {
         diagnostic(stage, text, offset, message)
     })
 }
@@ -380,7 +397,10 @@ fn render(source: &Source<'_>) -> String {
         let token_at = &source.tokens[at];
         let (kind, next) = (token_at.kind, next(nth));
         let word = spelling(kind).unwrap_or(token_at.text);
-        if kind == TokenKind::Case && state.bare_case() {
+        // Kept when a comment stands before the name: without it the comment
+        // would lead the case and no longer stand inside it.
+        let commented = token(nth + 1).is_some_and(|name| !name.comments.is_empty());
+        if kind == TokenKind::Case && state.bare_case() && !commented {
             out.text.comments(&token_at.comments, false);
             if token_at.blank_after_comments {
                 out.text.blank_line();

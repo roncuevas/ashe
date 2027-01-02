@@ -283,13 +283,12 @@ fn failed(stage: &'static str, message: String, line: usize, column: usize) -> R
     rejection
 }
 
-/// Step 8, the sequence of `ashe check`. Whether the file is a library is read
-/// from the original, so removing `main` does not turn it into one.
-pub(crate) fn check(
+/// The steps of `ashe check` before code is generated: analysis and lowering.
+pub(crate) fn lower(
     library: bool,
     text: &str,
     program: &ashe_ast::Program,
-) -> Result<(), Vec<Rejection>> {
+) -> Result<ashe_ir::Program, Vec<Rejection>> {
     let analysis = if library {
         ashe_semantics::analyze_library(text, program)
     } else {
@@ -301,7 +300,7 @@ pub(crate) fn check(
             .map(|e| failed("analyze", e.message(), e.line, e.column))
             .collect::<Vec<_>>()
     })?;
-    let ir = ashe_ir::lower(program, &analysis).map_err(|errors| {
+    ashe_ir::lower(program, &analysis).map_err(|errors| {
         errors
             .iter()
             .map(|e| {
@@ -309,7 +308,17 @@ pub(crate) fn check(
                 failed("lower", format!("{:?}", e.kind), line, column)
             })
             .collect::<Vec<_>>()
-    })?;
+    })
+}
+
+/// Step 8, the sequence of `ashe check`. Whether the file is a library is read
+/// from the original, so removing `main` does not turn it into one.
+pub(crate) fn check(
+    library: bool,
+    text: &str,
+    program: &ashe_ast::Program,
+) -> Result<(), Vec<Rejection>> {
+    let ir = lower(library, text, program)?;
     ashe_codegen_llvm::emit(&ir).map_err(|errors| {
         errors
             .iter()

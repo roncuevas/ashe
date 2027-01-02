@@ -2,7 +2,7 @@
 
 mod common;
 
-use ashe_representations::{check, check_agent, decode, encode, print};
+use ashe_representations::{Steps, check, check_agent, decode, encode, print};
 use common::corpus;
 
 #[test]
@@ -119,7 +119,7 @@ fn accepted_but_not_canonical_text_says_the_same() {
 #[test]
 fn errors_are_placed_in_the_agent_text() {
     let agent = "f main(){\nc s=\"ñ\" c x:Bool=s}";
-    let errors = check_agent(agent).unwrap_err();
+    let errors = check_agent(agent, Steps::All).unwrap_err();
     let first = &errors[0];
     let column = agent.lines().nth(1).unwrap().chars().position(|c| c == 'B');
     assert_eq!((first.stage, first.line), ("analyze", 2), "{first}");
@@ -127,7 +127,7 @@ fn errors_are_placed_in_the_agent_text() {
     assert_eq!(first.column, column.unwrap() + "Bool=".len() + 1, "{first}");
     let parse = decode("f main(){\nc x=)}").unwrap_err();
     assert_eq!((parse.stage, parse.line, parse.column), ("parse", 2, 5));
-    assert!(check_agent("f main(){c x=1 print(x)}").is_ok());
+    assert!(check_agent("f main(){c x=1 print(x)}", Steps::All).is_ok());
 }
 
 #[test]
@@ -177,4 +177,30 @@ fn damaged_text_is_refused_or_says_something() {
         check(&decoded.source, &again.source).unwrap_or_else(|e| panic!("{damaged}\n{e}"));
     }
     assert!(accepted > 0);
+}
+
+/// A comment in every gap between two tokens of the written cases: whatever
+/// the human printer accepts, the form accepts too.
+#[test]
+fn a_comment_anywhere_is_carried() {
+    let mut refused = std::collections::BTreeSet::new();
+    let mut accepted = 0;
+    for source in [include_str!("cases.ashe"), include_str!("g1c.ashe")] {
+        for token in ashe_lexer::lex(source).unwrap() {
+            let (before, after) = source.split_at(token.span.start);
+            for comment in ["\n// own line\n", " // trailing\n"] {
+                let text = [before, comment, after].concat();
+                if print(&text).is_err() {
+                    continue;
+                }
+                accepted += 1;
+                if let Err(refusal) = encode(&text) {
+                    let at: String = after.chars().take(12).collect();
+                    refused.insert(format!("before {at:?}: {refusal}"));
+                }
+            }
+        }
+    }
+    assert!(accepted > 1000, "only {accepted}");
+    assert!(refused.is_empty(), "{refused:#?}");
 }

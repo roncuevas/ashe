@@ -6,14 +6,15 @@ use std::io::{Read, Write};
 use std::process::ExitCode;
 
 use ashe_representations::{
-    Diagnostic, MAX_REQUEST, Outcome, Selection, apply, check, check_agent, check_source, compact,
-    decode, encode, print, view,
+    Diagnostic, MAX_REQUEST, Outcome, Selection, Steps, apply, check, check_agent, check_source,
+    compact, decode, encode, print, view,
 };
 
 const USAGE: &str = "usage: print FILE | compact FILE | check ORIGINAL CONVERTED
        view FILE [--declaration NAME | --node ID --digest DIGEST]
        apply FILE REQUEST.json|-
-       encode FILE | decode FILE\n       check-agent FILE | check-source FILE";
+       encode FILE | decode FILE
+       check-agent FILE [--no-emit] | check-source FILE [--no-emit]";
 
 fn read(path: &str) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))
@@ -73,8 +74,14 @@ fn run(arguments: &[&str]) -> Result<(String, bool), String> {
             }
             print(&decoded.source).map_err(|e| format!("{path}: {e}"))?
         }
-        ["check-agent", path] => diagnose(path, check_agent(&read(path)?))?,
-        ["check-source", path] => diagnose(path, check_source(&read(path)?))?,
+        ["check-agent", path] => diagnose(path, check_agent(&read(path)?, Steps::All))?,
+        ["check-agent", path, "--no-emit"] => {
+            diagnose(path, check_agent(&read(path)?, Steps::Check))?
+        }
+        ["check-source", path] => diagnose(path, check_source(&read(path)?, Steps::All))?,
+        ["check-source", path, "--no-emit"] => {
+            diagnose(path, check_source(&read(path)?, Steps::Check))?
+        }
         _ => return Err(USAGE.into()),
     };
     Ok((text, true))

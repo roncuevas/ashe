@@ -10,7 +10,7 @@ mod request;
 mod splice;
 mod verify;
 
-pub(crate) use verify::check;
+pub(crate) use verify::{check, lower};
 
 use serde::Serialize;
 

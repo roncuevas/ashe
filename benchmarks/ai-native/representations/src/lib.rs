@@ -26,7 +26,7 @@ use ashe_fmt::FormatError;
 use ashe_parser::FrontendError;
 
 pub use check::{Difference, check};
-pub use codec::{Decoded, Diagnostic, check_agent, check_source, decode, encode};
+pub use codec::{Decoded, Diagnostic, Steps, check_agent, check_source, decode, encode};
 pub use edit::{
     Adjustment, Applied, Changed, Code, MAX_REQUEST, Outcome, Rejection, Removed, Response, apply,
 };
