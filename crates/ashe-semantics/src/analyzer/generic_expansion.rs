@@ -100,12 +100,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
                 .arguments
                 .iter()
                 .any(|argument| self.is_template_type(argument)),
-            Type::Enum(name) => {
-                self.synthetic_result_components(name)
-                    .is_some_and(|(success, failure)| {
-                        self.is_template_type(&success) || self.is_template_type(&failure)
-                    })
-            }
+            Type::Enum(name) => self.synthetic_result_markers(name).1,
             _ => false,
         }
     }
@@ -138,11 +133,12 @@ impl<'source, 'program> Analyzer<'source, 'program> {
     pub(super) fn check_applications(&mut self, type_: Type, span: Span, inline: bool) -> bool {
         let failures_before = self.generic_structs.failures;
         let mut pending = Vec::new();
+        let mut visited_results = HashSet::new();
         self.schedule(&mut pending, Work::Check { type_, inline }, span);
         while let Some(work) = pending.pop() {
             match work {
                 Work::Check { type_, inline } => {
-                    self.visit(type_, inline, span, &mut pending);
+                    self.visit(type_, inline, span, &mut pending, &mut visited_results);
                 }
                 Work::Constraints {
                     declaration,
@@ -213,7 +209,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
     /// Visits one type: the applications under it are scheduled, the others are
     /// skipped. Arguments of an application are charged before anything else.
-    fn visit(&mut self, type_: Type, inline: bool, span: Span, pending: &mut Vec<Work>) {
+    fn visit(
+        &mut self,
+        type_: Type,
+        inline: bool,
+        span: Span,
+        pending: &mut Vec<Work>,
+        visited_results: &mut HashSet<(String, bool)>,
+    ) {
         match type_ {
             Type::GenericStruct(application) => {
                 let GenericStructApplication {
@@ -263,6 +266,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             }
             Type::Enum(name) => {
                 // A synthetic `Result` holds its components: their applications are checked too.
+                // Results are shared by name, so each is walked once per validation and mode:
+                // an unshared walk doubles with every level of a chain of aliases.
+                if !visited_results.insert((name.clone(), inline)) {
+                    return;
+                }
                 if let Some((success, failure)) = self.synthetic_result_components(&name) {
                     self.schedule(
                         pending,

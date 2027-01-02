@@ -52,7 +52,7 @@ pub(super) fn infer_type_arguments(
 /// The synthetic `Result` enums that a substitution may have to rebuild. A `Result` is
 /// named, not structural, so its payloads are reached through its components.
 pub(super) trait SyntheticResults {
-    /// The components of a synthetic `Result`, or `None` when it is not one.
+    /// The components of a synthetic `Result` that has something to substitute, or `None`.
     fn result_components(&self, name: &str) -> Option<(Type, Type)>;
     /// The synthetic `Result` for these components, registered if new.
     fn result_of(&mut self, success: Type, failure: Type) -> Type;

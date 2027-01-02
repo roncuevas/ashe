@@ -505,3 +505,49 @@ fn a_result_field_of_a_concrete_instance_is_checked_with_its_substituted_payload
         "{violating:?}"
     );
 }
+
+/// A chain of synthetic `Result` aliases in which each level uses the previous one twice.
+/// Shared by name, it has linear size; an unshared walk visits it in exponential time.
+fn shared_result_chain(depth: usize, base: &str) -> String {
+    let mut source = format!("typealias R0 = {base} ");
+    for index in 1..=depth {
+        source.push_str(&format!(
+            "typealias R{index} = Result<Array<R{}>, Array<R{}>> ",
+            index - 1,
+            index - 1
+        ));
+    }
+    source
+}
+
+#[test]
+fn a_shared_result_chain_is_walked_once_per_validation() {
+    // Without the per-validation memory, signature validation visits `R30` in 2^30 steps.
+    // The instance at the base is reported once as an async signature, and nothing else.
+    let chain = shared_result_chain(30, "Box<Int>");
+    let found = kinds(&format!(
+        "{BOX}{chain}async fn f(x: own R30) {{ }}\nfn main() {{ }}\n"
+    ));
+    assert_eq!(
+        positions(&found),
+        vec![GenericPosition::AsyncSignature],
+        "{found:?}"
+    );
+    assert!(other_kinds(&found).is_empty(), "{found:?}");
+    let synchronous = kinds(&format!(
+        "{BOX}{chain}fn f(x: own R30) {{ }}\nfn main() {{ }}\n"
+    ));
+    assert!(synchronous.is_empty(), "{synchronous:?}");
+}
+
+#[test]
+fn a_result_without_type_parameters_is_not_walked_by_a_generic_field() {
+    // `R24` has nothing to substitute: walking its 2^24 shared paths would exceed the budget,
+    // and `G<Int>` would report a limit for a valid program.
+    let chain = shared_result_chain(24, "Int");
+    let found = kinds(&format!(
+        "{chain}struct G<T> {{ x: R24, y: T }} fn f(g: own G<Int>) {{ }} fn main() {{ }}\n"
+    ));
+    assert_eq!(limit_count(&found), 0, "{found:?}");
+    assert!(found.is_empty(), "{found:?}");
+}

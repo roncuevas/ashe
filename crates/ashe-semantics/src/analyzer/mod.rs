@@ -78,6 +78,10 @@ pub(super) struct Analyzer<'source, 'program> {
     /// Inverse of `result_enum_names`: components by synthetic name, for
     /// constant-time canonical identity of Result arguments.
     result_enum_components: HashMap<String, (Type, Type)>,
+    /// Per synthetic `Result`: whether its components contain a generic struct instance, and
+    /// whether they contain a type parameter. Fixed when it is created, so that predicates over
+    /// a shared `Result` do not walk its components again.
+    result_enum_markers: HashMap<String, (bool, bool)>,
     struct_names: HashSet<String>,
     struct_fields: HashMap<String, Vec<(String, Type)>>,
     type_alias_declarations: HashMap<String, TypeAliasDecl>,
@@ -294,6 +298,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             synthetic_enums,
             result_enum_names: HashMap::new(),
             result_enum_components: HashMap::new(),
+            result_enum_markers: HashMap::new(),
             struct_names: HashSet::new(),
             struct_fields: HashMap::new(),
             type_alias_declarations: HashMap::new(),

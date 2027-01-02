@@ -188,6 +188,11 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         }
 
         let name = format!("__AsheResult{}", self.result_enum_names.len());
+        let markers = (
+            self.contains_generic_struct(&success) || self.contains_generic_struct(&failure),
+            self.is_template_type(&success) || self.is_template_type(&failure),
+        );
+        self.result_enum_markers.insert(name.clone(), markers);
         self.result_enum_components
             .insert(name.clone(), key.clone());
         self.result_enum_names.insert(key, name.clone());

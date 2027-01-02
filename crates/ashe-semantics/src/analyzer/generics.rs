@@ -17,6 +17,14 @@ impl<'source, 'program> Analyzer<'source, 'program> {
         self.result_enum_components.get(name).cloned()
     }
 
+    /// `(contains a generic struct instance, contains a type parameter)` of a synthetic `Result`.
+    pub(super) fn synthetic_result_markers(&self, name: &str) -> (bool, bool) {
+        self.result_enum_markers
+            .get(name)
+            .copied()
+            .unwrap_or((false, false))
+    }
+
     /// Returns the deterministic name of the specialization of `function_name`
     /// for `type_arguments`, registering it on first use. Identity is the
     /// canonical key (`specialization_identity`), so an equal argument list
@@ -199,6 +207,10 @@ impl<'source, 'program> Analyzer<'source, 'program> {
 
 impl<'source, 'program> SyntheticResults for Analyzer<'source, 'program> {
     fn result_components(&self, name: &str) -> Option<(Type, Type)> {
+        // A Result without a type parameter is the same after any substitution.
+        if !self.synthetic_result_markers(name).1 {
+            return None;
+        }
         self.synthetic_result_components(name)
     }
 

@@ -25,13 +25,7 @@ impl<'source, 'program> Analyzer<'source, 'program> {
             Type::Tuple(elements) => elements
                 .iter()
                 .any(|element| self.contains_generic_struct(element)),
-            Type::Enum(name) => {
-                self.synthetic_result_components(name)
-                    .is_some_and(|(success, failure)| {
-                        self.contains_generic_struct(&success)
-                            || self.contains_generic_struct(&failure)
-                    })
-            }
+            Type::Enum(name) => self.synthetic_result_markers(name).0,
             _ => false,
         }
     }
