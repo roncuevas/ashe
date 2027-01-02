@@ -2,6 +2,11 @@
 //! neighbours, over each form of each source that checks. No model is called:
 //! the counts say how a grammar takes damage, not what an agent gets wrong.
 //!
+//! Every form is judged by the same compiler over the same sources. `shared` is
+//! the deletions and duplications of the tokens all forms write, so its rows
+//! have one population; `added` is the mutants of what only a form writes: `;`,
+//! `` ` `` and closing names.
+//!
 //! `cargo run --release --example mutations` from the package directory.
 
 #[path = "../tests/common/mod.rs"]
@@ -13,9 +18,25 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use ashe_ast::{Program, Span};
 use ashe_lexer::{PieceKind, TokenKind, lex, lex_lossless};
 use ashe_parser::{NodeIndex, NodeKind};
-use ashe_representations::{Steps, check_agent, check_source, compact, decode, encode, print};
+use ashe_representations::{
+    Form, Steps, check_agent, check_source, compact, decode, encode, print,
+};
 
-const FORMS: [&str; 3] = ["human", "minimal", "g1-complete"];
+const FORMS: [(&str, Option<(bool, bool)>); 6] = [
+    ("human", None),
+    ("minimal", None),
+    ("g1-complete", Some((false, false))),
+    ("g1c+ends", Some((true, false))),
+    ("g1c+closers", Some((false, true))),
+    ("g1.1-e", Some((true, true))),
+];
+const SCOPES: [&str; 5] = [
+    "every token",
+    "substituted constructs",
+    "shared tokens (delete and duplicate)",
+    "added tokens",
+    "braces",
+];
 const OUTCOMES: [&str; 7] = [
     "codec",
     "parser",
@@ -35,13 +56,17 @@ fn substituted(kind: TokenKind) -> bool {
     )
 }
 
-struct Form {
+struct Written {
     text: String,
-    agent: bool,
+    form: Option<Form>,
     /// Byte ranges of the tokens.
     tokens: Vec<(usize, usize)>,
     /// Tokens of a substituted construct, or that only the form writes.
     targeted: HashSet<usize>,
+    /// Tokens only this form writes.
+    added: HashSet<usize>,
+    /// The `case` of each enum, which the agent forms omit.
+    cases: HashSet<usize>,
     /// Where each top-level declaration starts.
     declarations: Vec<usize>,
     program: Program,
@@ -53,9 +78,9 @@ fn cleared(source: &str) -> Option<Program> {
     Some(program)
 }
 
-impl Form {
-    fn new(text: String, agent: bool) -> Self {
-        let decoded = agent.then(|| decode(&text).expect("canonical text"));
+impl Written {
+    fn new(text: String, form: Option<Form>) -> Self {
+        let decoded = form.map(|form| decode(&text, form).expect("canonical text"));
         let source = decoded.as_ref().map_or(text.as_str(), |d| &d.source);
         let place = |at: usize| decoded.as_ref().map_or(at, |d| d.agent_offset(at));
         let tokens: Vec<(usize, usize)> = lex_lossless(&text)
@@ -71,34 +96,66 @@ impl Form {
             let mut enums = index.nodes().iter().filter(|n| n.kind == NodeKind::Enum);
             enums.any(|n| (n.range.start..n.range.end).contains(&at))
         };
-        let mut at: HashSet<usize> = lex(source)
-            .unwrap()
-            .iter()
-            .filter(|t| substituted(t.kind) || t.kind == TokenKind::Case && in_enum(t.span.start))
-            .map(|t| place(t.span.start))
-            .collect();
-        if agent {
-            let own = |&&(a, b): &&(usize, usize)| matches!(&text[a..b], ";" | "`");
-            at.extend(tokens.iter().filter(own).map(|&(a, _)| a));
-        }
-        let targeted = (0..tokens.len())
-            .filter(|&i| at.contains(&tokens[i].0))
-            .collect();
-        let declarations = index
+        let lexed = lex(source).unwrap();
+        let places = |keep: &dyn Fn(&ashe_lexer::Token) -> bool| -> HashSet<usize> {
+            let found = lexed.iter().filter(|t| keep(t));
+            found.map(|t| place(t.span.start)).collect()
+        };
+        let case = |t: &ashe_lexer::Token| t.kind == TokenKind::Case && in_enum(t.span.start);
+        let mut at = places(&|t| substituted(t.kind) || case(t));
+        let cases = if form.is_none() {
+            places(&case)
+        } else {
+            HashSet::new()
+        };
+        let top: Vec<_> = index
             .nodes()
             .iter()
             .filter(|node| {
                 let parent = node.parent.and_then(|id| index.node(id));
                 parent.is_some_and(|parent| parent.kind == NodeKind::Program)
             })
-            .map(|node| place(node.range.start))
             .collect();
+        let mut own = HashSet::new();
+        if let Some(form) = form {
+            let word = |&(a, b): &(usize, usize)| &text[a..b];
+            own.extend(
+                tokens
+                    .iter()
+                    .filter(|token| matches!(word(token), ";" | "`"))
+                    .map(|&(a, _)| a),
+            );
+            // The token after the `}` that ends a declaration with a name.
+            let named = top.iter().filter(|node| {
+                form.closers
+                    && matches!(
+                        node.kind,
+                        NodeKind::Function | NodeKind::Enum | NodeKind::Struct | NodeKind::Protocol
+                    )
+                    && source[..node.range.end].ends_with('}')
+            });
+            for node in named {
+                let brace = place(node.range.end - 1);
+                let name = tokens.iter().find(|&&(a, _)| a > brace);
+                own.insert(name.expect("a closing name").0);
+            }
+        }
+        at.extend(&own);
+        let indexes = |at: &HashSet<usize>| {
+            (0..tokens.len())
+                .filter(|&i| at.contains(&tokens[i].0))
+                .collect()
+        };
+        let (targeted, added, cases) = (indexes(&at), indexes(&own), indexes(&cases));
+        let declarations = top.iter().map(|node| place(node.range.start)).collect();
         let program = cleared(source).unwrap();
         Self {
             text,
-            agent,
+            form,
             tokens,
             targeted,
+            added,
+            cases,
             declarations,
             program,
         }
@@ -141,12 +198,9 @@ impl Form {
     /// The outcome of the damaged text, and whether a rejection points into
     /// the declaration damaged.
     fn judge(&self, mutant: &str, at: usize) -> (usize, bool) {
-        let checked = catch_unwind(AssertUnwindSafe(|| {
-            if self.agent {
-                check_agent(mutant, Steps::All)
-            } else {
-                check_source(mutant, Steps::All)
-            }
+        let checked = catch_unwind(AssertUnwindSafe(|| match self.form {
+            Some(form) => check_agent(mutant, form, Steps::All),
+            None => check_source(mutant, Steps::All),
         }));
         let Ok(checked) = checked else {
             return (5, false);
@@ -156,7 +210,7 @@ impl Form {
                 let error = &errors[0];
                 let stage = match error.stage {
                     "parse" => 1,
-                    "lexical" if !self.agent => 1,
+                    "lexical" if self.form.is_none() => 1,
                     "analyze" | "lower" | "emit" => 2,
                     _ => 0,
                 };
@@ -182,10 +236,9 @@ impl Form {
                 (stage, self.declaration(offset) == self.declaration(at))
             }
             Ok(()) => {
-                let source = if self.agent {
-                    decode(mutant).expect("checked").source
-                } else {
-                    mutant.to_owned()
+                let source = match self.form {
+                    Some(form) => decode(mutant, form).expect("checked").source,
+                    None => mutant.to_owned(),
                 };
                 let same = cleared(&source).is_some_and(|program| program == self.program);
                 (if same { 4 } else { 3 }, false)
@@ -208,7 +261,7 @@ struct Tally {
 
 fn main() {
     std::panic::set_hook(Box::new(|_| {}));
-    let mut totals = [[[Tally::default(); 3]; 2]; 3];
+    let mut totals = [[[Tally::default(); 3]; 5]; 6];
     let mut files = 0;
     for (_, text) in common::corpus() {
         let Ok(human) = print(&text) else { continue };
@@ -216,11 +269,15 @@ fn main() {
             continue;
         }
         files += 1;
-        let forms = [
-            Form::new(human, false),
-            Form::new(compact(&text).unwrap(), false),
-            Form::new(encode(&text).unwrap(), true),
-        ];
+        let forms = FORMS.map(|(name, form)| {
+            let form = form.map(|(ends, closers)| Form { ends, closers });
+            let written = match form {
+                Some(form) => encode(&text, form).unwrap(),
+                None if name == "human" => human.clone(),
+                None => compact(&text).unwrap(),
+            };
+            Written::new(written, form)
+        });
         for (form, totals) in forms.iter().zip(&mut totals) {
             let word = |i: usize| &form.text[form.tokens[i].0..form.tokens[i].1];
             for i in 0..form.tokens.len() {
@@ -233,8 +290,16 @@ fn main() {
                 }
                 for (kind, other, mutant) in mutants {
                     let (outcome, local) = form.judge(&mutant, form.tokens[i].0);
-                    let targeted = form.targeted.contains(&i) || form.targeted.contains(&other);
-                    for scope in totals.iter_mut().take(1 + usize::from(targeted)) {
+                    let touches = |set: &HashSet<usize>| set.contains(&i) || set.contains(&other);
+                    let scopes = [
+                        true,
+                        touches(&form.targeted),
+                        kind < 2 && !touches(&form.added) && !touches(&form.cases),
+                        touches(&form.added),
+                        matches!(word(i), "{" | "}")
+                            || kind == 2 && matches!(word(i + 1), "{" | "}"),
+                    ];
+                    for (scope, _) in totals.iter_mut().zip(scopes).filter(|(_, within)| *within) {
                         let tally = &mut scope[kind];
                         tally.mutants += 1;
                         tally.outcomes[outcome] += 1;
@@ -245,15 +310,18 @@ fn main() {
         }
     }
     println!("sources that check: {files}");
-    for (scope, title) in ["every token", "substituted constructs"].iter().enumerate() {
+    for (scope, title) in SCOPES.iter().enumerate() {
         println!("\n## {title}\n");
         println!("| form | mutation | mutants | {} |", OUTCOMES.join(" | "));
         println!("|---|---|---|{}", "---|".repeat(OUTCOMES.len()));
-        for (form, totals) in FORMS.iter().zip(&totals) {
+        for ((form, _), totals) in FORMS.iter().zip(&totals) {
             let mut all = Tally::default();
             for (kind, name) in ["delete", "duplicate", "swap", "all"].iter().enumerate() {
                 let tally = totals[scope].get(kind).copied().unwrap_or(all);
                 all.mutants += if kind < 3 { tally.mutants } else { 0 };
+                if tally.mutants == 0 && (kind < 3 || all.mutants == 0) {
+                    continue;
+                }
                 for (sum, n) in all.outcomes.iter_mut().zip(tally.outcomes) {
                     *sum += if kind < 3 { n } else { 0 };
                 }
